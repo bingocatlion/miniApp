@@ -434,7 +434,7 @@ impl FileManager {
 
         let transport = self.file_client.legacy_transport()?;
         let total_size = file_data.len() as u64;
-        let num_chunks = (total_size as usize + self.chunk_size - 1) / self.chunk_size;
+        let num_chunks = (total_size as usize).div_ceil(self.chunk_size);
 
         // Initialize upload session
         let session_id = uuid::Uuid::new_v4().to_string();

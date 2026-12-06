@@ -8,13 +8,21 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+type SessionData = HashMap<(i64, String), Vec<u8>>;
+
 pub struct MemorySdkStorage {
     app_id: i64,
     #[cfg(feature = "im")]
     messages: Arc<RwLock<HashMap<(i64, i64), Message>>>,
     #[cfg(feature = "im")]
     device_info: Arc<RwLock<HashMap<i64, ClientDeviceInfo>>>,
-    session_data: Arc<RwLock<HashMap<(i64, String), Vec<u8>>>>,
+    session_data: Arc<RwLock<SessionData>>,
+}
+
+impl Default for MemorySdkStorage {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MemorySdkStorage {

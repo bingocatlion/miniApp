@@ -48,6 +48,10 @@ impl AppSession {
     /// Downloads a complete object to a private sibling of the host's destination,
     /// then atomically replaces the destination. The parent directory must exist.
     #[cfg(not(target_arch = "wasm32"))]
+    #[expect(
+        clippy::manual_async_fn,
+        reason = "The public signature explicitly promises a Send future"
+    )]
     pub fn download_file_to_path<'a>(
         &'a self,
         file_ref: &'a str,

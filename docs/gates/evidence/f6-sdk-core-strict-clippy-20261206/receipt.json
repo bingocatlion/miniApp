@@ -1,0 +1,30 @@
+{
+  "task": "F6 1.5",
+  "baseline_revision": "4ab2aab37f77d181e3deced8e451ea29811f57ff",
+  "toolchain": "1.96.0",
+  "host": "aarch64-apple-darwin",
+  "strict_default_lint": {
+    "command": "cargo clippy --locked -p mp-sdk-core --lib -- -D warnings",
+    "baseline_diagnostics": 55,
+    "baseline_exit_code": 101,
+    "fixed_exit_code": 0
+  },
+  "default_tests": {
+    "command": "cargo test --locked -p mp-sdk-core",
+    "passed": 445,
+    "failed": 0,
+    "ignored": 51
+  },
+  "telemetry_regression": {
+    "name": "should_emit_only_known_failure_reasons_from_host_telemetry",
+    "rejected_unfiltered_host_text": true,
+    "corrected_result": "passed"
+  },
+  "workflow_contract_tests_passed": 11,
+  "wasm_check": {
+    "target": "wasm32-unknown-unknown",
+    "matrix_row": "core/wasm/host-non-im",
+    "passed": 1,
+    "skipped": 0
+  }
+}

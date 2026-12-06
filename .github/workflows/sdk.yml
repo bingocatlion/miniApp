@@ -89,6 +89,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: clippy
       - name: Verify host SDK version alignment
         run: |
           python3 -m unittest discover -s scripts/ci -p test_verify_sdk_versions.py
@@ -100,6 +102,8 @@ jobs:
       - run: |
           cargo test -p mp-sdk-core --locked
           cargo test --locked -p mp-sdk-core --features animation
+      - name: Check the default SDK core with strict Clippy
+        run: cargo clippy --locked -p mp-sdk-core --lib -- -D warnings
 
   sdk-wasm:
     runs-on: ubuntu-24.04

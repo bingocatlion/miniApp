@@ -79,7 +79,6 @@ impl KvStorage<'_> {
             #[cfg(all(feature = "store", feature = "updates"))]
             Self::Backend(storage) => storage.load_session_data(key).await,
         }
-        .map_err(SdkError::from)
     }
 
     /// Writes the unchanged serialization to the selected backend.
@@ -89,7 +88,6 @@ impl KvStorage<'_> {
             #[cfg(all(feature = "store", feature = "updates"))]
             Self::Backend(storage) => storage.store_session_data(key, value).await,
         }
-        .map_err(SdkError::from)
     }
 
     /// Removes an envelope by physical key.
@@ -99,7 +97,6 @@ impl KvStorage<'_> {
             #[cfg(all(feature = "store", feature = "updates"))]
             Self::Backend(storage) => storage.delete_session_data(key).await,
         }
-        .map_err(SdkError::from)
     }
 }
 

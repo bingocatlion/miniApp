@@ -848,6 +848,10 @@ impl MultipartUploader {
     }
 
     /// 初始化分片上传（带完整选项）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options(
         base_url: &str,
         bucket: &str,
@@ -873,6 +877,10 @@ impl MultipartUploader {
     }
 
     /// 初始化分片上传（带完整选项和 app_id）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options_with_app_id(
         base_url: &str,
         bucket: &str,
@@ -938,6 +946,10 @@ impl MultipartUploader {
     }
 
     /// 恢复分片上传
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub fn resume(
         base_url: &str,
         bucket: &str,
@@ -964,6 +976,10 @@ impl MultipartUploader {
     }
 
     /// 恢复分片上传（带 app_id）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub fn resume_with_app_id(
         base_url: &str,
         bucket: &str,
@@ -1411,6 +1427,10 @@ impl DirectS3MultipartUploader {
     }
 
     /// 初始化 DirectS3 分片上传（带完整选项）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options(
         base_url: &str,
         bucket: &str,
@@ -1436,6 +1456,10 @@ impl DirectS3MultipartUploader {
     }
 
     /// 初始化 DirectS3 分片上传（带完整选项和 app_id）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options_with_app_id(
         base_url: &str,
         bucket: &str,

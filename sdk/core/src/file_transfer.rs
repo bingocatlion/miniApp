@@ -1736,8 +1736,8 @@ impl FileTransferQueue {
         let mut tasks = state
             .tasks
             .values()
-            .filter(|task| kind.map_or(true, |k| task.kind == k))
-            .filter(|task| status.map_or(true, |s| task.status == s))
+            .filter(|task| kind.is_none_or(|k| task.kind == k))
+            .filter(|task| status.is_none_or(|s| task.status == s))
             .cloned()
             .collect::<Vec<_>>();
         tasks.sort_by(|left, right| {
@@ -1776,7 +1776,7 @@ impl FileTransferQueue {
             let is_current_attempt = state
                 .requests
                 .get(task_id)
-                .map_or(false, |queued| queued.control.attempt_id == attempt_id);
+                .is_some_and(|queued| queued.control.attempt_id == attempt_id);
             if is_current_attempt {
                 if let Some(task) = state.tasks.get_mut(task_id) {
                     if task.status == FileTransferStatus::Running {
@@ -2028,7 +2028,7 @@ impl FileTransferQueue {
             let is_current_attempt = state
                 .requests
                 .get(task_id)
-                .map_or(false, |queued| queued.control.attempt_id == attempt_id);
+                .is_some_and(|queued| queued.control.attempt_id == attempt_id);
             match kind {
                 FileTransferKind::Upload => {
                     state.running_uploads = state.running_uploads.saturating_sub(1)

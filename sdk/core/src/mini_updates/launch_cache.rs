@@ -32,7 +32,7 @@ pub(crate) struct CachedLaunch {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) enum CachedGrant {
-    Allowed(OfflineLaunch),
+    Allowed(Box<OfflineLaunch>),
     Refused(RefusedLaunch),
 }
 
@@ -382,7 +382,7 @@ mod tests {
                 decision: LaunchDecision::Allowed,
                 checked_at_ms: checked.timestamp_millis(),
             },
-            grant: CachedGrant::Allowed(OfflineLaunch {
+            grant: CachedGrant::Allowed(Box::new(OfflineLaunch {
                 app_id: "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ".into(),
                 path: "pages/index".into(),
                 expires_at: checked + TimeDelta::hours(24),
@@ -398,7 +398,7 @@ mod tests {
                     socket: vec![],
                 },
                 info: None,
-            }),
+            })),
         }
     }
 

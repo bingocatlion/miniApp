@@ -228,7 +228,7 @@ pub fn calculate_md5(data: &[u8]) -> String {
         use ring::digest;
         // Note: MD5 is deprecated in ring, using SHA256 instead for security
         let digest = digest::digest(&digest::SHA256, data);
-        return hex::encode(digest.as_ref());
+        hex::encode(digest.as_ref())
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -246,7 +246,7 @@ pub fn calculate_sha256(data: &[u8]) -> String {
     {
         use ring::digest;
         let digest = digest::digest(&digest::SHA256, data);
-        return hex::encode(digest.as_ref());
+        hex::encode(digest.as_ref())
     }
 
     #[cfg(target_arch = "wasm32")]

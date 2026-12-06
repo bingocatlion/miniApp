@@ -1607,7 +1607,7 @@ impl Clone for FileManager {
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_io: self.disk_cache_io.clone(),
             #[cfg(not(target_arch = "wasm32"))]
-            cache_index_backend: self.cache_index_backend.clone(),
+            cache_index_backend: self.cache_index_backend,
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_dir: self.disk_cache_dir.clone(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -2033,18 +2033,15 @@ impl Default for VideoCoverUploadOptions {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 pub enum VideoTranscodePolicy {
+    #[default]
     Disabled,
-    PreferSdkFfmpeg { fallback_to_platform_native: bool },
+    PreferSdkFfmpeg {
+        fallback_to_platform_native: bool,
+    },
     ForceSdkFfmpeg,
     ForcePlatformNative,
-}
-
-impl Default for VideoTranscodePolicy {
-    fn default() -> Self {
-        Self::Disabled
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2228,16 +2225,13 @@ pub struct VideoUploadResult {
     pub progress: Vec<VideoProcessingProgress>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 pub enum FileLocalCacheSecurityPolicy {
+    #[default]
     PlaintextCache,
-    EncryptedAtRest { temporary_plaintext_ttl_secs: u64 },
-}
-
-impl Default for FileLocalCacheSecurityPolicy {
-    fn default() -> Self {
-        Self::PlaintextCache
-    }
+    EncryptedAtRest {
+        temporary_plaintext_ttl_secs: u64,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2279,20 +2273,15 @@ pub struct UsableFileHandle {
     pub expires_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 pub enum MediaPrepareMode {
     MetadataOnly,
+    #[default]
     PrimaryAndCover,
     CoverOnly,
     PrimaryOnly,
     CoverThenPrimary,
     Full,
-}
-
-impl Default for MediaPrepareMode {
-    fn default() -> Self {
-        Self::PrimaryAndCover
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

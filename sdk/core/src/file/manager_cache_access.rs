@@ -1248,7 +1248,7 @@ impl FileManager {
                         .unwrap_or(false)
             });
         }
-        hits.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        hits.sort_by_key(|hit| std::cmp::Reverse(hit.updated_at));
         hits.truncate(query.limit.max(1));
         hits
     }
@@ -1414,14 +1414,11 @@ impl FileManager {
         };
         let mut records = self.search_cached_files(query).await?;
         match policy.strategy {
-            FileCacheCleanupStrategy::OldestFirst => {
-                records.sort_by(|a, b| a.updated_at.cmp(&b.updated_at))
+            FileCacheCleanupStrategy::OldestFirst | FileCacheCleanupStrategy::LeastRecentlyUsed => {
+                records.sort_by_key(|record| record.updated_at)
             }
             FileCacheCleanupStrategy::LargestFirst => {
-                records.sort_by(|a, b| b.file_size.cmp(&a.file_size))
-            }
-            FileCacheCleanupStrategy::LeastRecentlyUsed => {
-                records.sort_by(|a, b| a.updated_at.cmp(&b.updated_at))
+                records.sort_by_key(|record| std::cmp::Reverse(record.file_size))
             }
             FileCacheCleanupStrategy::LeastActiveScene => {
                 let mut scene_counts: HashMap<String, usize> = HashMap::new();

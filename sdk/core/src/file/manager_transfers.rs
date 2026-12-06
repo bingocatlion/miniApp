@@ -108,8 +108,10 @@ impl FileManager {
 
     /// Returns the infer metadata from file id.
     pub(super) fn infer_metadata_from_file_id(file_id: &str) -> FileMetadataHint {
-        let mut hint = FileMetadataHint::default();
-        hint.domain = Some(default_file_domain());
+        let mut hint = FileMetadataHint {
+            domain: Some(default_file_domain()),
+            ..Default::default()
+        };
         let parts: Vec<&str> = file_id.split('_').collect();
         if parts.len() == 5 {
             hint.encrypt_type = parts[2].parse::<i32>().ok();

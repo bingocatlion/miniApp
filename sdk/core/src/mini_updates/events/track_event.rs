@@ -35,10 +35,13 @@ impl LaunchTrackEvent {
             LaunchTrackEventKind::UpdateDownloaded => ("update_downloaded", None),
             LaunchTrackEventKind::UpdateApplied => ("update_applied", None),
             LaunchTrackEventKind::UpdateFailed => {
-                let reason = match self.reason.as_deref() {
-                    Some(value @ ("network" | "sha_mismatch" | "unzip" | "disk")) => value,
-                    _ => "other",
-                };
+                let reason = self
+                    .reason
+                    .as_deref()
+                    .filter(|reason| {
+                        matches!(*reason, "network" | "sha_mismatch" | "unzip" | "disk")
+                    })
+                    .unwrap_or("other");
                 ("update_failed", Some(reason.to_owned()))
             }
         };
@@ -52,5 +55,40 @@ impl LaunchTrackEvent {
             r#type: kind.into(),
             version_code: release.version_code,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_emit_only_known_failure_reasons_from_host_telemetry() {
+        let release: LaunchInfo = serde_json::from_value(serde_json::json!({
+            "version_code": 1,
+            "version_name": "1.0",
+            "scene": 1001,
+            "from_cache": false
+        }))
+        .unwrap();
+
+        for (input, expected) in [
+            (Some("network"), "network"),
+            (Some("sha_mismatch"), "sha_mismatch"),
+            (Some("unzip"), "unzip"),
+            (Some("disk"), "disk"),
+            (Some("arbitrary host text"), "other"),
+            (None, "other"),
+        ] {
+            let event = LaunchTrackEvent {
+                kind: LaunchTrackEventKind::UpdateFailed,
+                timestamp_ms: 1_800_000_000_000,
+                scene: None,
+                reason: input.map(str::to_owned),
+            }
+            .into_event("fixture-app", &release)
+            .unwrap();
+            assert_eq!(event.reason.as_deref(), Some(expected));
+        }
     }
 }

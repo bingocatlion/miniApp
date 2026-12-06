@@ -129,7 +129,7 @@ impl PendingEvents {
         delivered: bool,
         retry_at: Option<DateTime<Utc>>,
     ) {
-        if !self.attempt.is_some_and(|attempt| attempt.id == id) {
+        if self.attempt.is_none_or(|attempt| attempt.id != id) {
             return;
         }
         self.attempt = None;

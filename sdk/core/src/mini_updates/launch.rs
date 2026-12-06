@@ -574,7 +574,7 @@ impl MpSdk {
             app_id,
             checked,
             LaunchDecision::Allowed,
-            CachedGrant::Allowed(grant),
+            CachedGrant::Allowed(Box::new(grant)),
         )
         .await;
         Ok(plan)

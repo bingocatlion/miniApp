@@ -46,15 +46,9 @@ impl FileManager {
         if session_task_id == transfer_task_id {
             return true;
         }
-        session_task_id
-            .strip_prefix("multipart:")
-            .map_or(false, |value| value == transfer_task_id)
-            || session_task_id
-                .strip_prefix("presigned-multipart:")
-                .map_or(false, |value| value == transfer_task_id)
-            || session_task_id
-                .strip_prefix("http-chunked:")
-                .map_or(false, |value| value == transfer_task_id)
+        session_task_id.strip_prefix("multipart:") == Some(transfer_task_id)
+            || session_task_id.strip_prefix("presigned-multipart:") == Some(transfer_task_id)
+            || session_task_id.strip_prefix("http-chunked:") == Some(transfer_task_id)
     }
 
     /// Resume an active RPC multipart upload and skip already completed parts.

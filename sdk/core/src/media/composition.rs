@@ -1051,8 +1051,8 @@ fn validate_track_transform(
     })
 }
 
-fn optional_f64<'a>(
-    object: &'a serde_json::Map<String, serde_json::Value>,
+fn optional_f64(
+    object: &serde_json::Map<String, serde_json::Value>,
     field: &str,
 ) -> Option<SdkResult<f64>> {
     object.get(field).map(|value| {

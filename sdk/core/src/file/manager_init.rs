@@ -147,6 +147,10 @@ impl FileManager {
     }
 
     /// Returns the completed cache record.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors fields shared by the existing native cache writers"
+    )]
     pub(super) fn completed_cache_record(
         file_id: String,
         server_file_id: Option<String>,
@@ -449,7 +453,7 @@ impl FileManager {
             let cache_dir = disk_cache_dir.clone();
             let sqlite_path = disk_cache_db_path.clone();
             let redb_path = disk_cache_redb_path.clone();
-            let backend = cache_index_backend.clone();
+            let backend = cache_index_backend;
             tokio::task::spawn_blocking(move || {
                 Self::init_native_cache_index(&backend, &cache_dir, &sqlite_path, &redb_path)
             })

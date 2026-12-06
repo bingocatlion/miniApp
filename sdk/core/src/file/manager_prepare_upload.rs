@@ -207,7 +207,7 @@ impl FileManager {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| {
                 let key = format!("{}:{}", source_path.display(), crate::media::now_ms());
-                format!("local_media_{}", format!("{:x}", md5::compute(key)))
+                format!("local_media_{:x}", md5::compute(key))
             });
         let cache_path = self.disk_cache_dir.join(format!(
             "{}.{}",
@@ -298,7 +298,7 @@ impl FileManager {
             file_data.len(),
             crate::media::now_ms()
         );
-        let file_id = format!("local_file_{}", format!("{:x}", md5::compute(seed)));
+        let file_id = format!("local_file_{:x}", md5::compute(seed));
         self.persist_prepared_local_file(
             file_id,
             file_data,
@@ -354,7 +354,7 @@ impl FileManager {
             data.len(),
             crate::media::now_ms()
         );
-        let file_id = format!("local_file_{}", format!("{:x}", md5::compute(seed)));
+        let file_id = format!("local_file_{:x}", md5::compute(seed));
         self.persist_prepared_local_file(
             file_id,
             data,

@@ -97,6 +97,15 @@ printf '%s\\n' "$*"`);
   ]);
 });
 
+test('the SDK core job runs strict Clippy for the default host library', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const section = workflow.split('\n  sdk-core:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  assert.ok(section, 'sdk.yml must define the core job');
+  assert.match(section, /components: clippy$/m);
+  assert.match(section, /run: cargo clippy --locked -p mp-sdk-core --lib -- -D warnings$/m);
+  assert.doesNotMatch(section, /continue-on-error\s*:/);
+});
+
 test('the Android release job builds and verifies the installable SDK APK', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   const section = workflow.split('\n  sdk-android:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];

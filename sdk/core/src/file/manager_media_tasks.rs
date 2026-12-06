@@ -154,7 +154,7 @@ impl FileManager {
             })
             .cloned()
             .collect::<Vec<_>>();
-        tasks.sort_by(|left, right| right.created_at_ms.cmp(&left.created_at_ms));
+        tasks.sort_by_key(|task| std::cmp::Reverse(task.created_at_ms));
         serde_json::to_string(&tasks)
             .map_err(|e| SdkError::file_operation(format!("serialize media task list: {e}")))
     }

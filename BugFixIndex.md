@@ -775,3 +775,4 @@
 | 2026-12-06 | BF-20261206-SDK-NATIVE-CI-BOOT-01 | SDK 静态与 Android、iOS 作业启动失败 | F6 / SDK CI | Dart 计数随 Bash 退出，Android 未初始化命令行工具，iOS 仍选停用的运行器 | Linux Dart 红绿复验，Android 安装顺序与 iOS 运行器回归 | [详情](docs/bugfix/BugFix-20261206-sdk-native-ci-bootstrap.md) |
 | 2026-12-06 | BF-20261206-HARMONY-DELIST-FIXTURE-01 | Harmony 冷启动断网夹具误返回 HTTP 502 | F7 / 分发验收 | 重开 SDK 会先登记设备，夹具只对启动检查断开连接 | 分别切断已登记实例的启动检查和重开实例的设备登记，三次返回持久化的 9018 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-harmony-delisted.md) |
 | 2026-12-06 | BF-20261206-SDK-BRAND-CI-01 | SDK CI 未执行品牌扫描 | F6 / SDK CI | 共享扫描只挂在停用的 Rust 工作流 | 工作流接入红绿对照、六项扫描器合同和实际源码扫描 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md) |
+| 2026-12-06 | BF-20261206-SDK-CORE-CLIPPY-01 | SDK CI 缺少默认宿主严格 Clippy | F6 / SDK CI | 工作流只跑原生测试，默认库的 lint 诊断未进入门禁 | Rust 1.96 严格检查、遥测原因边界和工作流接入回归 | [详情](docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md) |
