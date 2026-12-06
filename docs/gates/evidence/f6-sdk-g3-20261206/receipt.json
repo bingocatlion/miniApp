@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "scope": "F6 7.10 G3 binding generation, standalone unit tests, and browser loading",
+  "local_source_revision": "6501cafd515eb99ddb056520cd76467598c83bb3",
+  "pull_request": {
+    "number": 5,
+    "head": "07179876cfb9b4ff1c0d5933acf9faf5af572421",
+    "merge_revision": "043cc53ea29f2493f2ebbd852c92e8f26ca1fb89",
+    "run": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471"
+  },
+  "kotlin": {
+    "job_id": 145892994553,
+    "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994553",
+    "steps": [
+      "Package the three-ABI Android AAR",
+      "Test the Kotlin bindings and build the instrumentation APK"
+    ],
+    "log_sha256": "c44c0b40513e9ec9247f1a3a30323c393f412fea9e5b507c9e27819d525f9263",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86_64"
+    ],
+    "debug_unit_tests_passed": true,
+    "release_unit_tests_passed": true
+  },
+  "swift": {
+    "ci_xcframework_build": {
+      "job": "sdk-ios",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593960",
+      "conclusion": "success",
+      "verified_steps": [
+        "Build and verify the Swift xcframework"
+      ]
+    },
+    "local_platform": "macos-arm64",
+    "xcode": "27.2 (27B48)",
+    "local_ffi_features": [
+      "native-tls",
+      "host",
+      "im-group",
+      "animation"
+    ],
+    "passed": 47,
+    "skipped": 3,
+    "failed": 0,
+    "library_sha256": "c0a935311e2b89b55d7515b63f53dff338c0792f29daaf180a029f02f5680424",
+    "generated_swift_sha256": "91b924ea6cfdef74235e56162aec2aac235043024be317c35ac185b98b683dcb",
+    "test_log_sha256": "d15b3763faa4a791716a21ac7552a8481aa0101a1d799714628497cbcf61082d"
+  },
+  "dart": {
+    "job_id": 145892994527,
+    "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994527",
+    "steps": [
+      "Build and stage the shared Dart platform library"
+    ],
+    "log_sha256": "8a5582481b30d644e99705fea929fae58367b35f4e31ab770bd5668923ef3361",
+    "local_platform": "macos-arm64",
+    "vm": "3.13.7",
+    "passed": 166,
+    "skipped": 26,
+    "failed": 0,
+    "packaged_library_sha256": "26a6f2c23ddf0e808470b1ce2c80d194a3dae80fafd8a775bd0ef8b775e25ae0",
+    "test_log_sha256": "f987cb5bda732597f3bf8851e9441319cb9d45b9efa36afca187d17e953a1a9b"
+  },
+  "wasm": {
+    "ci": {
+      "job_id": 145892994290,
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994290",
+      "steps": [
+        "Build and gate the three optimized console WASM packages",
+        "Build and measure the default optimized host WASM package"
+      ],
+      "log_sha256": "020c9f37c2e5365711bdcdd91fd336ad4c7efe26ecf4dc4bf90c78c9c2c7d6a2"
+    },
+    "local_browser": "158.0.8127.108",
+    "host": {
+      "foundation": "ready",
+      "im": "disabled",
+      "shutdownCode": 9010,
+      "wasm_sha256": "00d5803e9ea38d7c6ea91ba82c558f26d7b1ed748a0d9cc0f6d6ccc447fa3bd8",
+      "gzip_bytes": 642788,
+      "budget_bytes": 2097152
+    },
+    "consoles": [
+      {
+        "surface": "dev",
+        "artifact": "dev/mp_console_dev_bg.wasm",
+        "limitBytes": 380000,
+        "gzipBytes": 338732,
+        "routes": [
+          "/api/v1/dev",
+          "/api/v1/public"
+        ],
+        "expectedRoutes": [
+          "/api/v1/dev",
+          "/api/v1/public"
+        ],
+        "problems": [],
+        "passed": true,
+        "browser_contract_passed": true,
+        "wasm_sha256": "31cdb9f2aeb12374e60b135e5ba2583d983b9d2c6e224fe516902e7c76c5492f"
+      },
+      {
+        "surface": "tenant",
+        "artifact": "tenant/mp_console_tenant_bg.wasm",
+        "limitBytes": 380000,
+        "gzipBytes": 290355,
+        "routes": [
+          "/api/v1/public",
+          "/api/v1/tenant"
+        ],
+        "expectedRoutes": [
+          "/api/v1/public",
+          "/api/v1/tenant"
+        ],
+        "problems": [],
+        "passed": true,
+        "browser_contract_passed": true,
+        "wasm_sha256": "e7f3ebed1b87775bd543979fcffad48902d256b5dc606c5c65689821949f9754"
+      },
+      {
+        "surface": "ops",
+        "artifact": "ops/mp_console_ops_bg.wasm",
+        "limitBytes": 400000,
+        "gzipBytes": 274197,
+        "routes": [
+          "/api/v1/admin",
+          "/api/v1/public"
+        ],
+        "expectedRoutes": [
+          "/api/v1/admin",
+          "/api/v1/public"
+        ],
+        "problems": [],
+        "passed": true,
+        "browser_contract_passed": true,
+        "wasm_sha256": "0acbbd20f07ae72dd91639629125ab51f2ef90da9d7d5574a6b2e8913b5c7662"
+      }
+    ]
+  },
+  "default_dependencies_without_im_protocol": [
+    "mp-sdk-ffi",
+    "mp-sdk-wasm"
+  ],
+  "native_size_followup_f6_11_1": {
+    "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145905029010",
+    "android": {
+      "artifact": "android-host",
+      "unit": "bytes",
+      "measuredBytes": 11147584,
+      "budgetBytes": 6291456,
+      "blockingLimitBytes": 6920601,
+      "withinBudget": false,
+      "passed": false
+    }
+  }
+}

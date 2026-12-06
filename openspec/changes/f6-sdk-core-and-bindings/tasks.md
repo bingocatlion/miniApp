@@ -347,8 +347,9 @@
   - 进展（2026-12-04）：新增 SwiftPM 制品打包和 CI 产物步骤。历史三切片 xcframework 与同版 Swift 绑定在本机打包，实际 SwiftPM 解析产品、URL 与 SHA-256 通过。拒绝当前工作区中头文件不匹配的旧本地二进制。SwiftPM 远程下载和其余渠道发布继续验收。 [本机回执](../../../docs/gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
   - 进展（2026-12-04）：新增 Web 宿主 npm 打包与 CI 产物步骤。从当前源码编译 `@mp/host-web@0.1.0`，经本机带鉴权的 registry fixture 以 `restricted` 和 `next` 发布，消费者下载并导入公共入口，匿名读取返回 403。目标私有 registry 的实物验收仍待完成。 [本机回执](../../../docs/gates/evidence/f6-local-npm-stage-20261204/receipt.json)
   - 进展（2026-12-04）：Android CI 在三 ABI、JNI 导出、管理路径和版本通过后生成 JitPack 发布目录。JitPack 按同名语义化标签校验摘要并安装 AAR 与 POM。本机 Gradle 8.7 使用合成 AAR 和实际 POM 验证 Maven 消费及 JNA AAR 依赖。三 ABI 实物和远程 JitPack 待验收。 [本机回执](../../../docs/gates/evidence/f6-local-jitpack-stage-20261204/receipt.json)
-- [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
+- [x] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
   - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
+  - 完成（2026-12-06）：PR #5 的 Kotlin Debug 和 Release 单测通过。本机重新生成 Swift 绑定和 Dart 平台库，分别通过 47 与 166 项单测。Chrome 实际加载优化后的 Web 宿主与三个控制台，默认 UniFFI 与 WASM 依赖图排除 IM 协议。非 IM 体积的 Android 项超预算，由 11.1 继续验收。 [G3 检查表](../../../docs/gates/G3-f6.md) [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-g3.md)
 
 ## 8. animation 迁移（第 8–9 周，C1）
 
