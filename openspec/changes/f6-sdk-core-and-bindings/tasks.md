@@ -499,6 +499,7 @@
   - 2026-12-06 最终 Web npm 构建通过本机双用户 Dimina 演示合同，核对在线两条、重连补齐五条、服务端持久位置 1–7、跨账号历史拒绝和退出后的推送清理。F7 四端分发验收仍由 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-web-im-surface.md)
   - 2026-12-06 Android 与 iOS 两套生成的原生 SDK 通过双模拟器界面合同。实际本机 Auth、Wire2 和 PostgreSQL 核对双向两条、重连补齐五条及历史位置 1–7。 [跨端快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-im.md)
   - 2026-12-06 双模拟器界面经单独运行的 Auth 和 `mp-im-gateway` 复验。独立网关在真实 Redis 和受限 PostgreSQL 上投递双向两条，Android 断线后补齐五条，持久位置为 1–7。网关入队日志与客户端、数据库回执一起归档。四端分发依赖仍由 F7 11.1 跟踪。 [独立部署回执](../../../docs/gates/evidence/f6-local-standalone-mobile-im/receipt.json)
+  - 2026-12-06 Harmony 私聊控制器经 macOS N-API 与 Chrome Dimina 界面通过独立 Auth、`mp-im-gateway` 在线互发两条，Harmony 断线后补齐五条。历史和 PostgreSQL 会话位置 1–7 一致，网关记录九次入队。 [跨端回执](../../../docs/gates/evidence/f7-local-harmony-web-standalone-20261206/receipt.json)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
   - 2026-12-06 Swift 和 Kotlin 应用绑定 IM 新增普通私聊通知引用解析。本机双宿主重连补齐五条历史消息后，以 PostgreSQL 保存的 `conv_…` 引用验证两端均可定位对端。未知引用返回空，引用种类错误和登出后的句柄调用被拒绝。三项实库合同通过，生成绑定的两个调用样例可编译。系统通知点击与供应商真机送达继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-im-push-dialog.md)
   - 2026-12-06 iOS 本机演示使用新 SDK 解析系统通知。前台恢复后从真实 Wire2 和 PostgreSQL 核对五条离线消息的顺序。 [系统点击回归](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-ios-im-notification.md)

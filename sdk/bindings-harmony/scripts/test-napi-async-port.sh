@@ -56,7 +56,11 @@ if [[ -n "${TSC:-}" ]]; then
       native_account_live::wire2::should_exchange_wire2_messages_after_harmony_native_account_login --nocapture
   fi
   if [[ -n "${MP_TEST_HARMONY_WSS_TEST:-}" ]]; then
-    if [[ "${MP_TEST_HARMONY_DEMO:-}" == 1 ]]; then
+    wire2_case=should_reconnect_bound_harmony_im_over_wss
+    if [[ -n "${MP_TEST_F7_IM_WEB_DEMO:-}" ]]; then
+      wire2_case=should_exchange_bound_harmony_and_web_host_im_through_standalone_gateway
+    fi
+    if [[ "${MP_TEST_HARMONY_DEMO:-}" == 1 || -n "${MP_TEST_F7_IM_WEB_DEMO:-}" ]]; then
       mkdir -p "$stage/ts/node_modules/@mp/sdk"
       printf "export * from '../../../MpSdk'\n" > "$stage/ts/node_modules/@mp/sdk/index.d.ts"
       cp "$here/../../examples/host-demo/harmony/entry/src/main/ets/host/HostImController.ets" "$stage/ts/HostImController.ts"
@@ -66,7 +70,7 @@ if [[ -n "${TSC:-}" ]]; then
     fi
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" \
       MP_TEST_F7_IM_HARMONY="$here/napi/tests/bound-im.mjs" \
-      "$MP_TEST_HARMONY_WSS_TEST" --ignored --exact should_reconnect_bound_harmony_im_over_wss --nocapture
+      "$MP_TEST_HARMONY_WSS_TEST" --ignored --exact "$wire2_case" --nocapture
   fi
   if [[ -n "${MP_TEST_HARMONY_P2P_TEST:-}" ]]; then
     if [[ "${MP_TEST_HARMONY_P2P_DEMO:-}" == 1 || "${MP_TEST_HARMONY_P2P_PANEL:-}" == 1 ]]; then

@@ -218,7 +218,7 @@ impl PackagedG4 {
     }
 
     /// Confirms the independent gateway delivered messages and stops the child processes.
-    pub(crate) async fn finish_mobile(self) {
+    pub(crate) async fn finish_host_pair(self, receipt: &str) {
         self.node.stop().await;
         let mut auth = self.auth;
         auth.process.kill().await.unwrap();
@@ -232,7 +232,7 @@ impl PackagedG4 {
             enqueues >= 2,
             "the standalone gateway must enqueue both online deliveries"
         );
-        println!("BOUND_ANDROID_IOS_STANDALONE_PASS gateway_push_enqueues={enqueues}");
+        println!("{receipt} gateway_push_enqueues={enqueues}");
     }
 
     /// Runs the operator probe with the gateway's TLS trust and then stops both processes.

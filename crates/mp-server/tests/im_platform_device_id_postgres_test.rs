@@ -1169,7 +1169,9 @@ async fn should_exchange_bound_android_and_ios_host_im_over_wss() {
 async fn should_exchange_bound_android_and_ios_host_im_through_standalone_gateway() {
     run_platform_wss_case(
         "should_exchange_bound_android_and_ios_host_im_through_standalone_gateway",
-        Some(BoundAppCase::PackagedAndroidIos),
+        Some(BoundAppCase::PackagedGeneratedIm(
+            GeneratedImProbe::AndroidIos,
+        )),
     )
     .await;
 }
@@ -1181,6 +1183,20 @@ async fn should_reconnect_bound_harmony_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_harmony_im_over_wss",
         Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Harmony)),
+    )
+    .await;
+}
+
+/// Exchanges messages between the Harmony controller and the browser demo through packaged Auth and IM.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires the Harmony addon, Chrome demo assets and packaged Auth and Wire2 binaries"]
+async fn should_exchange_bound_harmony_and_web_host_im_through_standalone_gateway() {
+    run_platform_wss_case(
+        "should_exchange_bound_harmony_and_web_host_im_through_standalone_gateway",
+        Some(BoundAppCase::PackagedGeneratedIm(
+            GeneratedImProbe::HarmonyWeb,
+        )),
     )
     .await;
 }
@@ -1229,7 +1245,7 @@ enum BoundAppCase {
     PushTokens(GatewayRepository),
     GeneratedIm(GeneratedImProbe),
     #[cfg(feature = "redis-cache")]
-    PackagedAndroidIos,
+    PackagedGeneratedIm(GeneratedImProbe),
     SdkPerf(SdkPerfPlatform),
     PeerRegistration(GatewayRepository),
     BrowserHost,
@@ -1267,6 +1283,8 @@ enum GeneratedImProbe {
     Android,
     AndroidIos,
     Harmony,
+    HarmonyWeb,
+    WebHost,
 }
 
 impl GeneratedImProbe {
@@ -1277,7 +1295,8 @@ impl GeneratedImProbe {
             Self::SwiftHostDemo => "MP_TEST_F7_IM_SWIFT_DEMO",
             Self::Kotlin => "MP_TEST_F6_IM_KOTLIN",
             Self::Android | Self::AndroidIos => "MP_TEST_F6_IM_ANDROID",
-            Self::Harmony => "MP_TEST_F7_IM_HARMONY",
+            Self::Harmony | Self::HarmonyWeb => "MP_TEST_F7_IM_HARMONY",
+            Self::WebHost => "MP_TEST_F7_IM_WEB_DEMO",
         }
     }
 
@@ -1287,7 +1306,8 @@ impl GeneratedImProbe {
             Self::SwiftSdk | Self::SwiftHostDemo => "SWIFT",
             Self::Kotlin => "KOTLIN",
             Self::Android | Self::AndroidIos => "ANDROID",
-            Self::Harmony => "HARMONY_NAPI",
+            Self::Harmony | Self::HarmonyWeb => "HARMONY_NAPI",
+            Self::WebHost => "WEB_HOST",
         }
     }
 
@@ -1295,6 +1315,7 @@ impl GeneratedImProbe {
     fn right(self) -> Self {
         match self {
             Self::AndroidIos => Self::SwiftHostDemo,
+            Self::HarmonyWeb => Self::WebHost,
             _ => self,
         }
     }
@@ -1307,6 +1328,16 @@ impl GeneratedImProbe {
     /// Enables the local Store fixture for the SDK probe that exercises it.
     fn store(self) -> bool {
         matches!(self, Self::SwiftSdk)
+    }
+
+    /// Identifies the two host surfaces in the independent gateway's delivery receipt.
+    #[cfg(feature = "redis-cache")]
+    fn packaged_receipt(self) -> &'static str {
+        match self {
+            Self::AndroidIos => "BOUND_ANDROID_IOS_STANDALONE_PASS",
+            Self::HarmonyWeb => "BOUND_HARMONY_WEB_STANDALONE_PASS",
+            _ => unreachable!("expected a paired packaged host probe"),
+        }
     }
 }
 
@@ -1465,6 +1496,8 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_STANDALONE_PASS ")
+                || line.starts_with("BOUND_HARMONY_WEB_STANDALONE_PASS ")
+                || line.starts_with("BOUND_HARMONY_WEB_IM_PASS ")
                 || line.starts_with("ANDROID_SDK_PERF_RECEIPT ")
                 || line.starts_with("IOS_SDK_PERF_RECEIPT ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
@@ -1845,19 +1878,19 @@ async fn exercise_bound_platform_credentials(
         }
     }
 
-    #[cfg(feature = "redis-cache")]
-    let packaged_mobile = matches!(bound_app, Some(BoundAppCase::PackagedAndroidIos));
-    #[cfg(not(feature = "redis-cache"))]
-    let packaged_mobile = false;
+    let packaged_probe = match bound_app {
+        #[cfg(feature = "redis-cache")]
+        Some(BoundAppCase::PackagedGeneratedIm(probe)) => Some(probe),
+        _ => None,
+    };
     let generated_im = match bound_app {
         Some(BoundAppCase::GeneratedIm(probe)) => Some(probe),
-        _ if packaged_mobile => Some(GeneratedImProbe::AndroidIos),
-        _ => None,
+        _ => packaged_probe,
     };
     let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
         .filter(|_| demo_user.is_none() && wss.is_none());
     let packaged_backend = match bound_app {
-        _ if packaged_mobile => Some(GatewayRepository::Postgres),
+        _ if packaged_probe.is_some() => Some(GatewayRepository::Postgres),
         Some(BoundAppCase::Gate(repository)) if repository.uses_packaged_gateway() => {
             Some(repository)
         }
@@ -2038,7 +2071,7 @@ async fn exercise_bound_platform_credentials(
                 app_id,
                 &app_ref,
                 &secret,
-                packaged_mobile,
+                packaged_probe.is_some(),
             ))
             .await,
         )
@@ -2400,7 +2433,7 @@ async fn exercise_bound_platform_credentials(
                 noise_private,
             ),
             native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
-            (!packaged_mobile).then_some(protocol.as_ref()),
+            packaged_probe.is_none().then_some(protocol.as_ref()),
             packaged_link.or(interrupted_link.as_ref()).unwrap(),
             (&mut seed, tenant, app_id),
         )
@@ -2414,7 +2447,7 @@ async fn exercise_bound_platform_credentials(
         http_task.await.unwrap().unwrap();
         #[cfg(feature = "redis-cache")]
         if let Some(gate) = packaged_g4 {
-            gate.finish_mobile().await;
+            gate.finish_host_pair(probe.packaged_receipt()).await;
         }
         return;
     }
@@ -6487,6 +6520,13 @@ async fn verify_bound_generated_im(
         panic!("expected two independent accounts authenticated through Auth");
     };
     let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
+    let web_host = matches!(right_probe, GeneratedImProbe::WebHost);
+    if web_host {
+        right
+            .write(json!({"action": "open", "conversation": conversation}))
+            .await;
+        right.read(&right_marker("OPENED")).await;
+    }
     let consumer = protocol.map(|protocol| {
         protocol
             .updates_manager()
@@ -6506,6 +6546,11 @@ async fn verify_bound_generated_im(
     let first_seq: i64 = left.read(&sent).await.parse().unwrap();
     if let Some(consumer) = &consumer {
         assert!(consumer.consume_once_async(32).await > 0);
+    }
+    if web_host {
+        right
+            .write(json!({"action": "expect-message", "text": "left-online"}))
+            .await;
     }
     let incoming: Value =
         serde_json::from_str(&right.read(&right_marker("MESSAGE")).await).unwrap();
@@ -6713,6 +6758,7 @@ async fn verify_bound_generated_im(
     let receipt = match probe {
         GeneratedImProbe::SwiftHostDemo => "SWIFT_HOST_DEMO",
         GeneratedImProbe::AndroidIos => "ANDROID_IOS",
+        GeneratedImProbe::HarmonyWeb => "HARMONY_WEB",
         _ => runtime,
     };
     println!("BOUND_{receipt}_IM_PASS hosts=2 online=2 offline=5 history=5");

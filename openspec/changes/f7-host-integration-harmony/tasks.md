@@ -217,6 +217,7 @@
   - 2026-12-02 Harmony demo 的实际私聊控制器通过严格 TypeScript 和四项生命周期用例。真 Auth、PG17 与 Wire2 复验双控制器私聊、断线补齐、历史和退出清理。 [控制器回执](../../../docs/gates/evidence/f7-local-harmony-demo-controller-b4819ed0/receipt.json)
   - 2026-12-02 Harmony ArkUI 增加配置导入、私聊界面、收发状态、断开恢复与退出。配置和控制器共七项本机用例通过，Harmony 系统签名调用和设备界面收发待验。 [演示文档](../../../examples/host-demo/harmony/README.md)
   - 2026-12-06 Android API 34 和 iOS 27.2 两个独立模拟器的演示界面，通过同一本机 Auth、Wire2 WSS 和 Docker PostgreSQL 在线互发两条。Android 断开后由 iOS 发送五条，重连按序补齐并核对历史、退出清理及服务端位置 1–7。Harmony NEXT 界面及物理双设备仍待验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-im.md)
+  - 2026-12-06 Chrome 实际 Dimina 界面与 macOS 上的 Harmony N-API 私聊控制器经独立网关互发两条。强制断开 Harmony TLS 连接后按序补齐五条，历史、PostgreSQL 位置和退出清理一致。Harmony NEXT HAP、ArkUI 与物理双设备仍待验收。 [跨端回执](../../../docs/gates/evidence/f7-local-harmony-web-standalone-20261206/receipt.json)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
   - 2026-12-06 Android 演示界面和 iOS Swift 探针以回环 Iroh Relay 复验双向送达、邮箱重拉和确认，原直连链路也通过。Harmony 设备界面与实体双设备继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-mobile-p2p-relay.md)
   - 2026-12-06 Android 演示界面与 iOS Swift 探针完成双模拟器发现、双向证书直连及 Android 离线邮箱确认。Harmony 设备界面和实体设备待验收。 [跨模拟器阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-p2p.md)

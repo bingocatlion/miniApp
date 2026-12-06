@@ -82,6 +82,18 @@ TSC=/path/to/tsc node --test examples/host-demo/harmony/tests/{controller,profil
 
 本机 Wire2 合同复用现有 `should_reconnect_bound_harmony_im_over_wss` 夹具。按 SDK 私聊合同设置本机探针参数，再加 `MP_TEST_HARMONY_DEMO=1`，即可让两个真实 NAPI 进程分别运行本演示的私聊控制器。 [Harmony 私聊实库合同](../../../docs/detailed-design/sdk/bindings.md#宿主私聊)
 
+本机也可用 Chrome Dimina 界面与 Harmony 私聊控制器互发。准备启用 `im,redis-cache` 的 `im_platform_device_id_postgres_test`、独立 Auth 和 `mp-im-gateway` 制品，以及 Web 宿主 WASM 和 Dimina 产物。按 Web 合同设置 WASM、Dimina 和演示资源路径。 [Web 宿主验收](../web/README.md)
+
+```sh
+TSC="$tsc" MP_TEST_HARMONY_WSS_TEST="$local_wss_fixture" \
+  MP_TEST_F7_IM_WEB_DEMO="$PWD/sdk/platforms/web/browser/bound-host-im.mjs" \
+  MP_TEST_STANDALONE_AUTH_BIN="$auth_bin" MP_TEST_STANDALONE_GATEWAY_BIN="$gateway_bin" \
+  MP_TEST_MIGRATE_BIN="$migrate_bin" \
+  scripts/migrate/test-env.sh run -- sdk/bindings-harmony/scripts/test-napi-async-port.sh "$real_harmony_host_archive"
+```
+
+合同核对在线互发、Harmony TLS 断链回补、历史、退出及数据库位置。Harmony 控制器通过 macOS Node 加载 N-API，Chrome 使用实际界面和 WASM。Harmony HAP 和 ArkUI 由设备环境验收。 [跨端回执](../../../docs/gates/evidence/f7-local-harmony-web-standalone-20261206/receipt.json)
+
 当前已复验配置和控制器、两种 ABI 的工程装配，以及双宿主本机 Auth 和 Wire2 收发。ArkTS/Hvigor 构建、文件选择器和 Crypto Framework 真机调用、Harmony UI 小程序启动与双账号交互仍是设备验收项。 [工程装配回执](../../../docs/gates/evidence/f7-local-harmony-demo-source-b27a7a7b/receipt.json)
 
 ## 宿主 P2P
