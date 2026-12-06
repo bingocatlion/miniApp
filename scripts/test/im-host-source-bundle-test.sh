@@ -42,9 +42,17 @@ if grep -Eq '^zip = ' crates/mp-server/Cargo.toml; then
     echo 'exported IM host retains the miniapp seed ZIP dependency' >&2
     exit 1
 fi
-test "$(cat SOURCE_REVISION)" = "$(git -C "$repo_root" rev-parse HEAD)"
+source_revision=$(cat SOURCE_REVISION)
+test "$source_revision" = "$(git -C "$repo_root" rev-parse HEAD)"
+for path in deploy/staging/im/Dockerfile deploy/staging/im/Dockerfile.dockerignore; do
+    if [[ ! -f "$path" ]]; then
+        printf 'exported IM host is missing the gateway image build input %s\n' "$path" >&2
+        exit 1
+    fi
+    git -C "$repo_root" show "$source_revision:$path" | cmp - "$path"
+done
 sh scripts/migrate/scylla-migrations.sh crates/mp-server/scylla/migrations crates/mp-im/scylla/migrations >/dev/null
-scylla_migrations=$(git -C "$repo_root" ls-tree -r --name-only "$(cat SOURCE_REVISION)" \
+scylla_migrations=$(git -C "$repo_root" ls-tree -r --name-only "$source_revision" \
     -- crates/mp-server/scylla/migrations crates/mp-im/scylla/migrations)
 while IFS= read -r path; do
     if [[ ! -f "$path" ]]; then
@@ -58,6 +66,12 @@ grep -Eq '^mp-im ' <<< "$deps"
 grep -Eq '^diesel ' <<< "$deps"
 if grep -Eq '^mp-(miniapp|dist|sdk)' <<< "$deps"; then
     echo 'exported IM host depends on a platform business or SDK package' >&2
+    exit 1
+fi
+gateway_deps=$(cargo tree --locked -p mp-im --no-default-features --features gateway-bin \
+    --edges normal,build --prefix none --format '{p}')
+if grep -Eq '^mp-(server|miniapp|dist|sdk)' <<< "$gateway_deps"; then
+    echo 'exported standalone image requires the compatibility host or a platform business package' >&2
     exit 1
 fi
 cargo build --locked -p mp-server -p mp-im -p mp-migrate --no-default-features \

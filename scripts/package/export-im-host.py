@@ -29,6 +29,8 @@ BUILD_INPUTS = (
     "db/migrations.lock.json",
     "db/roles.sql",
     "db/rls.sql",
+    "deploy/staging/im/Dockerfile",
+    "deploy/staging/im/Dockerfile.dockerignore",
     "docs/contracts/catalog.json",
     "docs/contracts/log-fields.json",
     "docs/detailed-design/db/rls-exempt.json",
@@ -158,6 +160,31 @@ standalone gateway serves Wire2. Apply the bundled `core,im` PostgreSQL migratio
 with `mp-migrate` before starting either server. The compatibility host reads
 `config/`, `locales/` and `casbin/` under `crates/mp-server` when started there.
 Supply the deployment's own database, identity, Redis and signing configuration.
+
+Build the standalone gateway image directly from this exported directory.
+
+```sh
+docker build --file deploy/staging/im/Dockerfile --tag mp-im-gateway:local .
+```
+
+The image runs the gateway as UID/GID 10001 on port 8081. Mount its IM JWT
+key and signed Wire2 keyset as deployment inputs readable by that identity.
+Configure `DATABASE_URL`,
+`REDIS_URL`, `IM_JWT_KEY_FILE`, `MP_WIRE2_SERVER_STATIC_KEYS`,
+`MP_WIRE2_SIGNED_KEYSET` and `MP_WIRE2_ENVELOPE_V2_HOSTS` for the target
+environment. Point the two URLs at services reachable from the container.
+The gateway login uses `ab_im_app` and can switch to `ab_im_worker`.
+Give every replica a unique `UPDATES_CLUSTER_NODE_ID`.
+
+```sh
+docker run --rm --env-file gateway.env \\
+  --mount "type=bind,source=$PWD/keys,target=/run/mp-im,readonly" \\
+  --publish 127.0.0.1:8081:8081 mp-im-gateway:local
+```
+
+Use paths under `/run/mp-im` in `gateway.env`. Configure `APP_TLS_ENABLED=true`,
+`TLS_CERT_PATH` and `TLS_KEY_PATH` to terminate WSS in the gateway. Its readiness
+endpoint is `/api/v1/health/ready`.
 
 Use the following build for ScyllaDB, Redis clustering and NATS in the
 compatibility host.

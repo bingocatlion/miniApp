@@ -1,10 +1,13 @@
-FROM rust:1.96.0-bookworm AS build
+ARG RUST_VERSION=1.96.0
+FROM rust:${RUST_VERSION}-bookworm AS build
+ARG RUST_VERSION
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 COPY . .
-RUN cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
+# Use the pinned image toolchain without installing the workspace's lint components.
+RUN cargo "+${RUST_VERSION}" build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
 
 FROM debian:bookworm-slim
 RUN apt-get update \
