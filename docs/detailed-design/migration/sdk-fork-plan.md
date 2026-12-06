@@ -154,6 +154,8 @@ Android 体积作业使用相同源码、API 21、NDK、Rust 和链接参数测�
 
 Android 子报告的 `native_compiler_flags_sha256` 记录全局、交叉目标和 ARM64 专用的 C/C++ 编译参数，以及控制参数解析和默认选项的环境变量。两份报告的指纹必须一致才能计算增量。已有报告如果缺少指纹，需重新测量后再用于门禁。
 
+ARM64 Release AAR 和体积脚本共用 `sdk/scripts/android-sqlite.flags`，默认关闭 SDK 自有数据库未使用的 FTS3、FTS5、RTree 和 DBSTAT 扩展。体积对照可以通过显式设置 `LIBSQLITE3_FLAGS=` 使用 SQLite 上游默认值，调用方指定的其他 SQLite 编译选项也会照常传入。报告的 `sqlite_cflags` 记录实际参数。
+
 iOS 本机测量需要完整 Xcode、`aarch64-apple-ios` Rust 目标和当前 Rust 工具链的 `llvm-tools`。两个 IPA 使用同一个 Swift 宿主、iOS 16 最低系统和 ARM64 设备目标。SDK 组使用 `host,native-tls,bundled-sqlite` 及同次构建生成的 Swift 绑定。链接器保留 SDK 的全部公开 Rust FFI 符号。脚本验证签名、设备架构和符号差异，记录压缩包和解压后 Payload 的增量。正式分发尺寸仍由带分发签名的 Xcode App Thinning Size Report 验证。
 
 省略 Cargo 的三个配置变量可按默认 Release 对照。2026-12-06 的本机测量使用 Xcode 27.2。剥离局部符号后，默认 Rust Release 的 IPA 增量约 9.16 MiB。采用上述 Rust 体积配置后为 5.13 MiB。 [两组测量记录](../../../sdk/size-report.json)

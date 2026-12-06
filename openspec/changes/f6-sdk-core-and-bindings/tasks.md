@@ -457,6 +457,7 @@
 ## 11. 体积与性能基线（第 12–14 周，C1）
 
 - [ ] 11.1 按 `sdk-fork-plan.md` §6 测量并生成 `sdk/size-report.json`，CI 对预算超出 10% 失败、feature 增量偏离估值 20% 阻断（SC-06）；验证报告生成且全部产物在预算内
+  - 2026-12-06 Android ARM64 Release AAR 与体积脚本采用相同 SQLite 扩展配置。同源 API 21 非 IM 库从 10,012,200 降至 9,746,112 字节，602 个动态导出和 UDL 一致。模拟器原位升级读回旧库 20 个键，标准 IM AAR 通过双宿主收发及断线补齐。距 6 MiB 仍差 3,454,656 字节。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sqlite-release.md)
   - 2026-12-05 重新构建的默认 Web 宿主使用 Binaryen 优化，WASM 与 JS 加载器 gzip 合计 615,768 字节，通过 2 MiB 上限。非 IM Android ARM64 Release 库剥离符号后为 17,354,192 字节，超过 6 MiB 预算。两者均已写入体积报告。Android 减重、iOS 安装包增量、管理端 WASM 和 feature 增量测量继续跟踪。 [验证记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md)
   - 单独应用体积优化参数后，Android 库为 8,381,152 字节，较默认 Release 减少 51.7%，仍超过 6 MiB。594 个动态导出名称与默认制品一致，运行时兼容性需在 Android 上复验。
   - 2026-12-06 当前源码的 Android 非 IM ARM64 库按同一体积配置建立对照。缩减日志正则的 Unicode 依赖后，从 11,446,080 降至 11,186,960 字节。602 个导出、UDL 和动态依赖一致。实际 APK 的库经 API 34 模拟器通过 20 轮签名绑定及 SQLite 写后读。6 MiB 预算仍待达成。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-host-size.md)

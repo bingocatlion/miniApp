@@ -287,6 +287,11 @@ build_target() {
         set -o pipefail
         local rustc_args=(-Clink-arg=-Wl,-z,max-page-size=16384)
         local caller_profile="${CARGO_PROFILE_RELEASE_OPT_LEVEL+x}${CARGO_PROFILE_RELEASE_LTO+x}${CARGO_PROFILE_RELEASE_CODEGEN_UNITS+x}"
+        # The ARM64 SDK uses ordinary tables and indices. Keep caller-supplied SQLite flags.
+        if [ "$target" = aarch64-linux-android ] && [ -z "${LIBSQLITE3_FLAGS+x}" ]; then
+            LIBSQLITE3_FLAGS=$(<"$SCRIPT_DIR/android-sqlite.flags") || exit 1
+            export LIBSQLITE3_FLAGS
+        fi
         # Scope the measured ARM64 defaults to this Cargo invocation.
         if [ "$target" = aarch64-linux-android ] && [ -z "$caller_profile" ]; then
             export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1

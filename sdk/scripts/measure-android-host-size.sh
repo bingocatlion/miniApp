@@ -37,6 +37,9 @@ export CC_aarch64_linux_android="$clang"
 export CXX_aarch64_linux_android="${clang}++"
 export AR_aarch64_linux_android="$bin/llvm-ar"
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+# Use the same SQLite defaults as the ARM64 release AAR.
+LIBSQLITE3_FLAGS=${LIBSQLITE3_FLAGS-$(<sdk/scripts/android-sqlite.flags)}
+export LIBSQLITE3_FLAGS
 # Small outlined functions save instructions but still carry exception-unwind entries.
 outliner_benefit_bytes=32
 flags=("-z,max-page-size=16384" --icf=safe -O2)

@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 /** Run the checked-in frontend discovery step in a minimal tracked checkout. */
 function listFrontendApps(t, apps) {
@@ -140,26 +141,36 @@ test('the Android release build configures the ARM64 profile without leaking it 
   const builder = readFileSync(new URL('../../sdk/scripts/build-android.sh', import.meta.url), 'utf8');
   const script = builder.replace(/^main "\$@"$/m, [
     'FFI_DIR="$PWD"',
+    'SCRIPT_DIR="$MP_TEST_ANDROID_SDK_SCRIPTS"',
     'FFI_PACKAGE_ID=profile-fixture',
     'export_android_target_toolchain() { return 0; }',
     'cargo() {',
     '    echo "PROFILE $target [$CARGO_PROFILE_RELEASE_OPT_LEVEL] [$CARGO_PROFILE_RELEASE_LTO] [$CARGO_PROFILE_RELEASE_CODEGEN_UNITS]" >&2',
+    '    echo "SQLITE $target [${LIBSQLITE3_FLAGS-}]" >&2',
     '    echo "ARGS $*" >&2',
     '    jq -cn --arg dir "$PWD" \'{reason:"build-script-executed",package_id:"profile-fixture",out_dir:$dir}\'',
     '}',
     'unset CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS',
+    'unset LIBSQLITE3_FLAGS',
     'build_target aarch64-linux-android',
     'build_target armv7-linux-androideabi',
     'build_target x86_64-linux-android',
     'export CARGO_PROFILE_RELEASE_OPT_LEVEL=2 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8',
+    'export LIBSQLITE3_FLAGS=-DSQLITE_ENABLE_FTS5',
     'build_target aarch64-linux-android',
     'unset CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS',
+    'export LIBSQLITE3_FLAGS=',
     'build_target aarch64-linux-android',
   ].join('\n'));
   assert.notEqual(script, builder, 'the fixture must replace the real entry point');
   const fixture = join(cwd, 'build-android.sh');
   writeFileSync(fixture, script);
-  const result = spawnSync('bash', [fixture], { cwd, encoding: 'utf8' });
+  const sdkScripts = fileURLToPath(new URL('../../sdk/scripts/', import.meta.url));
+  const result = spawnSync('bash', [fixture], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, MP_TEST_ANDROID_SDK_SCRIPTS: sdkScripts },
+  });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const lines = result.stderr.trim().split('\n');
@@ -172,6 +183,13 @@ test('the Android release build configures the ARM64 profile without leaking it 
   ]);
   assert.deepEqual(lines.filter(line => line.startsWith('ARGS ')).map(line =>
     line.includes('-Cllvm-args=-outliner-benefit-threshold=32')), [true, false, false, false, false]);
+  assert.deepEqual(lines.filter(line => line.startsWith('SQLITE ')), [
+    'SQLITE aarch64-linux-android [-USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE]',
+    'SQLITE armv7-linux-androideabi []',
+    'SQLITE x86_64-linux-android []',
+    'SQLITE aarch64-linux-android [-DSQLITE_ENABLE_FTS5]',
+    'SQLITE aarch64-linux-android []',
+  ]);
 });
 
 test('the Android SDK jobs initialize command-line tools before invoking sdkmanager', () => {
