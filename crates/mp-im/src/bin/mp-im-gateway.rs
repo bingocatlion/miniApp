@@ -58,6 +58,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
+#[path = "mp-im-gateway/metrics.rs"]
+mod metrics;
 #[path = "mp-im-gateway/rpc_policy.rs"]
 mod rpc_policy;
 
@@ -463,13 +465,17 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     });
     let app_health = health.clone();
     let app_gateway = web::Data::from(gateway.clone());
+    let push_metrics = web::Data::new(metrics::PushCredentialMetrics::default());
+    let app_push_metrics = push_metrics.clone();
     let shutdown = shutdown_signal(gateway.clone())?;
     let server = HttpServer::new(move || {
         App::new()
             .app_data(app_gateway.clone())
             .app_data(app_health.clone())
+            .app_data(app_push_metrics.clone())
             .route("/api/v1/health/live", web::get().to(live))
             .route("/api/v1/health/ready", web::get().to(ready))
+            .route("/metrics", web::get().to(metrics::scrape))
             .configure(Gateway::configure)
     })
     .shutdown_signal(shutdown)
@@ -621,18 +627,23 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));
         let failures = Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl));
-        let dispatcher = Arc::new(PlainDmPushDispatcher::new(
-            pool.clone(),
-            envelope_keys,
-            Arc::new(PostgresCredentialSource::new(
+        let dispatcher = Arc::new(
+            PlainDmPushDispatcher::new(
                 pool.clone(),
-                settings.push_wrapping,
-            )),
-            failures.clone(),
-            authority.clone(),
-            presence,
-            cluster.registry.clone(),
-        ));
+                envelope_keys,
+                Arc::new(PostgresCredentialSource::new(
+                    pool.clone(),
+                    settings.push_wrapping,
+                )),
+                failures.clone(),
+                authority.clone(),
+                presence,
+                cluster.registry.clone(),
+            )
+            .with_credential_rejection_observer(move |provider| {
+                push_metrics.record_rejection(provider);
+            }),
+        );
         let retry_settings = ExternalPushRetryRuntimeConfig::from_env();
         if retry_settings.enabled {
             let worker = PlainDmRetryWorker::new(

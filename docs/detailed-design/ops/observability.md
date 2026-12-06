@@ -107,6 +107,7 @@
 | `mp_oauth_consent_total` | counter | `decision` | |
 | `mp_webhook_deliveries_total` | counter | `event, outcome(delivered\|retry\|failed\|disabled)` | |
 | `mp_webhook_delivery_duration_seconds` | histogram | `event` | |
+| `mp_im_push_credential_invalid_total` | counter | `provider(apns\|fcm\|harmony)` | IM 首次投递与重试收到供应商明确拒绝凭据的次数 |
 | `mp_search_index_lag_seconds` | gauge | `index_kind` | outbox → 引擎 |
 | `mp_search_queries_total` | counter | `surface, engine, fallback(true\|false)` | 搜索路径完成时计一次；配置关闭归为 `engine=none` |
 | `mp_analytics_flush_lag_seconds` | gauge | `backend(duckdb\|clickhouse)` | 未确认 outbox 行的最大年龄，含退避中的行，清空后为 0 |

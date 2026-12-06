@@ -54,6 +54,36 @@ async fn start_gateway() -> (
     (directory, https, wss, node, db, login)
 }
 
+/// Prometheus can scrape every supported provider before the first push attempt.
+#[actix_web::test]
+#[ignore = "requires disposable PostgreSQL/Redis and MP_TEST_STANDALONE_GATEWAY_BIN"]
+async fn should_export_push_credential_metrics_from_the_standalone_process() {
+    // given
+    let (_directory, https, _, node, _db, _login) = start_gateway().await;
+
+    // when
+    let response = https
+        .get(format!("https://{}/metrics", node.address))
+        .send()
+        .await
+        .unwrap();
+
+    // then
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let content_type = response.headers()[reqwest::header::CONTENT_TYPE]
+        .to_str()
+        .unwrap();
+    assert!(content_type.starts_with("text/plain; version=0.0.4"));
+    let body = response.text().await.unwrap();
+    assert!(body.contains("# TYPE mp_im_push_credential_invalid_total counter"));
+    for provider in ["apns", "fcm", "harmony"] {
+        let sample = format!("mp_im_push_credential_invalid_total{{provider=\"{provider}\"}} 0");
+        assert!(body.lines().any(|line| line == sample));
+    }
+    node.stop().await;
+    println!("STANDALONE_PUSH_METRICS_PASS providers=3");
+}
+
 /// Confirms liveness stays up while the serving database permissions are repaired.
 #[actix_web::test]
 #[ignore = "requires disposable PostgreSQL/Redis and MP_TEST_STANDALONE_GATEWAY_BIN"]

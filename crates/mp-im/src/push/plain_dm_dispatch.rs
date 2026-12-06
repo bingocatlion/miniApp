@@ -25,6 +25,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 
 const MAX_IN_FLIGHT_EVENTS: usize = 16;
+type CredentialRejectionObserver = dyn Fn(DevicePushProvider) + Send + Sync;
 
 /// Result of revalidating a persisted route and, where eligible, contacting the provider.
 #[cfg(feature = "gateway-bin")]
@@ -43,6 +44,7 @@ pub struct PlainDmPushDispatcher {
     authority: PlatformSessionAuthenticator,
     presence: Arc<ClusterDevicePresence>,
     registry: SharedClusterRegistry,
+    credential_rejections: Option<Arc<CredentialRejectionObserver>>,
     retry_delay: i64,
 }
 
@@ -74,10 +76,20 @@ impl PlainDmPushDispatcher {
             authority,
             presence,
             registry,
+            credential_rejections: None,
             retry_delay: ExternalPushRetryWorkerConfig::from_env()
                 .base_backoff_seconds
                 .max(1),
         }
+    }
+
+    /// Observes explicit provider credential rejections without exposing endpoint information.
+    pub fn with_credential_rejection_observer(
+        mut self,
+        observer: impl Fn(DevicePushProvider) + Send + Sync + 'static,
+    ) -> Self {
+        self.credential_rejections = Some(Arc::new(observer));
+        self
     }
 
     /// Processes committed updates with bounded concurrency, independently of Wire2 delivery.
@@ -199,8 +211,7 @@ impl PlainDmPushDispatcher {
         payload: &PushPayload,
         pts: i64,
     ) -> Result<(), &'static str> {
-        let provider = self.provider(endpoint.provider);
-        let result = provider.send_endpoint(endpoint, payload).await;
+        let result = self.send_to_provider(endpoint, payload).await;
         let (reason, error) = match result {
             PushResult::Sent => return Ok(()),
             PushResult::InvalidToken => {
@@ -225,7 +236,7 @@ impl PlainDmPushDispatcher {
             vec![device_id],
             Some(device_id),
             PushType::PtsUpdate,
-            provider.name(),
+            endpoint.provider.as_str(),
             error,
             now,
             reason,
@@ -322,11 +333,7 @@ impl PlainDmPushDispatcher {
             Err(_) => return Transient("device_authorization_unavailable".into()),
         }
 
-        match self
-            .provider(endpoint.provider)
-            .send_endpoint(endpoint, &route.payload)
-            .await
-        {
+        match self.send_to_provider(endpoint, &route.payload).await {
             PushResult::Sent => Sent,
             PushResult::Transient(error) => Transient(error),
             PushResult::Unavailable(_) => Terminal("provider_unavailable"),
@@ -336,6 +343,24 @@ impl PlainDmPushDispatcher {
                 Err(_) => Transient("invalid_endpoint_cleanup_unavailable".into()),
             },
         }
+    }
+
+    /// Reports explicit credential rejection through the same path for delivery and retry.
+    async fn send_to_provider(
+        &self,
+        endpoint: &ResolvedDeviceTokenEndpoint,
+        payload: &PushPayload,
+    ) -> PushResult {
+        let result = self
+            .provider(endpoint.provider)
+            .send_endpoint(endpoint, payload)
+            .await;
+        if let (PushResult::CredentialRejected, Some(observer)) =
+            (&result, &self.credential_rejections)
+        {
+            observer(endpoint.provider);
+        }
+        result
     }
 
     /// Uses the same configured provider for first and subsequent deliveries.
@@ -373,10 +398,10 @@ mod tests {
     }
 
     #[derive(Debug)]
-    struct TemporarilyUnavailable;
+    struct FixtureProvider(PushResult);
 
     #[async_trait::async_trait]
-    impl ExternalPushProvider for TemporarilyUnavailable {
+    impl ExternalPushProvider for FixtureProvider {
         /// Selects the FCM endpoint type for this test.
         fn name(&self) -> &str {
             "fcm"
@@ -388,7 +413,7 @@ mod tests {
             assert_eq!(payload.title.as_deref(), Some("New message"));
             assert!(payload.body.is_none());
             assert_eq!(payload.data.len(), 3);
-            PushResult::Transient("HTTP 503".into())
+            self.0.clone()
         }
 
         /// Makes the provider selectable in its configured host.
@@ -398,7 +423,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl CredentialSource for TemporarilyUnavailable {
+    impl CredentialSource for FixtureProvider {
         /// Resolves the scoped provider fixture at its current revision.
         async fn resolve(
             &self,
@@ -408,7 +433,7 @@ mod tests {
         ) -> Result<HostPushProvider, CredentialSourceError> {
             assert_eq!(provider, DevicePushProvider::Fcm);
             Ok(HostPushProvider::Configured {
-                provider: Arc::new(Self),
+                provider: Arc::new(Self(self.0.clone())),
                 credential: HostPushCredentialScope {
                     tenant_id,
                     app_id,
@@ -420,9 +445,10 @@ mod tests {
         }
     }
 
-    /// Verifies the first attempt queues a short-lived vendor failure with opaque version fencing.
-    #[tokio::test]
-    async fn should_schedule_transient_first_attempt_with_endpoint_identity() {
+    /// Provides a scoped vendor and in-memory failure store without contacting the database.
+    fn dispatcher_fixture(
+        outcome: PushResult,
+    ) -> (PlainDmPushDispatcher, Arc<InMemoryExternalPushFailureStore>) {
         let pool = Pool::builder()
             .min_idle(Some(0))
             .build_unchecked(ConnectionManager::new("postgresql://127.0.0.1:1/unused"));
@@ -430,37 +456,47 @@ mod tests {
         let dispatcher = PlainDmPushDispatcher::new(
             pool.clone(),
             Arc::new(UnavailableDeviceTokenEnvelopeKeyProvider),
-            Arc::new(TemporarilyUnavailable),
+            Arc::new(FixtureProvider(outcome)),
             failures.clone(),
             PlatformSessionAuthenticator::new(pool, &[0x51; 32], chrono::Utc::now),
             Arc::new(ClusterDevicePresence::new(1, Arc::new(Offline), |_| Ok(()))),
             Arc::new(InMemoryClusterRegistry::new(1, "fixture".into(), 1)),
         );
+        (dispatcher, failures)
+    }
+
+    /// Uses a protected FCM endpoint and an alert carrying conversation routing metadata.
+    fn alert_fixture() -> (ResolvedDeviceTokenEndpoint, PushPayload) {
         let endpoint = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
             DevicePushProvider::Fcm,
             "fixture-offline-token",
             "fixture-hash",
             9,
         );
-        dispatcher
-            .send(
-                &endpoint,
-                &PushPayload {
-                    title: None,
-                    body: Some("private text".into()),
-                    data: [
-                        ("session_ref".into(), "conv_fixture".into()),
-                        ("unread".into(), "2".into()),
-                        ("sender_id".into(), "17".into()),
-                    ]
-                    .into(),
-                    badge: Some(2),
-                    sound: Some("default".into()),
-                },
-                42,
-            )
-            .await
-            .unwrap();
+        let payload = PushPayload {
+            title: None,
+            body: Some("private text".into()),
+            data: [
+                ("session_ref".into(), "conv_fixture".into()),
+                ("unread".into(), "2".into()),
+                ("sender_id".into(), "17".into()),
+            ]
+            .into(),
+            badge: Some(2),
+            sound: Some("default".into()),
+        };
+        (endpoint, payload)
+    }
+
+    /// Verifies the first attempt queues a short-lived vendor failure with opaque version fencing.
+    #[tokio::test]
+    async fn should_schedule_transient_first_attempt_with_endpoint_identity() {
+        let (dispatcher, failures) = dispatcher_fixture(PushResult::Transient("HTTP 503".into()));
+        let dispatcher = dispatcher.with_credential_rejection_observer(|provider| {
+            panic!("transient failure counted as credential rejection for {provider:?}")
+        });
+        let (endpoint, payload) = alert_fixture();
+        dispatcher.send(&endpoint, &payload, 42).await.unwrap();
         let mut pending = failures.list_due(i64::MAX, 4).unwrap();
         assert_eq!(pending.len(), 1);
         let row = pending.pop().unwrap();
@@ -471,5 +507,26 @@ mod tests {
         assert!(row.event_id_or_msg_id.unwrap().starts_with("v2-dm:pts:42:"));
         assert_eq!(row.provider_error, "HTTP 503");
         assert!(row.next_retry_at.unwrap() > row.first_failed_at);
+    }
+
+    /// Reports the rejecting provider once and leaves the failed attempt out of the retry queue.
+    #[tokio::test]
+    async fn should_observe_provider_when_credentials_are_rejected() {
+        // given
+        let (dispatcher, failures) = dispatcher_fixture(PushResult::CredentialRejected);
+        let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let dispatcher = dispatcher.with_credential_rejection_observer({
+            let observed = Arc::clone(&observed);
+            move |provider| observed.lock().unwrap().push(provider)
+        });
+        let (endpoint, payload) = alert_fixture();
+
+        // when
+        dispatcher.send(&endpoint, &payload, 42).await.unwrap();
+
+        // then
+        assert_eq!(*observed.lock().unwrap(), [DevicePushProvider::Fcm]);
+        assert_eq!(failures.len().unwrap(), 1);
+        assert!(failures.list_due(i64::MAX, 4).unwrap().is_empty());
     }
 }

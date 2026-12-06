@@ -956,6 +956,8 @@ if let Some(dialog_id) = dialog {
 
 供应商拒绝凭据后，首次投递和重试均记录 `terminal:credential_rejected`，保留设备令牌及宿主凭据。例如 APNs 拒绝签名时，`mp_im_push_credential_invalid_total{provider="apns"}` 加 1。FCM 的 404 仅在明确返回 `UNREGISTERED` 时清理令牌。Harmony 在 JWT 刷新后仍被拒时计入同一指标。终态和指标仅记录分类，不传递供应商正文。 [Apple APNs 响应](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns) · [FCM v1 错误码](https://firebase.google.com/docs/cloud-messaging/error-codes) · [华为 Push Kit 响应](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V5/push-scenariozed-api-response-V5/)
 
+独立网关在服务监听地址的 `GET /metrics` 输出进程级 Prometheus 计数，三个供应商的初始值均为零。Prometheus 直接采集网关服务端口，公开 Wire2 Ingress 保持原有路径。
+
 迁移 0121 提供 `mp_im.enqueue_host_push_credential_alert(tenant_id, app_id, host_app_id, provider, revision)`。首次推送和重试收到凭据拒绝时，使用发送前选定的宿主和版本调用它。若宿主 740 的 APNs 凭据版本 2 被拒，每位已分配的活跃管理员在 `mp_notify.inbox_item` 最多得到一条版本 2 的通知，参数仅含 `host_ref`、`provider` 和 `revision`。过期版本的响应返回零行。写入故障记录告警，推送保留供应商拒绝终态。收件人可通过租户控制台站内信读取和标记已读，接口与数据库角色见 [mp-notify §7](mp-notify.md#7-站内通知)。
 
 首次投递遇到 503 等暂时故障时，消费者按宿主租户写入待重试记录。默认等 60 秒执行第一次重试，后续分别等 120 和 240 秒。第三次仍暂时失败时立即记终态。重放同一消息和设备端点只保留原记录，已认领或已结束的任务保持原状态。原生端点重试时仍核对原端点版本。PostgreSQL 写入可用 `ab_im_app`，全局轮询使用具备 `ab_im_worker` 权限的连接。`EXTERNAL_PUSH_RETRY_WORKER_ENABLED` 默认有效，已有关闭配置可暂停消费。
