@@ -12,6 +12,7 @@ struct Observations {
     peak_registered: usize,
     enqueue_us: Vec<f64>,
     offline_dispatch_enqueue_us: Vec<f64>,
+    offline_dispatch_commit_us: Vec<f64>,
 }
 
 impl Observations {
@@ -35,6 +36,11 @@ impl Observations {
             if let Some(elapsed) = field.strip_prefix("offline_dispatch_enqueue_us=") {
                 observations
                     .offline_dispatch_enqueue_us
+                    .push(elapsed.parse().unwrap());
+            }
+            if let Some(elapsed) = field.strip_prefix("offline_dispatch_commit_us=") {
+                observations
+                    .offline_dispatch_commit_us
                     .push(elapsed.parse().unwrap());
             }
         }
@@ -253,6 +259,11 @@ async fn should_measure_standalone_gateway_with_authenticated_wire2_connections(
         sample_count,
         "independent gateway must report one successful offline dispatch enqueue per committed incoming message"
     );
+    assert_eq!(
+        initial.offline_dispatch_commit_us.len(),
+        sample_count,
+        "independent gateway must report the completed transaction for every sampled push intent"
+    );
     let mut observed = tokio::time::timeout(Duration::from_secs(20), async {
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         loop {
@@ -279,6 +290,11 @@ async fn should_measure_standalone_gateway_with_authenticated_wire2_connections(
     let offline_p95 = enqueue_p95_ms(&mut observed.offline_dispatch_enqueue_us);
     assert!(offline_p95.is_finite() && offline_p95 > 0.0);
     receipt["offlineDispatchEnqueueP95Ms"] = json!(offline_p95);
+    receipt["offlineDispatchCommitSamples"] = json!(observed.offline_dispatch_commit_us.len());
+    receipt["offlineDispatchCommitScope"] = json!("postgres_message_transaction");
+    let commit_p95 = enqueue_p95_ms(&mut observed.offline_dispatch_commit_us);
+    assert!(commit_p95.is_finite() && commit_p95 >= offline_p95);
+    receipt["offlineDispatchCommitP95Ms"] = json!(commit_p95);
     fixture.stop().await;
     println!("STANDALONE_IM_LOAD_RECEIPT {receipt}");
 }

@@ -360,17 +360,20 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 独立进程合同启动单台 `mp-im-gateway`、单独的 Auth、PostgreSQL 和 Redis。SDK 确认 10,000 条 Noise 会话持续认证。夹具按设备数为回环 Auth 进程配置请求窗口，容纳同一客户端的凭据交换。独立网关记录设备登记峰值、断开后设备数和本机 WebSocket 入队耗时。可通过 `RUST_LOG=info,mp_im::gateway_telemetry=debug` 开启同一组观测。成功入队计时从构造账号更新包开始，到本机 WebSocket 出站队列接受更新结束。
 
-同批回执的 `offlineDispatchEnqueueP95Ms` 计量消息事务内成功插入 PostgreSQL 推送意图的耗时，标注 `offlineDispatchEnqueueScope=postgres_intent_insert`。派发 worker 在提交后判断设备是否离线并选择通道。合同要求每条采样消息恰有一个插入样本。早期回执计量的是进程内队列，保留原始口径。
+同批回执的 `offlineDispatchEnqueueP95Ms` 计量消息事务内成功插入 PostgreSQL 推送意图的耗时，标注 `offlineDispatchEnqueueScope=postgres_intent_insert`。`offlineDispatchCommitP95Ms` 从解析消息所属宿主的数据库范围开始，到 PostgreSQL 确认提交结束，标注 `offlineDispatchCommitScope=postgres_message_transaction`。每个产生至少一条派发意图的事务记录一个提交样本。压测每次发送一条私聊消息，并逐条核对插入和提交样本。派发 worker 在提交后判断设备是否离线并选择通道。早期的进程内队列回执沿用原始口径。
 
 ```sh
 cargo build --locked -p mp-im --features gateway-bin --bin mp-im-gateway
 MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/debug/mp-im-gateway" \
+MP_TEST_PG_STORAGE=volume \
 MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
   cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
   --test im_platform_device_id_postgres_test -- \
   standalone_process::standalone_delivery::load::should_measure_standalone_gateway_with_authenticated_wire2_connections \
   --exact --include-ignored --nocapture
 ```
+
+`MP_TEST_PG_STORAGE=volume` 使用一次性 Docker 卷测量 PostgreSQL 提交。测试环境默认使用 tmpfs，适合复跑功能合同。回执记录存储类型和 PostgreSQL 提交设置，结束后清理专用容器及其匿名卷。
 
 复测可迁移源码包时，仍从原工作区运行同一压测合同。把 `MP_TEST_STANDALONE_GATEWAY_BIN`、`MP_TEST_STANDALONE_AUTH_BIN` 和 `MP_TEST_MIGRATE_BIN` 分别指向从同一导出工作区构建的 `mp-im-gateway`、`mp-server` 和 `mp-migrate`。`MP_TEST_STANDALONE_AUTH_SOURCE_DIR` 指向解包目录中的 `crates/mp-server`，用于加载语言资源和 Casbin 配置。源码包性能回执记录源提交和归档 SHA-256。 [源码包构建](../services/mp-server.md#postgresql-im-源码迁移)
 

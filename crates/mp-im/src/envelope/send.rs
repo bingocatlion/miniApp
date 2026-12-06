@@ -1,6 +1,7 @@
 //! One tenant transaction for PLAIN DM messages, their receipts, dialogs and account PTS.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
@@ -236,7 +237,11 @@ pub(crate) fn send_plain_dm(
     batch: &PlainDmBatch,
     durable_dispatch: bool,
 ) -> Result<PlainSendOutcome, EnvelopeStorageError> {
-    with_envelope_scope(conn, scope, |tx| {
+    let started = (durable_dispatch
+        && batch.lo != batch.hi
+        && tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG))
+    .then(Instant::now);
+    let outcome = with_envelope_scope(conn, scope, |tx| {
         if !has_sync_baseline_in_scope(tx, scope)? {
             return Err(invalid("SYNC_BASELINE_REQUIRED"));
         }
@@ -318,7 +323,19 @@ pub(crate) fn send_plain_dm(
             "stored PLAIN DM batch"
         );
         Ok(PlainSendOutcome::Sent { results, updates })
-    })
+    })?;
+    // Exact retries have no new updates or dispatch intents.
+    if let (Some(started), PlainSendOutcome::Sent { results, updates }) = (started, &outcome) {
+        if !updates.is_empty() {
+            tracing::debug!(
+                target: "mp_im::gateway_telemetry",
+                offline_dispatch_commit_us = started.elapsed().as_secs_f64() * 1_000_000.0,
+                committed_intents = results.len(),
+                "IM offline dispatch intent transaction committed"
+            );
+        }
+    }
+    Ok(outcome)
 }
 
 #[derive(QueryableByName)]

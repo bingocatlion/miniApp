@@ -16,7 +16,8 @@
 #    never stops, restarts or connects to any other server.
 #  * `run` uses a unique id per invocation (mp-tenv-<pid>-<rand>) unless MP_TEST_ENV_ID is set, so concurrent runs and
 #    long-lived `up` environments (default id mp-mig) do not interfere. Teardown runs from an EXIT/INT/TERM trap.
-#  * Data lives on tmpfs; nothing persists after teardown.
+#  * PostgreSQL uses tmpfs by default. MP_TEST_PG_STORAGE=volume uses a Docker data volume for disk I/O benchmarks.
+#    Teardown removes the anonymous volume with its container.
 # Inside `run`, scripts/migrate/test-env/ is prepended to PATH: it provides `psql`, `pg_isready` and `redis-cli`
 # wrappers that execute inside the throwaway containers when the host lacks those clients.
 # Environment: MP_TEST_ENV_ID, MP_TEST_PG_DB (default mp_platform), PG_IMAGE, REDIS_IMAGE, NATS_IMAGE, MP_TEST_ENV_NATS=0 (skip NATS), MP_TEST_ENV_MIGRATE=1
@@ -132,6 +133,12 @@ wait_ready() {
 
 # start_containers: run PG/Redis(/NATS) for the current ID and wait until they accept connections.
 start_containers() {
+  local pg_storage=()
+  case "${MP_TEST_PG_STORAGE:-tmpfs}" in
+    tmpfs) pg_storage=(--tmpfs /var/lib/postgresql/data) ;;
+    volume) pg_storage=(--mount type=volume,destination=/var/lib/postgresql/data) ;;
+    *) log 'MP_TEST_PG_STORAGE must be tmpfs or volume'; return 2 ;;
+  esac
   log "starting ${PG_IMAGE} / ${REDIS_IMAGE}$([[ "${WITH_NATS}" == 1 ]] && echo " / ${NATS_IMAGE}") as ${ID}-*"
   set --
   if [[ "${MP_TEST_PG_STAT_STATEMENTS:-0}" == 1 ]]; then
@@ -142,7 +149,7 @@ start_containers() {
   # (recorded defect D-S2-05). Throwaway, loopback-only container.
   docker run -d --name "${PG_NAME}" --label "${LABEL}" -e POSTGRES_PASSWORD="${PG_PASSWORD}" -e POSTGRES_DB="${PG_DB}" \
     -e POSTGRES_HOST_AUTH_METHOD=trust \
-    -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data "${PG_IMAGE}" "$@" >/dev/null
+    -p 127.0.0.1::5432 "${pg_storage[@]}" "${PG_IMAGE}" "$@" >/dev/null
   docker run -d --name "${REDIS_NAME}" --label "${LABEL}" -p 127.0.0.1::6379 "${REDIS_IMAGE}" \
     redis-server --save '' --appendonly no >/dev/null
   docker run -d --name "${MINIO_NAME}" --label "${LABEL}" -p 127.0.0.1::9000 --tmpfs /data \

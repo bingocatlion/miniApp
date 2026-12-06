@@ -798,3 +798,4 @@
 | 2026-12-06 | BF-20261206-F5-IM-SOURCE-DOCKER-01 | 可搬移 IM 源码包缺少镜像构建入口 | F5 / 网关独立部署 | 归档遗漏 Dockerfile，镜像构建受工作区 lint 工具链影响 | 断网 ARM64 构建、Docker Desktop 双容器私聊与撤销合同 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-source-docker.md) |
 | 2026-12-06 | BF-20261206-F6-ANDROID-SQLITE-RELEASE-01 | Android ARM64 发布库包含未使用的 SQLite 扩展 | F6 / Android SDK | AAR 与体积脚本未接入已验证的 SQLite 精简参数 | 同源库减少 266,088 字节，原位升级读回 20 个键，双宿主 IM 断线补齐 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sqlite-release.md) |
 | 2026-12-06 | BF-20261206-F5-PUSH-ENDPOINT-CONCURRENCY-01 | 慢端点阻塞同一消息的其他离线推送 | F5 / 独立 IM 网关 | 首发串行派发，失败结算在双唯一索引下存在并发竞争 | 慢端点对照、单消息及全局并发上限、12,800 次写入和进程回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-push-endpoint-concurrency.md) |
+| 2026-12-06 | BF-20261206-F5-OFFLINE-COMMIT-TIMING-01 | IM 基线缺少首次派发意图的事务提交耗时 | F5 / 独立 IM 网关 | 原观测点只统计事务内的 INSERT | 两连接红绿对照，tmpfs 与 Docker 卷各一万认证连接，按 50 条提交测量 p95 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-commit-perf.md) |
