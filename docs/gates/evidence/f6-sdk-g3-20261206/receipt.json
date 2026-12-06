@@ -27,11 +27,21 @@
   "swift": {
     "ci_xcframework_build": {
       "job": "sdk-ios",
-      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593960",
+      "job_id": 145892994491,
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994491",
       "conclusion": "success",
       "verified_steps": [
         "Build and verify the Swift xcframework"
-      ]
+      ],
+      "release_targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-ios"
+      ],
+      "tested_merge_revision": "043cc53ea29f2493f2ebbd852c92e8f26ca1fb89",
+      "log_sha256": "192568d9aff943eae3f946a81a538c68e52b7ffc5085ad323bdeb0b3c15dd176",
+      "swiftpm_staging": "skipped"
     },
     "local_platform": "macos-arm64",
     "xcode": "27.2 (27B48)",
