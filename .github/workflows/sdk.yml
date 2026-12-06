@@ -107,6 +107,62 @@ jobs:
       - name: Check the IM SDK core with strict Clippy
         run: cargo clippy --locked -p mp-sdk-core --lib --features im,im-group,p2p,animation -- -D warnings
 
+  sdk-feature-matrix:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: host
+            rust-target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: aarch64-linux-android
+            rust-target: aarch64-linux-android
+            runner: ubuntu-24.04
+          - target: aarch64-apple-ios
+            rust-target: aarch64-apple-ios
+            runner: macos-15
+          - target: wasm32-unknown-unknown
+            rust-target: wasm32-unknown-unknown
+            runner: ubuntu-24.04
+    env:
+      ANDROID_NDK_VERSION: '27.2.12479018'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: ${{ matrix.rust-target }}
+      - uses: actions/setup-java@v4
+        if: ${{ matrix.target == 'aarch64-linux-android' }}
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+        if: ${{ matrix.target == 'aarch64-linux-android' }}
+        with:
+          packages: ''
+      - name: Install the Android NDK
+        if: ${{ matrix.target == 'aarch64-linux-android' }}
+        run: sdkmanager --install "ndk;$ANDROID_NDK_VERSION"
+      - name: Run the required SDK compile and dependency checks
+        run: |
+          case "$MATRIX_TARGET" in
+            aarch64-linux-android)
+              export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+              export MP_ANDROID_API=21
+              source sdk/scripts/toolchain-env.sh
+              ;;
+            aarch64-apple-ios)
+              SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+              export SDKROOT
+              ;;
+          esac
+          bash sdk/scripts/verify-feature-matrix.sh
+
   sdk-wasm:
     runs-on: ubuntu-24.04
     steps:
