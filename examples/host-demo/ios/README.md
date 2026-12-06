@@ -184,6 +184,8 @@ exec xcrun simctl spawn "$MP_F7_IOS_P2P_SIMULATOR" "$MP_F7_IOS_P2P_PROBE" "$@"
 
 `MP_F7_IOS_P2P_SIMULATOR` 为专用模拟器 ID，`MP_F7_IOS_P2P_PROBE` 指向上述原生测试可执行文件。两个宿主进程使用同一个模拟器和独立的设备身份，短期授权由合同经标准输入交接。
 
+命令行探针把短期授权保存在进程内。通过 Xcode 构建的演示应用仍使用自己的 Keychain。Android 与 iOS 跨模拟器验收也可以使用同一个 Swift 探针。 [跨模拟器运行方法](../android/README.md#android-与-ios-跨模拟器-p2p)
+
 另用发布版 SDK 切片构建 `MiniAppHostImDemo`，设置 `MP_HOST_P2P_CONDITION=MP_HOST_P2P`。选择 `MiniAppHostImDemoUITests/LocalP2PEntryTests`，验证 P2P 页打开系统文件选择器并在取消后回到宿主。
 
 ### iOS 双界面 P2P 合同

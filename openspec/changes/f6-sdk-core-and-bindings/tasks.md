@@ -498,5 +498,6 @@
   - 2026-12-06 Harmony 在 N-API 暴露应用绑定的设备 token 登记和私聊引用解析。本机真实 Wire2 与 PostgreSQL 通过私聊对端定位、未知及错误种类引用、Harmony 令牌轮换、登出注销和拒绝旧句柄。 [SDK 回执](../../../docs/gates/evidence/f7-local-harmony-im-push-sdk-20261206/receipt.json)
   - 2026-12-06 Harmony 宿主控制器经实际 N-API 恢复已绑定的私聊连接，同步并读取五条离线消息。Harmony 系统通知栏点击和 Push Kit 实际送达待设备验收。 [宿主回执](../../../docs/gates/evidence/f7-local-harmony-im-notification-20261206/receipt.json)
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
+  - 2026-12-06 生成的 Kotlin 与 Swift SDK 在各自模拟器上双向交换 1 KiB，核对对端与 trace。Android 重启使用相同认证设备身份，从邮箱重复读出第三条 1 KiB，确认后为空。 [跨模拟器回执](../../../docs/gates/evidence/f7-local-android-ios-p2p-20261206/receipt.json)
   - 2026-12-01 本机两个独立 SDK 进程在平台真实凭据、WSS 与 PG17 上复验认证直连、离线邮箱接收及确认前重拉。另通过真实回环 Iroh Relay 的 relay-only 证书握手和 1 KiB 消息回归。正式双设备记录待验收。 [本地联调与采集](../../../docs/gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)
 - [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3

@@ -9,6 +9,7 @@ private struct Fixture: Decodable {
     let app_id: String
     let wire_app_ref: String
     let origin: String
+    let auth_issuer: String?
     let host_key: String
     let host_secret: String
     let host_user_token: String
@@ -18,8 +19,8 @@ private struct Fixture: Decodable {
     /// Uses the same SDK configuration path as the SwiftUI host.
     func configuration() -> HostDemoConfiguration {
         HostDemoConfiguration(
-            appId: app_id, wireAppRef: wire_app_ref, origin: origin,
-            hostKey: host_key, hostSecret: host_secret, hostUserToken: host_user_token,
+            appId: app_id, wireAppRef: wire_app_ref, origin: origin, authIssuer: auth_issuer,
+            hostKey: host_key, hostSecret: host_secret, hostUserToken: host_user_token, nativeAccount: nil,
             signerSeed: signer_seed, noiseKey: noise_key, deviceId: "ffi-p2p-listener", imUserId: "1"
         )
     }
@@ -50,11 +51,39 @@ private struct Command: Decodable {
     let peer: Peer?
     let found: Bool?
     let trace_id: String?
+    let payload_byte: UInt8?
 }
 
 private enum ProbeError: Error {
     case invalidCommand
     case missingReceipt
+}
+
+/// Keeps short-lived fixture grants inside the unsigned command-line test process.
+private final class ProbeSecureStorage: SecureStorage {
+    private let lock = NSLock()
+    private var records: [String: [String: Data]] = [:]
+
+    /// Reads a record for the requested SDK namespace and key.
+    func get(namespace: String, key: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return records[namespace]?[key]
+    }
+
+    /// Updates a record without persisting test credentials to disk.
+    func put(namespace: String, key: String, value: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        records[namespace, default: [:]][key] = value
+    }
+
+    /// Removes the requested record when the SDK logs out.
+    func delete(namespace: String, key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        records[namespace]?.removeValue(forKey: key)
+    }
 }
 
 /// Reads the fixture pipe without emitting configuration or command content.
@@ -70,12 +99,12 @@ private func report(_ line: String) {
 
 /// Verifies the sender and direct ciphertext before returning its receipt trace.
 @MainActor
-private func receive(_ session: HostP2pSession, from peer: Peer) async throws -> String {
+private func receive(_ session: HostP2pSession, from peer: Peer, payloadByte: UInt8) async throws -> String {
     for _ in 0..<750 {
         let messages = try await session.receive()
         if let message = messages.first {
             precondition(messages.count == 1 && message.endpointId == peer.endpoint_id)
-            precondition(message.encryptedPayload == Data(repeating: 0x6e, count: 1024))
+            precondition(message.encryptedPayload == Data(repeating: payloadByte, count: 1024))
             return message.traceId
         }
         try await Task.sleep(nanoseconds: 20_000_000)
@@ -102,13 +131,14 @@ private struct HostP2pDemoProbe {
     /// Drives the shipped Swift session adapter using the existing two-process P2P fixture.
     @MainActor
     static func main() async throws {
-        let config = try read(Fixture.self).configuration()
+        let fixture = try read(Fixture.self)
+        let config = fixture.configuration()
         let files = Foundation.FileManager.default
         let storage = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: storage) }
-        let sdk = try await config.makeSDK(storage: storage)
+        let sdk = try await config.makeSDK(storage: storage, secureStorage: ProbeSecureStorage())
         let session = try await HostP2pSession.bind(
-            sdk: sdk, selector: config.appId, hostUserToken: config.hostUserToken
+            sdk: sdk, selector: config.appId, hostUserToken: fixture.host_user_token
         )
         let address = try await session.listen()
         let renewed = try await session.listen()
@@ -125,13 +155,13 @@ private struct HostP2pDemoProbe {
                 let peers = try await session.discover()
                 precondition(peers.contains { $0.id == peer.identifier() && !$0.sameUser })
                 try await session.connect(peer: peer.identifier())
-                let encoded = Data(repeating: 0x6e, count: 1024).base64EncodedString()
+                let encoded = Data(repeating: command.payload_byte ?? 0x6e, count: 1024).base64EncodedString()
                 let receipt = try await session.send(payload: HostP2pPayload.decode(encoded))
                 precondition(receipt.delivery == .sent)
                 report("BOUND_P2P_SENT \(receipt.traceId)")
             case "receive":
                 guard let peer = command.peer else { throw ProbeError.invalidCommand }
-                let trace = try await receive(session, from: peer)
+                let trace = try await receive(session, from: peer, payloadByte: command.payload_byte ?? 0x6e)
                 report("BOUND_P2P_RECEIVED \(trace)")
             case "peer_event":
                 guard let peer = command.peer, let found = command.found else { throw ProbeError.invalidCommand }

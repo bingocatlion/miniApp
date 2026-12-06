@@ -1448,6 +1448,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("IM_LOAD_RECEIPT ")
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
+                || line.starts_with("BOUND_ANDROID_IOS_P2P_PASS ")
                 || line.starts_with("BOUND_ANDROID_P2P_RECEIVER_UI_PASS ")
                 || line.starts_with("BOUND_ANDROID_P2P_DUAL_UI_PASS ")
                 || line.starts_with("BOUND_IOS_P2P_DUAL_UI_PASS ")
@@ -6155,8 +6156,15 @@ async fn verify_bound_p2p_link(
         == Some(std::ffi::OsStr::new("1"));
     let harmony_panel = std::env::var_os("MP_TEST_F7_HARMONY_P2P_PANEL").as_deref()
         == Some(std::ffi::OsStr::new("1"));
+    let cross_simulators = std::env::var_os("MP_TEST_F7_P2P_CROSS_SIMULATORS").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
     assert!(!(ios_dual_screen && android_receiver_screen));
     assert!(!(harmony_panel && (ios_dual_screen || android_receiver_screen)));
+    if cross_simulators {
+        assert!(android_receiver_screen && !android_dual_screen);
+        first["cross_simulator_target"] = json!("ios");
+        second["cross_simulator_target"] = json!("android");
+    }
     let dual_presentation = android_dual_screen || ios_dual_screen || harmony_panel;
     let receiver_presentation = android_receiver_screen || ios_dual_screen || harmony_panel;
     if android_dual_screen {
@@ -6200,7 +6208,7 @@ async fn verify_bound_p2p_link(
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "true");
     let sent =
         verify_direct_p2p_payload(&mut left, &left_peer, &mut right, &right_peer, 0x6e).await;
-    if dual_presentation {
+    if dual_presentation || cross_simulators {
         right
             .write(json!({"action": "peer_event", "peer": left_peer, "found": true}))
             .await;
@@ -6279,7 +6287,11 @@ async fn verify_bound_p2p_link(
     if android_receiver_screen {
         println!("BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1");
     }
-    if harmony_panel {
+    if cross_simulators {
+        println!(
+            "BOUND_ANDROID_IOS_P2P_PASS direct_messages=2 bytes_each=1024 queued=1 acknowledged=1"
+        );
+    } else if harmony_panel {
         println!("BOUND_HARMONY_P2P_PANEL_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
     } else if ios_dual_screen {
         println!("BOUND_IOS_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");

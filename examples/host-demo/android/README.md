@@ -187,6 +187,20 @@ scripts/migrate/test-env.sh run -- scripts/test/android-im-probe.py --p2p-ui \
   --p2p-sender-app-apk "$P2P_SENDER_APP_APK" --p2p-sender-apk "$P2P_SENDER_TEST_APK"
 ```
 
+### Android 与 iOS 跨模拟器 P2P
+
+使用加装 Iroh 回环补丁的隔离 Android `p2psender` APK 和同样回环配置的 iOS Swift 探针。按 [iOS 探针说明](../ios/README.md#ios-模拟器-p2p-本机合同) 构建探针。使用本机两个已启动的模拟器，以及包含本步骤的 `im_platform_device_id_postgres_test` 测试二进制。
+
+```bash
+scripts/migrate/test-env.sh run -- scripts/test/android-ios-p2p-probe.py \
+  --serial "$ANDROID_SERIAL" --ios-simulator "$IOS_SIMULATOR" \
+  --app-apk "$P2P_SENDER_APP_APK" --test-apk "$P2P_SENDER_TEST_APK" \
+  --ios-probe "$IOS_P2P_PROBE" --test-binary "$P2P_PLATFORM_TEST_BINARY" \
+  --ndk-cc "$ANDROID_ARM64_NDK_CLANG" --aapt "$ANDROID_AAPT"
+```
+
+夹具仅转发模拟器之间的 UDP 数据报。证书认证、QUIC、消息回执和邮箱均经过真实 SDK 和本机服务。测试要求 `BOUND_ANDROID_IOS_P2P_PASS` 回执，核对两条不同的 1 KiB 消息、Android 上线后重复拉取、明确确认和 PostgreSQL 删除。运行结束后撤销临时端口映射及隔离 APK 安装。
+
 两个界面分别发现并选中对端，各自通过直连发送一条不同的 1 KiB 密文。探针核对接收界面显示的对端、trace ID 和完整载荷。接收方退出后，另一界面刷新设备列表，再通过原连接提交离线密文。重新绑定的接收界面取回并确认后，探针在 Docker PostgreSQL 核对离线记录已删除。
 
 双物理设备验收继续由 F7 12.2 跟踪。

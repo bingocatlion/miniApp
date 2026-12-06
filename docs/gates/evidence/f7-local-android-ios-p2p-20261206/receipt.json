@@ -1,0 +1,32 @@
+{
+  "checkedDate": "2026-12-06",
+  "baseRevision": "40711f12",
+  "android": {"api": 34, "abi": "arm64-v8a", "surface": "host demo UI"},
+  "ios": {"version": "27.2", "abi": "arm64", "surface": "generated Swift binding and host P2P session probe"},
+  "services": {"postgresql": "17.12", "redis": "7.4.12", "authAndWire2": "local signed device fixture"},
+  "network": {"carrier": "Iroh QUIC", "scope": "simulator loopback and Android emulator host alias", "publicRelay": false},
+  "observed": {
+    "directMessages": 2,
+    "bytesPerDirectMessage": 1024,
+    "differentPayloadsVerified": true,
+    "authenticatedSenderAndTraceVerifiedEachDirection": true,
+    "queuedMailboxItems": 1,
+    "bytesPerMailboxItem": 1024,
+    "sameDeviceAfterRestart": true,
+    "mailboxReadsBeforeAcknowledgement": 2,
+    "acknowledgedMailboxItems": 1,
+    "postgresRowsAfterAcknowledgement": 0,
+    "rustContractRunsPassed": 1,
+    "androidInstrumentationRunsPassed": 1
+  },
+  "receipt": "BOUND_ANDROID_IOS_P2P_PASS direct_messages=2 bytes_each=1024 queued=1 acknowledged=1",
+  "sha256": {
+    "androidAppApk": "39e0b0d098115887438b939a50d53bbfe4ac8d136fa84689992e42148066695c",
+    "androidInstrumentationApk": "e9b82ff610d31b1c2d66b9d9446f705bd0c322a1813b71fab79b71c98878de7e",
+    "iosSwiftProbe": "c6cc3214d53800ae75bc1c525f8b68a7eac2d9275cdb745e2aee71b895507f1d",
+    "rustTestBinary": "064b10aaca20f28df18f2919fa68f2e702e6455c43a14c766e49f9d3fd7de167"
+  },
+  "cleanup": {"androidTcpMappings": 0, "androidUdpMappings": 0, "isolatedApksRemoved": true, "dockerContainersRemoved": true},
+  "otherRegression": "The existing Rust-only peer-registration case failed at the issuer JWKS replacement assertion in both the pre-existing binary and the updated test binary.",
+  "remaining": ["physical-device P2P acceptance", "Harmony on-device UI acceptance"]
+}
