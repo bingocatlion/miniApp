@@ -195,35 +195,57 @@ test('Android IM, P2P and Iroh deltas use the corresponding prerequisite build',
   const f = fixture(t);
   const host = Object.assign(f.measurements.android, androidBuild);
   const im = {
-    ...host, features: [...host.features, 'im-group'], bytes: host.bytes + 2_600_000,
+    ...host, features: [...host.features, 'im'], bytes: host.bytes + 2_000_000,
   };
-  const p2p = { ...im, features: [...im.features, 'p2p'], bytes: im.bytes + 800_000 };
+  const group = {
+    ...host, features: [...host.features, 'im-group'], bytes: im.bytes + 600_000,
+  };
+  const p2p = { ...group, features: [...group.features, 'p2p'], bytes: group.bytes + 800_000 };
   const iroh = { ...p2p, features: [...p2p.features, 'p2p-iroh'], bytes: p2p.bytes + 3_000_000 };
-  f.measurements['android-im-group'] = im;
+  f.measurements['android-im'] = im;
+  f.measurements['android-im-group'] = group;
   f.measurements['android-p2p'] = p2p;
   f.measurements['android-p2p-iroh'] = iroh;
   const result = f.run();
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(result.report().featureDeltas.map(delta => [delta.feature, delta.baselineBytes, delta.measuredDeltaBytes]), [
-    ['im-group', host.bytes, 2_600_000],
-    ['p2p', im.bytes, 800_000],
+    ['im', host.bytes, 2_000_000],
+    ['im-group', im.bytes, 600_000],
+    ['p2p', group.bytes, 800_000],
     ['p2p-iroh', p2p.bytes, 3_000_000],
   ]);
 });
 
-test('an oversized Android IM bundle fails against the combined IM and group estimate', t => {
+test('a combined size within the old estimate can still exceed the separate IM limits', t => {
   const f = fixture(t);
   const host = Object.assign(f.measurements.android, androidBuild);
+  f.measurements['android-im'] = {
+    ...host, features: [...host.features, 'im'], bytes: host.bytes + 2_500_000,
+  };
   f.measurements['android-im-group'] = {
-    ...host, features: [...host.features, 'im-group'], bytes: host.bytes + 3_120_001,
+    ...host, features: [...host.features, 'im-group'], bytes: host.bytes + 2_600_000,
   };
   const result = f.run();
   assert.equal(result.status, 1, result.stderr || result.stdout);
   const { artifacts, featureDeltas } = result.report();
   assert.ok(artifacts.every(artifact => artifact.passed));
   assert.deepEqual(featureDeltas.map(delta => [delta.feature, delta.estimateBytes, delta.maximumDeltaBytes, delta.passed]), [
-    ['im-group', 2_600_000, 3_120_000, false],
+    ['im', 2_000_000, 2_400_000, false],
+    ['im-group', 600_000, 720_000, false],
   ]);
+});
+
+test('a group build cannot substitute for the missing IM-only prerequisite report', t => {
+  const f = fixture(t);
+  const host = Object.assign(f.measurements.android, androidBuild);
+  f.measurements['android-im-group'] = {
+    ...host, features: [...host.features, 'im-group'], bytes: host.bytes + 2_600_000,
+  };
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const group = result.report().featureDeltas.find(delta => delta.feature === 'im-group');
+  assert.equal(group.measuredDeltaBytes, null);
+  assert.equal(group.passed, false);
 });
 
 test('an Iroh variant cannot substitute for a missing P2P prerequisite report', t => {

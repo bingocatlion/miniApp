@@ -253,6 +253,10 @@ jobs:
           - platform: android
             runner: ubuntu-24.04
             target: aarch64-linux-android
+          - platform: android-im
+            runner: ubuntu-24.04
+            target: aarch64-linux-android
+            feature: im
           - platform: android-im-group
             runner: ubuntu-24.04
             target: aarch64-linux-android
@@ -353,6 +357,7 @@ jobs:
           node sdk/scripts/check-size-report.mjs --revision "$GITHUB_SHA" \
             --android "$inputs/sdk-native-size-android-$GITHUB_SHA/size-report.json" \
             --android-animation "$inputs/sdk-native-size-android-animation-$GITHUB_SHA/size-report.json" \
+            --android-im "$inputs/sdk-native-size-android-im-$GITHUB_SHA/size-report.json" \
             --android-im-group "$inputs/sdk-native-size-android-im-group-$GITHUB_SHA/size-report.json" \
             --android-p2p "$inputs/sdk-native-size-android-p2p-$GITHUB_SHA/size-report.json" \
             --android-p2p-iroh "$inputs/sdk-native-size-android-p2p-iroh-$GITHUB_SHA/size-report.json" \

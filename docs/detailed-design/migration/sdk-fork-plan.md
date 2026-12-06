@@ -150,7 +150,7 @@ SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen
 
 `sdk-native-size` 在独立作业中测量 Android API 21 的完整非 IM ARM64 库和 iOS 16 的非 IM 单架构 IPA 增量。`sdk-size` 汇总这两个报告、三个控制台 WASM 以及 Web 宿主，共六项。每项记录预算、实测和阻断上限。实测超过预算的 110% 时作业失败，输入缺失、源码版本不一致或错误的制品配置也会失败。即使门禁失败，作业仍上传本次生成的 `sdk/size-report.json`，供评审查看实测数据和失效原因。 [SDK 工作流](../../../.github/workflows/sdk.yml) [Actions 状态条件](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions)
 
-Android 体积作业使用相同源码、API 21、NDK、Rust 和链接参数测量四个增量。`animation` 对照非 IM 宿主，估值 1,000,000 字节。原生 `im-group` 制品包含 IM 与群组，对照非 IM 宿主，估值取两项合计 2,600,000 字节。`p2p` 对照 IM＋群组，估值 800,000 字节。`p2p-iroh` 对照同一 P2P 制品，估值 3,000,000 字节。汇总将剥离符号后的字节差填入 `featureDeltas`。差值在估值上下各 20% 的闭区间内才通过。报告缺失或构建配置不同会失败。其他 feature 的增量继续在 F6 11.1 验收。 [估值表](../sdk/mp-sdk-core.md#3-feature-矩阵)
+Android 体积作业使用相同源码、API 21、NDK、Rust 和链接参数测量五个增量。`animation` 和 `im` 都对照非 IM 宿主，估值分别为 1,000,000 和 2,000,000 字节。`im-group` 以 `im` 制品为基准，估值 600,000 字节。两份库都验证 `AppSession.im()` 导出，群组入口随 `im-group` 启用。`p2p` 对照 `im-group`，估值 800,000 字节。`p2p-iroh` 对照同一 P2P 制品，估值 3,000,000 字节。汇总将剥离符号后的字节差填入 `featureDeltas`。差值在估值上下各 20% 的闭区间内才通过。缺少当前项或其依赖制品的报告，以及构建配置不同，都会使对应比较失败。其他 feature 的增量继续在 F6 11.1 验收。 [估值表](../sdk/mp-sdk-core.md#3-feature-矩阵)
 
 Android 子报告的 `native_compiler_flags_sha256` 记录全局、交叉目标和 ARM64 专用的 C/C++ 编译参数，以及控制参数解析和默认选项的环境变量。两份报告的指纹必须一致才能计算增量。已有报告如果缺少指纹，需重新测量后再用于门禁。
 

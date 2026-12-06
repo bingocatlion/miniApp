@@ -4,13 +4,14 @@ set -euo pipefail
 export LC_ALL=C CARGO_INCREMENTAL=0
 
 if [[ $# -lt 2 || $# -gt 4 || ! "${3:-21}" =~ ^[2-9][0-9]$ || "${3:-21}" -lt 21 ]]; then
-    echo "Usage: bash sdk/scripts/measure-android-host-size.sh <ndk-directory> <new-output-directory> [api>=21] [animation|im-group|p2p|p2p-iroh]" >&2
+    echo "Usage: bash sdk/scripts/measure-android-host-size.sh <ndk-directory> <new-output-directory> [api>=21] [animation|im|im-group|p2p|p2p-iroh]" >&2
     exit 2
 fi
 api="${3:-21}"
 case "${4:-}" in
     '') features=android,host ;;
     animation) features=android,host,animation ;;
+    im) features=android,host,im ;;
     im-group) features=android,host,im-group ;;
     p2p) features=android,host,im-group,p2p ;;
     p2p-iroh) features=android,host,im-group,p2p,p2p-iroh ;;
@@ -94,7 +95,7 @@ exports_file = (output / "exports.txt").read_bytes()
 exports = exports_file.decode().splitlines()
 if "uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app" not in exports:
     raise SystemExit("Android library is missing the host bind entry point")
-im = "im-group" in features
+im = "im" in features or "im-group" in features
 if not im and any("_appsession_im" in name or "_messagingclient_" in name for name in exports):
     raise SystemExit("The Android host size artifact exposes an IM entry point")
 feature_exports = {
@@ -102,9 +103,13 @@ feature_exports = {
         "uniffi_mp_sdk_ffi_fn_method_mediaclient_animation",
         "uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json",
     },
-    "im-group": {
+    "im": {
         "uniffi_mp_sdk_ffi_fn_method_appsession_im",
-        "uniffi_mp_sdk_ffi_fn_method_messagingclient_create_conversation",
+    },
+    # create_conversation only creates local compatibility state in either IM build.
+    "im-group": {
+        "uniffi_mp_sdk_ffi_fn_method_messagingclient_add_participant",
+        "uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam",
     },
     "p2p": {
         "uniffi_mp_sdk_ffi_fn_method_appsession_p2p",
@@ -113,7 +118,8 @@ feature_exports = {
     },
 }
 for feature, required_exports in feature_exports.items():
-    expected = required_exports if feature in features else set()
+    enabled = im if feature == "im" else feature in features
+    expected = required_exports if enabled else set()
     if required_exports.intersection(exports) != expected:
         raise SystemExit(f"The Android host exports do not match the selected {feature} feature")
 elf = (output / "elf.txt").read_text()

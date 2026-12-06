@@ -254,7 +254,7 @@ test('the SDK workflow measures both native hosts and publishes the combined siz
   assert.match(summary, /needs: \[sdk-native-size, sdk-wasm\]/);
   assert.match(summary, /--android-animation "\$inputs\/sdk-native-size-android-animation-\$GITHUB_SHA\/size-report\.json"/);
   assert.match(native, /measure-android-host-size\.sh[^\n]+ 21 "\$ANDROID_SIZE_FEATURE"/);
-  for (const feature of ['im-group', 'p2p', 'p2p-iroh']) {
+  for (const feature of ['im', 'im-group', 'p2p', 'p2p-iroh']) {
     assert.ok(native.includes(`platform: android-${feature}\n            runner: ubuntu-24.04\n            target: aarch64-linux-android\n            feature: ${feature}\n`));
     assert.ok(summary.includes(`--android-${feature} "$inputs/sdk-native-size-android-${feature}-$GITHUB_SHA/size-report.json"`));
   }

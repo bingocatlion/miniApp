@@ -1,0 +1,201 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 11.1 Android ARM64 individual IM and group feature sizes",
+  "scope": "Local Android native size matrix and the bound IM-only simulator contract",
+  "buildConfiguration": {
+    "source_revision": "c2b3e6307406981bc6ea492ca05aa89c371b14fa",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "android_ndk": "27.2.12479018",
+    "android_api_level": 21,
+    "target": "aarch64-linux-android",
+    "default_features": false,
+    "profile_overrides": {
+      "opt_level": "z",
+      "lto": "fat",
+      "codegen_units": 1,
+      "outliner_benefit_bytes": 32
+    },
+    "linker_flags": [
+      "-z,max-page-size=16384",
+      "--icf=safe",
+      "-O2",
+      "--pack-dyn-relocs=none"
+    ],
+    "minimum_load_alignment": 16384,
+    "packed_relocations": false,
+    "sqlite_cflags": "-USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE",
+    "native_compiler_flags_sha256": "52192d831351fc1160b9364e51963daed5f05e4d2575c7682ceeb99db04c006c"
+  },
+  "measurements": [
+    {
+      "variant": "host",
+      "features": [
+        "android",
+        "host"
+      ],
+      "bytes": 9746112,
+      "dynamicExportCount": 602,
+      "libraryDigest": "3da58929b57a142f00765c255aa8eda513ed7abb4a45ffff6356798042019cd1"
+    },
+    {
+      "variant": "animation",
+      "features": [
+        "android",
+        "host",
+        "animation"
+      ],
+      "bytes": 9834368,
+      "dynamicExportCount": 640,
+      "libraryDigest": "30c57ce6683973147a8765440f014df2bece888bfa6cfbe1af55f6e480f86d3c"
+    },
+    {
+      "variant": "im",
+      "features": [
+        "android",
+        "host",
+        "im"
+      ],
+      "bytes": 16605976,
+      "dynamicExportCount": 931,
+      "libraryDigest": "589dba03cbdbe9292a85d9ca517af24aef1a06142353d7c876fb206616518ee3"
+    },
+    {
+      "variant": "im-group",
+      "features": [
+        "android",
+        "host",
+        "im-group"
+      ],
+      "bytes": 17007744,
+      "dynamicExportCount": 1031,
+      "libraryDigest": "a43a57a66b243949f0ab933c03159ce46f59c0177812616896afc4bae709238d"
+    },
+    {
+      "variant": "p2p",
+      "features": [
+        "android",
+        "host",
+        "im-group",
+        "p2p"
+      ],
+      "bytes": 17429288,
+      "dynamicExportCount": 1107,
+      "libraryDigest": "4d49ba3754c8ceeeb4d57313dffabfff73cdbc6193cfe6e8c0e9b870a59a06a8"
+    },
+    {
+      "variant": "p2p-iroh",
+      "features": [
+        "android",
+        "host",
+        "im-group",
+        "p2p",
+        "p2p-iroh"
+      ],
+      "bytes": 22948576,
+      "dynamicExportCount": 1108,
+      "libraryDigest": "2dab3f8d8307a059c5ac4f5353ebdf71a4e007fafa593f46a1ed46c3e0f2ba1d"
+    }
+  ],
+  "hostBudget": {
+    "artifact": "android-host",
+    "unit": "bytes",
+    "measuredBytes": 9746112,
+    "budgetBytes": 6291456,
+    "blockingLimitBytes": 6920601,
+    "withinBudget": false,
+    "passed": false
+  },
+  "featureDeltas": [
+    {
+      "feature": "animation",
+      "target": "aarch64-linux-android",
+      "unit": "bytes",
+      "baselineBytes": 9746112,
+      "featureBytes": 9834368,
+      "measuredDeltaBytes": 88256,
+      "estimateBytes": 1000000,
+      "minimumDeltaBytes": 800000,
+      "maximumDeltaBytes": 1200000,
+      "passed": false
+    },
+    {
+      "feature": "im",
+      "target": "aarch64-linux-android",
+      "unit": "bytes",
+      "baselineBytes": 9746112,
+      "featureBytes": 16605976,
+      "measuredDeltaBytes": 6859864,
+      "estimateBytes": 2000000,
+      "minimumDeltaBytes": 1600000,
+      "maximumDeltaBytes": 2400000,
+      "passed": false
+    },
+    {
+      "feature": "im-group",
+      "target": "aarch64-linux-android",
+      "unit": "bytes",
+      "baselineBytes": 16605976,
+      "featureBytes": 17007744,
+      "measuredDeltaBytes": 401768,
+      "estimateBytes": 600000,
+      "minimumDeltaBytes": 480000,
+      "maximumDeltaBytes": 720000,
+      "passed": false
+    },
+    {
+      "feature": "p2p",
+      "target": "aarch64-linux-android",
+      "unit": "bytes",
+      "baselineBytes": 17007744,
+      "featureBytes": 17429288,
+      "measuredDeltaBytes": 421544,
+      "estimateBytes": 800000,
+      "minimumDeltaBytes": 640000,
+      "maximumDeltaBytes": 960000,
+      "passed": false
+    },
+    {
+      "feature": "p2p-iroh",
+      "target": "aarch64-linux-android",
+      "unit": "bytes",
+      "baselineBytes": 17429288,
+      "featureBytes": 22948576,
+      "measuredDeltaBytes": 5519288,
+      "estimateBytes": 3000000,
+      "minimumDeltaBytes": 2400000,
+      "maximumDeltaBytes": 3600000,
+      "passed": false
+    }
+  ],
+  "imSectionDeltas": {
+    ".text": 4151040,
+    ".rodata": 937984,
+    ".gcc_except_table": 626280,
+    ".eh_frame": 596648,
+    ".rela.dyn": 205272
+  },
+  "groupAdditionalExports": 100,
+  "runtimeContract": {
+    "androidApi": 34,
+    "testApkDigest": "120e8c41800d480387520ca4a76aca68284daee19863d51a2f64b5a6e384b94c",
+    "apkLibraryMatchesMeasurement": true,
+    "packagesRemovedAfterTest": true,
+    "onlineMessages": 2,
+    "recoveredMessages": 5,
+    "historyMessages": 5,
+    "persistedPositions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "checks": {
+    "missingImPrerequisiteOldCheckerPassedUnexpectedly": true,
+    "workflowAndSummaryTestsPassed": 28,
+    "androidBudgetGateExitStatus": 1
+  }
+}

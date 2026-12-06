@@ -4,12 +4,13 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 const mib = 1024 * 1024;
 const consoleBudgets = { dev: 380_000, tenant: 380_000, ops: 400_000 };
 const androidHostFeatures = ['android', 'host'];
-const androidImFeatures = [...androidHostFeatures, 'im-group'];
-const androidP2pFeatures = [...androidImFeatures, 'p2p'];
+const androidImFeatures = [...androidHostFeatures, 'im'];
+const androidGroupFeatures = [...androidHostFeatures, 'im-group'];
+const androidP2pFeatures = [...androidGroupFeatures, 'p2p'];
 const androidVariants = [
   { feature: 'animation', baseline: 'android', features: [...androidHostFeatures, 'animation'], estimateBytes: 1_000_000 },
-  // The native IM binding includes the core group APIs. Use both design estimates.
-  { feature: 'im-group', baseline: 'android', features: androidImFeatures, estimateBytes: 2_600_000 },
+  { feature: 'im', baseline: 'android', features: androidImFeatures, estimateBytes: 2_000_000 },
+  { feature: 'im-group', baseline: 'android-im', baselineFeatures: androidImFeatures, features: androidGroupFeatures, estimateBytes: 600_000 },
   { feature: 'p2p', baseline: 'android-im-group', features: androidP2pFeatures, estimateBytes: 800_000 },
   { feature: 'p2p-iroh', baseline: 'android-p2p', features: [...androidP2pFeatures, 'p2p-iroh'], estimateBytes: 3_000_000 },
 ];
@@ -60,11 +61,11 @@ function measure(artifact, unit, bytes, reportedBudget, budgetBytes, problems) {
 }
 
 /** Compares each stripped Android variant to the build with just its prerequisites. */
-function androidDelta(baseline, variant, { feature, features, estimateBytes }, problems) {
+function androidDelta(baseline, variant, { feature, features, baselineFeatures = features.slice(0, -1), estimateBytes }, problems) {
   const target = 'aarch64-linux-android';
   const minimumDeltaBytes = estimateBytes * 8 / 10;
   const maximumDeltaBytes = estimateBytes * 12 / 10;
-  const baselineBytes = validBytes(nativeBytes(baseline, target, 'android_api_level', 21, features.slice(0, -1), 'bytes'));
+  const baselineBytes = validBytes(nativeBytes(baseline, target, 'android_api_level', 21, baselineFeatures, 'bytes'));
   const featureBytes = validBytes(nativeBytes(variant, target, 'android_api_level', 21, features, 'bytes'));
   const sameBuild = ['rustc', 'android_ndk', 'profile_overrides', 'linker_flags', 'minimum_load_alignment', 'packed_relocations']
     .every(key => Object.hasOwn(baseline, key) && isDeepStrictEqual(baseline[key], variant[key]))
@@ -92,7 +93,7 @@ function main() {
   const options = [...required, ...androidVariants.map(({ feature }) => `android-${feature}`)];
   const { values } = parseArgs({ options: Object.fromEntries(options.map(name => [name, { type: 'string' }])) });
   if (required.some(name => !values[name]) || !/^[0-9a-f]{40}$/.test(values.revision)) {
-    console.error('Usage: node check-size-report.mjs --revision <commit> --android <json> [--android-animation <json>] [--android-im-group <json>] [--android-p2p <json>] [--android-p2p-iroh <json>] --ios <json> --host-wasm <json> --console-wasm <json> --output <json>');
+    console.error('Usage: node check-size-report.mjs --revision <commit> --android <json> [--android-animation <json>] [--android-im <json>] [--android-im-group <json>] [--android-p2p <json>] [--android-p2p-iroh <json>] --ios <json> --host-wasm <json> --console-wasm <json> --output <json>');
     process.exitCode = 2;
     return;
   }
