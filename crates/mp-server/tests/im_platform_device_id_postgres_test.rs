@@ -6942,14 +6942,25 @@ async fn verify_sdk_peer_registration(
         .await
         .expect("current platform device and issuer key");
     publish_foreign_key.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(matches!(
-        bound.p2p_certificate_identity().await,
-        Err(mp_sdk_core::SdkError {
-            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
-            ..
-        })
-    ));
+    let wrong_issuer = match bound.p2p_certificate_identity().await {
+        Ok(_) => {
+            panic!("the existing certificate must be rejected when its issuer key is withdrawn")
+        }
+        Err(error) => error,
+    };
+    assert!(
+        matches!(
+            wrong_issuer.diagnostic,
+            mp_sdk_core::SdkErrorKind::AuthenticationError(_)
+        ),
+        "issuer rejection must use the host authentication diagnostic, got {:?}",
+        wrong_issuer.diagnostic
+    );
     publish_foreign_key.store(false, std::sync::atomic::Ordering::SeqCst);
+    bound
+        .p2p_certificate_identity()
+        .await
+        .expect("restoring the current issuer key makes the existing certificate usable again");
     assert!(matches!(
         bound.register_p2p_endpoint(endpoint(""), 60).await,
         Err(mp_sdk_core::SdkError {

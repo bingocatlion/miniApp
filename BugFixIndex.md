@@ -783,3 +783,4 @@
 | 2026-12-06 | BF-20261206-SDK-ANDROID-IM-AAR-SIZE-01 | 标准 IM AAR 的 ARM64 库体积偏高 | F6 / Android SDK | 打包入口未应用 ARM64 体积配置 | ARM64 参数隔离、签名 APK 与 AAR 库一致及真实双宿主断线补齐 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-aar-size.md) |
 | 2026-12-06 | BF-20261206-F5-ENVELOPE-GATE-01 | 专用 IM CI 缺少消息信封实库同步 | F5 / IM G2 | 信封关闭时的 RPC 合同已接入，收件箱、同步及独立 Wire2 实库用例缺少执行步骤与触发路径 | 配置红绿回归、真实 PostgreSQL 与 Redis 上的跨节点恢复和收件箱合同 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-envelope-gate.md) |
 | 2026-12-06 | BF-20261206-F7-P2P-CROSS-SIM-01 | Swift P2P 探针无法使用当前宿主配置和命令行凭据存储 | F7 / 原生 P2P 验收 | 配置新增字段，命令行探针缺少应用 Keychain 权限，跨模拟器 UDP 子进程需隔离标准输入 | Swift 探针编译、跨模拟器双向证书直连、Android 重启后邮箱重复拉取及确认删除 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-p2p.md) |
+| 2026-12-06 | BF-20261206-F6-P2P-ISSUER-01 | P2P 证书换钥拒绝返回协议层诊断 | F6 / 应用会话 | 证书校验返回时缺少宿主错误转换 | 真实签发与 Wire2 验证公钥可用、撤下拒绝、恢复通过，专用 IM G2 新增回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-p2p-issuer.md) |

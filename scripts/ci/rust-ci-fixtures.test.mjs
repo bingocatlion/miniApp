@@ -122,6 +122,23 @@ test('changing a shared P2P certificate vector or its verifier triggers the inde
   assert.match(gate, /--label im-p2p-postgres[\s\S]*--test p2p_peer_certificate_postgres_contract_test/);
 });
 
+test('the IM gate verifies SDK device issuer rejection with PostgreSQL', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const sourcePath of [
+    'sdk/core/src/error.rs',
+    'sdk/core/src/im/session.rs',
+    'sdk/core/src/p2p/certificate_identity.rs',
+    'sdk/core/src/platform_http.rs',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${sourcePath}'`), `IM G2 must run when ${sourcePath} changes`);
+  }
+  const step = gate.split('name: Run the SDK P2P issuer contract')[1]?.split('\n      - ')[0] ?? '';
+  assert.match(step, /if: matrix\.name == 'im'/);
+  assert.match(step, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh/);
+  assert.match(step, /--test im_platform_device_id_postgres_test -- --exact should_register_a_certified_p2p_endpoint_from_the_bound_sdk/);
+});
+
 test('the dedicated IM gate exercises canonical envelopes against PostgreSQL and Redis', () => {
   const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
   const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';

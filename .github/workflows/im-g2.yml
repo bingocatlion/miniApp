@@ -61,6 +61,10 @@ on:
       - 'sdk/bindings-wasm/**'
       - 'sdk/core/src/bridge/**'
       - 'sdk/core/src/developer_auth.rs'
+      - 'sdk/core/src/error.rs'
+      - 'sdk/core/src/im/session.rs'
+      - 'sdk/core/src/p2p/certificate_identity.rs'
+      - 'sdk/core/src/platform_http.rs'
       - 'sdk/miniapp-js/**'
       - 'sdk/platforms/web/**'
       - 'sdk/scripts/prepare-web-auth-test.sh'
@@ -137,6 +141,14 @@ jobs:
             cargo test --locked -p mp-server --features im,redis-cache \
             --test message_envelope_inbox_postgres_test --test message_envelope_sync_postgres_test \
             -- --include-ignored --nocapture --test-threads=1
+      - name: Run the SDK P2P issuer contract
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
+            --label im-p2p-issuer --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --features im,redis-cache \
+            --test im_platform_device_id_postgres_test -- --exact should_register_a_certified_p2p_endpoint_from_the_bound_sdk \
+            --nocapture --test-threads=1
       - uses: pnpm/action-setup@v4
         if: matrix.name == 'im'
       - uses: actions/setup-node@v4

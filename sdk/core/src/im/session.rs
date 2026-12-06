@@ -579,6 +579,7 @@ impl PeerCertificate {
         let keys = sdk.auth().device_issuer_jwks(sdk.runtime()).await?;
         let signer = sdk.device_sessions()?.signer();
         crate::p2p::P2pCertificateIdentity::from_issuer_response(self.wire.clone(), signer, &keys)
+            .map_err(SdkError::into_host_error)
     }
 }
 
