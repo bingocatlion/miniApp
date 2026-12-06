@@ -125,12 +125,21 @@ sections = {
     if (fields := line.split()) and fields[0].startswith(".")
 }
 budget = 6 * 1024 * 1024 if features == ["android", "host"] else None
+# cc-rs merges all four CFLAGS/CXXFLAGS scopes for a cross build.
+target = "aarch64-linux-android"
+compiler_flag_keys = [
+    key
+    for flags in ("CFLAGS", "CXXFLAGS")
+    for key in (flags, f"TARGET_{flags}", f"{flags}_{target.replace('-', '_')}", f"{flags}_{target}")
+]
+compiler_flag_keys += ["CC_SHELL_ESCAPED_FLAGS", "CRATE_CC_NO_DEFAULTS"]
+compiler_flags = {key: os.getenv(key) for key in compiler_flag_keys}
 result = {
     "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
     "android_api_level": api,
     "android_ndk": re.search(r"^Pkg\.Revision\s*=\s*(.+)$", (ndk / "source.properties").read_text(), re.M)[1],
-    "target": "aarch64-linux-android",
+    "target": target,
     "features": features,
     "default_features": False,
     "profile_overrides": {
@@ -141,6 +150,7 @@ result = {
     },
     "linker_flags": sys.argv[6:],
     "sqlite_cflags": os.getenv("LIBSQLITE3_FLAGS", ""),
+    "native_compiler_flags_sha256": hashlib.sha256(json.dumps(compiler_flags, sort_keys=True).encode()).hexdigest(),
     "bytes": len(library),
     "budget_bytes": budget,
     "within_budget": len(library) <= budget if budget is not None else None,

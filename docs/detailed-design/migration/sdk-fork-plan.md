@@ -152,6 +152,8 @@ SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen
 
 Android 体积作业使用相同源码、API 21、NDK、Rust 和链接参数测量四个增量。`animation` 对照非 IM 宿主，估值 1,000,000 字节。原生 `im-group` 制品包含 IM 与群组，对照非 IM 宿主，估值取两项合计 2,600,000 字节。`p2p` 对照 IM＋群组，估值 800,000 字节。`p2p-iroh` 对照同一 P2P 制品，估值 3,000,000 字节。汇总将剥离符号后的字节差填入 `featureDeltas`。差值在估值上下各 20% 的闭区间内才通过。报告缺失或构建配置不同会失败。其他 feature 的增量继续在 F6 11.1 验收。 [估值表](../sdk/mp-sdk-core.md#3-feature-矩阵)
 
+Android 子报告的 `native_compiler_flags_sha256` 记录全局、交叉目标和 ARM64 专用的 C/C++ 编译参数，以及控制参数解析和默认选项的环境变量。两份报告的指纹必须一致才能计算增量。已有报告如果缺少指纹，需重新测量后再用于门禁。
+
 iOS 本机测量需要完整 Xcode、`aarch64-apple-ios` Rust 目标和当前 Rust 工具链的 `llvm-tools`。两个 IPA 使用同一个 Swift 宿主、iOS 16 最低系统和 ARM64 设备目标。SDK 组使用 `host,native-tls,bundled-sqlite` 及同次构建生成的 Swift 绑定。链接器保留 SDK 的全部公开 Rust FFI 符号。脚本验证签名、设备架构和符号差异，记录压缩包和解压后 Payload 的增量。正式分发尺寸仍由带分发签名的 Xcode App Thinning Size Report 验证。
 
 省略 Cargo 的三个配置变量可按默认 Release 对照。2026-12-06 的本机测量使用 Xcode 27.2。剥离局部符号后，默认 Rust Release 的 IPA 增量约 9.16 MiB。采用上述 Rust 体积配置后为 5.13 MiB。 [两组测量记录](../../../sdk/size-report.json)

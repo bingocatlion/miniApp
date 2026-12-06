@@ -14,6 +14,7 @@ const androidBuild = {
   profile_overrides: { opt_level: 'z', lto: 'fat', codegen_units: 1, outliner_benefit_bytes: 32 },
   linker_flags: ['-z,max-page-size=16384', '--icf=safe', '-O2', '--pack-dyn-relocs=none'],
   minimum_load_alignment: 16384, packed_relocations: false, sqlite_cflags: '',
+  native_compiler_flags_sha256: '0'.repeat(64),
 };
 
 /** Exposes the four per-job input reports and runs the summary CLI. */
@@ -166,6 +167,26 @@ test('animation does not compare builds missing their SQLite compiler flags', t 
     ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + 1_000_000,
   };
   const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.equal(result.report().featureDeltas[0].measuredDeltaBytes, null);
+});
+
+test('feature deltas reject different or unrecorded Android C and C++ compiler flags', t => {
+  const f = fixture(t);
+  Object.assign(f.measurements.android, androidBuild);
+  const animation = f.measurements['android-animation'] = {
+    ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + 1_000_000,
+  };
+  assert.equal(f.run().status, 0);
+
+  animation.native_compiler_flags_sha256 = '1'.repeat(64);
+  let result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.equal(result.report().featureDeltas[0].measuredDeltaBytes, null);
+
+  delete animation.native_compiler_flags_sha256;
+  delete f.measurements.android.native_compiler_flags_sha256;
+  result = f.run();
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.equal(result.report().featureDeltas[0].measuredDeltaBytes, null);
 });

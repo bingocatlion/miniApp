@@ -68,7 +68,9 @@ function androidDelta(baseline, variant, { feature, features, estimateBytes }, p
   const featureBytes = validBytes(nativeBytes(variant, target, 'android_api_level', 21, features, 'bytes'));
   const sameBuild = ['rustc', 'android_ndk', 'profile_overrides', 'linker_flags', 'minimum_load_alignment', 'packed_relocations']
     .every(key => Object.hasOwn(baseline, key) && isDeepStrictEqual(baseline[key], variant[key]))
-    && typeof baseline.sqlite_cflags === 'string' && baseline.sqlite_cflags === variant.sqlite_cflags;
+    && typeof baseline.sqlite_cflags === 'string' && baseline.sqlite_cflags === variant.sqlite_cflags
+    && /^[0-9a-f]{64}$/.test(baseline.native_compiler_flags_sha256)
+    && baseline.native_compiler_flags_sha256 === variant.native_compiler_flags_sha256;
   const measuredDeltaBytes = sameBuild && baselineBytes !== null && featureBytes !== null
     ? featureBytes - baselineBytes : null;
   const passed = measuredDeltaBytes !== null
