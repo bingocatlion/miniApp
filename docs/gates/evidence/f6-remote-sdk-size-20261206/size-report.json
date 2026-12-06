@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "364dc855036dc7eb6a9d91ae76a47d8bbd69148a",
+  "artifacts": [
+    {
+      "artifact": "android-host",
+      "unit": "bytes",
+      "measuredBytes": 11150400,
+      "budgetBytes": 6291456,
+      "blockingLimitBytes": 6920601,
+      "withinBudget": false,
+      "passed": false
+    },
+    {
+      "artifact": "ios-host",
+      "unit": "bytes",
+      "measuredBytes": 5431045,
+      "budgetBytes": 8388608,
+      "blockingLimitBytes": 9227468,
+      "withinBudget": true,
+      "passed": true
+    },
+    {
+      "artifact": "wasm-host",
+      "unit": "gzip-bytes",
+      "measuredBytes": 650788,
+      "budgetBytes": 2097152,
+      "blockingLimitBytes": 2306867,
+      "withinBudget": true,
+      "passed": true
+    },
+    {
+      "artifact": "wasm-console-dev",
+      "unit": "gzip-bytes",
+      "measuredBytes": 344151,
+      "budgetBytes": 380000,
+      "blockingLimitBytes": 418000,
+      "withinBudget": true,
+      "passed": true
+    },
+    {
+      "artifact": "wasm-console-tenant",
+      "unit": "gzip-bytes",
+      "measuredBytes": 296806,
+      "budgetBytes": 380000,
+      "blockingLimitBytes": 418000,
+      "withinBudget": true,
+      "passed": true
+    },
+    {
+      "artifact": "wasm-console-ops",
+      "unit": "gzip-bytes",
+      "measuredBytes": 279246,
+      "budgetBytes": 400000,
+      "blockingLimitBytes": 440000,
+      "withinBudget": true,
+      "passed": true
+    }
+  ],
+  "problems": [
+    "android-host measures 11150400 bytes and exceeds the blocking limit of 6920601"
+  ],
+  "passed": false
+}
