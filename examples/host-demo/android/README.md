@@ -205,6 +205,12 @@ scripts/migrate/test-env.sh run -- scripts/test/android-ios-p2p-probe.py \
 
 双物理设备验收继续由 F7 12.2 跟踪。
 
+### 跨模拟器中继验证
+
+用 [中继夹具](../ios/README.md#ios-模拟器-p2p-本机合同) 构建两个 SDK。分别为回环采集代理和 Iroh Relay 0.98.0 选择两个空闲 TCP 端口。代理端口与编译时的 `MP_TEST_IROH_MOBILE_RELAY_PORT` 一致。上游中继用 `--dev --config-path` 启动，配置 `http_bind_addr` 为 `127.0.0.1:<上游端口>`、`enable_metrics = false`。
+
+沿用跨模拟器命令中的 APK、探针和测试二进制。把 `--ndk-cc` 参数换为 `--relay-port <代理端口> --relay-upstream-port <上游端口>`。可选的 `--relay-capture-dir <新目录>` 保存经校验的中继到模拟器 WebSocket 字节流及 SHA-256 回执。程序核对双方仅公告指定的回环中继、两条 1 KiB 消息送达、离线邮箱同步和确认。捕获的 WebSocket 二进制帧通过完整性检查，且找不到合成载荷标记和应用 trace ID 后，输出 `BOUND_ANDROID_IOS_P2P_RELAY_PASS`。
+
 ## Android 桥身份回归（BD-03）
 
 从同一仓库版本构建 Android ARM64 平台 SDK 与 Dimina 适配 AAR。运行器使用内置 WeUI 样例临时生成两个测试包，使用本机 mock-dist 提供单个有效启动票据，并通过 ADB 回环映射运行设备测试。测试读取两个 Dimina 容器的真实 appId。两端的 worker 调用同一条 `MPAuth.__hello` 请求，核对同票据的成功和 1302 回包。

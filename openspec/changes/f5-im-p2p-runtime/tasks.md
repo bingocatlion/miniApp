@@ -448,6 +448,7 @@
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5
+  - 2026-12-06 Android 与 iOS 模拟器仅登记本机 Iroh Relay，双向各送达 1 KiB。Android 重启后重拉并确认离线邮箱，PostgreSQL 对应记录归零。两条有数据的采集流共 91 个二进制帧，未检出合成载荷或应用 trace 标记。实体设备继续验收。 [运行与抓包回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-mobile-p2p-relay.md)
   - 2026-12-06 本机 Android 与 iOS 两台模拟器经真实宿主授权、设备证书与 Iroh QUIC 双向收发。Android 离线后重启，重复取回并确认同一邮箱项，PostgreSQL 核对清理。实体设备继续跟踪。 [跨模拟器回执](../../../docs/gates/evidence/f7-local-android-ios-p2p-20261206/receipt.json)
   - 2026-12-01 复验本机两台 SDK 进程，取得真实 Auth、PG17 与 WSS 下的证书直连、1 KiB 送达、离线邮箱接收及未确认重拉回执。独立回环 relay-only 回归采用 Iroh Relay 0.98.0，记录 42 个未掩码二进制帧，消息与应用 trace 标记均不可见。原始字节流及指纹已入库，正式双设备联调待验收。 [本机中继证据](../../../docs/gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)
 - [ ] 8.4 性能基线：单 `im` 实例 1 万长连接、消息端到端 p95 延迟、推送入队延迟，用 k6 / 协议压测客户端记录到 `perf/baseline/im.json`；验证文件生成并在 PR 中评审

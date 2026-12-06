@@ -1,0 +1,27 @@
+--- a/sdk/core/src/p2p/transport/iroh_native.rs
++++ b/sdk/core/src/p2p/transport/iroh_native.rs
+@@ -338,3 +338,23 @@ impl P2pTransport for IrohNativeTransport {
+     async fn start(&self, _identity: &P2pLocalIdentity) -> Result<()> {
+-        self.start_endpoint(Endpoint::builder(presets::N0)).await
++        // Compiled only for the disposable Android and iOS relay probes.
++        let relay = format!(
++            "http://127.0.0.1:{}",
++            env!("MP_TEST_IROH_MOBILE_RELAY_PORT")
++        )
++        .parse::<iroh::RelayUrl>()
++        .map_err(|error| SdkError::ConnectionError(format!("invalid loopback relay: {error}")))?;
++        self.start_endpoint(
++            Endpoint::builder(presets::Minimal)
++                .clear_ip_transports()
++                .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
++                .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::from(relay))),
++        )
++        .await?;
++        let endpoint = self.endpoint.lock().clone().ok_or_else(|| {
++            SdkError::NotConnected("the test relay endpoint stopped before registration".into())
++        })?;
++        timeout(Duration::from_secs(12), endpoint.online())
++            .await
++            .map_err(|_| SdkError::ConnectionError("the test relay did not become ready".into()))?;
++        Ok(())
+     }

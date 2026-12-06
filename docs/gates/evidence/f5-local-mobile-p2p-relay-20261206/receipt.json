@@ -1,0 +1,42 @@
+{
+  "checkedDate": "2026-12-06",
+  "sdkBaseRevision": "70d6371a55218193b3ffe7223ad55281b59e6de9",
+  "relayVersion": "0.98.0",
+  "relayCapture": "relay-capture.json",
+  "android": {
+    "api": 34,
+    "abi": "arm64-v8a",
+    "surface": "host demo UI and instrumentation"
+  },
+  "ios": {
+    "version": "27.2",
+    "abi": "arm64",
+    "surface": "native Swift host P2P session probe"
+  },
+  "observed": {
+    "advertisedTransport": "single loopback relay address on both simulators",
+    "messagesViaRelay": 2,
+    "bytesPerMessage": 1024,
+    "mailboxItemsQueued": 1,
+    "mailboxReadsBeforeAcknowledgement": 2,
+    "mailboxItemsAcknowledged": 1,
+    "postgresRowsAfterAcknowledgement": 0,
+    "hostContractRunsPassed": 1,
+    "androidInstrumentationRunsPassed": 1,
+    "directCrossSimulatorRegressionPassed": true
+  },
+  "receipt": "BOUND_ANDROID_IOS_P2P_RELAY_PASS streams=2 binary_frames=91 marker_visible=0",
+  "sha256": {
+    "androidApp": "81e3603ef54b444e90d3527f763fa8c109d1aa79d6e30ce95a88bb4fcdef1677",
+    "androidInstrumentation": "e9b82ff610d31b1c2d66b9d9446f705bd0c322a1813b71fab79b71c98878de7e",
+    "iosSwiftProbe": "4e95faf649ebcbb22d19f5fe749823f21cacc2ab0298a9737bd9c50ea1e9770e",
+    "hostContract": "4f167eede05405d5a95f153780fe1a154d8b4594150ce4cb9083ffccf4f718dd",
+    "relayOnlyPatch": "a170cfde994abb842916a66648870ed874824d8321407df6673313b8581bff1c"
+  },
+  "cleanup": {
+    "androidTcpMappings": 0,
+    "androidUdpMappings": 0,
+    "isolatedApksRemoved": true,
+    "dockerContainersRemoved": true
+  }
+}
