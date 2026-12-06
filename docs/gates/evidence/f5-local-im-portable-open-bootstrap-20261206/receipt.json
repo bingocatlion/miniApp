@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-06",
+  "task": "F5 8.5 portable IM startup and compatibility G2 regression",
+  "base_revision": "b030bd7207f7485293024fefc42ccac2199ad146",
+  "source_path": "crates/mp-server/src/main.rs",
+  "remote_red_run": "https://github.com/bingocatlion/miniApp/actions/runs/47583396865",
+  "local_red": "E0425: serves_open was referenced by the Diesel path but declared only with miniapp-sdk-oauth",
+  "local_checks": {
+    "portable_features": "diesel-backend,im",
+    "portable_route_contracts_passed": 4,
+    "compatibility_features": "diesel-backend,im,mq-nats",
+    "compatibility_account_contracts_passed": 29,
+    "portable_im_dependency_boundaries": "passed",
+    "bridge_fixture_tests_passed": 6,
+    "miniapp_js_unit_tests_passed": 29,
+    "miniapp_js_commonjs_test_passed": 1,
+    "miniapp_js_budget_tests_passed": 2,
+    "miniapp_js_gzip": [
+      {
+        "format": "ESM",
+        "bundle": "core",
+        "bytes": 4136,
+        "limit": 8192
+      },
+      {
+        "format": "ESM",
+        "bundle": "full",
+        "bytes": 16010,
+        "limit": 18432
+      },
+      {
+        "format": "CommonJS",
+        "bundle": "core",
+        "bytes": 4275,
+        "limit": 8192
+      },
+      {
+        "format": "CommonJS",
+        "bundle": "full",
+        "bytes": 17674,
+        "limit": 18432
+      }
+    ]
+  },
+  "sdk_workflow_state_after_enable": "active",
+  "performance_review": {
+    "url": "https://github.com/bingocatlion/miniApp/pull/2",
+    "commit": "e3e4d463b6d1076c31b2db00e79a466d5004f563",
+    "files": [
+      "perf/baseline/im.json"
+    ],
+    "isDraft": true
+  }
+}

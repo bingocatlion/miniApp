@@ -1094,7 +1094,7 @@ async fn main() -> std::io::Result<()> {
     let serves_dist = served_surfaces.contains(&roles::Surface::Dist);
     #[cfg(feature = "diesel-backend")]
     let serves_oauth = served_surfaces.contains(&roles::Surface::OAuth);
-    #[cfg(feature = "miniapp-sdk-oauth")]
+    #[cfg(feature = "diesel-backend")]
     let serves_open = served_surfaces.contains(&roles::Surface::Open);
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let surface_cache = if (business_routes_enabled

@@ -453,12 +453,14 @@
   - 2026-12-01 使用 `785a3e94` 源码包构建的迁移工具、Auth 和独立网关复测。10,000 条认证连接保持 30.006 秒，送达和本机 WebSocket 入队 p95 分别为 16.223 ms 和 0.213 ms。数据与源码包指纹已入库，PR 评审待完成。 [源码包回执](../../../perf/baseline/im.json)
   - 2026-12-01 三组基线与原始运行回执核对一致，归档 SHA-256 和包内 `SOURCE_REVISION` 一致。基线评审 PR #2 的唯一改动是 `perf/baseline/im.json`，GitHub 文件指纹与功能分支一致。草稿已建立，评审结果待登记。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
   - 2026-12-06 从 `ce9a30b4` 复测独立网关。单实例维持 10,000 条认证连接 30.007 秒，50 条私聊送达 p95 为 31.350 ms，100 次本机 WebSocket 入队 p95 为 0.275 ms，全部断开后设备登记归零。使用本机 Docker 的 PostgreSQL 17.12 与 Redis 7.4.12。基线评审仍待完成。 [复测快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-load.md)
+  - 2026-12-06 将上述复测加入性能基线评审 PR #2。远端确认最新提交 `e3e4d463`，评审范围为 `perf/baseline/im.json`，草稿等待评审。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
 - [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
   - 2026-12-01 恢复后的远端 G2 在提交 `c2d5fd1f` 上 7 个作业全部通过，包含两种运行态组合和共享 IM 门禁。预发、真机推送和双设备联调继续跟踪。 [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573106)
   - 2026-12-01 双宿主 IM、离线补齐、P2P 吊销和回环加密中继已有本地验证。供应商真机送达及物理双设备仍按 8.2、8.3 跟踪。 [本地 G4 验收](../../../docs/gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
   - 2026-12-02 兼容运行态作业的两项 RPC 清单断言已迁至共享回退目录与宿主装配处。完整 RPC 清单在本机 `im` 构建下通过 17 项，无跳过。 [修复记录](../../../docs/bugfix/BugFix-20261202-im-rpc-fallback-inventory.md)
   - 2026-12-03 应用授权 R1 接入在线 Wire2 撤销。用真实 OAuth 令牌建立两端连接后，验证 Redis 通知和 PostgreSQL 定时复查均关闭目标连接。原协议凭据与恢复票据被拒绝，另一端的 Updates RPC 继续可用。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f5-r1-online-revocation.md)
   - 2026-12-04 在本机独立 Auth 和双 WSS 网关复跑双用户 G4。两端实际换取的 P2P 证书均为 `valid`，设备换钥和宿主会话吊销后均约 2 ms 查到 `revoked`。端点失效、旧证明拒绝及在线收发与补齐回归通过。真机推送与物理双设备仍按 8.2、8.3 跟踪。 [F3 证书验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-g4-certificate-status.md)
+  - 2026-12-06 修复 Open 面选择阻断便携构建的编译回归。本机便携路由 4 项与兼容宿主认证 29 项通过，迁移依赖边界复验通过。三端实际推送送达与双设备联调仍按原验收项跟踪。 [故障与回执](../../../docs/bugfix/BugFix-20261206-im-portable-open-bootstrap.md)
 - [x] 8.6 为种子工具增加 `seed sample-app --with-im`：在种子租户上调用 `im enable-host` 并创建两个演示宿主用户；验证重复执行幂等、两个用户可直接用于任务 8.1–8.3。依赖：f3 任务 13.1、13.2（种子工具，第 10 周）；本任务 3.2
   - 2026-11-28 实际 CLI 复用 production 宿主开通和用户映射。PG17 验证复跑后仍为一条映射、两个用户、零条预签发宿主会话。两名种子用户分别完成宿主会话、设备绑定、带设备签名的 OAuth 换凭据及真实 Wire2 认证。原生和真机的完整联调由 8.1–8.3 继续跟踪。
 ## 9. 消息信封 v2 补充设计接入
