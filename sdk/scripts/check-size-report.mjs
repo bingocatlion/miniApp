@@ -3,6 +3,16 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 
 const mib = 1024 * 1024;
 const consoleBudgets = { dev: 380_000, tenant: 380_000, ops: 400_000 };
+const androidHostFeatures = ['android', 'host'];
+const androidImFeatures = [...androidHostFeatures, 'im-group'];
+const androidP2pFeatures = [...androidImFeatures, 'p2p'];
+const androidVariants = [
+  { feature: 'animation', baseline: 'android', features: [...androidHostFeatures, 'animation'], estimateBytes: 1_000_000 },
+  // The native IM binding includes the core group APIs. Use both design estimates.
+  { feature: 'im-group', baseline: 'android', features: androidImFeatures, estimateBytes: 2_600_000 },
+  { feature: 'p2p', baseline: 'android-im-group', features: androidP2pFeatures, estimateBytes: 800_000 },
+  { feature: 'p2p-iroh', baseline: 'android-p2p', features: [...androidP2pFeatures, 'p2p-iroh'], estimateBytes: 3_000_000 },
+];
 
 /** Use only measurements produced from the recorded source revision. */
 function readReport(path, name, revision, problems) {
@@ -28,10 +38,15 @@ function nativeBytes(report, target, deploymentField, deploymentValue, features,
   return report[sizeField];
 }
 
+/** Normalizes invalid or absent byte counts in input artifacts. */
+function validBytes(bytes) {
+  return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
+}
+
 /** Record measured bytes and mark budgets exceeded by more than 10 percent as blocking. */
 function measure(artifact, unit, bytes, reportedBudget, budgetBytes, problems) {
   const blockingLimitBytes = Math.floor(budgetBytes * 11 / 10);
-  const measuredBytes = Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
+  const measuredBytes = validBytes(bytes);
   if (measuredBytes === null) problems.push(`${artifact} has no valid measured size`);
   if (reportedBudget !== budgetBytes) problems.push(`${artifact} does not report the expected budget of ${budgetBytes}`);
   if (measuredBytes !== null && measuredBytes > blockingLimitBytes) {
@@ -44,28 +59,27 @@ function measure(artifact, unit, bytes, reportedBudget, budgetBytes, problems) {
   };
 }
 
-/** Compare stripped Android builds from the same toolchain and release profile. */
-function animationDelta(baseline, variant, baselineBytes, problems) {
+/** Compares each stripped Android variant to the build with just its prerequisites. */
+function androidDelta(baseline, variant, { feature, features, estimateBytes }, problems) {
   const target = 'aarch64-linux-android';
-  const estimateBytes = 1_000_000;
   const minimumDeltaBytes = estimateBytes * 8 / 10;
   const maximumDeltaBytes = estimateBytes * 12 / 10;
-  const variantBytes = nativeBytes(variant, target, 'android_api_level', 21, ['android', 'host', 'animation'], 'bytes');
+  const baselineBytes = validBytes(nativeBytes(baseline, target, 'android_api_level', 21, features.slice(0, -1), 'bytes'));
+  const featureBytes = validBytes(nativeBytes(variant, target, 'android_api_level', 21, features, 'bytes'));
   const sameBuild = ['rustc', 'android_ndk', 'profile_overrides', 'linker_flags', 'minimum_load_alignment', 'packed_relocations']
     .every(key => Object.hasOwn(baseline, key) && isDeepStrictEqual(baseline[key], variant[key]))
     && typeof baseline.sqlite_cflags === 'string' && baseline.sqlite_cflags === variant.sqlite_cflags;
-  const featureBytes = Number.isSafeInteger(variantBytes) && variantBytes > 0 ? variantBytes : null;
   const measuredDeltaBytes = sameBuild && baselineBytes !== null && featureBytes !== null
     ? featureBytes - baselineBytes : null;
   const passed = measuredDeltaBytes !== null
     && measuredDeltaBytes >= minimumDeltaBytes && measuredDeltaBytes <= maximumDeltaBytes;
   if (measuredDeltaBytes === null) {
-    problems.push('animation needs comparable Android host builds with and without the feature');
+    problems.push(`${feature} needs comparable Android host builds with and without the feature`);
   } else if (!passed) {
-    problems.push(`animation adds ${measuredDeltaBytes} bytes, outside the interval ${minimumDeltaBytes}–${maximumDeltaBytes} around the ${estimateBytes}-byte estimate`);
+    problems.push(`${feature} adds ${measuredDeltaBytes} bytes, outside the interval ${minimumDeltaBytes}–${maximumDeltaBytes} around the ${estimateBytes}-byte estimate`);
   }
   return {
-    feature: 'animation', target, unit: 'bytes', baselineBytes, featureBytes, measuredDeltaBytes,
+    feature, target, unit: 'bytes', baselineBytes, featureBytes, measuredDeltaBytes,
     estimateBytes, minimumDeltaBytes, maximumDeltaBytes, passed,
   };
 }
@@ -73,10 +87,10 @@ function animationDelta(baseline, variant, baselineBytes, problems) {
 /** Collect native and browser measurements even when an upstream job reported a failure. */
 function main() {
   const required = ['revision', 'output', 'android', 'ios', 'host-wasm', 'console-wasm'];
-  const options = [...required, 'android-animation'];
+  const options = [...required, ...androidVariants.map(({ feature }) => `android-${feature}`)];
   const { values } = parseArgs({ options: Object.fromEntries(options.map(name => [name, { type: 'string' }])) });
   if (required.some(name => !values[name]) || !/^[0-9a-f]{40}$/.test(values.revision)) {
-    console.error('Usage: node check-size-report.mjs --revision <commit> --android <json> [--android-animation <json>] --ios <json> --host-wasm <json> --console-wasm <json> --output <json>');
+    console.error('Usage: node check-size-report.mjs --revision <commit> --android <json> [--android-animation <json>] [--android-im-group <json>] [--android-p2p <json>] [--android-p2p-iroh <json>] --ios <json> --host-wasm <json> --console-wasm <json> --output <json>');
     process.exitCode = 2;
     return;
   }
@@ -86,7 +100,7 @@ function main() {
   const ios = readReport(values.ios, 'iOS', values.revision, problems);
   const host = readReport(values['host-wasm'], 'host WASM', values.revision, problems);
   const consoleReport = readReport(values['console-wasm'], 'console WASM', values.revision, problems);
-  const androidBytes = nativeBytes(android, 'aarch64-linux-android', 'android_api_level', 21, ['android', 'host'], 'bytes');
+  const androidBytes = nativeBytes(android, 'aarch64-linux-android', 'android_api_level', 21, androidHostFeatures, 'bytes');
   const iosBytes = nativeBytes(ios, 'aarch64-apple-ios', 'minimum_ios', '16.0', ['host', 'native-tls', 'bundled-sqlite'], 'ipa_delta_bytes');
   const hostBytes = host.artifact === 'wasm-host' ? host.gzipBytes : null;
   const surfaces = consoleReport.sizeBudgetEnforced === true && Array.isArray(consoleReport.surfaces)
@@ -102,9 +116,13 @@ function main() {
     artifacts.push(measure(`wasm-console-${surface}`, 'gzip-bytes', entry.gzipBytes, entry.limitBytes, budget, problems));
   }
   const featureDeltas = [];
-  if (values['android-animation'] !== undefined) {
-    const variant = readReport(values['android-animation'], 'Android animation', values.revision, problems);
-    featureDeltas.push(animationDelta(android, variant, artifacts[0].measuredBytes, problems));
+  const androidReports = { android };
+  for (const spec of androidVariants) {
+    const option = `android-${spec.feature}`;
+    if (values[option] === undefined) continue;
+    const variant = readReport(values[option], `Android ${spec.feature}`, values.revision, problems);
+    androidReports[option] = variant;
+    featureDeltas.push(androidDelta(androidReports[spec.baseline] ?? {}, variant, spec, problems));
   }
   const passed = problems.length === 0 && artifacts.every(artifact => artifact.passed);
   const report = JSON.stringify({ schemaVersion: 1, sourceRevision: values.revision, artifacts, featureDeltas, problems, passed }, null, 2) + '\n';

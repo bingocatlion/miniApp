@@ -253,6 +253,18 @@ jobs:
           - platform: android
             runner: ubuntu-24.04
             target: aarch64-linux-android
+          - platform: android-im-group
+            runner: ubuntu-24.04
+            target: aarch64-linux-android
+            feature: im-group
+          - platform: android-p2p
+            runner: ubuntu-24.04
+            target: aarch64-linux-android
+            feature: p2p
+          - platform: android-p2p-iroh
+            runner: ubuntu-24.04
+            target: aarch64-linux-android
+            feature: p2p-iroh
           - platform: ios
             runner: macos-15
             target: aarch64-apple-ios
@@ -265,19 +277,25 @@ jobs:
           targets: ${{ matrix.target }}
           components: llvm-tools
       - uses: actions/setup-java@v4
-        if: ${{ matrix.platform == 'android' }}
+        if: ${{ matrix.target == 'aarch64-linux-android' }}
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
-        if: ${{ matrix.platform == 'android' }}
+        if: ${{ matrix.target == 'aarch64-linux-android' }}
         with:
           packages: ''
+      - name: Install the Android NDK
+        if: ${{ matrix.target == 'aarch64-linux-android' }}
+        run: sdkmanager --install "ndk;$ANDROID_NDK_VERSION"
       - name: Measure the non-IM Android ARM64 host at API 21
         if: ${{ matrix.platform == 'android' }}
-        run: |
-          sdkmanager --install "ndk;$ANDROID_NDK_VERSION"
-          bash sdk/scripts/measure-android-host-size.sh "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" "$RUNNER_TEMP/sdk-native-size"
+        run: bash sdk/scripts/measure-android-host-size.sh "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" "$RUNNER_TEMP/sdk-native-size"
+      - name: Measure the Android IM or P2P variant at API 21
+        if: ${{ startsWith(matrix.platform, 'android-') }}
+        env:
+          ANDROID_SIZE_FEATURE: ${{ matrix.feature }}
+        run: bash sdk/scripts/measure-android-host-size.sh "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" "$RUNNER_TEMP/sdk-native-size" 21 "$ANDROID_SIZE_FEATURE"
       - name: Measure the non-IM iPhoneOS IPA increment
         if: ${{ matrix.platform == 'ios' }}
         env:
@@ -335,6 +353,9 @@ jobs:
           node sdk/scripts/check-size-report.mjs --revision "$GITHUB_SHA" \
             --android "$inputs/sdk-native-size-android-$GITHUB_SHA/size-report.json" \
             --android-animation "$inputs/sdk-native-size-android-animation-$GITHUB_SHA/size-report.json" \
+            --android-im-group "$inputs/sdk-native-size-android-im-group-$GITHUB_SHA/size-report.json" \
+            --android-p2p "$inputs/sdk-native-size-android-p2p-$GITHUB_SHA/size-report.json" \
+            --android-p2p-iroh "$inputs/sdk-native-size-android-p2p-iroh-$GITHUB_SHA/size-report.json" \
             --ios "$inputs/sdk-native-size-ios-$GITHUB_SHA/size-report.json" \
             --host-wasm "$inputs/host-wasm-size.json" \
             --console-wasm "$inputs/console-wasm-report.json" \

@@ -557,5 +557,90 @@
   "dynamic_export_count": 602,
   "sha256": "30fdd8f21c1ce6f9756b7271a7ee411f405da007b8a3d1a6b8cfa470e1c03900",
   "receipt": "docs/gates/evidence/f6-local-android-log-redaction-20261206/receipt.json"
+ },
+ "android_release_feature_deltas": {
+  "base_revision": "066c77e98ee21cdc7ec3a52a050bdacb4068818d",
+  "android_api_level": 21,
+  "target": "aarch64-linux-android",
+  "android_host_bytes": 10031368,
+  "android_host_budget_bytes": 6291456,
+  "variants": {
+   "baseline": {
+    "bytes": 10031368,
+    "sha256": "74064b483471a5e653c97ffd17d129b981161afbd0fc67ae75b78129071f9833",
+    "dynamic_export_count": 602
+   },
+   "animation": {
+    "bytes": 10119704,
+    "sha256": "3ed53c5bcd5a60d931606243de3cbb3f0a5c140a9177a712d8a1c6b5b68d771b",
+    "dynamic_export_count": 640
+   },
+   "im-group": {
+    "bytes": 18700936,
+    "sha256": "0390d24fa4ad05f1c8ca7a6aa162d2967f1730d71dc0ca84bbaf227b37bd6ef8",
+    "dynamic_export_count": 1031
+   },
+   "p2p": {
+    "bytes": 19122592,
+    "sha256": "969012314d0c52df83c25a628634fc128cc804dea0f9935635adc396cb95644f",
+    "dynamic_export_count": 1107
+   },
+   "p2p-iroh": {
+    "bytes": 24643560,
+    "sha256": "2a94303aea592a42068a559d123f6bc3c85350e739557e28de7c85fc552d0f69",
+    "dynamic_export_count": 1108
+   }
+  },
+  "feature_deltas": [
+   {
+    "feature": "animation",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 10031368,
+    "featureBytes": 10119704,
+    "measuredDeltaBytes": 88336,
+    "estimateBytes": 1000000,
+    "minimumDeltaBytes": 800000,
+    "maximumDeltaBytes": 1200000,
+    "passed": false
+   },
+   {
+    "feature": "im-group",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 10031368,
+    "featureBytes": 18700936,
+    "measuredDeltaBytes": 8669568,
+    "estimateBytes": 2600000,
+    "minimumDeltaBytes": 2080000,
+    "maximumDeltaBytes": 3120000,
+    "passed": false
+   },
+   {
+    "feature": "p2p",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 18700936,
+    "featureBytes": 19122592,
+    "measuredDeltaBytes": 421656,
+    "estimateBytes": 800000,
+    "minimumDeltaBytes": 640000,
+    "maximumDeltaBytes": 960000,
+    "passed": false
+   },
+   {
+    "feature": "p2p-iroh",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 19122592,
+    "featureBytes": 24643560,
+    "measuredDeltaBytes": 5520968,
+    "estimateBytes": 3000000,
+    "minimumDeltaBytes": 2400000,
+    "maximumDeltaBytes": 3600000,
+    "passed": false
+   }
+  ],
+  "evidence": "docs/gates/evidence/f6-android-im-feature-deltas-20261206/receipt.json"
  }
 }

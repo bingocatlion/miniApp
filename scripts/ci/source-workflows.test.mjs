@@ -183,7 +183,7 @@ test('the Android SDK jobs initialize command-line tools before invoking sdkmana
     const setup = section.search(/uses: android-actions\/setup-android@[0-9a-f]{40}\b/);
     assert.ok(setup >= 0 && install > setup, `${job} must initialize Android command-line tools before installing packages`);
     if (job === 'sdk-native-size') {
-      assert.match(section.slice(setup, install), /uses: android-actions\/setup-android@[^\n]+\n\s+if: \$\{\{ matrix\.platform == 'android' \}\}/);
+      assert.match(section.slice(setup, install), /uses: android-actions\/setup-android@[^\n]+\n\s+if: \$\{\{ matrix\.target == 'aarch64-linux-android' \}\}/);
     }
   }
 });
@@ -235,6 +235,11 @@ test('the SDK workflow measures both native hosts and publishes the combined siz
   assert.match(native, /name: sdk-native-size-android-animation-\$\{\{ github\.sha \}\}/);
   assert.match(summary, /needs: \[sdk-native-size, sdk-wasm\]/);
   assert.match(summary, /--android-animation "\$inputs\/sdk-native-size-android-animation-\$GITHUB_SHA\/size-report\.json"/);
+  assert.match(native, /measure-android-host-size\.sh[^\n]+ 21 "\$ANDROID_SIZE_FEATURE"/);
+  for (const feature of ['im-group', 'p2p', 'p2p-iroh']) {
+    assert.ok(native.includes(`platform: android-${feature}\n            runner: ubuntu-24.04\n            target: aarch64-linux-android\n            feature: ${feature}\n`));
+    assert.ok(summary.includes(`--android-${feature} "$inputs/sdk-native-size-android-${feature}-$GITHUB_SHA/size-report.json"`));
+  }
   assert.match(summary, /host-wasm-size-\$\{\{ github\.sha \}\}/);
   assert.match(summary, /console-wasm-report-\$\{\{ github\.sha \}\}/);
   assert.match(summary, /report_directory="\$RUNNER_TEMP\/sdk-size-output\/sdk"[\s\S]*?check-size-report\.mjs[\s\S]*?--output "\$report_directory\/size-report\.json"/);

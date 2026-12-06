@@ -150,7 +150,7 @@ SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen
 
 `sdk-native-size` 在独立作业中测量 Android API 21 的完整非 IM ARM64 库和 iOS 16 的非 IM 单架构 IPA 增量。`sdk-size` 汇总这两个报告、三个控制台 WASM 以及 Web 宿主，共六项。每项记录预算、实测和阻断上限。实测超过预算的 110% 时作业失败，输入缺失、源码版本不一致或错误的制品配置也会失败。即使门禁失败，作业仍上传本次生成的 `sdk/size-report.json`，供评审查看实测数据和失效原因。 [SDK 工作流](../../../.github/workflows/sdk.yml) [Actions 状态条件](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions)
 
-Android 体积作业还使用相同源码、API 21、NDK、Rust 和链接参数构建启用 `animation` 的宿主库。用剥离符号后的大小差填入 `featureDeltas`，其中 `animation` 的设计估值为 1,000,000 字节。800,000 至 1,200,000 字节（含边界）通过偏差检查，报告缺失或两份构建配置不同会失败。其他 feature 的增量继续在 F6 11.1 验收。 [估值表](../sdk/mp-sdk-core.md#3-feature-矩阵)
+Android 体积作业使用相同源码、API 21、NDK、Rust 和链接参数测量四个增量。`animation` 对照非 IM 宿主，估值 1,000,000 字节。原生 `im-group` 制品包含 IM 与群组，对照非 IM 宿主，估值取两项合计 2,600,000 字节。`p2p` 对照 IM＋群组，估值 800,000 字节。`p2p-iroh` 对照同一 P2P 制品，估值 3,000,000 字节。汇总将剥离符号后的字节差填入 `featureDeltas`。差值在估值上下各 20% 的闭区间内才通过。报告缺失或构建配置不同会失败。其他 feature 的增量继续在 F6 11.1 验收。 [估值表](../sdk/mp-sdk-core.md#3-feature-矩阵)
 
 iOS 本机测量需要完整 Xcode、`aarch64-apple-ios` Rust 目标和当前 Rust 工具链的 `llvm-tools`。两个 IPA 使用同一个 Swift 宿主、iOS 16 最低系统和 ARM64 设备目标。SDK 组使用 `host,native-tls,bundled-sqlite` 及同次构建生成的 Swift 绑定。链接器保留 SDK 的全部公开 Rust FFI 符号。脚本验证签名、设备架构和符号差异，记录压缩包和解压后 Payload 的增量。正式分发尺寸仍由带分发签名的 Xcode App Thinning Size Report 验证。
 
@@ -173,7 +173,7 @@ wc -c "$stripped_library"
 
 2026-12-06 的对照记录包含原构建、仅修改链接参数的构建，以及调整正则依赖后的构建。三份均保留相同的非 IM 宿主 UDL。 [实测数据](../../../sdk/size-report.json)
 
-Android 测量脚本默认使用 SDK AAR 的 API 21 下限，输出剥离后的库、ELF 段、导出名称、UDL 和 JSON 报告。ARM64 体积构建把 LLVM 重复指令提取的最小收益设为 32 字节，并记录在 `profile_overrides`。同配置用于宿主和动画增量两组。对照测量中，减少短函数的异常展开条目让整库缩小 380,592 字节。 [构建与设备回执](../../gates/evidence/f6-android-arm64-outlining-20261206/receipt.json)
+Android 测量脚本默认使用 SDK AAR 的 API 21 下限，输出剥离后的库、ELF 段、导出名称、UDL 和 JSON 报告。第四个参数接受 `animation`、`im-group`、`p2p` 或 `p2p-iroh`。IM 和 P2P 变体会核对各自的公开入口。所有变体使用相同体积配置。ARM64 构建把 LLVM 重复指令提取的最小收益设为 32 字节，并记录在 `profile_overrides`。对照测量中，减少短函数的异常展开条目让整库缩小 380,592 字节。 [构建与设备回执](../../gates/evidence/f6-android-arm64-outlining-20261206/receipt.json)
 
 第三个参数可指定较高的 API 下限。API 23 起可使用 Android 压缩重定位，脚本按下限选择编码并核对 ELF 标记。报告按实际的 API 下限记录。 [Android NDK 构建系统指南](https://android.googlesource.com/platform/ndk/+/ndk-r28-release/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)
 

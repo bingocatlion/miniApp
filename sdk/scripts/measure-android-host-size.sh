@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Build and measure the complete non-IM Android ARM64 host library.
+# Build and measure the Android ARM64 host library and its optional features.
 set -euo pipefail
 export LC_ALL=C CARGO_INCREMENTAL=0
 
-if [[ $# -lt 2 || $# -gt 4 || ! "${3:-21}" =~ ^[2-9][0-9]$ || "${3:-21}" -lt 21 ||
-      ( $# -eq 4 && "${4:-}" != animation ) ]]; then
-    echo "Usage: bash sdk/scripts/measure-android-host-size.sh <ndk-directory> <new-output-directory> [api>=21] [animation]" >&2
+if [[ $# -lt 2 || $# -gt 4 || ! "${3:-21}" =~ ^[2-9][0-9]$ || "${3:-21}" -lt 21 ]]; then
+    echo "Usage: bash sdk/scripts/measure-android-host-size.sh <ndk-directory> <new-output-directory> [api>=21] [animation|im-group|p2p|p2p-iroh]" >&2
     exit 2
 fi
 api="${3:-21}"
-features=android,host
-if [[ "${4:-}" == animation ]]; then
-    features+=,animation
-fi
+case "${4:-}" in
+    '') features=android,host ;;
+    animation) features=android,host,animation ;;
+    im-group) features=android,host,im-group ;;
+    p2p) features=android,host,im-group,p2p ;;
+    p2p-iroh) features=android,host,im-group,p2p,p2p-iroh ;;
+    *) echo "Unknown Android size variant: $4" >&2; exit 2 ;;
+esac
 ndk="$(cd "$1" && pwd)"
 case "$(uname -s)" in
     Darwin) host=darwin-x86_64 ;;
@@ -88,16 +91,28 @@ exports_file = (output / "exports.txt").read_bytes()
 exports = exports_file.decode().splitlines()
 if "uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app" not in exports:
     raise SystemExit("Android library is missing the host bind entry point")
-if any("_appsession_im" in name or "_messagingclient_" in name for name in exports):
+im = "im-group" in features
+if not im and any("_appsession_im" in name or "_messagingclient_" in name for name in exports):
     raise SystemExit("The Android host size artifact exposes an IM entry point")
-animation = "animation" in features
-animation_exports = {
-    "uniffi_mp_sdk_ffi_fn_method_mediaclient_animation",
-    "uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json",
+feature_exports = {
+    "animation": {
+        "uniffi_mp_sdk_ffi_fn_method_mediaclient_animation",
+        "uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json",
+    },
+    "im-group": {
+        "uniffi_mp_sdk_ffi_fn_method_appsession_im",
+        "uniffi_mp_sdk_ffi_fn_method_messagingclient_create_conversation",
+    },
+    "p2p": {
+        "uniffi_mp_sdk_ffi_fn_method_appsession_p2p",
+        "uniffi_mp_sdk_ffi_fn_method_p2pclient_listen",
+        "uniffi_mp_sdk_ffi_fn_method_p2pclient_mailbox_sync",
+    },
 }
-expected_animation_exports = animation_exports if animation else set()
-if animation_exports.intersection(exports) != expected_animation_exports:
-    raise SystemExit("The Android host exports do not match the selected animation feature")
+for feature, required_exports in feature_exports.items():
+    expected = required_exports if feature in features else set()
+    if required_exports.intersection(exports) != expected:
+        raise SystemExit(f"The Android host exports do not match the selected {feature} feature")
 elf = (output / "elf.txt").read_text()
 load_alignment = [int(line.split()[-1], 16) for line in elf.splitlines() if line.strip().startswith("LOAD ")]
 if not load_alignment or min(load_alignment) < 16384:
@@ -109,7 +124,7 @@ sections = {
     fields[0]: int(fields[1]) for line in (output / "sections.txt").read_text().splitlines()
     if (fields := line.split()) and fields[0].startswith(".")
 }
-budget = 6 * 1024 * 1024
+budget = 6 * 1024 * 1024 if features == ["android", "host"] else None
 result = {
     "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
@@ -127,8 +142,8 @@ result = {
     "linker_flags": sys.argv[6:],
     "sqlite_cflags": os.getenv("LIBSQLITE3_FLAGS", ""),
     "bytes": len(library),
-    "budget_bytes": None if animation else budget,
-    "within_budget": None if animation else len(library) <= budget,
+    "budget_bytes": budget,
+    "within_budget": len(library) <= budget if budget is not None else None,
     "sha256": hashlib.sha256(library).hexdigest(),
     "udl_sha256": hashlib.sha256((output / "api.udl").read_bytes()).hexdigest(),
     "dynamic_export_count": len(exports),

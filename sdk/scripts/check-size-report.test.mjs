@@ -169,3 +169,54 @@ test('animation does not compare builds missing their SQLite compiler flags', t 
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.equal(result.report().featureDeltas[0].measuredDeltaBytes, null);
 });
+
+test('Android IM, P2P and Iroh deltas use the corresponding prerequisite build', t => {
+  const f = fixture(t);
+  const host = Object.assign(f.measurements.android, androidBuild);
+  const im = {
+    ...host, features: [...host.features, 'im-group'], bytes: host.bytes + 2_600_000,
+  };
+  const p2p = { ...im, features: [...im.features, 'p2p'], bytes: im.bytes + 800_000 };
+  const iroh = { ...p2p, features: [...p2p.features, 'p2p-iroh'], bytes: p2p.bytes + 3_000_000 };
+  f.measurements['android-im-group'] = im;
+  f.measurements['android-p2p'] = p2p;
+  f.measurements['android-p2p-iroh'] = iroh;
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.deepEqual(result.report().featureDeltas.map(delta => [delta.feature, delta.baselineBytes, delta.measuredDeltaBytes]), [
+    ['im-group', host.bytes, 2_600_000],
+    ['p2p', im.bytes, 800_000],
+    ['p2p-iroh', p2p.bytes, 3_000_000],
+  ]);
+});
+
+test('an oversized Android IM bundle fails against the combined IM and group estimate', t => {
+  const f = fixture(t);
+  const host = Object.assign(f.measurements.android, androidBuild);
+  f.measurements['android-im-group'] = {
+    ...host, features: [...host.features, 'im-group'], bytes: host.bytes + 3_120_001,
+  };
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const { artifacts, featureDeltas } = result.report();
+  assert.ok(artifacts.every(artifact => artifact.passed));
+  assert.deepEqual(featureDeltas.map(delta => [delta.feature, delta.estimateBytes, delta.maximumDeltaBytes, delta.passed]), [
+    ['im-group', 2_600_000, 3_120_000, false],
+  ]);
+});
+
+test('an Iroh variant cannot substitute for a missing P2P prerequisite report', t => {
+  const f = fixture(t);
+  const host = Object.assign(f.measurements.android, androidBuild);
+  f.measurements['android-p2p'] = null;
+  f.measurements['android-p2p-iroh'] = {
+    ...host, features: [...host.features, 'im-group', 'p2p', 'p2p-iroh'], bytes: host.bytes + 3_000_000,
+  };
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const { featureDeltas, problems } = result.report();
+  assert.equal(featureDeltas[1].feature, 'p2p-iroh');
+  assert.equal(featureDeltas[1].measuredDeltaBytes, null);
+  assert.equal(featureDeltas[1].passed, false);
+  assert.ok(problems.includes('Android p2p report could not be read (ENOENT)'));
+});
