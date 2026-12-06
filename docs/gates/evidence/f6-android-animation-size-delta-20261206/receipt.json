@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "scope": "Local Android ARM64 API 21 paired stripped non-IM FFI build",
+  "comparisonBuild": {
+    "source_revision": "3eab6b3afed9c93a122fb762b92fcda694d53d7f",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "android_ndk": "27.2.12479018",
+    "android_api_level": 21,
+    "target": "aarch64-linux-android",
+    "default_features": false,
+    "profile_overrides": {
+      "opt_level": "z",
+      "lto": "fat",
+      "codegen_units": 1
+    },
+    "linker_flags": [
+      "-z,max-page-size=16384",
+      "--icf=safe",
+      "-O2",
+      "--pack-dyn-relocs=none"
+    ],
+    "sqlite_cflags": "",
+    "minimum_load_alignment": 16384,
+    "packed_relocations": false,
+    "needed": [
+      "libc.so",
+      "libdl.so",
+      "libm.so"
+    ]
+  },
+  "libraries": {
+    "host": {
+      "features": [
+        "android",
+        "host"
+      ],
+      "bytes": 11133088,
+      "sha256": "d58ce2bf1bc94c366318dfef070c33b76e34d1bcff4f56686098e9c496352914",
+      "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+      "dynamic_export_count": 602,
+      "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae"
+    },
+    "hostWithAnimation": {
+      "features": [
+        "android",
+        "host",
+        "animation"
+      ],
+      "bytes": 11228896,
+      "sha256": "25d64588260fb026517672e6273502c0b4f5a4319f064d56dd610fdfc220c76b",
+      "udl_sha256": "32902fa9939c517400bbb165325511f95bc16bb645c7e66d63ac6d98a4518faf",
+      "dynamic_export_count": 640,
+      "dynamic_exports_sha256": "95f55e2c1fa4723cc22860b4b5baaa074f1c2ae0d2e3275eecb23f108c799888"
+    }
+  },
+  "animationExportsPresentOnlyInVariant": [
+    "uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json",
+    "uniffi_mp_sdk_ffi_fn_method_mediaclient_animation"
+  ],
+  "nativeManagementPathScanPassed": true,
+  "gate": {
+    "exitCode": 1,
+    "androidHost": {
+      "artifact": "android-host",
+      "unit": "bytes",
+      "measuredBytes": 11133088,
+      "budgetBytes": 6291456,
+      "blockingLimitBytes": 6920601,
+      "withinBudget": false,
+      "passed": false
+    },
+    "featureDelta": {
+      "feature": "animation",
+      "target": "aarch64-linux-android",
+      "unit": "bytes",
+      "baselineBytes": 11133088,
+      "featureBytes": 11228896,
+      "measuredDeltaBytes": 95808,
+      "estimateBytes": 1000000,
+      "minimumDeltaBytes": 800000,
+      "maximumDeltaBytes": 1200000,
+      "passed": false
+    },
+    "otherInputs": "iOS and all four WebAssembly measurements were excluded from this paired build replay."
+  }
+}

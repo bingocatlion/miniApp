@@ -183,7 +183,10 @@ test('the SDK workflow measures both native hosts and publishes the combined siz
   assert.match(native, /measure-android-host-size\.sh/);
   assert.match(native, /measure-ios-host-ipa\.sh/);
   assert.match(native, /sdk-native-size-\$\{\{ matrix\.platform \}\}-\$\{\{ github\.sha \}\}/);
+  assert.match(native, /measure-android-host-size\.sh[^\n]+ 21 animation/);
+  assert.match(native, /name: sdk-native-size-android-animation-\$\{\{ github\.sha \}\}/);
   assert.match(summary, /needs: \[sdk-native-size, sdk-wasm\]/);
+  assert.match(summary, /--android-animation "\$inputs\/sdk-native-size-android-animation-\$GITHUB_SHA\/size-report\.json"/);
   assert.match(summary, /host-wasm-size-\$\{\{ github\.sha \}\}/);
   assert.match(summary, /console-wasm-report-\$\{\{ github\.sha \}\}/);
   assert.match(summary, /report_directory="\$RUNNER_TEMP\/sdk-size-output\/sdk"[\s\S]*?check-size-report\.mjs[\s\S]*?--output "\$report_directory\/size-report\.json"/);

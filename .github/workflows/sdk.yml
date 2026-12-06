@@ -291,6 +291,16 @@ jobs:
           path: ${{ runner.temp }}/sdk-native-size/size-report.json
           if-no-files-found: error
           overwrite: true
+      - name: Measure the Android host with animation at API 21
+        if: ${{ matrix.platform == 'android' }}
+        run: bash sdk/scripts/measure-android-host-size.sh "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" "$RUNNER_TEMP/sdk-native-size-animation" 21 animation
+      - uses: actions/upload-artifact@v4
+        if: ${{ matrix.platform == 'android' }}
+        with:
+          name: sdk-native-size-android-animation-${{ github.sha }}
+          path: ${{ runner.temp }}/sdk-native-size-animation/size-report.json
+          if-no-files-found: error
+          overwrite: true
 
   sdk-size:
     needs: [sdk-native-size, sdk-wasm]
@@ -324,6 +334,7 @@ jobs:
           mkdir -p "$report_directory"
           node sdk/scripts/check-size-report.mjs --revision "$GITHUB_SHA" \
             --android "$inputs/sdk-native-size-android-$GITHUB_SHA/size-report.json" \
+            --android-animation "$inputs/sdk-native-size-android-animation-$GITHUB_SHA/size-report.json" \
             --ios "$inputs/sdk-native-size-ios-$GITHUB_SHA/size-report.json" \
             --host-wasm "$inputs/host-wasm-size.json" \
             --console-wasm "$inputs/console-wasm-report.json" \

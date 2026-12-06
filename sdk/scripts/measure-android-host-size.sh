@@ -3,11 +3,16 @@
 set -euo pipefail
 export LC_ALL=C CARGO_INCREMENTAL=0
 
-if [[ $# -lt 2 || $# -gt 3 || ! "${3:-21}" =~ ^[2-9][0-9]$ || "${3:-21}" -lt 21 ]]; then
-    echo "Usage: bash sdk/scripts/measure-android-host-size.sh <ndk-directory> <new-output-directory> [api>=21]" >&2
+if [[ $# -lt 2 || $# -gt 4 || ! "${3:-21}" =~ ^[2-9][0-9]$ || "${3:-21}" -lt 21 ||
+      ( $# -eq 4 && "${4:-}" != animation ) ]]; then
+    echo "Usage: bash sdk/scripts/measure-android-host-size.sh <ndk-directory> <new-output-directory> [api>=21] [animation]" >&2
     exit 2
 fi
 api="${3:-21}"
+features=android,host
+if [[ "${4:-}" == animation ]]; then
+    features+=,animation
+fi
 ndk="$(cd "$1" && pwd)"
 case "$(uname -s)" in
     Darwin) host=darwin-x86_64 ;;
@@ -42,7 +47,7 @@ done
 
 package="$(cargo pkgid --locked -p mp-sdk-ffi)"
 cargo rustc --locked -p mp-sdk-ffi --lib --crate-type cdylib --target aarch64-linux-android \
-    --release --no-default-features --features android,host --message-format=json-render-diagnostics -- \
+    --release --no-default-features --features "$features" --message-format=json-render-diagnostics -- \
     "${link_args[@]}" "-Clink-arg=-Wl,-Map=$output/link.map" > "$output/cargo.jsonl"
 library="$(jq -er --arg package "$package" '
     select(.reason == "compiler-artifact" and .package_id == $package and .target.name == "mp_sdk_ffi")
@@ -59,9 +64,10 @@ artifact="$output/libmp_sdk_ffi.so"
 "$bin/llvm-size" -A "$artifact" > "$output/sections.txt"
 python3 scripts/ci/verify_native_sdk_surface.py "$artifact"
 
-PYTHONPATH=scripts/ci python3 - "$output" "$ndk" "$api" "${flags[@]}" <<'PY'
+PYTHONPATH=scripts/ci python3 - "$output" "$ndk" "$api" "$features" "${flags[@]}" <<'PY'
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -71,6 +77,7 @@ from verify_android_aar import verify_elf_header
 
 output, ndk = map(Path, sys.argv[1:3])
 api = int(sys.argv[3])
+features = sys.argv[4].split(",")
 library = (output / "libmp_sdk_ffi.so").read_bytes()
 verify_elf_header(library[:20], "arm64-v8a")
 exports_file = (output / "exports.txt").read_bytes()
@@ -79,6 +86,14 @@ if "uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app" not in exports:
     raise SystemExit("Android library is missing the host bind entry point")
 if any("_appsession_im" in name or "_messagingclient_" in name for name in exports):
     raise SystemExit("The Android host size artifact exposes an IM entry point")
+animation = "animation" in features
+animation_exports = {
+    "uniffi_mp_sdk_ffi_fn_method_mediaclient_animation",
+    "uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json",
+}
+expected_animation_exports = animation_exports if animation else set()
+if animation_exports.intersection(exports) != expected_animation_exports:
+    raise SystemExit("The Android host exports do not match the selected animation feature")
 elf = (output / "elf.txt").read_text()
 load_alignment = [int(line.split()[-1], 16) for line in elf.splitlines() if line.strip().startswith("LOAD ")]
 if not load_alignment or min(load_alignment) < 16384:
@@ -97,13 +112,14 @@ result = {
     "android_api_level": api,
     "android_ndk": re.search(r"^Pkg\.Revision\s*=\s*(.+)$", (ndk / "source.properties").read_text(), re.M)[1],
     "target": "aarch64-linux-android",
-    "features": ["android", "host"],
+    "features": features,
     "default_features": False,
     "profile_overrides": {"opt_level": "z", "lto": "fat", "codegen_units": 1},
-    "linker_flags": sys.argv[4:],
+    "linker_flags": sys.argv[5:],
+    "sqlite_cflags": os.getenv("LIBSQLITE3_FLAGS", ""),
     "bytes": len(library),
-    "budget_bytes": budget,
-    "within_budget": len(library) <= budget,
+    "budget_bytes": None if animation else budget,
+    "within_budget": None if animation else len(library) <= budget,
     "sha256": hashlib.sha256(library).hexdigest(),
     "udl_sha256": hashlib.sha256((output / "api.udl").read_bytes()).hexdigest(),
     "dynamic_export_count": len(exports),

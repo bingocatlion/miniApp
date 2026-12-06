@@ -778,3 +778,4 @@
 | 2026-12-06 | BF-20261206-SDK-CORE-CLIPPY-01 | SDK CI 缺少默认宿主严格 Clippy | F6 / SDK CI | 工作流只跑原生测试，默认库的 lint 诊断未进入门禁 | Rust 1.96 严格检查、遥测原因边界和工作流接入回归 | [详情](docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md) |
 | 2026-12-06 | BF-20261206-SDK-IM-CLIPPY-01 | IM 配置无法通过 SDK 严格 Clippy | F6 / SDK CI | 群聊 CDN 令牌用单次返回的循环选候选值，IM 构建另有存储和传输告警 | IM 组合严格检查、原生库测试及 WASM 编译 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-im-strict-clippy.md) |
 | 2026-12-06 | BF-20261206-SDK-COMPILE-MATRIX-01 | SDK 四目标编译缺少独立的 CI 结果 | F6 / SDK CI | 可选跳过与过宽的反查错误匹配会掩盖缺少目标或 SDK 包 | 必跑矩阵合同、缺少依赖负例和四目标编译 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md) |
+| 2026-12-06 | BF-20261206-SDK-ANIMATION-SIZE-01 | SDK 体积汇总缺少动画增量校验 | F6 / SDK CI | 只检查各平台总量，未构建同配置的动画对照库 | 双库导出核验、区间边界及缺失或不一致的构建元数据 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-animation-size-delta.md) |

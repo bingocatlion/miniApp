@@ -9,6 +9,12 @@ import { fileURLToPath } from 'node:url';
 const checker = fileURLToPath(new URL('./check-size-report.mjs', import.meta.url));
 const revision = 'c'.repeat(40);
 const androidBudget = 6 * 1024 * 1024;
+const androidBuild = {
+  rustc: 'rustc 1.96.0', android_ndk: '27.2.12479018',
+  profile_overrides: { opt_level: 'z', lto: 'fat', codegen_units: 1 },
+  linker_flags: ['-z,max-page-size=16384', '--icf=safe', '-O2', '--pack-dyn-relocs=none'],
+  minimum_load_alignment: 16384, packed_relocations: false, sqlite_cflags: '',
+};
 
 /** Exposes the four per-job input reports and runs the summary CLI. */
 function fixture(t) {
@@ -101,4 +107,60 @@ test('a host measurement rejects a higher Android API and a substituted budget',
   assert.equal(android.measuredBytes, null);
   assert.equal(ios.passed, false);
   assert.equal(ios.budgetBytes, 8 * 1024 * 1024);
+});
+
+test('animation fails outside the inclusive 20 percent estimate interval', t => {
+  for (const [delta, passes] of [[799_999, false], [800_000, true], [1_200_000, true], [1_200_001, false]]) {
+    const f = fixture(t);
+    Object.assign(f.measurements.android, androidBuild);
+    f.measurements['android-animation'] = {
+      ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + delta,
+    };
+    const result = f.run();
+    assert.equal(result.status, passes ? 0 : 1, result.stderr || result.stdout);
+    const { artifacts, featureDeltas } = result.report();
+    assert.equal(artifacts.length, 6);
+    assert.deepEqual(featureDeltas, [{
+      feature: 'animation', target: 'aarch64-linux-android', unit: 'bytes',
+      baselineBytes: androidBudget, featureBytes: androidBudget + delta, measuredDeltaBytes: delta,
+      estimateBytes: 1_000_000, minimumDeltaBytes: 800_000, maximumDeltaBytes: 1_200_000, passed: passes,
+    }]);
+  }
+});
+
+test('animation measurements from mismatched builds fail without losing total sizes', t => {
+  const f = fixture(t);
+  Object.assign(f.measurements.android, androidBuild);
+  f.measurements['android-animation'] = {
+    ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + 1_000_000,
+    sqlite_cflags: '-USQLITE_ENABLE_FTS5',
+  };
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const { artifacts, featureDeltas, problems } = result.report();
+  assert.equal(artifacts.length, 6);
+  assert.ok(artifacts.every(artifact => artifact.passed));
+  assert.equal(featureDeltas[0].measuredDeltaBytes, null);
+  assert.ok(problems.includes('animation needs comparable Android host builds with and without the feature'));
+});
+
+test('the requested animation report fails closed when the artifact is missing', t => {
+  const f = fixture(t);
+  f.measurements['android-animation'] = null;
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.equal(result.report().featureDeltas[0].passed, false);
+  assert.ok(result.report().problems.includes('Android animation report could not be read (ENOENT)'));
+});
+
+test('animation does not compare builds missing their SQLite compiler flags', t => {
+  const f = fixture(t);
+  Object.assign(f.measurements.android, androidBuild);
+  delete f.measurements.android.sqlite_cflags;
+  f.measurements['android-animation'] = {
+    ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + 1_000_000,
+  };
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.equal(result.report().featureDeltas[0].measuredDeltaBytes, null);
 });
