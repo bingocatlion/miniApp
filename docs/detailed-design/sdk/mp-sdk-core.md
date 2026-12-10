@@ -758,6 +758,8 @@ Rust WASM 的应用会话使用相同的 IndexedDB 发件箱。应用级 `unbind
 
 宿主可以直接打开已认证的 IM 运行时。该入口使用 Auth 回执中的 WSS 地址、服务端公钥和协议 App ID，要求网关协商 `im.envelope.v2`。原生 WebSocket 使用系统信任与内置公开根校验证书。
 
+原生 Wire2 传输在 WebSocket 接收一个二进制帧后确认该次写入的字节数。发送循环随后单独等待刷写完成。底层 TCP 回压只延迟刷写，下一次轮询继续推进已接受的帧。发送或刷写失败按传输错误结束连接，由既有重连和发件箱恢复逻辑处理。
+
 ```rust
 let (runtime, renewals) = provider
     .connect(wire_app_ref, device_session, app_access_token, noise_private_key, device_signer)

@@ -97,23 +97,17 @@ fn process_ws_data(socket: &mut WsIo, data: &[u8], buf: &mut ReadBuf<'_>) -> Pol
     Poll::Ready(Ok(()))
 }
 
+/// Reports bytes accepted by the WebSocket sink, leaving delivery to `poll_flush`.
 fn poll_ws_write(socket: &mut WsIo, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
     if buf.is_empty() {
         return Poll::Ready(Ok(0));
     }
-    let msg = Message::Binary(buf.to_vec());
-    match Pin::new(socket.ws_stream()).poll_ready(cx) {
-        Poll::Ready(Ok(())) => match Pin::new(socket.ws_stream()).start_send(msg) {
-            Ok(()) => match Pin::new(socket.ws_stream()).poll_flush(cx) {
-                Poll::Ready(Ok(())) => Poll::Ready(Ok(buf.len())),
-                Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::other(e))),
-                Poll::Pending => Poll::Pending,
-            },
-            Err(e) => Poll::Ready(Err(io::Error::other(e))),
-        },
-        Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::other(e))),
-        Poll::Pending => Poll::Pending,
-    }
+    let mut stream = Pin::new(socket.ws_stream());
+    std::task::ready!(stream.as_mut().poll_ready(cx)).map_err(io::Error::other)?;
+    stream
+        .start_send(Message::Binary(buf.to_vec()))
+        .map_err(io::Error::other)?;
+    Poll::Ready(Ok(buf.len()))
 }
 
 fn poll_ws_flush(socket: &mut WsIo, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -208,7 +202,7 @@ impl AsyncWrite for NetStream {
 mod tests {
     use super::*;
     use futures_util::{SinkExt, StreamExt};
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::time::{timeout, Duration};
 
     /// A platform WSS address must use TLS before sending the WebSocket upgrade.
@@ -254,5 +248,62 @@ mod tests {
             .unwrap();
         assert_eq!(message, [6, 7, 8]);
         server.await.unwrap();
+    }
+
+    /// A retried write on a backpressured socket must not enqueue a second copy of a Wire2 record.
+    #[tokio::test]
+    async fn should_deliver_each_websocket_write_once_when_flush_is_backpressured() {
+        let listener = tokio::net::TcpSocket::new_v4().unwrap();
+        listener.set_recv_buffer_size(16 * 1024).unwrap();
+        listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = listener.listen(1).unwrap();
+        let client = tokio::net::TcpSocket::new_v4().unwrap();
+        client.set_send_buffer_size(16 * 1024).unwrap();
+        let (client, (server, _)) = tokio::try_join!(
+            client.connect(listener.local_addr().unwrap()),
+            listener.accept()
+        )
+        .unwrap();
+        use tokio_tungstenite::tungstenite::protocol::Role;
+        let client =
+            WebSocketStream::from_raw_socket(MaybeTlsStream::Plain(client), Role::Client, None)
+                .await;
+        let mut sdk = NetStream(WsIo::Tcp(WsIoSocket::new(client)));
+        let mut peer = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+
+        let payload = vec![0x42; 1024 * 1024];
+        let first_poll = {
+            let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+            let first_poll = Pin::new(&mut sdk).poll_write(&mut cx, &payload);
+            assert!(
+                Pin::new(&mut sdk).poll_flush(&mut cx).is_pending(),
+                "the unread peer must backpressure the flush"
+            );
+            first_poll
+        };
+
+        let writer = async {
+            match first_poll {
+                Poll::Ready(result) => assert_eq!(result.unwrap(), payload.len()),
+                Poll::Pending => sdk.write_all(&payload).await.unwrap(),
+            }
+            sdk.flush().await.unwrap();
+            sdk.write_all(b"next record").await.unwrap();
+            sdk.flush().await.unwrap();
+        };
+        let reader = async {
+            let first = peer.next().await.unwrap().unwrap();
+            assert!(matches!(first, Message::Binary(data) if data == payload));
+            let next = peer.next().await.unwrap().unwrap();
+            assert!(
+                matches!(next, Message::Binary(data) if data.as_slice() == b"next record"),
+                "the second frame must be the next record"
+            );
+        };
+        timeout(Duration::from_secs(10), async {
+            tokio::join!(writer, reader)
+        })
+        .await
+        .unwrap();
     }
 }

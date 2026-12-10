@@ -102,6 +102,10 @@ jobs:
       - run: |
           cargo test -p mp-sdk-core --locked
           cargo test --locked -p mp-sdk-core --features animation
+      - name: Run the native Wire2 WebSocket transport contracts
+        run: |
+          scripts/test/run-cargo-test-strict.sh --label sdk-wire2-websocket --skip-pattern '^running 0 tests$' -- \
+            cargo test --locked -p mp-sdk-core --features im-group --lib im::transport::ws_native::tests
       - name: Check the default SDK core with strict Clippy
         run: cargo clippy --locked -p mp-sdk-core --lib -- -D warnings
       - name: Check the IM SDK core with strict Clippy

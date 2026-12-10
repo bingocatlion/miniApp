@@ -802,3 +802,4 @@
 | 2026-12-06 | BF-20261206-F5-OFFLINE-COMMIT-TIMING-01 | IM 基线缺少首次派发意图的事务提交耗时 | F5 / 独立 IM 网关 | 原观测点只统计事务内的 INSERT | 两连接红绿对照，tmpfs 与 Docker 卷各一万认证连接，按 50 条提交测量 p95 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-commit-perf.md) |
 | 2026-12-06 | BF-20261206-F6-HISTORY-DESCRIPTOR-SLICE-01 | 历史消息嵌入全协议反射描述符 | F6 / IM SDK | 两个历史消息入口链接完整 RPC 描述符 | 描述符体积负对照、源定义逐项核对、原生和浏览器历史回归、Android 制品体积对照 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-history-descriptor-slice.md) |
 | 2026-12-06 | BF-20261206-F7-WEB-DEFERRED-STREAM-01 | WebKit 流注册处理器偶尔超过 1 ms | F7 / Web 宿主 | 在 Dimina 同步扩展处理器内挂载 WASM 订阅 | 取消前后、绑定隔离、首帧、错误及双浏览器 BR-06、BR-10 回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-deferred-stream.md) |
+| 2026-12-06 | BF-20261206-F6-WIRE2-WRITE-BACKPRESSURE-01 | 原生 Wire2 在 TCP 回压时可能重复写帧 | F6 / WebSocket 传输 | 已接受帧在刷写待定时返回写入待定 | 小缓冲 TCP 负对照、连续 20 次正向回归、原生同步与 Android 双宿主验收 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-wire2-write-backpressure.md) |
