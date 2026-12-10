@@ -21,6 +21,7 @@ TEST_APP = "co.mp.sdk.test"
 P2P_SENDER_TEST_APP = "co.mp.demo.android.p2psender.test"
 TEST_CLASS = "co.mp.sdk.AndroidImPlatformProbeTest"
 IM_RUST_CASE = "should_reconnect_bound_android_im_over_wss"
+STANDALONE_IM_RUST_CASE = "should_reconnect_bound_android_im_through_standalone_gateway"
 P2P_RUST_CASE = "should_register_a_certified_p2p_endpoint_from_the_bound_sdk"
 IOS_FIXTURE = Path(__file__).resolve().parents[2] / "examples/host-demo/ios/NetworkUITests/fixture.py"
 
@@ -139,7 +140,7 @@ def run_device(args):
     test_class = "co.mp.demo.android.HostImRuntimeTest" if args.demo_app_apk else TEST_CLASS
     port_key = "MP_ANDROID_IM_PROBE_PORT"
     rust_program = "MP_TEST_F6_IM_ANDROID"
-    rust_case = IM_RUST_CASE
+    rust_case = STANDALONE_IM_RUST_CASE if args.standalone_gateway else IM_RUST_CASE
     if args.p2p or args.p2p_ui:
         test_class = "co.mp.demo.android.HostP2pRuntimeTest"
         port_key = "MP_ANDROID_P2P_PROBE_PORT"
@@ -223,7 +224,7 @@ def main():
     parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
     parser.add_argument("--p2p-sender-app-apk", type=Path, help="Second P2P demo APK built with mp.demo.p2pSender")
     parser.add_argument("--p2p-sender-apk", type=Path, help="Instrumentation APK for the second P2P demo")
-    parser.add_argument("--standalone-gateway", action="store_true", help="Run the paired UI contract against packaged Auth and IM")
+    parser.add_argument("--standalone-gateway", action="store_true", help="Run the Android IM contract against packaged Auth and IM")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
     mode.add_argument("--p2p-ui", action="store_true", help="Receive and confirm messages in the Android P2P demo screen")
@@ -241,8 +242,8 @@ def main():
     if args.push_peer and (not args.demo_app_apk or not args.push_peer.is_file() or not os.access(args.push_peer, os.X_OK)):
         parser.error("--push-peer requires an executable Swift probe and --demo-app-apk")
     if args.standalone_gateway:
-        if not args.with_ios_ui:
-            parser.error("--standalone-gateway requires --with-ios-ui")
+        if args.p2p or args.p2p_ui or args.push_peer or args.sdk_perf:
+            parser.error("--standalone-gateway is only supported by the IM probe and --with-ios-ui")
         for variable in ("MP_TEST_STANDALONE_AUTH_BIN", "MP_TEST_STANDALONE_GATEWAY_BIN"):
             executable = Path(os.environ.get(variable, ""))
             if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):

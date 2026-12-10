@@ -487,6 +487,7 @@
 ## 12. 与 f5 联调与 G4 闸口（第 11–14 周，C1 + BE3）
 
 - [ ] 12.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、互发消息、断线补齐；验证联调记录与 f5 侧日志一致。依赖：f5 任务 8.1；f7 任务 3.2–3.5、11.1（demo 宿主）
+  - 2026-12-10 Android 双账号探针增加独立网关入口。使用修复 Wire2 回压后的签名 APK，在 API 34 ARM64 模拟器经独立 Auth、`mp-im-gateway` 和 Docker PostgreSQL、Redis 在线互发 2 条，断线补齐 5 条，历史页与库内位置 1–7 一致。独立网关记录 9 次投递入队。四端分发依赖仍由 F7 11.1 跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f6-android-standalone-im.md)
   - 2026-12-06 修复原生 WebSocket 在刷写待定时重复提交已经接收的 Wire2 帧。1 MiB 回环帧的回压用例连续 20 次通过，原生 SDK 和 Wire2 同步套件共 1,194 项通过。Android 使用同次构建的库复验两账号收发与断线补齐。四端分发依赖仍由 F7 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-wire2-write-backpressure.md)
   - 2026-12-06 标准 Android IM AAR 采用 ARM64 体积配置后的 APK 通过双宿主回归。本地 Auth 和 Wire2 核对双向两条、断线补齐五条、重连历史及 PostgreSQL 位置 1–7。四端分发仍由 F7 11.1 跟踪。 [AAR 阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-aar-size.md)
   - 2026-12-06 UniFFI 异步封装优化后重打 ARM64 IM AAR，签名测试 APK 使用同一份库，复验双向两条、断线补齐五条及 PostgreSQL 连续位置 1–7。 [验收回执](../../../docs/gates/evidence/f6-android-uniffi-erasure-20261206/receipt.json)

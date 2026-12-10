@@ -675,6 +675,17 @@ scripts/test/android-im-probe.py --serial "$ANDROID_SERIAL" \
 
 测试器用 ADB 映射临时 Auth 和 WSS 回环端口。一次性 TLS 证书的信任范围限于测试进程。验收通过时输出 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5`。该回执已在 API 34 ARM64 模拟器上复核。
 
+独立部署验收使用带 `im,redis-cache` 构建的同一 Rust 测试目标。将 `MP_TEST_STANDALONE_AUTH_BIN`、`MP_TEST_STANDALONE_GATEWAY_BIN` 与 `MP_TEST_MIGRATE_BIN` 指向本机构建的可执行文件，并通过隔离 Docker 夹具运行。
+
+```sh
+scripts/migrate/test-env.sh run -- scripts/test/android-im-probe.py \
+  --serial "$ANDROID_SERIAL" --standalone-gateway \
+  --apk sdk/platforms/android/build/outputs/apk/androidTest/debug/mp-sdk-android-debug-androidTest.apk \
+  --test-binary "$IM_PLATFORM_TEST_BINARY"
+```
+
+两个 Android SDK 实例使用独立 Auth 签发的凭据，并经独立网关完成收发。回执额外输出 `BOUND_ANDROID_STANDALONE_PASS`，要求从独立网关日志核对在线推送入队。
+
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 
 ```swift

@@ -1129,6 +1129,18 @@ async fn should_reconnect_bound_android_im_over_wss() {
     .await;
 }
 
+/// Runs the two Android SDK instances through separately launched Auth and IM processes.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires the Android instrumentation APK, Android device and packaged Auth and Wire2 binaries"]
+async fn should_reconnect_bound_android_im_through_standalone_gateway() {
+    run_platform_wss_case(
+        "should_reconnect_bound_android_im_through_standalone_gateway",
+        Some(BoundAppCase::PackagedGeneratedIm(GeneratedImProbe::Android)),
+    )
+    .await;
+}
+
 /// Measures Android SDK cold start and main-thread Store calls using the signed launch fixture.
 #[actix_web::test]
 #[ignore = "requires the Android host SDK performance instrumentation APK"]
@@ -1334,6 +1346,7 @@ impl GeneratedImProbe {
     #[cfg(feature = "redis-cache")]
     fn packaged_receipt(self) -> &'static str {
         match self {
+            Self::Android => "BOUND_ANDROID_STANDALONE_PASS",
             Self::AndroidIos => "BOUND_ANDROID_IOS_STANDALONE_PASS",
             Self::HarmonyWeb => "BOUND_HARMONY_WEB_STANDALONE_PASS",
             _ => unreachable!("expected a paired packaged host probe"),
@@ -1494,6 +1507,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
                 || line.starts_with("BOUND_KOTLIN_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
+                || line.starts_with("BOUND_ANDROID_STANDALONE_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_STANDALONE_PASS ")
                 || line.starts_with("BOUND_HARMONY_WEB_STANDALONE_PASS ")
