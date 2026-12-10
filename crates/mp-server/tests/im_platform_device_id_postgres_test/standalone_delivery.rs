@@ -1429,11 +1429,23 @@ async fn should_recover_offline_intents_after_a_gateway_crashes() {
     Box::pin(exercise_separate_im_processes(OfflineExit::Crash, None)).await;
 }
 
+/// A failed write for one channel must leave completed channels settled on replay.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_retry_only_unsettled_offline_push_endpoints() {
+    Box::pin(exercise_separate_im_processes(
+        OfflineExit::PartialDispatch,
+        None,
+    ))
+    .await;
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OfflineExit {
     Continue,
     Drain,
     Crash,
+    PartialDispatch,
 }
 
 /// Runs the common Auth, WSS and Redis contract until the selected offline delivery check.
@@ -2133,12 +2145,105 @@ async fn exercise_separate_im_processes(
         assert_eq!(state.state, "connecting");
     }
 
+    if offline_exit == OfflineExit::PartialDispatch {
+        let second_endpoint: AccountRegisterDeviceResponse = rpc(
+            &mut recv_socket,
+            &recv_wire,
+            35,
+            ApiMethodId::ApiAccountRegisterdevice,
+            AccountRegisterDeviceRequest {
+                token_type: mp_im::push::token_registration::HARMONY_TOKEN_TYPE,
+                token: "standalone-harmony-fixture".into(),
+                use_verified_device_owners: true,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(second_endpoint.result);
+    }
     recv_socket.send(Ws::Close(None)).await.unwrap();
     drop(recv_socket);
     right.stop().await;
     let disconnected = probe_peer_presence(&cache, APP_ID, receiver_id, 1).await;
     assert!(disconnected.values().all(HashSet::is_empty));
     println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1");
+    if offline_exit == OfflineExit::PartialDispatch {
+        // Given: FCM can record its outcome and the first Harmony write is interrupted.
+        db.batch_execute(
+            "CREATE SEQUENCE public.fcm_outcome_writes;
+             CREATE SEQUENCE public.harmony_outcome_writes;
+             CREATE FUNCTION public.interrupt_first_harmony_outcome() RETURNS trigger
+             LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+             BEGIN
+                 IF NEW.provider = 'fcm' THEN
+                     PERFORM nextval('public.fcm_outcome_writes');
+                 ELSIF NEW.provider = 'harmony' THEN
+                     IF nextval('public.harmony_outcome_writes') = 1 THEN
+                         RAISE EXCEPTION 'fixture interrupts the first Harmony outcome write';
+                     END IF;
+                 END IF;
+                 RETURN NEW;
+             END $$;
+             CREATE TRIGGER interrupt_first_harmony_outcome
+             BEFORE INSERT ON ab_im.external_push_failures
+             FOR EACH ROW EXECUTE FUNCTION public.interrupt_first_harmony_outcome();",
+        )
+        .unwrap();
+        // When: the recipient is offline and the real gateway dispatches a message.
+        let sent: MessagesSendResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            34,
+            ApiMethodId::ApiMessagesSend,
+            batch(sender_id, receiver_id, 2..=2),
+        )
+        .await;
+        assert_eq!(sent.results.len(), 1);
+        // Then: the intent is cleared after retrying Harmony, with one FCM outcome write.
+        #[derive(diesel::QueryableByName)]
+        struct Writes {
+            #[diesel(sql_type = diesel::sql_types::Bool)]
+            unsettled: bool,
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            fcm: i64,
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            harmony: i64,
+        }
+        let writes = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let writes: Writes = diesel::sql_query(
+                    "SELECT EXISTS (SELECT FROM ab_im.im_offline_push_intents
+                       WHERE user_id=$1 AND pts>$2) AS unsettled,
+                       (SELECT CASE WHEN is_called THEN last_value ELSE 0 END
+                          FROM public.fcm_outcome_writes) AS fcm,
+                       (SELECT CASE WHEN is_called THEN last_value ELSE 0 END
+                          FROM public.harmony_outcome_writes) AS harmony",
+                )
+                .bind::<diesel::sql_types::BigInt, _>(receiver_id)
+                .bind::<diesel::sql_types::BigInt, _>(local.pts)
+                .get_result(&mut db)
+                .unwrap();
+                if !writes.unsettled && writes.harmony >= 2 {
+                    break writes;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("gateway must complete the offline intent after the injected write failure");
+        assert_eq!(writes.fcm, 1, "completed FCM outcome must not be repeated");
+        assert_eq!(
+            writes.harmony, 2,
+            "only unsettled Harmony outcome may repeat"
+        );
+        send_socket.send(Ws::Close(None)).await.unwrap();
+        drop(send_socket);
+        left.stop().await;
+        vault_handle.stop(false).await;
+        println!("STANDALONE_OFFLINE_ENDPOINT_SETTLEMENT_PASS fcm=1 harmony=2");
+        return;
+    }
     let offline_mailbox = mailbox_item(
         "p2p-offline-after-node-shutdown",
         (sender_id, sender_device),

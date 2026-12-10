@@ -9,6 +9,7 @@ use super::external_push_failure_store::{
     ExternalPushEndpointIdentity, ExternalPushFailureRecord, ExternalPushFailureStore,
 };
 use super::external_push_policy::PushDeliveryClass;
+use super::offline_outbox::worker::{settle_endpoint, Intent};
 use super::plain_dm::{incoming, read_route, retry_event_id};
 use super::postgres_endpoints::PostgresDeviceTokenEndpoints;
 use super::provider::{CredentialSource, ExternalPushProvider, PushPayload, PushResult};
@@ -186,11 +187,7 @@ impl PlainDmPushDispatcher {
                 match claim(self.pool.clone(), tenant_id, app_id, limit as i64).await {
                     Ok(intents) => {
                         more_may_be_ready |= intents.len() == limit;
-                        batch.extend(
-                            intents
-                                .into_iter()
-                                .map(|intent| (tenant_id, app_id, intent)),
-                        );
+                        batch.extend(intents);
                     }
                     Err(error) => {
                         tracing::warn!(app_id, %error, "IM offline intent claim unavailable");
@@ -198,19 +195,23 @@ impl PlainDmPushDispatcher {
                 }
             }
             stream::iter(batch)
-                .for_each_concurrent(MAX_IN_FLIGHT_EVENTS, |(tenant_id, app_id, intent)| async move {
+                .for_each_concurrent(MAX_IN_FLIGHT_EVENTS, |intent| async move {
+                    let app_id = intent.app_id;
                     let result = tokio::time::timeout(
                         Duration::from_secs(45),
-                        self.deliver_position(app_id, intent.user_id, intent.pts),
+                        self.deliver_position(app_id, intent.user_id, intent.pts, Some(&intent)),
                     )
                     .await
                     .unwrap_or(Err("provider dispatch deadline elapsed"));
                     if let Err(reason) = result {
-                        tracing::debug!(app_id, pts = intent.pts, reason, "IM offline intent deferred");
+                        tracing::debug!(
+                            app_id,
+                            pts = intent.pts,
+                            reason,
+                            "IM offline intent deferred"
+                        );
                     }
-                    if let Err(error) =
-                        settle(self.pool.clone(), tenant_id, app_id, intent, result.is_ok()).await
-                    {
+                    if let Err(error) = settle(self.pool.clone(), intent, result.is_ok()).await {
                         tracing::warn!(app_id, %error, "IM offline intent settlement unavailable");
                     }
                 })
@@ -229,7 +230,7 @@ impl PlainDmPushDispatcher {
         if incoming(&update.update, update.user_id, update.pts).is_none() {
             return Ok(());
         }
-        self.deliver_position(update.app_id, update.user_id, update.pts)
+        self.deliver_position(update.app_id, update.user_id, update.pts, None)
             .await
     }
 
@@ -239,6 +240,7 @@ impl PlainDmPushDispatcher {
         app_id: i64,
         user_id: i64,
         pts: i64,
+        intent: Option<&Intent>,
     ) -> Result<(), &'static str> {
         let Some(route) = read_route(self.pool.clone(), app_id, user_id, pts)
             .await
@@ -279,7 +281,7 @@ impl PlainDmPushDispatcher {
                     .map_err(|_| "push endpoints unavailable")?,
             );
         }
-        self.send_targets(candidates, &route.payload, app_id, pts)
+        self.send_targets(candidates, &route.payload, app_id, pts, intent)
             .await
     }
 
@@ -290,15 +292,37 @@ impl PlainDmPushDispatcher {
         payload: &PushPayload,
         app_id: i64,
         pts: i64,
+        intent: Option<&Intent>,
     ) -> Result<(), &'static str> {
         let mut sends = stream::iter(candidates)
             .map(|endpoint| async move {
+                let settlement = intent.map(|intent| {
+                    let mut key = format!("{}:{}", endpoint.owner.device_id, endpoint.version);
+                    ExternalPushEndpointIdentity::new(endpoint.key.clone(), endpoint.version)
+                        .scope_event_id(&mut key);
+                    (intent, key)
+                });
+                if settlement
+                    .as_ref()
+                    .is_some_and(|(intent, key)| intent.settled_endpoints.contains(key))
+                {
+                    return Ok(());
+                }
                 let _permit = self
                     .endpoint_permits
                     .acquire()
                     .await
                     .expect("the dispatcher never closes the endpoint semaphore");
-                self.send(&endpoint, payload, pts).await
+                self.send(&endpoint, payload, pts).await?;
+                if let Some((intent, key)) = settlement {
+                    let recorded = settle_endpoint(self.pool.clone(), intent, key)
+                        .await
+                        .map_err(|_| "offline endpoint settlement unavailable")?;
+                    if !recorded {
+                        return Err("offline intent lease no longer current");
+                    }
+                }
+                Ok(())
             })
             .buffer_unordered(MAX_TARGETS_PER_MESSAGE);
         let mut outcome = Ok(());
@@ -614,7 +638,7 @@ mod tests {
         // when
         tokio::time::timeout(
             std::time::Duration::from_secs(1),
-            dispatcher.send_targets(vec![slow, fast], &payload, 1, 42),
+            dispatcher.send_targets(vec![slow, fast], &payload, 1, 42, None),
         )
         .await
         .expect("the fast endpoint must be contacted while the slow request is in flight")
@@ -648,13 +672,13 @@ mod tests {
 
         // when
         {
-            let single = dispatcher.send_targets(targets(), &payload, 1, 42);
+            let single = dispatcher.send_targets(targets(), &payload, 1, 42, None);
             tokio::pin!(single);
             assert!(futures_util::poll!(single.as_mut()).is_pending());
             assert_eq!(started.swap(0, Ordering::Relaxed), 4);
         }
         let batch = futures_util::future::join_all(
-            (43..48).map(|pts| dispatcher.send_targets(targets(), &payload, 1, pts)),
+            (43..48).map(|pts| dispatcher.send_targets(targets(), &payload, 1, pts, None)),
         );
         tokio::pin!(batch);
 

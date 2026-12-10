@@ -283,6 +283,8 @@
     "im/2026-12-02-000137_0137_im_dialog_unread_marks/down.sql": "ccf9ec6c4ebdfb88d17ec62ec8e00d30f7adaa3e235507543caf75ade1d2f58e",
     "im/2026-12-02-000137_0137_im_dialog_unread_marks/up.sql": "9c4507581d8a003ae4e1b98f254df50ebdd2b83a79e10becc8556cc01a2d900a",
     "im/2026-12-06-000190_0190_im_offline_push_intents/down.sql": "fbd48c51ea8bc1657081502b66f60b64de72f57d584ae03303b18e9e7ab1baa6",
-    "im/2026-12-06-000190_0190_im_offline_push_intents/up.sql": "c7a592b760dde2e52ea7f5e80dd8d389576a6bd85584f160104c313ae9526c06"
+    "im/2026-12-06-000190_0190_im_offline_push_intents/up.sql": "c7a592b760dde2e52ea7f5e80dd8d389576a6bd85584f160104c313ae9526c06",
+    "im/2026-12-10-000191_0191_im_offline_push_endpoint_settlement/down.sql": "b8f0aa0bd110ec4584313294b42f47746b800c7f6d5819469255e039d1fb0339",
+    "im/2026-12-10-000191_0191_im_offline_push_endpoint_settlement/up.sql": "fdd3b74d11e460f85d9dfca450efa717952bfcc8aab69c8d2c6558cb72b2ad54"
   }
 }
