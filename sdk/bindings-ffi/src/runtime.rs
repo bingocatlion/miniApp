@@ -2,6 +2,7 @@
 
 use futures::future::{BoxFuture, LocalBoxFuture};
 use mp_sdk_core::runtime::RuntimeHolder;
+use std::any::Any;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
 use tokio::task::JoinHandle;
@@ -21,8 +22,11 @@ struct InstanceExecutors {
     logs: OnceLock<tracing::Dispatch>,
 }
 
+/// Keeps each worker's Tokio task independent of the binding's result type.
+type WorkerOutput = Box<dyn Any + Send>;
+
 /// A factory remains sendable while its future is created on the pinned worker.
-type LocalFutureFactory<T> = Box<dyn FnOnce() -> LocalBoxFuture<'static, T> + Send>;
+type LocalFutureFactory = Box<dyn FnOnce() -> LocalBoxFuture<'static, WorkerOutput> + Send>;
 
 impl InstanceRuntime {
     /// Starts an owned instance runtime and reports a startup failure to the caller.
@@ -53,9 +57,8 @@ impl InstanceRuntime {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        // Share Tokio's task implementation among binding calls that return the same type.
-        let future: BoxFuture<'static, F::Output> = Box::pin(future);
-        Self::wait(self.executor().spawn(future)).await
+        let future: BoxFuture<'static, WorkerOutput> = Box::pin(Self::erase_output(future));
+        Self::restore_output(Self::wait(self.executor().spawn(future)).await?)
     }
 
     /// Polls a local protocol future on the instance's dedicated async worker.
@@ -65,7 +68,8 @@ impl InstanceRuntime {
         Fut: Future + 'static,
         Fut::Output: Send + 'static,
     {
-        Self::wait(self.spawn_local(Box::new(move || Box::pin(spawn())))).await
+        let worker = self.spawn_local(Box::new(move || Box::pin(Self::erase_output(spawn()))));
+        Self::restore_output(Self::wait(worker).await?)
     }
 
     /// Shares the foundation's dispatch after a successful host build.
@@ -85,21 +89,17 @@ impl InstanceRuntime {
         Fut::Output: Send + 'static,
     {
         let owner = self.clone();
-        self.spawn_local(Box::new(move || {
+        let worker = self.spawn_local(Box::new(move || {
             Box::pin(async move {
                 let _owner = owner;
-                spawn().await
+                Self::erase_output(spawn()).await
             })
-        }))
-        .await
-        .map_err(Self::worker_error)
+        }));
+        Self::restore_output(worker.await.map_err(Self::worker_error)?)
     }
 
     /// Shares the instance trace scope with cancellable and durable pinned operations.
-    fn spawn_local<T>(&self, spawn: LocalFutureFactory<T>) -> JoinHandle<T>
-    where
-        T: Send + 'static,
-    {
+    fn spawn_local(&self, spawn: LocalFutureFactory) -> JoinHandle<WorkerOutput> {
         let local = self.0.local.get_or_init(|| LocalPoolHandle::new(1));
         let logs = self.0.logs.get().cloned();
         local.spawn_pinned(move || async move {
@@ -119,8 +119,8 @@ impl InstanceRuntime {
         F: FnOnce() -> T + Send + 'static,
         T: Send + 'static,
     {
-        let work: Box<dyn FnOnce() -> T + Send> = Box::new(work);
-        Self::wait(self.executor().spawn_blocking(work)).await
+        let work: Box<dyn FnOnce() -> WorkerOutput + Send> = Box::new(move || Box::new(work()));
+        Self::restore_output(Self::wait(self.executor().spawn_blocking(work)).await?)
     }
 
     /// Keeps an accepted command alive so all of its durable state updates can finish.
@@ -130,18 +130,33 @@ impl InstanceRuntime {
         F::Output: Send + 'static,
     {
         let owner = self.clone();
-        let future: BoxFuture<'static, F::Output> = Box::pin(future);
-        self.executor()
-            .spawn(async move {
-                let _owner = owner;
-                future.await
-            })
-            .await
-            .map_err(Self::worker_error)
+        let future: BoxFuture<'static, WorkerOutput> = Box::pin(async move {
+            let _owner = owner;
+            Self::erase_output(future).await
+        });
+        Self::restore_output(
+            self.executor()
+                .spawn(future)
+                .await
+                .map_err(Self::worker_error)?,
+        )
+    }
+
+    /// Boxes the result on the worker so the binding can restore its original type.
+    async fn erase_output<T: Send + 'static>(future: impl Future<Output = T>) -> WorkerOutput {
+        Box::new(future.await)
+    }
+
+    /// Restores the type selected when the binding submitted the task.
+    fn restore_output<T: Send + 'static>(output: WorkerOutput) -> FfiResult<T> {
+        output.downcast::<T>().map(|value| *value).map_err(|_| {
+            tracing::error!("SDK binding worker returned an unexpected type");
+            SdkError::internal()
+        })
     }
 
     /// Waits for a worker and aborts it when the awaiting future is dropped.
-    async fn wait<T>(worker: JoinHandle<T>) -> FfiResult<T> {
+    async fn wait(worker: JoinHandle<WorkerOutput>) -> FfiResult<WorkerOutput> {
         AbortOnDropHandle::new(worker)
             .await
             .map_err(Self::worker_error)
@@ -169,6 +184,28 @@ mod tests {
         fn drop(&mut self) {
             self.0.notify_one();
         }
+    }
+
+    /// Concurrent worker paths return their own typed values and preserve inner domain errors.
+    #[tokio::test]
+    async fn should_return_the_original_output_from_each_worker_path() {
+        let runtime = InstanceRuntime::default();
+        let (regular, local, blocking, durable, durable_local) = tokio::join!(
+            runtime.run(async { String::from("regular") }),
+            runtime.run_local(|| async {
+                let value = std::rc::Rc::new(7u64);
+                tokio::task::yield_now().await;
+                *value
+            }),
+            runtime.run_blocking(|| vec![1u8, 2, 3]),
+            runtime.run_to_completion(async { Err::<(), _>("command error") }),
+            runtime.run_local_to_completion(|| async { Some(false) }),
+        );
+        assert_eq!(regular.unwrap(), "regular");
+        assert_eq!(local.unwrap(), 7);
+        assert_eq!(blocking.unwrap(), [1, 2, 3]);
+        assert_eq!(durable.unwrap(), Err("command error"));
+        assert_eq!(durable_local.unwrap(), Some(false));
     }
 
     /// Cancelling the outer future stops its worker while keeping the instance usable.

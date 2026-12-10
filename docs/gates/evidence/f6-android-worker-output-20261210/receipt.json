@@ -1,0 +1,72 @@
+{
+  "date": "2026-12-10",
+  "sourceBase": "defc2f948d6e63e4ac764f6153c9e5101af518b6",
+  "measurements": [
+    "control-size.json",
+    "candidate-size.json",
+    "candidate-im-size.json"
+  ],
+  "optimization": "FFI runtime results use a shared boxed representation across Tokio tasks",
+  "bytesSaved": 349232,
+  "remainingOverBudgetBytes": 3105424,
+  "compiledTokioPollEntries": {
+    "baseline": 267,
+    "candidate": 145
+  },
+  "comparisonFieldsMatch": [
+    "udl_sha256",
+    "dynamic_exports_sha256",
+    "needed",
+    "minimum_load_alignment",
+    "packed_relocations",
+    "native_compiler_flags_sha256"
+  ],
+  "ffiUnitTestsPassed": 163,
+  "androidLocalRuntime": {
+    "emulatorApiLevel": 34,
+    "abi": "arm64-v8a",
+    "readOnlyEmulator": true,
+    "apkUpgradeMetrics": {
+      "baselineBeforeUpgrade": {
+        "bindStoreRounds": 20,
+        "coldBuildNs": 298673500,
+        "coldMainMaxNs": 566959,
+        "coldMainSlices": 2,
+        "frameMaxNs": 28822015,
+        "frameMetricDrops": 0,
+        "frames": 49,
+        "priorStoreKeysRead": 0,
+        "sqliteUpgradeMode": "seed",
+        "workMainMaxNs": 9742792,
+        "workMainSlices": 81
+      },
+      "bindStoreRounds": 20,
+      "coldBuildNs": 295941916,
+      "coldMainMaxNs": 477542,
+      "coldMainSlices": 2,
+      "frameMaxNs": 30028944,
+      "frameMetricDrops": 0,
+      "frames": 30,
+      "priorStoreKeysRead": 20,
+      "sqliteUpgradeMode": "read",
+      "workMainMaxNs": 10368625,
+      "workMainSlices": 101
+    },
+    "apkPayloadsMatchMeasuredNativeLibraries": true
+  },
+  "androidStandaloneIm": {
+    "imDeltaBytes": 6108960,
+    "imMaximumDeltaBytes": 2400000,
+    "isolatedInstrumentationPackage": "co.mp.sdk.imsize.test",
+    "completedContracts": [
+      "BOUND_IM_MESSAGE_JOURNAL_PASS rows=7 first=1 last=7",
+      "BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5",
+      "BOUND_ANDROID_STANDALONE_PASS gateway_push_enqueues=9"
+    ]
+  },
+  "apkSha256": {
+    "baseline": "a125eba00f3541eac27e8a6e182fdde8e989bbea9658aec86102c048145ee6b1",
+    "candidate": "ee74bfac33f2d9b20634365762cb838e6e69ecffafda393abfc714e041d5ff47",
+    "imInstrumentation": "4b632177ee475e37deab82caadd93aee6c550f928cfaca78838eeb350370beee"
+  }
+}

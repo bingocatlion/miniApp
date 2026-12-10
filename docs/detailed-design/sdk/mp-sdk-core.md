@@ -379,6 +379,8 @@ sdk.runtime().spawn(async move { closing.shutdown().await }).await??;
 
 旧版绑定的 `SdkClient` 在首次操作时启动本实例的原生执行器。它返回的认证及文件对象持有同一个运行时。独立创建的认证对象建立自己的运行时，由基于该凭据创建的文件对象继承。最后一个绑定对象释放后，运行时结束其剩余任务。
 
+原生绑定在执行器内部使用同一种装箱结果，让不同返回类型共享 Tokio 任务调度代码。绑定在等待完成后恢复请求对应的类型。普通调用随等待者取消，已接受的持久任务保留实例直到完成。固定线程任务仍在目标线程创建并执行非 `Send` future。 [Android 体积与回归](../../handoff/TASK-SNAPSHOT-2026-12-10-f6-android-worker-output.md)
+
 `MessagingClient` 继承认证对象的运行时。独立 P2P 聊天及发现对象各自持有运行时。使用本地请求 ID 的同步消息兼容方法在调用线程执行，绑定的异步导出迁移由 F6 3.3 和 3.4 跟踪。
 
 旧版 UniFFI `MessagingClient` 提供可等待的连接、重连、断开、连接快照及消息与连接监听登记。连接和重连先检查认证，同一个实例在核心客户端锁内变更连接。Swift 可用 `await messaging.setConnectionStateListener(listener: listener)`，再 `try await messaging.connect()`。需要确认关闭结果时，可等待 `messaging.disconnect()` 后读取 `getConnectionState()`。
