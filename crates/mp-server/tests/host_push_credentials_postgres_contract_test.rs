@@ -1090,7 +1090,7 @@ async fn should_enqueue_one_credential_alert_for_each_active_assigned_host_admin
     }
 }
 
-/// Provider reuse follows the durable credential revision and deletion marker.
+/// Provider reuse follows durable revisions and handles a temporary lookup outage.
 #[actix_web::test]
 async fn should_replace_cached_provider_when_the_host_revises_its_credential() {
     let mut fixture = Fixture::new();
@@ -1108,13 +1108,14 @@ async fn should_replace_cached_provider_when_the_host_revises_its_credential() {
         .unwrap();
     let pool = Pool::builder()
         .max_size(1)
+        .connection_timeout(std::time::Duration::from_secs(1))
         .build(ConnectionManager::new(format!(
             "{}&options=-c%20role%3Dab_im_app",
             fixture.database_url
         )))
         .unwrap();
     let source = Arc::new(PostgresCredentialSource::new(
-        pool,
+        pool.clone(),
         Some((fixture.kms.clone(), WRAPPING_KEY_REF.into())),
     ));
     let current = || source.resolve(tenant, 740, DevicePushProvider::Apns);
@@ -1177,6 +1178,18 @@ async fn should_replace_cached_provider_when_the_host_revises_its_credential() {
         1
     );
     let first = configured(current().await.unwrap());
+    assert!(Arc::ptr_eq(&first, &configured(current().await.unwrap())));
+    {
+        let _occupied = pool.get().unwrap();
+        let result = dispatch
+            .send_scoped(&scope, "fixture-device", &payload)
+            .await;
+        assert!(
+            matches!(result, PushResult::Transient(ref reason) if reason == "host push credential unavailable: database"),
+            "pool exhaustion must allow a retry, got {result:?}"
+        );
+        assert_eq!(legacy.0.load(Ordering::Relaxed), 1);
+    }
     assert!(Arc::ptr_eq(&first, &configured(current().await.unwrap())));
     assert_eq!(
         fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],

@@ -302,10 +302,40 @@ pub struct HostPushCredentialScope {
     pub revision: i64,
 }
 
-/// Scoped provider lookup failure with a diagnostic stage only.
+/// Scoped provider lookup failure with a sanitized diagnostic and retry policy.
 #[derive(Debug, thiserror::Error)]
-#[error("host push credential unavailable: {0}")]
-pub struct CredentialSourceError(pub(crate) &'static str);
+#[error("host push credential unavailable: {stage}")]
+pub struct CredentialSourceError {
+    stage: &'static str,
+    retryable: bool,
+}
+
+impl CredentialSourceError {
+    /// A missing or invalid configuration that prevents delivery.
+    pub(crate) const fn unavailable(stage: &'static str) -> Self {
+        Self {
+            stage,
+            retryable: false,
+        }
+    }
+
+    /// A lookup that can succeed on a subsequent attempt.
+    pub(crate) const fn transient(stage: &'static str) -> Self {
+        Self {
+            stage,
+            retryable: true,
+        }
+    }
+
+    /// Carries the lookup policy through the existing delivery outcome.
+    pub(crate) fn into_push_result(self) -> PushResult {
+        if self.retryable {
+            PushResult::Transient(self.to_string())
+        } else {
+            PushResult::Unavailable(self.to_string())
+        }
+    }
+}
 
 /// Resolves the provider for the current credential revision from the authoritative app mapping.
 #[async_trait::async_trait]

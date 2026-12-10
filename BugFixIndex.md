@@ -804,3 +804,4 @@
 | 2026-12-06 | BF-20261206-F7-WEB-DEFERRED-STREAM-01 | WebKit 流注册处理器偶尔超过 1 ms | F7 / Web 宿主 | 在 Dimina 同步扩展处理器内挂载 WASM 订阅 | 取消前后、绑定隔离、首帧、错误及双浏览器 BR-06、BR-10 回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-deferred-stream.md) |
 | 2026-12-06 | BF-20261206-F6-WIRE2-WRITE-BACKPRESSURE-01 | 原生 Wire2 在 TCP 回压时可能重复写帧 | F6 / WebSocket 传输 | 已接受帧在刷写待定时返回写入待定 | 小缓冲 TCP 负对照、连续 20 次正向回归、原生同步与 Android 双宿主验收 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-wire2-write-backpressure.md) |
 | 2026-12-10 | BF-20261210-F6-ANDROID-STANDALONE-IM-01 | Android 双账号探针缺少独立网关入口 | F6 / IM 联调 | Android 独立部署开关要求配对 iOS | 独立 Auth 与网关进程、双账号在线和断线补齐、网关日志与 PostgreSQL 核对 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f6-android-standalone-im.md) |
+| 2026-12-10 | BF-20261210-F5-PUSH-CREDENTIAL-OUTAGE-01 | 宿主凭据库暂时不可用时离线推送直接终结 | F5 / IM 离线推送 | 凭据数据库故障归类为永久不可用 | Docker PostgreSQL 连接池耗尽红绿对照、恢复后读回同一版本、保留已有退避 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f5-push-credential-outage.md) |
