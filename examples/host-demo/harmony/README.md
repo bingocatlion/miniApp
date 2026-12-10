@@ -25,7 +25,7 @@ python3 examples/host-demo/harmony/scripts/stage-demo.py \
 
 在支持 HarmonyOS SDK 6.0.0（API 20，兼容版本 API 12）的 DevEco Studio 打开工程。同步 OHPM 依赖，为 `entry` 配置本地调试签名，构建并运行。构建两份 SDK HAR 时，在对应模块使用 DevEco 的 `assembleHar` 任务。Dimina 的 CMake 构建使用上游声明的 C/C++ 依赖。
 
-当前工程保留 Dimina 的默认 arm64-v8a 容器构建。上游 1.8.0 的 Harmony CMake 将 `-march=armv8-a` 用于所有架构，x86_64 模拟器还需解决容器构建。两种 ABI 已分别核验 SDK ELF，容器和应用打包需在 DevEco 复验。 [Hvigor 原生构建配置](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-hvigor-cpp/)
+生成工程的 Dimina 模块声明 `arm64-v8a` 和 `x86_64`。工程自带的 CMake 入口在 x86_64 下调整容器与 WAMR 的编译参数，并由 OHOS 头文件提供 `MAP_32BIT`。本机 OpenHarmony 5.0.1 NDK 已分别链接两种架构的 `libdimina.so`，原始 Dimina CMake 文件逐字节一致。DevEco 的 HAR/HAP 打包和模拟器启动继续验收。 [编译回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f7-harmony-dimina-dual-abi.md) [Hvigor 原生构建配置](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-hvigor-cpp/)
 
 ## 导入本机账号
 

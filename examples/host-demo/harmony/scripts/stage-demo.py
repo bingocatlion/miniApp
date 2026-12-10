@@ -179,6 +179,25 @@ def stage_entry(project):
     stage_launcher_icon(project / "AppScope/resources/base/media/app_icon.png")
 
 
+def stage_dimina(vendor, project):
+    """Copies the vendor module and selects the demo's dual-ABI build entry."""
+    dimina = project / "dimina"
+    shutil.copytree(vendor / "harmony/dimina", dimina, ignore=IGNORED)
+    shutil.copytree(vendor / "shared/jssdk", dimina / "src/main/resources/rawfile/jssdk",
+                    dirs_exist_ok=True, ignore=IGNORED)
+    profile = dimina / "build-profile.json5"
+    source = profile.read_text(encoding="utf-8")
+    vendor_path = '"./src/main/cpp/CMakeLists.txt"'
+    if source.count(vendor_path) != 1 or '"abiFilters"' in source:
+        raise ValueError("Dimina native build profile changed")
+    profile.write_text(source.replace(
+        vendor_path, f'"./src/main/cpp/host-build/CMakeLists.txt",\n      "abiFilters": {json.dumps(list(ABIS))}',
+    ), encoding="utf-8")
+    build = dimina / "src/main/cpp/host-build"
+    build.mkdir()
+    shutil.copy2(DEMO / "scripts/native/CMakeLists.txt", build)
+
+
 def stage_project(vendor, libraries, output, version):
     """Constructs the project while retaining the upstream relative CMake layout."""
     project = output / "harmony"
@@ -187,9 +206,7 @@ def stage_project(vendor, libraries, output, version):
     for directory in ("cmake", "native", "third_party"):
         shutil.copytree(vendor / directory, output / directory, ignore=IGNORED)
     shutil.copy2(vendor / "LICENSE", output)
-    shutil.copytree(upstream / "dimina", project / "dimina", ignore=IGNORED)
-    shutil.copytree(vendor / "shared/jssdk", project / "dimina/src/main/resources/rawfile/jssdk",
-                    dirs_exist_ok=True, ignore=IGNORED)
+    stage_dimina(vendor, project)
     shutil.copytree(upstream / "hvigor", project / "hvigor", ignore=IGNORED)
     hvigor_tasks(project, "appTasks")
     write_json(project / "oh-package.json5", {

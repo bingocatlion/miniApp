@@ -30,6 +30,24 @@ class StageHarmonyDemoTest(unittest.TestCase):
         (self.dimina / "harmony/build-profile.json5").write_text(
             '{"app":{"products":[{"name":"default"}]}}', encoding="utf-8"
         )
+        module = self.dimina / "harmony/dimina"
+        (module / "build-profile.json5").write_text(
+            '{"buildOption":{"externalNativeOptions":{"path":"./src/main/cpp/CMakeLists.txt"}}}',
+            encoding="utf-8",
+        )
+        cpp = module / "src/main/cpp"
+        memmap = cpp / "upstream/core/shared/platform/common/posix/posix_memmap.c"
+        memmap.parent.mkdir(parents=True)
+        memmap.write_text("int os_mmap(void) { return 0; }\n", encoding="utf-8")
+        (cpp / "CMakeLists.txt").write_text(
+            'cmake_minimum_required(VERSION 3.15)\n'
+            'project(quickjs LANGUAGES C CXX)\n'
+            'add_compile_options(-march=armv8-a -O3)\n'
+            'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/stub.c" "int exported(void) { return 1; }\\n")\n'
+            'add_library(dimina SHARED "${CMAKE_CURRENT_BINARY_DIR}/stub.c")\n'
+            'add_library(dimina_wamr STATIC upstream/core/shared/platform/common/posix/posix_memmap.c)\n',
+            encoding="utf-8",
+        )
 
         self.libraries = self.root / "native"
         for abi, machine in (("arm64-v8a", 183), ("x86_64", 62)):
@@ -86,3 +104,35 @@ class StageHarmonyDemoTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("mp-sdk-harmony: expected 0.2.3, found 0.2.2", result.stderr)
         self.assertFalse(self.output.exists())
+
+    def test_staged_native_build_uses_the_selected_abi_without_editing_vendor_cmake(self):
+        """Configure both ABI build paths through the CMake entry selected by Hvigor."""
+        result = self.stage()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        staged_module = self.output / "harmony/dimina"
+        profile = json.loads((staged_module / "build-profile.json5").read_text(encoding="utf-8"))
+        native = profile["buildOption"]["externalNativeOptions"]
+        self.assertEqual(native.get("abiFilters"), ["arm64-v8a", "x86_64"])
+        vendor_cmake = "src/main/cpp/CMakeLists.txt"
+        self.assertEqual(
+            (staged_module / vendor_cmake).read_bytes(),
+            (self.dimina / "harmony/dimina" / vendor_cmake).read_bytes(),
+        )
+        for abi in native["abiFilters"]:
+            with self.subTest(abi=abi):
+                build = self.root / abi
+                configured = subprocess.run(
+                    ["cmake", "-S", str((staged_module / native["path"]).parent), "-B", str(build),
+                     f"-DOHOS_ARCH={abi}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+                commands = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
+                self.assertEqual(len(commands), 2)
+                for entry in commands:
+                    self.assertIn("-O3", entry["command"])
+                    self.assertEqual("-march=armv8-a" in entry["command"], abi == "arm64-v8a")
+                    self.assertEqual(
+                        "-include asm/mman.h" in entry["command"],
+                        abi == "x86_64" and Path(entry["file"]).name == "posix_memmap.c",
+                    )

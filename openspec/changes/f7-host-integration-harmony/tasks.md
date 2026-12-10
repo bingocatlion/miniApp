@@ -44,6 +44,7 @@
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
   - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。真实 C ABI 内核和应用账号绑定已通过本机合同。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器，会话 IM 继续由 12.1 验收。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
   - 2026-12-02 Harmony 演示入口已接上发版启动、Dimina 路由和当前票据扩展。用 Dimina 1.8.0 与已核验的两份 SDK ELF 完成四模块工程装配。DevEco HAR/HAP 构建、x86_64 容器和自动化 UI 启动仍待验收。 [工程装配回执](../../../docs/gates/evidence/f7-local-harmony-demo-source-b27a7a7b/receipt.json)
+  - 2026-12-10 生成工程为 Dimina 容器声明两种 ABI。用本机 OpenHarmony NDK 实际构建并核对 `arm64-v8a` 与 `x86_64` 的 `libdimina.so`。Hvigor 打包及 x86_64 模拟器中的界面启动待验收。 [原生容器回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f7-harmony-dimina-dual-abi.md)
 - [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
   - Chrome 使用本地分发、实际 WASM 和编译后资源打开示例首页，并验证关闭、下架拒绝和地址栏保留宿主 URL。
 - [x] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
