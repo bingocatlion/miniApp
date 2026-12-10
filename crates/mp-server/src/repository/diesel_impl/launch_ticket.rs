@@ -45,9 +45,11 @@ pub enum LaunchTicketIssuance {
 }
 
 #[derive(QueryableByName)]
-struct LaunchAuthority {
+struct LaunchIssueRow {
     #[diesel(sql_type = Nullable<Text>)]
     tenant_state: Option<String>,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    expires_at: Option<DateTime<Utc>>,
 }
 
 /// Stores and validates launch tickets using a tenant-scoped PostgreSQL connection.
@@ -81,24 +83,54 @@ impl LaunchTicketRepository {
         now: DateTime<Utc>,
         ttl_hours: NonZeroU16,
     ) -> Result<LaunchTicketIssuance, RepositoryError> {
+        let ticket = Self::mint(now, ttl_hours);
+        let (digest, expires_at) = ticket
+            .as_ref()
+            .ok()
+            .map(|ticket| (ticket.token.hash(), ticket.expires_at))
+            .unzip();
         TenantTx::run(conn, scope.tenant_id, |conn| {
-            let authority =
-                sql_query("SELECT mp_dist.lock_launch_device($1, $2, $3) AS tenant_state")
-                    .bind::<SqlUuid, _>(scope.tenant_id)
-                    .bind::<SqlUuid, _>(scope.host_app_id)
-                    .bind::<SqlUuid, _>(device_key_id)
-                    .get_result::<LaunchAuthority>(conn)?;
-            tracing::debug!(tenant_state = ?authority.tenant_state, "launch ticket authority locked");
-            match authority.tenant_state.as_deref() {
-                Some("active") => Self::insert_in_scope(
-                    conn,
-                    scope.tenant_id,
-                    miniapp_id,
-                    device_key_id,
-                    now,
-                    ttl_hours,
-                )
-                .map(LaunchTicketIssuance::Issued),
+            // Insert only from the locked authority row so no client round trip occurs
+            // while the transaction holds the locks.
+            let issued = sql_query(
+                "WITH authority AS MATERIALIZED (
+                     SELECT mp_dist.lock_launch_device($1, $2, $3) AS tenant_state
+                 ), inserted AS (
+                     INSERT INTO mp_dist.launch_ticket
+                         (ticket_hash, tenant_id, miniapp_id, device_key_id, created_at, expires_at)
+                     SELECT $5, $1, $4, $3, $6, $7 FROM authority
+                     WHERE tenant_state = 'active' AND $5 IS NOT NULL
+                     RETURNING expires_at
+                 )
+                 SELECT authority.tenant_state, inserted.expires_at
+                 FROM authority LEFT JOIN inserted ON true",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .bind::<SqlUuid, _>(device_key_id)
+            .bind::<SqlUuid, _>(miniapp_id)
+            .bind::<Nullable<Binary>, _>(digest.as_ref().map(|value| value.as_slice()))
+            .bind::<Timestamptz, _>(now)
+            .bind::<Nullable<Timestamptz>, _>(expires_at)
+            .get_result::<LaunchIssueRow>(conn)?;
+            tracing::debug!(tenant_state = ?issued.tenant_state, expires_at = ?issued.expires_at,
+                "launch ticket authorization completed");
+            match issued.tenant_state.as_deref() {
+                Some("active") => {
+                    let LaunchTicket { token, .. } = ticket?;
+                    let expires_at = issued.expires_at.ok_or_else(|| {
+                        RepositoryError::Internal("authorized launch ticket was not stored".into())
+                    })?;
+                    Ok(LaunchTicketIssuance::Issued(IssuedLaunchTicket {
+                        token,
+                        binding: LaunchTicketBinding {
+                            tenant_id: scope.tenant_id,
+                            miniapp_id,
+                            device_key_id,
+                            expires_at,
+                        },
+                    }))
+                }
                 Some("suspended") => Ok(LaunchTicketIssuance::TenantSuspended),
                 _ => Ok(LaunchTicketIssuance::DeviceUnknown),
             }
@@ -134,15 +166,7 @@ impl LaunchTicketRepository {
         now: DateTime<Utc>,
         ttl_hours: NonZeroU16,
     ) -> Result<IssuedLaunchTicket, RepositoryError> {
-        let LaunchTicket { token, expires_at } = LaunchTicket::issue_with_ttl(now, ttl_hours)
-            .map_err(|error| match error {
-                LaunchTicketError::ExpiryOverflow => {
-                    RepositoryError::Validation("launch ticket expiry overflow".into())
-                }
-                LaunchTicketError::RandomSourceUnavailable => {
-                    RepositoryError::Internal("launch ticket generation failed".into())
-                }
-            })?;
+        let LaunchTicket { token, expires_at } = Self::mint(now, ttl_hours)?;
         let digest = token.hash();
         let binding = sql_query(
             "INSERT INTO mp_dist.launch_ticket
@@ -159,6 +183,18 @@ impl LaunchTicketRepository {
         .get_result::<LaunchTicketBinding>(conn)?;
         tracing::debug!(expires_at = %binding.expires_at, "launch ticket issued");
         Ok(IssuedLaunchTicket { token, binding })
+    }
+
+    /// Generates the ticket and maps credential generation failures to repository errors.
+    fn mint(now: DateTime<Utc>, ttl_hours: NonZeroU16) -> Result<LaunchTicket, RepositoryError> {
+        LaunchTicket::issue_with_ttl(now, ttl_hours).map_err(|error| match error {
+            LaunchTicketError::ExpiryOverflow => {
+                RepositoryError::Validation("launch ticket expiry overflow".into())
+            }
+            LaunchTicketError::RandomSourceUnavailable => {
+                RepositoryError::Internal("launch ticket generation failed".into())
+            }
+        })
     }
 
     /// Looks up an active ticket inside the authenticated device and tenant scope.

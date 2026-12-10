@@ -158,7 +158,7 @@ fn launch_waits_for_revocation(monitor: &mut PgConnection) -> bool {
     false
 }
 
-/// The authority lock and ticket insert use the same tenant transaction without a savepoint.
+/// Issuance locks authority and writes the ticket in one PostgreSQL statement and transaction.
 #[cfg(feature = "miniapp-distribution")]
 #[test]
 fn should_issue_authorized_launch_ticket_in_one_tenant_transaction() {
@@ -166,10 +166,21 @@ fn should_issue_authorized_launch_ticket_in_one_tenant_transaction() {
     let mut dist = PgConnection::establish(dist_url.as_str()).unwrap();
     let depths = Arc::new(Mutex::new(Vec::new()));
     let sink = depths.clone();
-    dist.set_instrumentation(move |event: InstrumentationEvent<'_>| {
-        if let InstrumentationEvent::BeginTransaction { depth, .. } = event {
+    let statements = Arc::new(Mutex::new(Vec::new()));
+    let statement_sink = statements.clone();
+    dist.set_instrumentation(move |event: InstrumentationEvent<'_>| match event {
+        InstrumentationEvent::BeginTransaction { depth, .. } => {
             sink.lock().unwrap().push(depth.get());
         }
+        InstrumentationEvent::StartQuery { query, .. } => {
+            let sql = query.to_string();
+            let locks = sql.contains("mp_dist.lock_launch_device");
+            let inserts = sql.contains("INSERT INTO mp_dist.launch_ticket");
+            if locks || inserts {
+                statement_sink.lock().unwrap().push((locks, inserts));
+            }
+        }
+        _ => (),
     });
     let miniapp = Uuid::now_v7();
     let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap();
@@ -184,6 +195,11 @@ fn should_issue_authorized_launch_ticket_in_one_tenant_transaction() {
         *depths.lock().unwrap(),
         [1],
         "launch ticket should need one tenant transaction"
+    );
+    assert_eq!(
+        *statements.lock().unwrap(),
+        [(true, true)],
+        "one statement must both lock the authority and insert the ticket"
     );
     assert_eq!(
         LaunchTicketRepository::lookup(
@@ -265,11 +281,33 @@ fn should_recheck_tenant_and_device_authority_when_issuing_a_launch_ticket() {
         ))
         .unwrap();
     assert!(matches!(issue(), LaunchTicketIssuance::TenantSuspended));
+    let mut invalid_clock = PgConnection::establish(dist_url.as_str()).unwrap();
+    assert!(matches!(
+        LaunchTicketRepository::issue_for_device(
+            &mut invalid_clock,
+            scope,
+            miniapp,
+            device_key_id,
+            DateTime::<Utc>::MAX_UTC,
+        )
+        .unwrap(),
+        LaunchTicketIssuance::TenantSuspended
+    ));
     admin
         .batch_execute(&format!(
             "UPDATE public.tenants SET state='active' WHERE id='{tenant_id}'"
         ))
         .unwrap();
+    assert!(matches!(
+        LaunchTicketRepository::issue_for_device(
+            &mut invalid_clock,
+            scope,
+            miniapp,
+            device_key_id,
+            DateTime::<Utc>::MAX_UTC,
+        ),
+        Err(mp_server::repository::RepositoryError::Validation(_))
+    ));
 
     let mut monitor = PgConnection::establish(&database_url).unwrap();
     let raced = std::thread::scope(|threads| {

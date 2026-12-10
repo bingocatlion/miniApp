@@ -143,7 +143,7 @@ Dimina 版本缓存以设备 UUID 写入逻辑键 `mp:dimina:{device_key_id}`，
 
 设备归属校验通过后按设备 UUID 消耗每分钟 30 次的分发额度。第 31 次返回 429、1005 和 `Retry-After`。启动判定指标使用固定的 `allowed`、`suspended`、`delisted`、`host_not_bound` 和 `dimina_too_old` 原因标签。
 
-签发入口 `issue_for_device` 在同一 PostgreSQL 事务中依次锁定租户、宿主、设备并核对实时状态，然后写入票据。租户已暂停时返回暂停判定，宿主或设备失效时返回设备不可用，两种情况均没有本次票据。
+签发入口 `issue_for_device` 在租户事务中使用一条 SQL 完成授权锁定和票据插入。语句先依次锁定租户、宿主和设备，再从通过校验的授权行插入摘要，并以数据库返回的到期时间完成响应。租户暂停时返回暂停判定，宿主或设备失效时返回设备不可用，两种情况均没有本次票据。 [仓储回归](../../../crates/mp-server/tests/launch_check_device_postgres_contract_test.rs)
 
 `dist_credential_cleanup` 按 `expires_at` 较早者优先清理清单令牌和启动票据。两个表共用 1,000 条批次限额，满批后继续下一批，空闲间隔一小时。清理只处理已经过期满 24 小时的记录，写事务使用分发领域 worker 权限与 PostgreSQL 租约。
 

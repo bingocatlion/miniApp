@@ -1,0 +1,550 @@
+{
+  "harnessRevision": "2975fddbec6c76939da8141149f044a5690ed989",
+  "environment": {
+    "architecture": "arm64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, darwin/arm64)",
+    "serverBinarySha256": "ade98adc9350050d67d95126e6c977060f479752227840fe71b863c6f353da6b",
+    "harnessSha256": "c726683194cae1187acda417a415a4b38cfb087c8beecf97ce2cd774bb8ed79e",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "fixture": {
+    "tenants": 200,
+    "apps": 20000,
+    "devices": 100000,
+    "launchDevices": 5000
+  },
+  "rateScale": 1,
+  "apiProcesses": 3,
+  "databaseServices": "docker",
+  "postgresSettings": {
+    "checkpoint_completion_target": "0.9",
+    "checkpoint_timeout": "5min",
+    "fsync": "on",
+    "max_wal_size": "1GB",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "off",
+    "wal_sync_method": "fdatasync"
+  },
+  "networkTopology": "published-ports",
+  "scheduledPhases": {
+    "cold": 60,
+    "warmup": 20,
+    "warm": 60
+  },
+  "phases": {
+    "cold": {
+      "manifest": {
+        "requests": 18000,
+        "p50Ms": 7.647,
+        "p95Ms": 20.816049999999997,
+        "p99Ms": 61.51633999999998,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 300.0
+      },
+      "launch": null,
+      "droppedIterations": 0,
+      "durationMs": 60003.144,
+      "configuredRates": {
+        "cold": 300
+      },
+      "configuredVUs": {
+        "cold": {
+          "preAllocated": 150,
+          "maximum": 900
+        }
+      },
+      "peakActiveVUs": 10,
+      "requestWindows": [
+        {
+          "startSeconds": 0,
+          "endSeconds": 60,
+          "scenarios": {
+            "cold": {
+              "requests": 18000,
+              "waitingP95Ms": 20.75954999999999,
+              "transportErrorCounts": {}
+            }
+          }
+        }
+      ],
+      "configuredDurationSeconds": 60,
+      "snapshotPostgresLoads": 18000,
+      "redisConnectionsAccepted": 4,
+      "manifestSnapshotHitRateLowerBound": 0,
+      "apiCpuPctOfOneCore": [
+        21.03,
+        21.01,
+        21.03
+      ],
+      "postgresCpuPctOfOneCoreSamples": [
+        56.29,
+        49.14,
+        38.2,
+        47.14,
+        53.93
+      ],
+      "resourceSamples": [
+        {
+          "elapsedSeconds": 11.034,
+          "postgresCpuPctOfOneCore": 56.29,
+          "containerCgroup": null,
+          "postgresActiveWaits": {},
+          "postgresWal": {
+            "records": 1672355,
+            "bytes": 270172022,
+            "buffersFull": 27951,
+            "writes": 31886,
+            "syncs": 3199,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 23.068,
+          "postgresCpuPctOfOneCore": 49.14,
+          "containerCgroup": null,
+          "postgresActiveWaits": {},
+          "postgresWal": {
+            "records": 1686189,
+            "bytes": 271368179,
+            "buffersFull": 27951,
+            "writes": 35610,
+            "syncs": 6922,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 34.134,
+          "postgresCpuPctOfOneCore": 38.2,
+          "containerCgroup": null,
+          "postgresActiveWaits": {
+            "IO:WalSync": 1
+          },
+          "postgresWal": {
+            "records": 1697642,
+            "bytes": 272133384,
+            "buffersFull": 27951,
+            "writes": 38916,
+            "syncs": 10228,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 45.212,
+          "postgresCpuPctOfOneCore": 47.14,
+          "containerCgroup": null,
+          "postgresActiveWaits": {},
+          "postgresWal": {
+            "records": 1709400,
+            "bytes": 272926004,
+            "buffersFull": 27951,
+            "writes": 42342,
+            "syncs": 13654,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 56.304,
+          "postgresCpuPctOfOneCore": 53.93,
+          "containerCgroup": null,
+          "postgresActiveWaits": {},
+          "postgresWal": {
+            "records": 1720922,
+            "bytes": 273688944,
+            "buffersFull": 27951,
+            "writes": 45723,
+            "syncs": 17035,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        }
+      ]
+    },
+    "warmup": {
+      "manifest": {
+        "requests": 19589,
+        "p50Ms": 467.021,
+        "p95Ms": 884.4285999999998,
+        "p99Ms": 1024.54,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 979.45
+      },
+      "launch": {
+        "requests": 9822,
+        "p50Ms": 370.99,
+        "p95Ms": 840.6207999999998,
+        "p99Ms": 966.2574500000001,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 491.1
+      },
+      "droppedIterations": 592,
+      "durationMs": 20011.932,
+      "configuredRates": {
+        "hot": 900,
+        "cold": 100,
+        "launch": 500
+      },
+      "configuredVUs": {
+        "hot": {
+          "preAllocated": 450,
+          "maximum": 2700
+        },
+        "cold": {
+          "preAllocated": 50,
+          "maximum": 300
+        },
+        "launch": {
+          "preAllocated": 250,
+          "maximum": 1500
+        }
+      },
+      "peakActiveVUs": 1226,
+      "requestWindows": [
+        {
+          "startSeconds": 0,
+          "endSeconds": 20,
+          "scenarios": {
+            "hot": {
+              "requests": 17641,
+              "waitingP95Ms": 860.998,
+              "transportErrorCounts": {}
+            },
+            "cold": {
+              "requests": 1948,
+              "waitingP95Ms": 1014.8344999999999,
+              "transportErrorCounts": {}
+            },
+            "launch": {
+              "requests": 9822,
+              "waitingP95Ms": 840.6027999999999,
+              "transportErrorCounts": {}
+            }
+          }
+        }
+      ],
+      "configuredDurationSeconds": 20,
+      "snapshotPostgresLoads": 1948,
+      "redisConnectionsAccepted": 1,
+      "manifestSnapshotHitRateLowerBound": 0.9005564347337791,
+      "apiCpuPctOfOneCore": [
+        75.66,
+        76.06,
+        76.15
+      ],
+      "postgresCpuPctOfOneCoreSamples": [
+        192.11
+      ],
+      "resourceSamples": [
+        {
+          "elapsedSeconds": 11.03,
+          "postgresCpuPctOfOneCore": 192.11,
+          "containerCgroup": null,
+          "postgresActiveWaits": {
+            "running": 2
+          },
+          "postgresWal": {
+            "records": 1815952,
+            "bytes": 282338430,
+            "buffersFull": 27951,
+            "writes": 55275,
+            "syncs": 26585,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        }
+      ]
+    },
+    "warm": {
+      "manifest": {
+        "requests": 59942,
+        "p50Ms": 11.097,
+        "p95Ms": 470.86179999999985,
+        "p99Ms": 607.69145,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 999.03
+      },
+      "launch": {
+        "requests": 30001,
+        "p50Ms": 19.206,
+        "p95Ms": 383.369,
+        "p99Ms": 502.579,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 500.02
+      },
+      "droppedIterations": 59,
+      "durationMs": 60011.865,
+      "configuredRates": {
+        "hot": 900,
+        "cold": 100,
+        "launch": 500
+      },
+      "configuredVUs": {
+        "hot": {
+          "preAllocated": 450,
+          "maximum": 2700
+        },
+        "cold": {
+          "preAllocated": 50,
+          "maximum": 300
+        },
+        "launch": {
+          "preAllocated": 250,
+          "maximum": 1500
+        }
+      },
+      "peakActiveVUs": 773,
+      "requestWindows": [
+        {
+          "startSeconds": 0,
+          "endSeconds": 60,
+          "scenarios": {
+            "hot": {
+              "requests": 53955,
+              "waitingP95Ms": 464.9064999999998,
+              "transportErrorCounts": {}
+            },
+            "cold": {
+              "requests": 5987,
+              "waitingP95Ms": 553.6629999999999,
+              "transportErrorCounts": {}
+            },
+            "launch": {
+              "requests": 30001,
+              "waitingP95Ms": 383.353,
+              "transportErrorCounts": {}
+            }
+          }
+        }
+      ],
+      "configuredDurationSeconds": 60,
+      "snapshotPostgresLoads": 5987,
+      "redisConnectionsAccepted": 1,
+      "manifestSnapshotHitRateLowerBound": 0.9001201161122419,
+      "apiCpuPctOfOneCore": [
+        75.89,
+        76.93,
+        76.75
+      ],
+      "postgresCpuPctOfOneCoreSamples": [
+        144.71,
+        156.46,
+        175.39,
+        183.08,
+        158.52
+      ],
+      "resourceSamples": [
+        {
+          "elapsedSeconds": 11.027,
+          "postgresCpuPctOfOneCore": 144.71,
+          "containerCgroup": null,
+          "postgresActiveWaits": {
+            "running": 1
+          },
+          "postgresWal": {
+            "records": 1895534,
+            "bytes": 288976488,
+            "buffersFull": 27951,
+            "writes": 66414,
+            "syncs": 37723,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 22.11,
+          "postgresCpuPctOfOneCore": 156.46,
+          "containerCgroup": null,
+          "postgresActiveWaits": {
+            "running": 2
+          },
+          "postgresWal": {
+            "records": 1936225,
+            "bytes": 292402572,
+            "buffersFull": 27951,
+            "writes": 72167,
+            "syncs": 43474,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 33.193,
+          "postgresCpuPctOfOneCore": 175.39,
+          "containerCgroup": null,
+          "postgresActiveWaits": {
+            "Client:ClientRead": 1,
+            "LWLock:WALWrite": 1,
+            "running": 1
+          },
+          "postgresWal": {
+            "records": 1981969,
+            "bytes": 296189745,
+            "buffersFull": 27951,
+            "writes": 79206,
+            "syncs": 50512,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 45.137,
+          "postgresCpuPctOfOneCore": 183.08,
+          "containerCgroup": null,
+          "postgresActiveWaits": {
+            "running": 3
+          },
+          "postgresWal": {
+            "records": 2038969,
+            "bytes": 300628351,
+            "buffersFull": 27951,
+            "writes": 88894,
+            "syncs": 60200,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        },
+        {
+          "elapsedSeconds": 57.146,
+          "postgresCpuPctOfOneCore": 158.52,
+          "containerCgroup": null,
+          "postgresActiveWaits": {},
+          "postgresWal": {
+            "records": 2088712,
+            "bytes": 304663479,
+            "buffersFull": 27951,
+            "writes": 96256,
+            "syncs": 67561,
+            "writeMs": 0,
+            "syncMs": 0,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00",
+            "timingEnabled": false
+          },
+          "postgresCheckpoints": {
+            "timed": 0,
+            "requested": 1,
+            "writeMs": 10,
+            "syncMs": 12,
+            "buffersWritten": 931,
+            "resetAt": "2026-12-10T03:58:50.041636+00:00"
+          }
+        }
+      ]
+    }
+  }
+}

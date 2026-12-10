@@ -807,3 +807,4 @@
 | 2026-12-10 | BF-20261210-F5-PUSH-CREDENTIAL-OUTAGE-01 | 宿主凭据库暂时不可用时离线推送直接终结 | F5 / IM 离线推送 | 凭据数据库故障归类为永久不可用 | Docker PostgreSQL 连接池耗尽红绿对照、恢复后读回同一版本、保留已有退避 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f5-push-credential-outage.md) |
 | 2026-12-10 | BF-20261210-F7-HARMONY-DIMINA-ABI-01 | Harmony x86_64 演示无法编译 Dimina 容器 | F7 / Harmony 构建 | 容器继承 ARM 专用编译参数，WAMR 缺少 OHOS 映射标志头文件 | 原生交叉编译红绿对照、两种 ELF 架构与上游 CMake 指纹 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f7-harmony-dimina-dual-abi.md) |
 | 2026-12-10 | BF-20261210-F6-ANDROID-WORKER-OUTPUT-01 | 原生调度按结果类型重复生成任务代码 | F6 / Android SDK 体积 | Tokio 调度器按绑定结果类型实例化 | 同配置 ELF 对照、163 项原生绑定测试、签名 APK 原位升级与独立网关联调 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f6-android-worker-output.md) |
+| 2026-12-10 | BF-20261210-F3-LAUNCH-TICKET-STATEMENT-01 | 启动票据签发在授权持锁期间额外访问数据库 | F3 / 分发性能 | 授权锁定与票据插入由两条 SQL 完成 | PostgreSQL 单语句红绿对照、并发撤销、暂停、时间溢出与回滚 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f3-launch-ticket-statement.md) |

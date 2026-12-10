@@ -261,3 +261,4 @@
   - 2026-12-05 运行器在轮询和收尾时检查三台 API 的进程状态，任一退出便终止当前窗口并保留诊断。真实 Docker 故障注入已验证此行为。 [回归记录](../../../docs/bugfix/BugFix-20261205-dist-api-process-exit.md)
   - 2026-12-05 资源采样同时记录 PostgreSQL 检查点计数与写盘耗时，阶段回执记录实际检查点设置。隔离 PG17 手动检查点和本机分发冷测通过，仍需满载复验。 [诊断记录](../../../docs/bugfix/BugFix-20261205-dist-checkpoint-samples.md)
   - 2026-12-05 带检查点采样的满载复验在正式阶段第 606.73 秒记录一次 API OOM kill，运行器自动中止。临近 OOM 的采样间隔内 WAL 同步均值为 24.33 ms，定时与请求检查点计数分别维持 2、0。k6 容器无 OOM，正式吞吐汇总缺失。 [中断回执](../../../docs/gates/evidence/f3-dist-20261205-checkpoint-formal-oom/receipt.json)
+  - 2026-12-10 启动票据的授权锁定与插入合并为同一 PostgreSQL 语句。实库合同验证一条签发 SQL、租户事务深度 1、并发撤销、暂停和失败回滚。60 秒混合短测实发清单 999.03 次/秒、启动检查 500.02 次/秒，零失败、丢弃 59 次。持续混合负载继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f3-launch-ticket-statement.md)
