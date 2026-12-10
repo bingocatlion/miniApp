@@ -68,6 +68,37 @@ tests:
 
   - interval: 30s
     input_series:
+      - series: 'pg_up{instance="replica-sync", replication_role="sync"}'
+        values: '1+0x20'
+      - series: 'pg_replication_lag_seconds{instance="replica-sync", replication_role="sync"}'
+        values: '0+0x20'
+      - series: 'pg_wal_receiver_streaming{instance="replica-sync", replication_role="sync"}'
+        values: '1+0x4 0+0x8 1+0x6'
+      - series: 'pg_wal_receiver_streaming{instance="replica-async", replication_role="async"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: A-PG-REPL
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: A-PG-REPL
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: A-PG-REPL
+        exp_alerts:
+          - exp_labels:
+              instance: replica-sync
+              replication_role: sync
+              severity: sev2
+              runbook: RB-04
+            exp_annotations:
+              summary: PostgreSQL replication is delayed or a configured sync replica is unavailable
+      - eval_time: 8m
+        alertname: A-PG-REPL
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
       - series: 'mp_audit_archive_failures_total{instance="worker-1"}'
         values: '0x9 1x29'
     alert_rule_test:

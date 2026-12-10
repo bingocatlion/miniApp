@@ -46,6 +46,8 @@ Exporter targets: `REDIS_EXPORTER_ADDR` (default `redis://host.docker.internal:2
 (default the deploy/local PostgreSQL 17 on 25432). Change them together with deploy/local's `REDIS_PORT` /
 `POSTGRES_PORT`.
 
+The PostgreSQL exporter loads `config/postgres-exporter/replication.yml`. For a synchronous standby, scrape a dedicated exporter with the same query configuration and label its target `replication_role="sync"`. Use a database monitoring login with `pg_monitor` so the exporter can read the WAL receiver status.
+
 ## Changes vs. UakWeb
 
 - PostgreSQL target is PostgreSQL 17 (`pgvector/pgvector:pg17` from deploy/local); the duplicate postgres/redis

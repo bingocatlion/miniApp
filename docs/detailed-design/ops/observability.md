@@ -63,7 +63,7 @@
 
 ## 3. 指标目录
 
-本表是指标名的唯一登记处：服务文档中与本表同义的指标必须用本表名称，服务文档额外列出的模块指标须按同一命名规则补登到本表。命名：`mp_<area>_<name>_<unit>`；基础设施沿用 [搬] 的 `backend_*` 前缀（迁移时统一改名为 `mp_*`，告警规则同步）。标签禁止高基数个人标识；`tenant` 标签只在租户数 ≤ 1000 默认值时启用，超过改为 `tenant_tier`。
+本表是指标名的唯一登记处。服务文档中与本表同义的指标必须用本表名称，额外列出的模块指标须按同一命名规则补登。应用指标用 `mp_<area>_<name>_<unit>`，迁移自 `backend_*` 的指标同步更新告警规则。外部 exporter 指标使用各自的命名空间。标签禁止高基数个人标识。`tenant` 标签在租户数 ≤ 1000 时默认启用，超过改为 `tenant_tier`。
 
 | 指标 | 类型 | 标签 | 说明 |
 |---|---|---|---|
@@ -73,6 +73,7 @@
 | `mp_http_rate_limit_hits_total` | counter | `surface, scope(ip\|tenant\|host_key\|client)` | [搬] |
 | `mp_db_pool_connections` | gauge | `domain, role, state(idle\|active)` | 每域池 |
 | `mp_db_pool_wait_seconds` | histogram | `domain` | 取连接等待 |
+| `pg_wal_receiver_streaming` | gauge | `replication_role`（采集目标） | PostgreSQL exporter 从 `pg_stat_wal_receiver` 读取 WAL 接收状态，streaming 为 1，其余为 0 |
 | `mp_db_operation_duration_seconds` | histogram | `domain, op` | [搬: `backend_db_operation_duration_seconds`] |
 | `mp_db_rls_unset_rejections_total` | counter | `domain` | 服务 PostgreSQL 连接池观察到的缺失租户上下文写入拒绝。每个域从 0 开始，`public` 归入 `platform`，`ab_im` 归入 `im`。 |
 | `mp_outbox_pending` | gauge | `domain(search\|analytics\|notify\|mail)` | 未处理行数，包含等待退避到期的行 |
@@ -159,7 +160,7 @@
 | A-HOST-SIG | `mp_host_signature_failures_total` 速率 > 基线 ×5 且 > 10/s | 10m | SEV3 | RB-02 |
 | A-OUTBOX-LAG | `mp_outbox_lag_seconds{domain="notify"}` > 300 或 search > 120 或 analytics > 900 | 10m | SEV3 | RB-03 |
 | A-AUDIT-ARCHIVE | `mp_audit_archive_failures_total` 在 10 分钟内增长 | 0 | SEV3 | RB-03 |
-| A-PG-REPL | 复制延迟 > 10s 或同步副本断开 | 2m | SEV2 | RB-04 |
+| A-PG-REPL | 复制延迟 > 10s、同步副本 WAL 接收中断或同步副本不可达 | 2m | SEV2 | RB-04 |
 | A-PG-POOL | `mp_db_pool_wait_seconds` p95 > 100ms | 10m | SEV3 | RB-04 |
 | A-OAUTH-FAIL | token 失败率（排除 invalid_grant 正常过期）> 5% | 10m | SEV2 | RB-05 |
 | A-OAUTH-REUSE | `mp_oauth_refresh_reuse_total` 速率 > 1/min | 15m | SEV3 安全 | RB-05 |

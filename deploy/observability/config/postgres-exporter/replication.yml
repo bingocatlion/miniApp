@@ -1,0 +1,9 @@
+pg_wal_receiver:
+  query: |
+    SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM pg_catalog.pg_stat_wal_receiver WHERE status = 'streaming'
+    ) THEN 1 ELSE 0 END AS streaming
+  metrics:
+    - streaming:
+        usage: GAUGE
+        description: Whether PostgreSQL has an active streaming WAL receiver

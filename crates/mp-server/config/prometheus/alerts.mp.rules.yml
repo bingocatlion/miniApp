@@ -264,6 +264,7 @@ groups:
       - alert: A-PG-REPL
         expr: |
           (pg_replication_lag_seconds > 10)
+          or (pg_wal_receiver_streaming{replication_role="sync"} == 0)
           or (pg_up{replication_role="sync"} == 0)
           or (up{job="postgres",replication_role="sync"} == 0)
         for: 2m
