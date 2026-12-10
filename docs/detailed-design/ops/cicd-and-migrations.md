@@ -120,6 +120,8 @@ psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/rls.sql
 
 Diesel 和本机迁移验证按该配置执行。`expand-only --base` 会检查事务配置或回滚 SQL 发生变化的迁移。并发创建失败时，重试前先检查 `pg_index.indisvalid`，确认并处理可能留下的无效索引。
 
+`migrations` 作业分别验证核心和核心加 IM 的可逆链。配置 `MP_PREV_RELEASE_REF` 时，脚本在连接数据库前核对该快照已含迁移的 `up.sql`、`down.sql` 和事务配置，重建快照的迁移、角色授权和 RLS 后再执行增量升级。比较 schema 指纹时按授权项排序，保留全部授权及转授权内容。无上一发布引用时，从空库验证可逆链。临时库仅由成功创建它的本次执行清理。
+
 ### 6.3 生产执行
 
 K8s `Job mp-migrate`（同镜像，`MP_ROLE` 不适用，入口 `mp-migrate`）在 Helm `pre-upgrade` hook 执行；失败中止发布；执行前自动打一次 PG 快照。

@@ -425,6 +425,7 @@ jobs:
           MP_PREV_RELEASE_REF: ${{ vars.MP_PREV_RELEASE_REF }}
         run: |
           node scripts/migrate/lock.mjs check
+          node --test scripts/migrate/reversibility.test.mjs
           node scripts/migrate/expand-only.mjs --base "origin/${GITHUB_BASE_REF:-master}"
           # empty-database up + check as the service login (f2 6.14), roles.sql / rls.sql twice + up → down → up (6.13),
           # live contract tests of mp-migrations / mp-migrate (6.3–6.11, 6.14)
@@ -432,7 +433,8 @@ jobs:
             set -e
             port=$(echo "$DATABASE_URL" | sed -E "s#.*@127.0.0.1:([0-9]+)/.*#\1#")
             MP_DB_SKIP_COMPOSE=1 POSTGRES_PORT=$port POSTGRES_USER=postgres POSTGRES_PASSWORD=mp_test_only MP_MIGRATE_PASSWORD=test_only scripts/local/mp-db.sh up
-            MP_PREV_RELEASE_REF="${MP_PREV_RELEASE_REF:-}" scripts/migrate/reversibility.sh
+            MP_MIGRATION_SET=core scripts/migrate/reversibility.sh
+            MP_MIGRATION_SET=core,im scripts/migrate/reversibility.sh
             cargo test -p mp-migrations -p mp-migrate -- --ignored --test-threads=1'
 
   log-leak:

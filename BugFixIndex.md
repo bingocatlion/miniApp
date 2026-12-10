@@ -809,3 +809,4 @@
 | 2026-12-10 | BF-20261210-F6-ANDROID-WORKER-OUTPUT-01 | 原生调度按结果类型重复生成任务代码 | F6 / Android SDK 体积 | Tokio 调度器按绑定结果类型实例化 | 同配置 ELF 对照、163 项原生绑定测试、签名 APK 原位升级与独立网关联调 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f6-android-worker-output.md) |
 | 2026-12-10 | BF-20261210-F3-LAUNCH-TICKET-STATEMENT-01 | 启动票据签发在授权持锁期间额外访问数据库 | F3 / 分发性能 | 授权锁定与票据插入由两条 SQL 完成 | PostgreSQL 单语句红绿对照、并发撤销、暂停、时间溢出与回滚 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f3-launch-ticket-statement.md) |
 | 2026-12-10 | BF-20261210-F5-OFFLINE-ENDPOINT-SETTLEMENT-01 | 部分离线端点失败后重复派发已结算端点 | F5 / 独立 IM 网关 | 首次派发意图只保存整条消息的结果 | 真实 Auth 与 WSS、受限 PostgreSQL 双通道写回红绿对照、停机和积压接管 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f5-offline-endpoint-settlement.md) |
+| 2026-12-10 | BF-20261210-F2-MIGRATION-SNAPSHOT-01 | 快照升级误用同名迁移并漏装历史权限 | F2 / 迁移验收 | 按目录跳过已执行文件，历史角色与 RLS 未进入升级夹具 | 文件漂移前置拒绝、旧角色和策略先执行、ACL 授权集合规范比较、核心与 IM 可逆链 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-10-f2-migration-snapshot.md) |

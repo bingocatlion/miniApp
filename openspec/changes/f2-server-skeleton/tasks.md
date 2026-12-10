@@ -136,6 +136,7 @@
 - 13.2：主契约生成器已同步刷新日志字段表，新增 OAuth 字段沿用 D/B 分级。GitHub Actions 的 Rust 与 DD 工作流仍为 `disabled_manually`。 [生成验收](../../../docs/bugfix/BugFix-20261128-log-fields-catalog-drift.md)
 
 - 6.13：用历史迁移基线 `7aa4cb2` 和当前核心迁移在本机独立 PG17 实测快照升级及可逆链，2095 行 schema fingerprint 一致（2026-11-24）。仓库尚无上一发布 tag，远端 `migrations` 验收待补。
+- 6.13（2026-12-10）：快照验证比对既有上下行 SQL 与事务配置，再应用历史角色和 RLS。Docker PG17.12 复验核心 102 条、核心加 IM 142 条的增量升级及可逆链，指纹分别一致。工作流已增加核心加 IM 验证。正式发布快照与现有分支的扩展门禁继续跟踪。 [本机回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f2-migration-snapshot.md)
 - 14.1：已写 `docs/server/README.md`，5 个 Rust 示例通过 doc test（2026-11-24）。CI 分组回归与改动行覆盖率仍待证据。
 - 13.5：21 个 ID 与 PromQL 校验通过，已接入 HTTP 延迟、就绪、连接池等待、脱敏、outbox 年龄及 RLS 缺失租户写入拒绝。PG17 实测拒绝后 `/metrics` 计数变化。完整验收待其余业务指标和目标环境 exporter 数据。
 
