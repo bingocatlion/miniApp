@@ -1,6 +1,23 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+
+/** Checks the exact Darwin process group when its zero-signal probe cannot answer. */
+async function hasDarwinGroupMembers(groupId) {
+  try {
+    const { stdout } = await run('/bin/ps', ['-axo', 'pgid=,stat='], { timeout: 1000 });
+    return stdout.split('\n').some((line) => {
+      const [group, state] = line.trim().split(/\s+/);
+      return Number(group) === groupId && !state?.startsWith('Z');
+    });
+  } catch {
+    // An unavailable process table cannot confirm that the group exited.
+    return true;
+  }
+}
 
 /** Stops the owned process tree before its caller cleans resources or starts another step. */
 async function stopCommand(child, processGroup) {
@@ -14,8 +31,15 @@ async function stopCommand(child, processGroup) {
     }
   };
   if (!send('SIGTERM')) return;
+  const isRunning = async () => {
+    try { return send(0); }
+    catch (error) {
+      if (error.code !== 'EPERM') throw error;
+      return processGroup && process.platform === 'darwin' ? hasDarwinGroupMembers(child.pid) : true;
+    }
+  };
   const deadline = performance.now() + 5000;
-  while (send(0)) {
+  while (await isRunning()) {
     if (performance.now() >= deadline) {
       send('SIGKILL');
       return;

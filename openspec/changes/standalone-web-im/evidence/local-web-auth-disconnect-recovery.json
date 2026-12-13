@@ -1,0 +1,254 @@
+{
+  "checkedAt": "2026-12-13T23:40:23+08:00",
+  "bug": "BF-20261213-WEB-274",
+  "scope": "Single-process same-origin host observes a real loopback HTTP caller disconnect. Controlled Auth fixture isolates proof issuance, password commit and retirement.",
+  "red": {
+    "disconnectedLogin": {
+      "log": "standalone-web-im-dec13-auth-disconnect-red.log",
+      "sha256": "61898111eace04657a03ca756c3e28cb86722abe57f06ba71db636c0434f0a9e",
+      "observedHttpStatus": 200,
+      "expectedHttpStatus": 409
+    },
+    "staleBearer": {
+      "log": "standalone-web-im-dec13-auth-stale-red.log",
+      "sha256": "c3288fe15a602d0a906a29a76bd498773fa8c486f3f44a52db699de56b6069c7",
+      "existingBindingWasLost": true
+    }
+  },
+  "verified": {
+    "focused": {
+      "log": "standalone-web-im-dec13-auth-freshness-focused.log",
+      "sha256": "f5fe250a24e4d5a81556bbdd1ebe35fe9ae482900d9f5f690436866cf0ff9ce8",
+      "passed": 2
+    },
+    "hostSuite": {
+      "log": "standalone-web-im-dec13-auth-freshness-full.log",
+      "sha256": "646a4c08aa0e8c6a132db2cf39477cbfb1007d9d38bf865da1aeefd032a0d4d6",
+      "passed": 17
+    },
+    "nativeBuild": {
+      "log": "standalone-web-im-dec13-native-build-resumed.log",
+      "sha256": "1fab6ddf251724b234cf3532e2434fb5c8d576071510603d99e3f68e2c474061",
+      "binaries": [
+        "mp-server",
+        "mp-im-gateway",
+        "mp-migrate"
+      ],
+      "passed": true
+    },
+    "strictOpenSpec": {
+      "log": "standalone-web-im-dec13-auth-freshness-openspec.log",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0",
+      "passed": true
+    },
+    "candidateStaticDistribution": {
+      "log": "standalone-web-im-dec13-candidate-distribution.log",
+      "sha256": "6e00a45ceb85e59542f013817f61fbc9520a115f3e87543a2b66be3ee2e4b4fc",
+      "passed": 4
+    }
+  },
+  "pending": [
+    "Playwright WebKit coverage of the exact same-second 503 followed by explicit reconnect; the combined run did not dispatch its second fenced login request.",
+    "Proxy-acknowledged delivery loss, multiple host workers, and unknown upstream commit outcome",
+    "Complete browser matrix requires newer WASM exports and builds remain paused"
+  ],
+  "nativeBrowserComparison": {
+    "baselineCommit": "cf788ffc855a0bfec03974e3d70462dde146d685",
+    "baseline": {
+      "log": "standalone-web-im-dec13-native-baseline-replay.log",
+      "sha256": "e8d464670d1a3c32439879805126457cbcc358d187ab22bed81a8fe7cd040ceb",
+      "expectedHttpStatus": 403,
+      "engines": [
+        "chromium",
+        "webkit"
+      ],
+      "exitCode": 0
+    },
+    "candidate": {
+      "log": "standalone-web-im-dec13-native-candidate-replay.log",
+      "sha256": "e5c9cf777036d848e1f4ba806a8be0efff37c7ddbe34e263c9c455f83441dd20",
+      "expectedHttpStatus": 200,
+      "engines": [
+        "chromium",
+        "webkit"
+      ],
+      "exitCode": 0,
+      "originalTabStayedSignedOut": true,
+      "privateTextDelivered": true,
+      "realReadReceipt": true,
+      "ownedProcessesAndTemporaryDatabaseDirectoriesRemoved": true,
+      "hostSha256": "162260dc1750dbb6d4158f37762d6944cb85b378b9b0dd728af0a1c14559aa10",
+      "staticManifestSha256": "cdf23f61cd107e65e8861609070e8cec48f643212bb418a7f53a50ce5681a68a"
+    },
+    "scope": "Login body interrupted after Auth confirms a committed password login. PostgreSQL17, Redis, migrations, native Auth and native Wire2 are real. This does not inject an early downstream disconnect while Auth is still awaiting commit."
+  },
+  "nativeDirectDisconnect": {
+    "scope": "Client page closes before Node host receives the real Auth success. A loopback proxy controls timing; native Auth, PostgreSQL and Wire2 are real.",
+    "chromium": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-trace.log",
+      "sha256": "4a6540a885f5496abc04bdc76627db38e6dab70c1be72943d362ce14227ecc38",
+      "status": "passed",
+      "pendingIssuanceStatuses": [
+        409,
+        409
+      ],
+      "originalBearerInspectionStatus": 401,
+      "freshSameDeviceLoginStatus": 200,
+      "unaffectedAccountDeliveredAndRead": true
+    },
+    "playwrightWebKit": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-webkit.log",
+      "sha256": "1ecd1064660cd8a86807ff23eed2722e74035dff6ab00a3b41fd46e43462f1e4",
+      "status": "passed",
+      "pendingIssuanceStatuses": [
+        409,
+        409
+      ],
+      "originalBearerInspectionStatus": 401,
+      "freshSameDeviceLoginStatus": 200,
+      "unaffectedAccountDeliveredAndRead": true,
+      "exitCode": 0
+    },
+    "combinedRerun": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-final.log",
+      "sha256": "46185d78ace851262e3f62151411adcaa5dd9ee669eca3006ff20efa89918e3c",
+      "status": "failed",
+      "exitCode": 1,
+      "httpStatus": 503,
+      "route": "/oauth2/im:credentials",
+      "afterNativeLoginStatus": 200
+    },
+    "ownedProcessesAndTemporaryDatabaseDirectoriesRemoved": true,
+    "diagnosticRerun": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-upstream.log",
+      "sha256": "7f143f262acb2c9b2a01f0f08c7c2e05eb277a7259b4c527ecb626e51f2de042",
+      "recoveredNativeLoginStatus": 200,
+      "upstreamImCredentialsStatus": 503,
+      "upstreamErrorCode": 1003,
+      "warningCategory": "device certificate dependency unavailable",
+      "exactWarningStage": "not yet captured",
+      "authLiveStatus": 200,
+      "postgresLive": true,
+      "redisLive": true,
+      "gatewayPassedInitialReadyCheck": true
+    },
+    "chromiumSuccessfulRepetitions": [
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-hash-stage-1.log",
+        "sha256": "f8115d6e47fc72fb90509b95c865f29411758d99ec4500fdc027da30cd9c766f",
+        "timing": "natural",
+        "engine": "chromium"
+      },
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-hash-stage-2.log",
+        "sha256": "f8115d6e47fc72fb90509b95c865f29411758d99ec4500fdc027da30cd9c766f",
+        "timing": "natural",
+        "engine": "chromium"
+      },
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-hash-stage-3.log",
+        "sha256": "f8115d6e47fc72fb90509b95c865f29411758d99ec4500fdc027da30cd9c766f",
+        "timing": "natural",
+        "engine": "chromium"
+      },
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-fast-rebind.log",
+        "sha256": "5dfe1e984e473b1271ab6a7c2dab1c5f3d71061f017fe1cabca752ae0b92dfd5",
+        "timing": "released_near_second_boundary",
+        "engine": "chromium"
+      },
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-fast-rebind-2.log",
+        "sha256": "5dfe1e984e473b1271ab6a7c2dab1c5f3d71061f017fe1cabca752ae0b92dfd5",
+        "timing": "released_near_second_boundary",
+        "engine": "chromium"
+      },
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-fast-rebind-3.log",
+        "sha256": "5dfe1e984e473b1271ab6a7c2dab1c5f3d71061f017fe1cabca752ae0b92dfd5",
+        "timing": "released_near_second_boundary",
+        "engine": "chromium"
+      },
+      {
+        "log": "standalone-web-im-dec13-native-direct-disconnect-fast-rebind-4.log",
+        "sha256": "5dfe1e984e473b1271ab6a7c2dab1c5f3d71061f017fe1cabca752ae0b92dfd5",
+        "timing": "released_near_second_boundary",
+        "engine": "chromium"
+      }
+    ],
+    "combinedTimingProbe": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-boundary-both.log",
+      "sha256": "298aec440f6d6fd91e931573350076f0283ac5125133c0154851d0b47ba0ee63",
+      "status": "failed",
+      "exitCode": 1,
+      "chromium": {
+        "status": "passed",
+        "credentialsHttpStatus": 200,
+        "credentialRequestMsAfterLogoutReceipt": 384,
+        "sameWholeSecondAsLogoutReceipt": true,
+        "liveSendRead": true
+      },
+      "playwrightWebKit": {
+        "status": "no_http_response",
+        "phase": "awaiting_auth_retirement"
+      }
+    },
+    "sourceTimingConstraint": "The certificate status query also checks whether a different user credential on the same device was issued in the successor certificate second. Device logout alone is not among the queried revocation reasons. These runs do not identify the reason for the earlier upstream HTTP 503.",
+    "certificateStageReproduction": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-original-boundary.log",
+      "sha256": "7675016f52d89392968ae64ca1358d0507f0ea5591b552e214ea3fd662f156bf",
+      "engine": "chromium",
+      "upstreamHttpStatus": 503,
+      "upstreamErrorCode": 1003,
+      "warningStage": "recent binding change",
+      "nativeLoginStatus": 200,
+      "originalIssuanceAndNewCertificateRequestSameWholeSecond": true,
+      "credentialRequestMsAfterRetirementReceipt": 364,
+      "fixtureUsesNativeClock": true,
+      "serverCertificateRulesChanged": false,
+      "source": "Device certificate validity starts at whole seconds. read_device_certificate_status marks a current device certificate superseded when a prior session for another user was created during that certificate second."
+    },
+    "sameSecondUiRecovery": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-reconnect.log",
+      "sha256": "5e5b6b2b7bf8792224967d3cfdead3f2087daa1907f32c507c4cea654bd30c3a",
+      "engine": "chromium",
+      "originalDeviceStateSequence": [
+        409,
+        409,
+        401,
+        200
+      ],
+      "firstImCredentialHttpStatus": 503,
+      "firstImCredentialErrorCode": 1003,
+      "nativeWarningStage": "recent binding change",
+      "firstCredentialRequestMsAfterRetirement": 392,
+      "originalIssuanceAndFirstCredentialRequestSameWholeSecond": true,
+      "reconnectControl": "重新连接",
+      "reconnectImCredentialHttpStatus": 200,
+      "passwordLoginRequestsForSuccessor": 1,
+      "livePrivateTextAndRead": true,
+      "sameBatchPlaywrightWebKit": {
+        "status": "no_http_response",
+        "phase": "awaiting_auth_retirement"
+      },
+      "combinedExitCode": 1,
+      "productCodeOrCertificateRulesChangedForRecovery": false
+    },
+    "isolatedWebKitBoundaryRun": {
+      "log": "standalone-web-im-dec13-native-direct-disconnect-reconnect-webkit.log",
+      "sha256": "698f0f30d262236b23abb0c9ce978230453c18c3d57de470080254bd11da893f",
+      "exitCode": 0,
+      "pendingIssuanceStatuses": [
+        409,
+        409
+      ],
+      "originalBearerStatus": 401,
+      "freshLoginStatus": 200,
+      "firstImCredentialHttpStatus": 200,
+      "firstCredentialRequestMsAfterRetirement": 720,
+      "originalIssuanceAndFirstCredentialRequestSameWholeSecond": false,
+      "livePrivateTextAndRead": true,
+      "fixtureProcessesAndDirectoriesRemoved": true
+    }
+  }
+}

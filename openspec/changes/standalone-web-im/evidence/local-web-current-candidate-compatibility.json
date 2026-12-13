@@ -1,0 +1,27 @@
+{
+  "checkedAt": "2026-12-13T23:50:18+08:00",
+  "baseCommit": "cf788ffc855a0bfec03974e3d70462dde146d685",
+  "scope": "Latest local Web IM candidate browser compatibility suite; controlled browser cases and static smoke checks. Separate from full Docker acceptance.",
+  "fingerprintPaths": [
+    "web/apps/im/src",
+    "web/apps/im/host",
+    "web/apps/im/scripts",
+    "web/apps/im/package.json"
+  ],
+  "scopedGitDiffSha256": "e6b74219f671a45916ac2b59a53c3c2e17cf3b3d7753c7a38addc0071a5433ed",
+  "chromium": {
+    "log": "standalone-web-im-dec13-current-candidate-compat-chromium.log",
+    "sha256": "7543761e803073d8fd0092cc64fd2fdc2ca92e4cbc4a2638180eac314f43143d",
+    "passed": 137,
+    "failed": 0,
+    "skipped": 0
+  },
+  "playwrightWebKit": {
+    "log": "standalone-web-im-dec13-current-candidate-compat-webkit.log",
+    "sha256": "879134d977374f5eec9db52a9641990a2cb23cf9814d543a4b9642fad32d366a",
+    "passed": 137,
+    "failed": 0,
+    "skipped": 0
+  },
+  "identicalTestNames": true
+}

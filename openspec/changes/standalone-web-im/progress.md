@@ -7,6 +7,20 @@
 
 ## 当前进度摘要（2026-12-13）
 
+当前修复版的 Chromium 与 Playwright WebKit 兼容回归各 **137/137**，用例名称一致。核对仍可访问的两个 miniApp 工作树，只发现现用冻结 SDK。候选校验确认 JavaScript 和 WASM 两层各缺完整矩阵所需的 **28/39** 项导出。 [当前候选兼容回执](evidence/local-web-current-candidate-compatibility.json) · [现有 SDK 回执](evidence/local-web-existing-sdk-audit.json)
+
+Chromium 真实复现同设备换号后，旧账号设备会话签发和新账号证书请求落在同一秒，Auth 返回 HTTP 503/1003，诊断阶段为 `recent binding change`。使用现有「重新连接」后，实际 IM 凭据返回 HTTP 200，私聊及已读通过，新账号没有再次提交密码。合并复跑时 Playwright WebKit 未发出第二次等待中的 Auth 请求。独立复跑完整通过断线及私聊验收，首个 IM 凭据请求跨秒返回 HTTP 200。 [宿主断线恢复回执](evidence/local-web-auth-disconnect-recovery.json)
+
+修复 macOS 构建取消时存活探测掩盖原始超时的问题。实际进程组回归注入 EPERM 后，仍返回原始原因，并通过进程表确认本轮命令及其后代退出。预检 **21/21**，Docker 配置 **43/43**，运行继续使用 **20 GiB** 磁盘门槛。 [进程回收回执](evidence/local-web-darwin-process-cancellation.json)
+
+真实 Auth/Wire2 对照验收通过。Chromium 与 Playwright WebKit 均收到首个账号已提交登录的截断回应；旧版同设备换号收到 HTTP 403，修复版收到 HTTP 200，两端进入 Wire2，私聊送达并返回真实已读。原标签保持退出，临时进程与数据库目录已回收。 [登录回执恢复](evidence/local-web-committed-login-recovery.json)
+
+同源宿主直接观察到密码登录页面提前断开且 Auth 随后确认成功时，按短期登记的本次凭据结束绑定。Chromium 和 Playwright WebKit 分别经真实 Auth/Wire2 核对两次 HTTP 409、原凭据 401、后续登录 200 和私聊已读。合并复跑通过 Auth 阶段后，Wire2 凭据接口返回一次 HTTP 503。回环 HTTP 专项 **2/2**，Auth 宿主套件 **17/17**。 [宿主断线恢复回执](evidence/local-web-auth-disconnect-recovery.json)
+
+已推送的 `cf788ffc` 产物保存到本地版本目录。两次从独立归档离线重建，各复用 **156** 个依赖，**20** 个清单文件逐字节一致。归档的 **227** 个受 Git 跟踪文件与该提交逐一匹配，另有 **6** 个文件和预编译 SDK 一致。Chromium 与 Playwright WebKit 兼容回归各 **136/136**。本地发布包采用冻结 WASM，后续 Auth 修复继续单独验收。 [固定版本分发回执](evidence/local-web-pinned-release-cf788ffc.json)
+
+首次密码登录的成功回执中断或缺少有效账号信息时，原浏览器仅在凭据签发时明确未绑定账号的情况下，用原凭据结束本次绑定。撤销暂时无从确认时，原标签显示重试入口并保留设备租约。Chromium 和 Playwright WebKit 受控身份回归各 **14/14**，核对同设备跨标签换号及原凭据重试。该版本的前端单测 **326/326**、Auth 宿主 **15/15**，OpenSpec 严格校验通过。 [登录回执恢复](evidence/local-web-committed-login-recovery.json)
+
 浏览器统一限制同源 Auth 请求及完整正文为 10 秒。首次密码登录正文停住时，超时后释放设备租约，另一个标签可主动登录。Chromium 与 Playwright WebKit 受控身份回归各 **13/13**，前端单测 **318/318**，静态分发 **4/4**。磁盘预检恢复至约 **54.4 GiB**。完整 Docker 矩阵仍在 WASM 导出检查处停止，两层各缺 **28/39 项**。Linux 验收镜像开始恢复，OpenSpec **7/19**。 [登录超时回执](evidence/local-web-initial-auth-timeout.json)
 
 公开连接配置沿用同源 Auth 宿主前缀及 **10 秒**请求时限。配置正文中断后，重试沿用当前设备会话，重新确认 Auth 绑定后才显示聊天。Chromium 与 Playwright WebKit 身份回归各 **12/12**，前端单测 **317/317**、静态分发 **4/4**。真实 Auth 登录复验在约 **9.8 GiB** 的磁盘预检处停止。冻结 WASM 摘要一致，OpenSpec **7/19**。 [连接配置回执](evidence/local-web-public-config-retry.json)

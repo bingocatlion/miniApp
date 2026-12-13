@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-12-13T23:17:30+08:00",
+  "bug": "BF-20261213-WEB-275",
+  "scope": "macOS runLocalCommand cancellation with an actual detached leader and descendant and an injected EPERM on the exact owned process group zero-signal probe after SIGTERM.",
+  "red": {
+    "log": "standalone-web-im-dec13-darwin-process-red-rerun.log",
+    "sha256": "f2186694222ad9bd8e2be035c744f0dbdde0512374bd20592ce9b276cbce5f27",
+    "observed": "EPERM masked original TimeoutError"
+  },
+  "green": {
+    "focused": {
+      "log": "standalone-web-im-dec13-darwin-process-green.log",
+      "sha256": "6073e16a9dbff4826b146fb7e0084f1e4fe78b775016a69df71f37b8cb9ca9b0",
+      "passed": 1
+    },
+    "preflight": {
+      "log": "standalone-web-im-dec13-darwin-process-preflight.log",
+      "sha256": "ff11093d2e542d3fa95641ba5d203dc6415e1cd9330441736379c393e37570a7",
+      "passed": 21
+    },
+    "dockerConfig": {
+      "log": "standalone-web-im-dec13-darwin-process-docker-config.log",
+      "sha256": "76d5dcfb4413856d9454e1b56aac6cc667cf79385c878d4f69d0f9ea28d1f79a",
+      "passed": 43
+    },
+    "strictOpenSpec": {
+      "log": "standalone-web-im-dec13-darwin-process-openspec.log",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0",
+      "exitCode": 0
+    }
+  },
+  "storageMinimumBytes": 21474836480,
+  "pending": [
+    "Current complete Linux Docker/browser acceptance"
+  ]
+}

@@ -44,6 +44,31 @@ it('should_keep_the_proven_device_session_when_password_login_requires_email_con
   }
 });
 
+it.each([true, undefined])('should preserve an existing or unknown binding after an interrupted login receipt (%s)', async (boundToUser) => {
+  const deviceSession = 'mpdv_proven';
+  const responses = [
+    Response.json({ deviceKeyRef: 'key' }),
+    Response.json({ challenge, issuer: 'https://auth.example.test' }),
+    Response.json({ deviceSession, expiresIn: 3600, boundToUser }),
+    new Response('{"userRef":', { status: 200 }),
+  ];
+  const fetchMock = vi.fn(async (_path: string, _input: RequestInit) => responses.shift()!);
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const deviceIdentity = { deviceId: 'existing-device',
+      signer: { publicKey: new Uint8Array(32), sign: async () => new Uint8Array(64) }, noisePrivateKey: new Uint8Array(32) };
+    await expect(identity.attemptNativePasswordLogin(new HttpAuthDeviceSessionHost(), deviceIdentity, {
+      loginId: 'alice@example.test', password: 'test_password',
+      device: { id: deviceIdentity.deviceId, platform: 'web', sdkVersion: '0.1.0' },
+    })).rejects.toThrow('身份服务响应中断，请重试。');
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/im-auth/devices', '/api/im-auth/devices/key/challenge', '/api/im-auth/sessions', '/api/im-auth/sessions/native-login',
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('should_request_and_complete_registration_under_the_same_proven_device_session', async () => {
   const responses = [
     { deviceKeyRef: 'device-ref' },

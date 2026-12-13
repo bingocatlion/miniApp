@@ -1,9 +1,10 @@
 import type {
   BrowserDeviceMetadata,
+  IssuedBrowserDeviceSession,
   NativeOtpLoginHost,
   NativeRegistrationHost,
 } from './identityHost';
-import { AuthHostError } from './identityHost';
+import { AuthHostError, AuthLoginReceiptInterrupted } from './identityHost';
 import type { ManagedDevice } from '../session/scope';
 import { createImDiagnostics } from '../diagnostics';
 
@@ -16,11 +17,6 @@ interface DeviceKeyResponse {
 interface DeviceChallengeResponse {
   challenge: string;
   issuer: string;
-}
-
-interface DeviceSessionResponse {
-  deviceSession: string;
-  expiresIn: number;
 }
 
 interface NativeLoginResponse {
@@ -75,7 +71,7 @@ export class HttpAuthDeviceSessionHost implements NativeRegistrationHost, Native
     deviceKeyRef: string;
     challenge: string;
     signature: Uint8Array;
-  }): Promise<DeviceSessionResponse> {
+  }): Promise<IssuedBrowserDeviceSession> {
     return this.post('/sessions', {
       deviceKeyRef: input.deviceKeyRef,
       challenge: input.challenge,
@@ -89,7 +85,13 @@ export class HttpAuthDeviceSessionHost implements NativeRegistrationHost, Native
     loginId: string;
     password: string;
   }): Promise<NativeLoginResponse> {
-    return this.observe('login', () => this.post<NativeLoginResponse>('/sessions/native-login', input));
+    return this.observe('login', async () => {
+      const receipt = await this.post<NativeLoginResponse>('/sessions/native-login', input);
+      if (typeof receipt?.userRef !== 'string' || !receipt.userRef.trim()) {
+        throw new AuthLoginReceiptInterrupted(false);
+      }
+      return receipt;
+    });
   }
 
   /** Queues an OTP for the account identified by the registration email. */
@@ -187,7 +189,12 @@ export class HttpAuthDeviceSessionHost implements NativeRegistrationHost, Native
         void response.body?.cancel().catch(() => console.debug('im_auth_inspection_body_cleanup_failed'));
         throw new AuthHostError('Auth session inspection is unauthorized', response.status);
       }
-      const result = await response.json().catch(() => ({})) as T & { error?: string; message?: string; code?: number };
+      const result = await response.json().catch(() => {
+        if (path === '/sessions/native-login' && response.ok) {
+          throw new AuthLoginReceiptInterrupted(request.signal.aborted);
+        }
+        return {};
+      }) as T & { error?: string; message?: string; code?: number };
       request.signal.throwIfAborted();
       if (!response.ok) {
         throw new AuthHostError(result?.error ?? result?.message ?? `identity host request failed (${response.status})`, response.status, result?.code);

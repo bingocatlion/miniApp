@@ -27,6 +27,8 @@
 ## 2. 登录和私聊可用版
 
 - [x] 2.1 完成浏览器身份宿主、设备注册、Ed25519 签名证明、Noise 公钥绑定和 Wire2 能力协商。验证登录失败、撤销、登出、复登、同账号多标签及跨账号缓存隔离。
+  - 同一宿主能观察到登录连接提前断开时，先等待 Auth 对本次短期登记的未绑定凭据给出结果。在确认成功后用原凭据结束绑定。Chromium 与 Playwright WebKit 分别经真实 Auth/Wire2 核对等待期间两次签发返回 409、原凭据失效、后续登录和真实已读。合并复跑在 Auth 恢复后出现 Wire2 凭据接口 503。跨宿主重启和代理已确认写入场景仍待验证。 [宿主断线恢复回执](evidence/local-web-auth-disconnect-recovery.json)
+  - 首次密码登录已返回成功状态而回执不可读时，浏览器按原凭据结束本次 Auth 绑定。撤销失败时保持设备租约，确认结束后另一标签可登录。Chromium 和 Playwright WebKit 经真实 Auth/Wire2 复现旧版换号 HTTP 403，新版取得 HTTP 200、送达私聊并收到真实已读。未收到响应头及原标签关闭的真实联验仍待完成。 [登录回执恢复](evidence/local-web-committed-login-recovery.json)
   - 设备证明、登录与验证码请求沿用 10 秒全响应时限。双引擎用回环 HTTP 中断首次登录正文，验证原标签释放租约、密码不自动重发，另一个标签可以主动登录。 [登录超时回执](evidence/local-web-initial-auth-timeout.json)
   - 公开连接配置与 Auth 复核共用同源宿主前缀。配置正文超时后，浏览器可在同一设备会话重试连接。双引擎用实际未完成的 HTTP 正文验证超时与恢复，重试不再次提交账号登录。 [连接配置回执](evidence/local-web-public-config-retry.json)
   - 当前会话复核收到同源 HTTP 401 后直接确认撤销并取消正文。双引擎用实际未完成的 HTTP 响应核对设备面板、聊天历史与原 SDK 同步通道均退出。 [撤销状态回执](evidence/local-web-auth-inspection-status.json)
@@ -267,6 +269,9 @@
   - 原生 SDK 和 `p2p` Web 绑定源码已接入 `getWire2TurnGrant`。真实 Auth 签发的设备经 WSS 读取独立网关 TURN 配置，Chromium 和 Playwright WebKit 使用同一配置及回执有效期向 Coturn 申请到中继候选。浏览器直接调用新导出、加密通话信令及离线邮箱仍待端到端验收。 [TURN 配置回执](evidence/local-web-wire2-turn-grant.json)
   - 轨道在加入协商队列前归通话持有。覆盖发起前挂断、收到远端描述时挂断、媒体采集晚到，以及 Chromium 仿真摄像头和麦克风的实际轨道停止。 [媒体释放回执](evidence/local-web-call-track-release.json)
 - [ ] 5.3 在干净本地 Docker 环境运行 Chromium 全套浏览器验收及 Safari/WebKit 兼容验收。记录构建版本、容器镜像、测试命令、账号隔离和实测截图或报告。
+  - 纳入登录回执恢复与 macOS 进程组回收修复后，当前源码的 Chromium 和 Playwright WebKit 兼容回归各 **137/137**。两边运行同一组受控浏览器及静态入口用例。 [当前兼容回执](evidence/local-web-current-candidate-compatibility.json)
+  - 核对 Git 登记且仍可访问的两个 miniApp 工作树，只发现现用冻结 SDK。候选包校验在初始化前报告 JavaScript 方法和 WASM 函数各缺 **28/39** 项。保留现有包供已支持场景使用。 [现有 SDK 回执](evidence/local-web-existing-sdk-audit.json)
+  - macOS 构建取消时，若原进程组的存活探测返回 EPERM，按实际进程表核对该组，确认退出后保留原中止原因。以实际子进程及其后代验证回收。预检套件 **21/21**、Docker 配置套件 **43/43**。 [进程回收回执](evidence/local-web-darwin-process-cancellation.json)
   - 矩阵预检解析活动链接并固定校验过的版本目录。受控调度在 Chromium 结束前切换活动链接，Playwright WebKit 仍使用已核验目录。 [发布目录回执](evidence/local-web-static-release-pointer.json)
   - Docker 验收子进程因低空间退出时，浏览器直接进入回收。真实 Chromium 与 Playwright WebKit 各通过一次受控低余量测试，核对原始采样、关闭浏览器、Compose 停止及账号文件清理。私聊重建与 Linux 推送入口复用同一流程，两条真实入口本次均在磁盘预检退出。 [浏览器回收回执](evidence/local-web-docker-browser-owner-exit.json)
   - 启动入口在无法检查所选运行镜像时返回镜像引用和失败原因，浏览器验收保留同一回执。真实 Docker 复核当前缺失的旧镜像，受控测试确认没有创建 Compose 资源。 [本地运行镜像回执](evidence/local-web-docker-runtime-image-unavailable.json)
@@ -315,6 +320,7 @@
   - 两个浏览器复跑静态升级与回退时，从同一来源获取新包的 13 个文件并逐一比对清单，回退后确认原目录的清单状态与同设备聊天记录。 [逐文件校验回执](evidence/local-web-static-delivery.json)
   - 启用 Web Push 时复验修复后的静态包，Playwright WebKit 受控兼容套件 **42/42**，独立网关订阅及离线派发真实联验 **2/2**。完整干净 Docker 矩阵和 Safari 真机继续验收。 [WebKit 复验回执](evidence/local-webkit-push-lazy-worker.json)
 - [ ] 5.4 随独立客户端交付运行文档、接入示例和 API 说明。完成行为、依赖边界、许可证、可访问性和能力台账审查。
+  - 已固定 `cf788ffc` 的本地静态发布包。归档中 227 项与该提交源文件一致，6 项与预编译 SDK 一致。两次离线安装各复用 156 个锁定依赖，重建的 20 项清单文件逐字节一致。Chromium 与 Playwright WebKit 兼容回归各 **136/136**，范围包括受控运行时和静态入口。该版本的完整 Rust 对应源码仍待确认。 [固定版本分发回执](evidence/local-web-pinned-release-cf788ffc.json)
   - 静态服务支持原子切换活动版本链接。两个浏览器通过同源登录页升级与回退，核对新版 Worker 和每个清单文件。真实 Auth 与 Wire2 的版本切换用例已采用同一方式。 [发布目录回执](evidence/local-web-static-release-pointer.json)
   - 独立静态入口 `/im/` 已与 Worker 作用域匹配。实际构建包在 Chromium 与 Playwright WebKit 保留入口地址、加载登录页面并由真实 Worker 接管。HTTP 回归另核对内容安全策略与未接管媒体地址的 404。 [静态入口回执](evidence/local-web-im-scope-entry.json)
   - 当前 Web 源码归档依照部署文档在两份独立目录离线重建。每轮从缓存复用 156 个包，两轮均逐字节匹配 20 个交付文件。第二份修改了源码时间与权限。Auth 宿主回归 14 项通过，冻结 WASM 的 Rust 对应源码审查继续跟踪。 [当前交付复验](evidence/local-web-current-release-recheck.json)

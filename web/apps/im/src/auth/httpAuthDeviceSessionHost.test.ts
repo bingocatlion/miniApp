@@ -65,6 +65,18 @@ describe('HttpAuthDeviceSessionHost', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it.each([{}, null, { userRef: null }, { userRef: '' }, { userRef: ' ' }, { userRef: 42 }])(
+    'should treat a successful password response with an unusable login receipt as interrupted: %j', async (body) => {
+      const fetchMock = vi.fn(async () => Response.json(body));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(new HttpAuthDeviceSessionHost().loginNative({
+        deviceSession: 'fixture-device', loginId: 'alice', password: 'fixture-password',
+      })).rejects.toMatchObject({ name: 'AuthLoginReceiptInterrupted', message: '身份服务响应中断，请重试。' });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
   it('should_read_only_the_live_device_identity_without_renewing_credentials', async () => {
     const inspection = {deviceKeyRef:'device-ref',userRef:'mp_usr_one',expiresAt:'2026-12-03T00:00:00.000Z'};
     const request = vi.fn(async () => Response.json(inspection));

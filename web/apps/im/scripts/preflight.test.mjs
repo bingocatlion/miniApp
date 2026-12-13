@@ -1,14 +1,87 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { runLocalCommand } from './local-command.mjs';
 import { checkLocalEnvironment, watchLocalStorage } from './preflight.mjs';
 
 const GiB = 1024n ** 3n;
+
+test('should preserve the abort reason when probing a terminating owned process group returns EPERM', {
+  skip: process.platform === 'win32', timeout: 8000,
+}, async (context) => {
+  const ready = Promise.withResolvers();
+  const server = createServer((socket) => {
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => { data += chunk; });
+    socket.on('end', () => ready.resolve(JSON.parse(data)));
+  });
+  const controller = new AbortController();
+  const reason = new DOMException('Test command exceeded its time limit', 'TimeoutError');
+  const kill = process.kill.bind(process);
+  const readProcessTable = async () => {
+    const { stdout } = await promisify(execFile)('/bin/ps', ['-axo', 'pid=,pgid=,stat='], { timeout: 1000 });
+    return stdout.trim().split('\n').map((line) => line.trim().split(/\s+/));
+  };
+  let commandPid;
+  let completed = false;
+
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const command = runLocalCommand(process.execPath, ['-e', `
+      const { spawn } = require('node:child_process');
+      const { connect } = require('node:net');
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      process.once('SIGTERM', () => {
+        if (child.exitCode === null && child.signalCode === null) child.once('exit', () => process.exit(0));
+        else process.exit(0);
+      });
+      const socket = connect(Number(process.argv[1]), '127.0.0.1', () => socket.end(JSON.stringify([process.pid, child.pid])));
+    `, String(server.address().port)], { signal: controller.signal });
+    const outcome = command.catch((error) => error);
+    const [pid, childPid] = await Promise.race([ready.promise, outcome.then((error) => { throw error; })]);
+    commandPid = pid;
+
+    let terminated = false;
+    let interrupted = false;
+    context.mock.method(process, 'kill', (target, signal) => {
+      if (target === -pid && signal === 0 && terminated && !interrupted) {
+        interrupted = true;
+        throw Object.assign(new Error('Temporary process-group probe denial'), { code: 'EPERM' });
+      }
+      const sent = kill(target, signal);
+      if (target === -pid && signal === 'SIGTERM') terminated = sent;
+      return sent;
+    });
+    controller.abort(reason);
+
+    assert.equal(await outcome, reason, 'cancellation must report its original reason after the owned group exits');
+    assert.equal(interrupted, true);
+    const remaining = (await readProcessTable()).filter(([member, group, state]) => !state.startsWith('Z')
+      && (Number(member) === pid || Number(member) === childPid || Number(group) === pid));
+    assert.deepEqual(remaining, [], 'the command, its descendant and their owned group must have exited');
+    completed = true;
+  } finally {
+    try {
+      const hasGroup = async () => (await readProcessTable()).some(([, group, state]) => Number(group) === commandPid
+        && !state.startsWith('Z'));
+      if (!completed && commandPid && await hasGroup()) {
+        try { kill(-commandPid, 'SIGKILL'); }
+        catch (error) { if (error.code !== 'ESRCH' && (error.code !== 'EPERM' || await hasGroup())) throw error; }
+      }
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+});
 
 test('should reject low storage before MinIO and native PostgreSQL fixture provisioning touches Docker', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'mp-web-im-preflight-storage-fixtures-'));

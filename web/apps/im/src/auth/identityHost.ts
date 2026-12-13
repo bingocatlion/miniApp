@@ -15,6 +15,12 @@ export interface BrowserDeviceIdentity {
   noisePrivateKey: Uint8Array;
 }
 
+export interface IssuedBrowserDeviceSession {
+  deviceSession: string;
+  expiresIn: number;
+  boundToUser?: boolean;
+}
+
 export interface AuthDeviceSessionHost {
   registerDevice(
     publicKey: Uint8Array,
@@ -25,7 +31,7 @@ export interface AuthDeviceSessionHost {
     deviceKeyRef: string;
     challenge: string;
     signature: Uint8Array;
-  }): Promise<{ deviceSession: string; expiresIn: number }>;
+  }): Promise<IssuedBrowserDeviceSession>;
   loginNative(input: {
     deviceSession: string;
     loginId: string;
@@ -56,10 +62,8 @@ export interface NativeLoginInput {
   device: BrowserDeviceMetadata;
 }
 
-export interface ProvenDeviceSession extends BrowserDeviceIdentity {
+export interface ProvenDeviceSession extends BrowserDeviceIdentity, IssuedBrowserDeviceSession {
   deviceKeyRef: string;
-  deviceSession: string;
-  expiresIn: number;
 }
 
 export interface AuthenticatedDeviceSession extends ProvenDeviceSession {
@@ -84,6 +88,24 @@ export class AuthHostError extends Error {
   constructor(message: string, readonly status: number, readonly code?: number) { super(message); this.name = 'AuthHostError'; }
 }
 
+/** Signals that Auth confirmed the login but the browser could not read its receipt. */
+export class AuthLoginReceiptInterrupted extends Error {
+  /** Preserves the public timeout message, and records no credentials or account details. */
+  constructor(timedOut: boolean) {
+    super(timedOut ? '身份服务响应超时，请重试。' : '身份服务响应中断，请重试。');
+    this.name = timedOut ? 'TimeoutError' : 'AuthLoginReceiptInterrupted';
+  }
+}
+
+/** Keeps the retry for an unconfirmed retirement in memory until the browser can release its device. */
+export class NativeLoginCleanupPending extends Error {
+  /** Retries retirement of the original session without replaying account credentials. */
+  constructor(readonly retry: () => Promise<void>) {
+    super('暂时无法确认已结束刚才的登录，请重试。');
+    this.name = 'NativeLoginCleanupPending';
+  }
+}
+
 /** Runs Auth device registration, challenge proof and native account binding in order. */
 export async function loginWithNativeAccount(
   host: AuthDeviceSessionHost,
@@ -106,6 +128,15 @@ export async function attemptNativePasswordLogin(
   } catch (cause) {
     if (cause instanceof AuthHostError && cause.status === 401 && cause.code === 1104 && input.loginId.includes('@')) {
       return { kind: 'email-otp', device, loginId: input.loginId.trim() };
+    }
+    if (cause instanceof AuthLoginReceiptInterrupted && device.boundToUser === false) {
+      const { deviceSession } = device;
+      const retire = () => host.logoutNative(deviceSession);
+      try { await retire(); }
+      catch {
+        console.debug('im_unconfirmed_login_cleanup');
+        throw new NativeLoginCleanupPending(retire);
+      }
     }
     throw cause;
   }
@@ -266,7 +297,8 @@ async function proveDeviceSession(
     throw new Error('Auth returned an invalid device session');
   }
 
-  return { ...deviceIdentity, deviceKeyRef, deviceSession: session.deviceSession, expiresIn: session.expiresIn };
+  return { ...deviceIdentity, deviceKeyRef, deviceSession: session.deviceSession, expiresIn: session.expiresIn,
+    ...(typeof session.boundToUser === 'boolean' && { boundToUser: session.boundToUser }) };
 }
 
 /** Revokes the native account's current device session through Auth. */

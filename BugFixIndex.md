@@ -822,3 +822,6 @@
 | 2026-12-10 | BF-20261210-WEB-270 | 会话复核收到 401 后仍等待错误正文 | Web IM / Auth | 先解析正文再读取撤销状态 | 直接确认撤销并取消未完成的正文 | [详情](docs/bugfix/BugFix-20261210-web-im-auth-inspection-status.md) |
 | 2026-12-10 | BF-20261210-WEB-271 | 登录后公开配置未完成会卡住连接 | Web IM / Auth 入场 | 配置绕过同源宿主适配器的前缀和时限 | 复用同一宿主读取配置，保留设备会话供重试 | [详情](docs/bugfix/BugFix-20261210-web-im-public-config-retry.md) |
 | 2026-12-13 | BF-20261213-WEB-272 | 登录响应中断导致设备租约无法释放 | Web IM / Auth | 设备证明、登录与验证码接口绕过请求时限 | 统一限制完整响应并沿用现有租约释放流程 | [详情](docs/bugfix/BugFix-20261213-web-im-initial-auth-timeout.md) |
+| 2026-12-13 | BF-20261213-WEB-273 | 密码登录已提交但回执中断，另一标签无法换号 | Web IM / Auth | 本地租约释放时服务端设备仍绑定原账号 | 按原凭据完成退出后释放租约 | [详情](docs/bugfix/BugFix-20261213-web-im-committed-login-recovery.md) |
+| 2026-12-13 | BF-20261213-WEB-274 | 登录页提前断开后遗留已提交的 Auth 绑定 | Web IM / 同源宿主 | 浏览器退出后失去处理回执的页面 | 宿主按近期签发的原凭据结束登录，并限制并发设备签发 | [详情](docs/bugfix/BugFix-20261213-web-im-auth-host-disconnect-recovery.md) |
+| 2026-12-13 | BF-20261213-WEB-275 | macOS 进程组存活探测覆盖构建中止原因 | Web IM / 本地验收 | 终止信号发出后，存活探测的 EPERM 中断等待 | 按自有进程组复核存活并保留原中止原因 | [详情](docs/bugfix/BugFix-20261213-web-im-darwin-process-group-cancellation.md) |

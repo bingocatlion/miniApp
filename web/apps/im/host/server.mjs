@@ -4,6 +4,8 @@ import { request as httpsRequest } from 'node:https';
 
 const BODY_LIMIT = 1024 * 1024;
 const WINDOW_MS = 60_000;
+const UNBOUND_SESSION_MAX_AGE_MS = 60_000;
+const UNBOUND_SESSION_LIMIT = 4096;
 const requestLimits = { admission: 30, connection: 30, inspection: 120, push: 30 };
 const WEB_PUSH_PATH = '/api/im-auth/web-push/subscription';
 
@@ -11,6 +13,7 @@ const WEB_PUSH_PATH = '/api/im-auth/web-push/subscription';
 export function createImAuthHostServer({ config, fetchImpl = fetchFromUpstream }) {
   validateConfig(config);
   const requests = new Map();
+  const devices = { operations: new Map(), issuedUnboundSessions: new Map() };
   return createServer(async (request, response) => {
     setResponseHeaders(response);
     if (request.method !== 'POST') return sendError(response, 405, 'method not allowed');
@@ -35,7 +38,7 @@ export function createImAuthHostServer({ config, fetchImpl = fetchFromUpstream }
         const upstream = await proxyImCredentials(request.headers, body, config, fetchImpl);
         return sendJson(response, upstream.status, await upstream.json());
       }
-      const operation = routeOperation(pathname, body, config, fetchImpl);
+      const operation = routeOperation(pathname, body, config, fetchImpl, devices, response);
       if (!operation) return sendError(response, 404, 'identity host route not found');
       const result = await operation;
       return sendJson(response, 200, result);
@@ -109,7 +112,7 @@ export function signHostRequest({ method, pathname, canonicalQuery = '', timesta
 }
 
 /** Dispatches only the Auth device lifecycle routes exposed by the Web adapter. */
-function routeOperation(pathname, body, config, fetchImpl) {
+function routeOperation(pathname, body, config, fetchImpl, devices, response) {
   if (pathname === '/api/im-auth/config') {
     if (!config.wireAppRef) throw Object.assign(new Error('IM host is not configured'), { statusCode: 503 });
     return Promise.resolve({
@@ -136,19 +139,28 @@ function routeOperation(pathname, body, config, fetchImpl) {
   }
 
   if (pathname === '/api/im-auth/sessions') {
-    return signedJson(fetchImpl, config, 'auth', '/oauth2/device:session', {
-      device_key_ref: body.deviceKeyRef,
-      challenge: body.challenge,
-      signature: body.signature,
-    }).then((data) => ({ deviceSession: data.device_session, expiresIn: data.expires_in }));
+    const issue = async () => {
+      const data = await signedJson(fetchImpl, config, 'auth', '/oauth2/device:session', {
+        device_key_ref: body.deviceKeyRef,
+        challenge: body.challenge,
+        signature: body.signature,
+      });
+      const receipt = { deviceSession: data.device_session, expiresIn: data.expires_in, boundToUser: data.user_ref != null };
+      if (typeof body.deviceKeyRef === 'string') rememberUnboundSession(devices.issuedUnboundSessions, body.deviceKeyRef, receipt);
+      return receipt;
+    };
+    return typeof body.deviceKeyRef === 'string'
+      ? withDeviceOperation(devices.operations, body.deviceKeyRef, issue, { retryRetirement: true }) : issue();
   }
 
   if (pathname === '/api/im-auth/sessions/native-login') {
-    return deviceJson(fetchImpl, config, body.deviceSession, '/oauth2/native:login', {
+    const login = () => deviceJson(fetchImpl, config, body.deviceSession, '/oauth2/native:login', {
       login_id: body.loginId,
       password: body.password,
       otp: body.otp,
     }).then((data) => ({ userRef: data.user_ref }));
+    return typeof body.password === 'string' && body.password.length > 0 && body.otp == null
+      ? loginWithDisconnectRecovery(fetchImpl, config, body.deviceSession, devices, response, login) : login();
   }
 
   if (pathname === '/api/im-auth/sessions/native-otp') {
@@ -186,6 +198,72 @@ function routeOperation(pathname, body, config, fetchImpl) {
     }).then(() => ({}));
   }
   return null;
+}
+
+/** Retains only the digest of the most recently issued unbound session for a short period. */
+function rememberUnboundSession(sessions, deviceKeyRef, receipt) {
+  sessions.delete(deviceKeyRef);
+  if (receipt.boundToUser || typeof receipt.deviceSession !== 'string' || !(receipt.expiresIn > 0)) return;
+  if (sessions.size >= UNBOUND_SESSION_LIMIT) sessions.delete(sessions.keys().next().value);
+  sessions.set(deviceKeyRef, {
+    digest: createHash('sha256').update(receipt.deviceSession).digest('hex'),
+    expiresAt: Date.now() + Math.min(UNBOUND_SESSION_MAX_AGE_MS, receipt.expiresIn * 1000),
+  });
+}
+
+/** Keeps issuance and password mutations for an inspected device from overlapping in this host. */
+async function withDeviceOperation(operations, deviceKeyRef, perform, { retryRetirement = false } = {}) {
+  const pending = operations.get(deviceKeyRef);
+  const busy = () => Object.assign(new Error('设备登录正在结束，请重试。'), { statusCode: 409 });
+  if (pending && (!pending.retire || !retryRetirement)) throw busy();
+
+  const operation = {};
+  operations.set(deviceKeyRef, operation);
+  try {
+    if (pending && !await pending.retire()) {
+      operation.retire = pending.retire;
+      throw busy();
+    }
+    return await perform(operation);
+  } finally {
+    if (!operation.retire) operations.delete(deviceKeyRef);
+  }
+}
+
+/** Resolves abandoned, newly bound password logins using the bearer Auth originally accepted. */
+async function loginWithDisconnectRecovery(fetchImpl, config, deviceSession, devices, response, login) {
+  const session = await deviceJson(fetchImpl, config, deviceSession, '/oauth2/session', {}, 'GET');
+  const deviceKeyRef = session?.device_key_ref;
+  if (typeof deviceKeyRef !== 'string' || !deviceKeyRef) {
+    throw Object.assign(new Error('无法确认当前设备，请重试。'), { statusCode: 502 });
+  }
+
+  return withDeviceOperation(devices.operations, deviceKeyRef, async (operation) => {
+    if (response.destroyed) return;
+    const recent = devices.issuedUnboundSessions.get(deviceKeyRef);
+    devices.issuedUnboundSessions.delete(deviceKeyRef);
+    const canRetire = recent && recent.expiresAt > Date.now() && !Object.hasOwn(session, 'user_ref')
+      && recent.digest === createHash('sha256').update(deviceSession).digest('hex');
+    const result = await login();
+    if (canRetire && response.destroyed && !response.writableFinished
+      && typeof result.userRef === 'string' && result.userRef.trim()) {
+      const retire = () => retireAbandonedPasswordLogin(fetchImpl, config, deviceSession);
+      if (!await retire()) operation.retire = retire;
+    }
+    return result;
+  });
+}
+
+/** Confirms the exact device credential's logout after an uncertain upstream reply. */
+async function retireAbandonedPasswordLogin(fetchImpl, config, deviceSession) {
+  try {
+    await deviceJson(fetchImpl, config, deviceSession, '/oauth2/session:logout', {});
+    return true;
+  } catch {
+    try { await deviceJson(fetchImpl, config, deviceSession, '/oauth2/session', {}, 'GET'); }
+    catch (error) { return error.statusCode === 401; }
+    return false;
+  }
 }
 
 /** Forwards only browser subscription fields to the configured gateway using the existing Device credential. */
@@ -352,6 +430,7 @@ function setResponseHeaders(response) {
 
 /** Writes a JSON response without reflecting request bodies or credentials. */
 function sendJson(response, status, payload) {
+  if (response.destroyed) return;
   response.writeHead(status);
   response.end(JSON.stringify(payload));
 }

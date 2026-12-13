@@ -1,0 +1,101 @@
+{
+  "checkedAt": "2026-12-13T23:14:29+08:00",
+  "bug": "BF-20261213-WEB-273",
+  "worktreeBase": "cf788ffc855a0bfec03974e3d70462dde146d685",
+  "scope": "Actual browser device locks and an interrupted HTTP login response with a controlled Auth device binding and SDK transport.",
+  "red": {
+    "boundDevice": {
+      "log": "standalone-web-im-dec13-committed-login-red.log",
+      "sha256": "686b04b4b62007cd92e04715cc4bb0ba5e8039676b510242a886be8da0085e82",
+      "assertion": "The device remained bound to user 41 instead of being released by Auth."
+    },
+    "invalidSuccessReceipt": {
+      "log": "standalone-web-im-dec13-auth-unusable-red.log",
+      "sha256": "f6292f9779baf42dde5828bae4aa6f431391129ec48381474ad20ba230817e7f",
+      "failedAsExpected": 6
+    }
+  },
+  "verified": {
+    "recovery": {
+      "log": "standalone-web-im-dec13-committed-login-green.log",
+      "sha256": "d2b0b9cbc9cbb62fd7094d0b56a56afeeb324ebd7f15416221b9f66a79c05870",
+      "passed": 1
+    },
+    "invalidSuccessReceipt": {
+      "log": "standalone-web-im-dec13-auth-unusable-green.log",
+      "sha256": "f0e5d7df11b002c945259d1a3cb9f987d4b9cf39b0fb7aa9b3881d137e04f6b3",
+      "passed": 6
+    },
+    "chromium": {
+      "log": "standalone-web-im-dec13-auth-final-chromium.log",
+      "sha256": "fe61476bde23ef1a3767056dd37b516885591bf44af31b03eab4f6ed00aa32cc",
+      "passed": 14,
+      "failed": 0
+    },
+    "playwrightWebKit": {
+      "log": "standalone-web-im-dec13-auth-final-webkit.log",
+      "sha256": "5b00929021f922951882835a6224d0b8ac081aa608b5c71ab81a678991d971c6",
+      "passed": 14,
+      "failed": 0
+    },
+    "webUnits": {
+      "log": "standalone-web-im-dec13-auth-final-unit.log",
+      "sha256": "620cad14b6326dbec9dd42c678351a5a57c16954716091130a3f90a40c0ca083",
+      "passed": 326,
+      "files": 28
+    },
+    "webTypecheck": {
+      "log": "standalone-web-im-dec13-auth-final-typecheck.log",
+      "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+      "exitCode": 0
+    },
+    "authHost": {
+      "log": "standalone-web-im-dec13-committed-login-host.log",
+      "sha256": "83af79b28377e03d7e4c6586475935141431b677a9e52103f70a2534948535af",
+      "passed": 15,
+      "failed": 0
+    },
+    "openSpec": {
+      "log": "standalone-web-im-dec13-auth-final-openspec.log",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0",
+      "strict": true,
+      "completed": 7,
+      "total": 19
+    }
+  },
+  "pending": [
+    "Current Linux Docker execution.",
+    "Recovery after a status-less or upstream-indeterminate failure, and recovery when the originating tab closes before reconciliation.",
+    "Full browser matrix with new SDK exports; WASM builds remain paused."
+  ],
+  "nativeBrowserComparison": {
+    "baselineCommit": "cf788ffc855a0bfec03974e3d70462dde146d685",
+    "baseline": {
+      "log": "standalone-web-im-dec13-native-baseline-replay.log",
+      "sha256": "e8d464670d1a3c32439879805126457cbcc358d187ab22bed81a8fe7cd040ceb",
+      "expectedHttpStatus": 403,
+      "engines": [
+        "chromium",
+        "webkit"
+      ],
+      "exitCode": 0
+    },
+    "candidate": {
+      "log": "standalone-web-im-dec13-native-candidate-replay.log",
+      "sha256": "e5c9cf777036d848e1f4ba806a8be0efff37c7ddbe34e263c9c455f83441dd20",
+      "expectedHttpStatus": 200,
+      "engines": [
+        "chromium",
+        "webkit"
+      ],
+      "exitCode": 0,
+      "originalTabStayedSignedOut": true,
+      "privateTextDelivered": true,
+      "realReadReceipt": true,
+      "ownedProcessesAndTemporaryDatabaseDirectoriesRemoved": true,
+      "hostSha256": "162260dc1750dbb6d4158f37762d6944cb85b378b9b0dd728af0a1c14559aa10",
+      "staticManifestSha256": "cdf23f61cd107e65e8861609070e8cec48f643212bb418a7f53a50ce5681a68a"
+    },
+    "scope": "Login body interrupted after Auth confirms a committed password login. PostgreSQL17, Redis, migrations, native Auth and native Wire2 are real. This does not inject an early downstream disconnect while Auth is still awaiting commit."
+  }
+}

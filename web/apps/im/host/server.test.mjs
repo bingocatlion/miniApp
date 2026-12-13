@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
-import { createServer as createMockServer } from 'node:http';
+import { createServer as createMockServer, request as httpRequest } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createImAuthHostServer, signHostRequest } from './server.mjs';
 
@@ -25,16 +25,19 @@ before(async () => {
   mockServer = createMockServer(async (request, response) => {
     const body = await readBody(request);
     const url = new URL(request.url, config.authOrigin);
-    calls.push({ url: url.pathname, query: url.search.slice(1), method: request.method, headers: request.headers, body: JSON.parse(body) });
+    calls.push({ url: url.pathname, query: url.search.slice(1), method: request.method, headers: request.headers,
+      body: body ? JSON.parse(body) : undefined });
     const data = url.pathname === '/v1/dist/device:register'
       ? { device_key_ref: 'device-ref' }
       : url.pathname === '/oauth2/device:challenge'
         ? { challenge: 'AQID', expires_in: 60 }
         : url.pathname === '/oauth2/device:session'
           ? { device_session: 'mpdv_example', expires_in: 86_400 }
-          : url.pathname === '/oauth2/native:login'
-            ? { user_ref: 'mp_usr_example' }
-            : {};
+          : url.pathname === '/oauth2/session'
+            ? { device_key_ref: 'device-ref', expires_at: '2099-01-01T00:00:00Z' }
+            : url.pathname === '/oauth2/native:login'
+              ? { user_ref: 'mp_usr_example' }
+              : {};
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ code: 0, data }));
   });
@@ -131,8 +134,9 @@ test('should_proxy_own_device_management_without_host_authority_or_disclosing_de
 test('should_preserve_the_public_otp_requirement_and_forward_login_codes_on_the_device_credential', async () => {
   const seen = [];
   const server = createImAuthHostServer({ config, fetchImpl: async (url, request) => {
-    const body = JSON.parse(request.body);
+    const body = request.body && JSON.parse(request.body);
     seen.push({ url, body, authorization: request.headers.authorization });
+    if (request.method === 'GET') return Response.json({ data: { device_key_ref: 'device-ref' } });
     if (body.password) {
       return Response.json({ code: 1104, message: 'OTP is required', details: { hidden: 'drop this' } }, { status: 401 });
     }
@@ -155,6 +159,7 @@ test('should_preserve_the_public_otp_requirement_and_forward_login_codes_on_the_
     const restored = await post('native-login', { otp: '012345' });
     assert.deepEqual(await restored.json(), { userRef: 'mp_usr_recovered' });
     assert.deepEqual(seen.map(({ body }) => body), [
+      undefined,
       { login_id: input.loginId, password: 'local_only' },
       { login_id: input.loginId, purpose: 'login' },
       { login_id: input.loginId, otp: '012345' },
@@ -257,7 +262,7 @@ test('should keep sign-in available while limiting routine session checks indepe
     assert.equal(await post('inspect', inspection), 200, 'A login burst must not interrupt already admitted sessions');
     for (let index = 31; index < 120; index += 1) assert.equal(await post('inspect', inspection), 200);
     assert.equal(await post('inspect', inspection), 429);
-    assert.deepEqual(seen, { inspect: 120, signIn: 30 });
+    assert.deepEqual(seen, { inspect: 150, signIn: 30 });
   } finally { await close(server); }
 });
 
@@ -269,7 +274,7 @@ test('should_map_browser_device_auth_to_signed_auth_calls_and_device_scoped_acco
   const session = await call('/api/im-auth/sessions', {
     deviceKeyRef: 'device-ref', challenge: 'AQID', signature: 'AgME',
   });
-  assert.deepEqual(session, { deviceSession: 'mpdv_example', expiresIn: 86_400 });
+  assert.deepEqual(session, { deviceSession: 'mpdv_example', expiresIn: 86_400, boundToUser: false });
   const login = await call('/api/im-auth/sessions/native-login', {
     deviceSession: session.deviceSession, loginId: 'alice', password: 'secret',
   });
@@ -280,6 +285,7 @@ test('should_map_browser_device_auth_to_signed_auth_calls_and_device_scoped_acco
     '/v1/dist/device:register',
     '/oauth2/device:challenge',
     '/oauth2/device:session',
+    '/oauth2/session',
     '/oauth2/native:login',
     '/oauth2/session:logout',
   ]);
@@ -287,9 +293,207 @@ test('should_map_browser_device_auth_to_signed_auth_calls_and_device_scoped_acco
   assert.equal(calls[0].body.device, 'browser-1');
   assert.equal(calls[0].headers['x-host-key'], config.hostKeyId);
   assert.match(calls[0].headers['x-host-sign'], /^[0-9a-f]{64}$/);
+  assert.equal(calls[3].method, 'GET');
   assert.equal(calls[3].headers.authorization, 'Device mpdv_example');
   assert.equal(calls[4].headers.authorization, 'Device mpdv_example');
-  assert.equal(calls[3].body.password, 'secret');
+  assert.equal(calls[5].headers.authorization, 'Device mpdv_example');
+  assert.equal(calls[4].body.password, 'secret');
+});
+
+test('should return only the binding status of an already bound device session', async () => {
+  const server = createImAuthHostServer({ config, fetchImpl: async () => Response.json({
+    data: { device_session: 'mpdv_existing', expires_in: 60, user_ref: 'mp_usr_existing' },
+  }) });
+  try {
+    const address = await listen(server);
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/im-auth/sessions`, {
+      method: 'POST',
+      headers: { origin: config.webOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ deviceKeyRef: 'device-ref', challenge: 'AQID', signature: 'AgME' }),
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { deviceSession: 'mpdv_existing', expiresIn: 60, boundToUser: true });
+  } finally {
+    await close(server);
+  }
+});
+
+test('should retire a committed password login after its caller disconnects before allowing new device issuance', { timeout: 10_000 }, async () => {
+  const deviceKeyRef = 'mp_dk_00000000000000000000000001';
+  const deviceSession = 'mpdv_interrupted_fixture';
+  const loginStarted = Promise.withResolvers();
+  const finishLogin = Promise.withResolvers();
+  const logoutStarted = Promise.withResolvers();
+  const finishLogout = Promise.withResolvers();
+  const logoutCommitted = Promise.withResolvers();
+  const disconnected = Promise.withResolvers();
+  const operations = [];
+  let userRef;
+  let sessionsIssued = 0;
+  const auth = createMockServer(async (request, response) => {
+    const body = await readBody(request);
+    const path = new URL(request.url, config.authOrigin).pathname;
+    operations.push({ path, authorization: request.headers.authorization, body });
+    const send = (data) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ data }));
+    };
+    if (path === '/oauth2/session') {
+      return send({ device_key_ref: deviceKeyRef, user_ref: userRef, expires_at: '2099-01-01T00:00:00Z' });
+    }
+    if (path === '/oauth2/native:login') {
+      loginStarted.resolve();
+      await finishLogin.promise;
+      userRef = 'mp_usr_initial';
+      return send({ user_ref: userRef });
+    }
+    if (path === '/oauth2/session:logout') {
+      logoutStarted.resolve();
+      await finishLogout.promise;
+      userRef = undefined;
+      logoutCommitted.resolve();
+      return send({});
+    }
+    if (path === '/oauth2/device:session') {
+      sessionsIssued += 1;
+      return send({ device_session: sessionsIssued === 1 ? deviceSession : 'mpdv_fresh_fixture', expires_in: 60, user_ref: userRef });
+    }
+    response.writeHead(404).end();
+  });
+  const authAddress = await listen(auth);
+  const authOrigin = `http://127.0.0.1:${authAddress.port}`;
+  const server = createImAuthHostServer({ config: { ...config, authOrigin, authIssuer: authOrigin } });
+  server.on('request', (request, response) => {
+    if (request.url.endsWith('/native-login')) response.once('close', () => disconnected.resolve(response.writableFinished));
+  });
+  let caller;
+  try {
+    const address = await listen(server);
+    const endpoint = `http://127.0.0.1:${address.port}/api/im-auth/sessions`;
+    const headers = { origin: config.webOrigin, 'content-type': 'application/json' };
+    const issueSession = () => fetch(endpoint, { method: 'POST', headers,
+      body: JSON.stringify({ deviceKeyRef, challenge: 'AQID', signature: 'AgME' }) });
+    const initial = await issueSession();
+    assert.equal(initial.status, 200);
+    assert.deepEqual(await initial.json(), { deviceSession, expiresIn: 60, boundToUser: false });
+    caller = httpRequest(`${endpoint}/native-login`, { method: 'POST', headers });
+    caller.on('error', () => {});
+    caller.end(JSON.stringify({ deviceSession, loginId: 'fixture@example.test', password: 'fixture-password', boundToUser: true }));
+    await loginStarted.promise;
+
+    caller.destroy();
+    assert.equal(await disconnected.promise, false, 'caller closed before the host sent a login response');
+    const pendingLogin = await issueSession();
+    await pendingLogin.arrayBuffer();
+    assert.equal(pendingLogin.status, 409, 'device issuance must wait for the original login outcome');
+    assert.equal(sessionsIssued, 1);
+
+    finishLogin.resolve();
+    await logoutStarted.promise;
+    assert.equal(userRef, 'mp_usr_initial');
+    const pendingLogout = await issueSession();
+    await pendingLogout.arrayBuffer();
+    assert.equal(pendingLogout.status, 409, 'device issuance must wait for confirmed Auth retirement');
+    assert.equal(sessionsIssued, 1);
+
+    finishLogout.resolve();
+    await logoutCommitted.promise;
+    const renewed = await issueAfterDeviceSettles(issueSession);
+    assert.equal(renewed.status, 200);
+    assert.deepEqual(await renewed.json(), { deviceSession: 'mpdv_fresh_fixture', expiresIn: 60, boundToUser: false });
+    assert.deepEqual(operations.map(({ path }) => path), [
+      '/oauth2/device:session', '/oauth2/session', '/oauth2/native:login', '/oauth2/session:logout', '/oauth2/device:session',
+    ]);
+    assert.equal(operations[1].authorization, `Device ${deviceSession}`);
+    assert.equal(operations[3].authorization, `Device ${deviceSession}`);
+    assert.equal(operations[3].body, '{}');
+  } finally {
+    caller?.destroy();
+    finishLogin.resolve();
+    finishLogout.resolve();
+    await Promise.all([close(server), close(auth)]);
+  }
+});
+
+test('should preserve an active binding when login with an older unbound bearer disconnects', { timeout: 10_000 }, async () => {
+  const deviceKeyRef = 'mp_dk_00000000000000000000000001';
+  const activeUser = 'mp_usr_active_fixture';
+  const olderSession = 'mpdv_issued_1';
+  const bindings = new Map();
+  const oldLoginStarted = Promise.withResolvers();
+  const finishOldLogin = Promise.withResolvers();
+  const oldLoginResponded = Promise.withResolvers();
+  const disconnected = Promise.withResolvers();
+  let userRef;
+  let retirements = 0;
+  const server = createImAuthHostServer({ config, fetchImpl: async (url, request) => {
+    const path = new URL(url).pathname;
+    const token = request.headers.authorization?.slice('Device '.length);
+    const success = (data) => Response.json({ data });
+    if (path === '/oauth2/device:session') {
+      const issued = `mpdv_issued_${bindings.size + 1}`;
+      bindings.set(issued, userRef);
+      return success({ device_session: issued, expires_in: 60, user_ref: userRef });
+    }
+    if (path === '/oauth2/session') {
+      return success({ device_key_ref: deviceKeyRef, user_ref: bindings.get(token), expires_at: '2099-01-01T00:00:00Z' });
+    }
+    if (path === '/oauth2/native:login') {
+      if (token === olderSession) {
+        oldLoginStarted.resolve();
+        await finishOldLogin.promise;
+        oldLoginResponded.resolve();
+      }
+      userRef = activeUser;
+      bindings.set(token, userRef);
+      return success({ user_ref: userRef });
+    }
+    if (path === '/oauth2/session:logout') {
+      retirements += 1;
+      userRef = undefined;
+      bindings.clear();
+      return success({});
+    }
+    return new Response(null, { status: 404 });
+  } });
+  server.on('request', (request, response) => {
+    if (request.url.endsWith('interrupted=1')) response.once('close', () => disconnected.resolve(response.writableFinished));
+  });
+  let caller;
+  try {
+    const address = await listen(server);
+    const endpoint = `http://127.0.0.1:${address.port}/api/im-auth/sessions`;
+    const headers = { origin: config.webOrigin, 'content-type': 'application/json' };
+    const post = (suffix, body) => fetch(`${endpoint}${suffix}`, { method: 'POST', headers, body: JSON.stringify(body) });
+    const issueSession = () => post('', { deviceKeyRef, challenge: 'AQID', signature: 'AgME' });
+    const older = await (await issueSession()).json();
+    const current = await (await issueSession()).json();
+    assert.equal(older.deviceSession, olderSession);
+    assert.equal(older.boundToUser, false);
+    assert.equal(current.boundToUser, false);
+    const credentials = { loginId: 'fixture@example.test', password: 'fixture-password' };
+    const firstLogin = await post('/native-login', { ...credentials, deviceSession: current.deviceSession });
+    assert.equal(firstLogin.status, 200);
+    assert.deepEqual(await firstLogin.json(), { userRef: activeUser });
+
+    caller = httpRequest(`${endpoint}/native-login?interrupted=1`, { method: 'POST', headers });
+    caller.on('error', () => {});
+    caller.end(JSON.stringify({ ...credentials, deviceSession: olderSession, boundToUser: false }));
+    await oldLoginStarted.promise;
+    caller.destroy();
+    assert.equal(await disconnected.promise, false);
+    finishOldLogin.resolve();
+    await oldLoginResponded.promise;
+
+    const renewed = await issueAfterDeviceSettles(issueSession);
+    assert.equal(renewed.status, 200);
+    assert.equal((await renewed.json()).boundToUser, true, 'the existing account binding must remain active');
+    assert.equal(retirements, 0, 'older unbound bearers cannot authorize automatic retirement');
+  } finally {
+    caller?.destroy();
+    finishOldLogin.resolve();
+    await close(server);
+  }
 });
 
 test('should_reject_foreign_origins_before_contacting_auth', async () => {
@@ -410,6 +614,16 @@ async function readBody(request) {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   return Buffer.concat(chunks).toString();
+}
+
+/** Waits for the host to observe a settled Auth operation before checking the new credential. */
+async function issueAfterDeviceSettles(issue) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const response = await issue();
+    if (response.status !== 409) return response;
+    await response.arrayBuffer();
+  }
+  assert.fail('device issuance remained fenced after Auth completed');
 }
 
 function listen(server) {

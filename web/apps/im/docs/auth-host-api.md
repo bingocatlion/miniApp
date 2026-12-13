@@ -16,16 +16,22 @@ Auth 的 `surfaces::native_login` 已挂入 `mount_all`，受限角色 PostgreSQ
 |---|---|---|
 | `POST /devices` `{publicKey, device:{id,platform,sdkVersion}}` | `POST /v1/dist/device:register` | `{deviceKeyRef}` |
 | `POST /devices/{deviceKeyRef}/challenge` `{}` | `POST /oauth2/device:challenge` | `{challenge,issuer}` |
-| `POST /sessions` `{deviceKeyRef,challenge,signature}` | `POST /oauth2/device:session` | `{deviceSession,expiresIn}` |
+| `POST /sessions` `{deviceKeyRef,challenge,signature}` | `POST /oauth2/device:session` | `{deviceSession,expiresIn,boundToUser}` |
 | `POST /sessions/native-login` `{deviceSession,loginId,password}` 或 `{deviceSession,loginId,otp}` | `POST /oauth2/native:login`，`Authorization: Device …` | `{userRef}` |
 | `POST /sessions/native-otp` `{deviceSession,loginId,purpose}`，用途为 `register` 或 `login` | `POST /oauth2/native:otp`，`Authorization: Device …` | `{queued,expiresIn}` |
 | `POST /sessions/native-register` `{deviceSession,loginId,loginIdKind:"email",password,otp}` | `POST /oauth2/native:register`，`Authorization: Device …` | `{userRef,username}` |
 | `POST /sessions/logout` `{deviceSession}` | `POST /oauth2/session:logout`，`Authorization: Device …` | `{}` |
 | `POST /sessions/inspect` `{deviceSession}` | `GET /oauth2/session`，`Authorization: Device …`，无请求体 | `{deviceKeyRef,userRef?,expiresAt}` |
 
-Auth/Dist 成功回执使用标准 `data` envelope；宿主解包并转换 snake_case 到浏览器 camelCase。设备注册返回的 manifest token 不用于 IM，宿主不向浏览器转发。Auth challenge 的签名输入为 base64url challenge 解码后的 32 字节，紧接原样 Auth issuer UTF-8 字节。设备会话先签发未绑定凭据，再由 `oauth.native.login` 绑定账号。
+Auth/Dist 成功回执使用标准 `data` envelope；宿主解包并转换 snake_case 到浏览器 camelCase。设备注册返回的 manifest token 不用于 IM，宿主不向浏览器转发。Auth challenge 的签名输入为 base64url challenge 解码后的 32 字节，紧接原样 Auth issuer UTF-8 字节。新登记的设备先取得未绑定凭据，再由 `oauth.native.login` 绑定账号。`boundToUser` 表示本次设备凭据签发时是否已有账号绑定，页面登录仍以完整的账号登录回执为准。
 
-每个浏览器 Auth 请求各有 10 秒时限，涵盖连接、响应头和完整 JSON 正文。超时后浏览器显示「身份服务响应超时，请重试」。首次认证失败会释放设备租约。已进入验证码步骤时，用户可在同一租约内重新获取验证码，或返回登录释放租约。密码和验证码只在用户提交时发送。若服务端已提交注册但浏览器未收到结果，用户可以用已注册账号登录。
+每个浏览器 Auth 请求各有 10 秒时限，涵盖连接、响应头和完整 JSON 正文。超时后浏览器显示「身份服务响应超时，请重试」。已进入验证码步骤时，用户可在同一租约内重新获取验证码，或返回登录释放租约。密码和验证码只在用户提交时发送。若服务端已提交注册但浏览器未收到结果，用户可以用已注册账号登录。
+
+首次认证失败通常会释放设备租约。签发时明确未绑定的凭据如果收到密码登录的成功响应头，但浏览器无法读取有效账号回执，页面保持聊天关闭，并用本轮原凭据退出 Auth。Auth 确认原凭据已撤销后，设备租约才释放。撤销无法确认时，页面提供「重试结束登录」，用户只需重试退出，退出完成后可主动提交新登录。
+
+同源宿主先用密码登录请求携带的原凭据调用 `GET /oauth2/session`，读取 Auth 确认的设备和绑定状态。自动结束登录仅适用于该进程最近一次签发给该设备的未绑定凭据，且签发时间距请求不足 60 秒。宿主用有容量上限的内存摘要核对凭据。宿主直接发现下游连接提前关闭，随后又收到上游有效的登录成功回执时，使用本轮凭据调用已有 Auth 退出接口。
+
+同一进程串行处理该设备的会话签发和密码登录。原请求或退出仍在处理时，同设备请求可收到 HTTP 409，用户可重试。退出回执不明且原凭据仍有效时，下次设备签发先重试退出，确认后才签发新凭据。会话检查的 401 只确认原凭据已经失效，凭据过期后设备绑定可能仍存在。代理已经收完宿主响应、跨进程、以及上游提交结果未知的情况仍待验收。
 
 登录页的「注册账号」在同一个设备租约内请求验证码、重发和完成绑定。`queued` 表示 Notify 邮件任务已提交。收到邮件后，在第二步输入六位验证码和密码。错误验证码可以在当前设备会话内重试。「返回登录」会释放租约并清除页面持有的待注册凭据。注册后使用新账号打开 IM，会话页中的「我的用户名」可以直接分享给联系人。
 

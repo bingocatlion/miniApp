@@ -1,0 +1,25 @@
+{
+  "checkedAt": "2026-12-13T23:42:44+08:00",
+  "scope": "Read-only inspection of the SDK package in physically available Git-registered miniApp checkouts. No new WASM build or replacement.",
+  "worktrees": {
+    "registered": 11,
+    "available": 2,
+    "exactPackageCandidates": 1,
+    "alternativeCandidates": 0
+  },
+  "foundPackage": {
+    "relativePath": "sdk/bindings-wasm/pkg-web",
+    "binarySha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "gate": {
+    "command": "pnpm --filter @mp/im-web verify:sdk:standalone",
+    "exitCode": 1,
+    "log": "standalone-web-im-dec13-existing-sdk-standalone.log",
+    "sha256": "4df44f371628e318e5f368d4f6db350ff43b312f5ad4028afe152773110fe683",
+    "requiredForFullMatrix": 39,
+    "missingJavaScriptMethods": 28,
+    "missingBinaryExports": 28,
+    "initializationReached": false
+  },
+  "runDecision": "Current frozen package may run supported subsets; the complete matrix requires the missing exports."
+}

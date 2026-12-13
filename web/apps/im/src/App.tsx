@@ -4,7 +4,7 @@ import { LoginScreen } from './auth/LoginScreen';
 import { HttpAuthDeviceSessionHost } from './auth/httpAuthDeviceSessionHost';
 import {
   attemptNativePasswordLogin, beginNativeOtpLogin, beginNativeRegistration, completeNativeOtpLogin, completeNativeRegistration,
-  logoutNativeAccount, sendNativeLoginOtp, sendNativeRegistrationOtp,
+  logoutNativeAccount, NativeLoginCleanupPending, sendNativeLoginOtp, sendNativeRegistrationOtp,
 } from './auth/identityHost';
 import type { AuthenticatedDeviceSession, BrowserDeviceIdentity, NativeLoginInput } from './auth/identityHost';
 import type { LoginOtpActions, RegistrationActions } from './auth/EmailOtpScreen';
@@ -25,6 +25,7 @@ function forgetConversationLocation(): void {
 /** Connects the existing Auth session to IM and the host's optional device encryption. */
 export default function App({ callCipher }: { callCipher?: BrowserCallCipher | BrowserCallCipherFactory } = {}) {
   const [session, setSession] = useState<AuthenticatedDeviceSession | null>(null);
+  const [loginCleanup, setLoginCleanup] = useState<NativeLoginCleanupPending | null>(null);
   const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'retry'>('idle');
   const [logoutError, setLogoutError] = useState('');
   const [signInNotice, setSignInNotice] = useState('');
@@ -71,9 +72,35 @@ export default function App({ callCipher }: { callCipher?: BrowserCallCipher | B
   }, []);
 
   /** Coordinates the entire persistent device before Auth can bind or mutate its session. */
-  const authenticateAccount = (identity: BrowserDeviceIdentity, input: NativeLoginInput) => {
+  const authenticateAccount = async (identity: BrowserDeviceIdentity, input: NativeLoginInput) => {
     setSignInNotice('');
-    return owner.authenticate(identity.deviceId, () => attemptNativePasswordLogin(identityHost, identity, input));
+    const result = await owner.authenticate(identity.deviceId, async () => {
+      try { return await attemptNativePasswordLogin(identityHost, identity, input); }
+      catch (cause) {
+        if (cause instanceof NativeLoginCleanupPending) return cause;
+        throw cause;
+      }
+    });
+    if (result instanceof NativeLoginCleanupPending) {
+      setLoginCleanup(result);
+      throw result;
+    }
+    return result;
+  };
+
+  /** Ends the unconfirmed login before making this browser's device available for another attempt. */
+  const retryLoginCleanup = async () => {
+    if (!loginCleanup || logoutState === 'pending') return;
+    setLogoutState('pending');
+    try {
+      await loginCleanup.retry();
+      await owner.release();
+      setLoginCleanup(null);
+      setSignInNotice('上一次登录已结束，请重新登录。');
+      setLogoutState('idle');
+    } catch {
+      setLogoutState('retry');
+    }
   };
 
   const registration: RegistrationActions = {
@@ -193,8 +220,14 @@ export default function App({ callCipher }: { callCipher?: BrowserCallCipher | B
             <span role="status">{im.phase === 'ready' ? '已连接' : im.phase === 'connecting' ? '正在连接…' : '尚未连接'}</span>
           </footer>
         </aside>
-        <main className="im-content" aria-labelledby={session ? 'session-heading' : 'login-heading'}>
-          {session && logoutState !== 'idle' ? <section className="login-panel" aria-labelledby="session-heading">
+        <main className="im-content" aria-labelledby={session || loginCleanup ? 'session-heading' : 'login-heading'}>
+          {loginCleanup ? <section className="login-panel" aria-labelledby="session-heading">
+            <h2 id="session-heading">结束未完成登录</h2>
+            {logoutState === 'pending' ? <p role="status">正在结束上一次登录…</p> : <>
+              <p className="login-error" role="alert">{loginCleanup.message}</p>
+              <Button label="重试结束登录" onClick={retryLoginCleanup} variant="secondary" />
+            </>}
+          </section> : session && logoutState !== 'idle' ? <section className="login-panel" aria-labelledby="session-heading">
             <h2 id="session-heading">退出登录</h2>
             {logoutState === 'pending' ? <p role="status">正在结束此浏览器的会话…</p> : <>
               <p className="login-error" role="alert">{logoutError}</p>

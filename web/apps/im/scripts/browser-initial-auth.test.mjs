@@ -363,15 +363,20 @@ async function conversationAccount(browser, origin, userId) {
   return page;
 }
 
-test('should release the browser device lease after a password login response stalls', { timeout: 30000 }, async () => {
+test('should revoke a committed password login before another tab takes the device after a stalled receipt', { timeout: 30000 }, async () => {
   const started = Promise.withResolvers();
   const cancelled = Promise.withResolvers();
   const loginRequests = [];
+  const issuedSessions = [];
+  const revokedSessions = new Set();
+  const originalCredential = 'mpdv_fixture_login_1';
+  let boundUser = null;
   let loginResponse;
   const loginPath = '/api/im-auth/sessions/native-login';
   const server = await createAuthFixtureServer({ path: loginPath,
     handler(request, response) {
       request.resume();
+      boundUser = '41';
       loginResponse = response;
       response.once('close', cancelled.resolve);
       response.writeHead(200, { 'content-type': 'application/json' });
@@ -387,17 +392,36 @@ test('should release the browser device lease after a password login response st
     const context = await browser.newContext();
     await context.route('**/api/im-auth/**', (route) => {
       const endpoint = new URL(route.request().url()).pathname;
+      if (endpoint === '/api/im-auth/sessions') {
+        const deviceSession = `mpdv_fixture_login_${issuedSessions.length + 1}`;
+        issuedSessions.push(deviceSession);
+        return route.fulfill({ json: { deviceSession, expiresIn: 60, boundToUser: boundUser !== null } });
+      }
       if (endpoint === loginPath) {
-        loginRequests.push(route.request().postDataJSON().loginId);
+        const { loginId, deviceSession } = route.request().postDataJSON();
+        loginRequests.push({ loginId, deviceSession });
         if (loginRequests.length === 1) return route.continue();
+        if (revokedSessions.has(deviceSession)) return route.fulfill({ status: 401, json: { code: 3414 } });
+        if (boundUser !== null && boundUser !== '43') return route.fulfill({ status: 403, json: { code: 1103 } });
+        boundUser = '43';
+        return route.fulfill({ json: { userRef: boundUser } });
+      }
+      if (endpoint === '/api/im-auth/sessions/logout') {
+        assert.deepEqual(route.request().postDataJSON(), { deviceSession: originalCredential });
+        assert.equal(boundUser, '41');
+        for (const credential of issuedSessions) revokedSessions.add(credential);
+        boundUser = null;
+        return route.fulfill({ json: {} });
+      }
+      if (endpoint === '/api/im-auth/sessions/inspect') {
+        const { deviceSession } = route.request().postDataJSON();
+        if (revokedSessions.has(deviceSession)) return route.fulfill({ status: 401, json: { code: 3414 } });
+        return route.fulfill({ json: { deviceKeyRef: 'key', userRef: boundUser, expiresAt: '2099-01-01T00:00:00Z' } });
       }
       const json = {
         '/api/im-auth/devices': { deviceKeyRef: 'key' },
         '/api/im-auth/devices/key/challenge': { challenge: Buffer.alloc(32).toString('base64url'), issuer: origin },
-        '/api/im-auth/sessions': { deviceSession: 'mpdv_fixture_login', expiresIn: 60 },
-        [loginPath]: { userRef: '43' },
         '/api/im-auth/config': { wireAppRef: 'fixture' },
-        '/api/im-auth/sessions/inspect': { deviceKeyRef: 'key', userRef: '43', expiresAt: '2099-01-01T00:00:00Z' },
       }[endpoint];
       return json ? route.fulfill({ json }) : route.fulfill({ status: 404 });
     });
@@ -408,22 +432,99 @@ test('should release the browser device lease after a password login response st
     await Promise.all([owner.goto(origin), next.goto(origin)]);
     await submitLogin(owner);
     await started.promise;
+    assert.equal(boundUser, '41');
 
     await submitLogin(next, 'carol');
     await next.getByRole('alert').getByText('消息已在同一浏览器的其他标签页打开，请先在该页面退出。').waitFor();
-    assert.deepEqual(loginRequests, ['alice']);
+    assert.deepEqual(issuedSessions, [originalCredential]);
+    assert.deepEqual(loginRequests, [{ loginId: 'alice', deviceSession: originalCredential }]);
 
     await owner.getByRole('alert').getByText('身份服务响应超时，请重试。').waitFor({ timeout: 14_000 });
     await cancelled.promise;
     assert.equal(loginResponse.writableEnded, false);
     assert.equal(await owner.getByLabel('密码', { exact: true }).inputValue(), '');
     assert.equal(await owner.evaluate(() => window.conversationRouteFixture.connections ?? 0), 0);
+    assert.equal(boundUser, null, 'Auth must clear the old account binding before another tab takes the device');
+    assert.ok(revokedSessions.has(originalCredential), 'Auth must revoke the original credential');
     await submitLogin(next, 'carol');
     await next.getByRole('heading', { name: '你的消息' }).waitFor();
     assert.equal(await owner.getByRole('heading', { name: '登录消息' }).count(), 1);
-    assert.deepEqual(loginRequests, ['alice', 'carol']);
+    assert.equal(boundUser, '43');
+    assert.deepEqual(loginRequests, [{ loginId: 'alice', deviceSession: originalCredential },
+      { loginId: 'carol', deviceSession: 'mpdv_fixture_login_2' }]);
   } finally {
     loginResponse?.destroy();
+    await browser?.close();
+    await server.close();
+  }
+});
+
+test('should retry unconfirmed login cleanup without submitting another credential', { timeout: 30000 }, async () => {
+  const server = await createAuthFixtureServer();
+  const loginRequests = [];
+  const retirements = [];
+  let issued = 0;
+  let boundUser = null;
+  let browser;
+  try {
+    await server.listen();
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    browser = await launchTestBrowser();
+    const context = await browser.newContext();
+    await context.route('**/api/im-auth/**', (route) => {
+      const endpoint = new URL(route.request().url()).pathname;
+      if (endpoint === '/api/im-auth/sessions') {
+        return route.fulfill({ json: { deviceSession: `mpdv_cleanup_${++issued}`, expiresIn: 60, boundToUser: boundUser !== null } });
+      }
+      if (endpoint === '/api/im-auth/sessions/native-login') {
+        const { loginId, deviceSession } = route.request().postDataJSON();
+        loginRequests.push({ loginId, deviceSession });
+        if (loginId === 'alice') {
+          boundUser = '41';
+          return route.fulfill({ status: 200, contentType: 'application/json', body: '{"userRef":' });
+        }
+        if (boundUser !== null) return route.fulfill({ status: 403, json: { code: 1103 } });
+        boundUser = '43';
+        return route.fulfill({ json: { userRef: boundUser } });
+      }
+      if (endpoint === '/api/im-auth/sessions/logout') {
+        retirements.push(route.request().postDataJSON());
+        if (retirements.length === 1) return route.fulfill({ status: 502, json: {} });
+        boundUser = null;
+        return route.fulfill({ json: {} });
+      }
+      const json = {
+        '/api/im-auth/devices': { deviceKeyRef: 'key' },
+        '/api/im-auth/devices/key/challenge': { challenge: Buffer.alloc(32).toString('base64url'), issuer: origin },
+        '/api/im-auth/config': { wireAppRef: 'fixture' },
+        '/api/im-auth/sessions/inspect': { deviceKeyRef: 'key', userRef: boundUser, expiresAt: '2099-01-01T00:00:00Z' },
+      }[endpoint];
+      return json ? route.fulfill({ json }) : route.fulfill({ status: 404 });
+    });
+    const owner = await context.newPage();
+    const next = await context.newPage();
+    await next.addInitScript(() => { window.conversationRouteFixture = { userId: '43', historyReads: 0 }; });
+    await Promise.all([owner.goto(origin), next.goto(origin)]);
+    await submitLogin(owner);
+    const retry = owner.getByRole('button', { name: '重试结束登录' });
+    await retry.waitFor({ timeout: 5_000 });
+    assert.equal(await owner.getByLabel('密码', { exact: true }).count(), 0);
+    assert.equal(boundUser, '41');
+    assert.deepEqual(retirements, [{ deviceSession: 'mpdv_cleanup_1' }]);
+
+    await submitLogin(next, 'carol');
+    await next.getByRole('alert').getByText('消息已在同一浏览器的其他标签页打开，请先在该页面退出。').waitFor();
+    assert.equal(issued, 1);
+
+    await retry.click();
+    await owner.getByRole('heading', { name: '登录消息' }).waitFor();
+    assert.equal(boundUser, null);
+    assert.deepEqual(retirements, [{ deviceSession: 'mpdv_cleanup_1' }, { deviceSession: 'mpdv_cleanup_1' }]);
+    await submitLogin(next, 'carol');
+    await next.getByRole('heading', { name: '你的消息' }).waitFor();
+    assert.deepEqual(loginRequests, [{ loginId: 'alice', deviceSession: 'mpdv_cleanup_1' },
+      { loginId: 'carol', deviceSession: 'mpdv_cleanup_2' }]);
+  } finally {
     await browser?.close();
     await server.close();
   }

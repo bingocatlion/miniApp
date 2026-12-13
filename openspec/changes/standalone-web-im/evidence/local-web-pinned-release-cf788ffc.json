@@ -1,0 +1,54 @@
+{
+  "checkedAt": "2026-12-13T23:03:44+08:00",
+  "commit": "cf788ffc855a0bfec03974e3d70462dde146d685",
+  "scope": "Pinned local static web release and offline rebuild using existing precompiled WASM. The compatibility suite uses real browsers with controlled runtime cases and static bootstrap checks.",
+  "openSpec": {
+    "tasks": [
+      "5.3",
+      "5.4"
+    ],
+    "completed": 7,
+    "total": 19
+  },
+  "browserCompatibility": {
+    "identicalCases": true,
+    "chromium": {
+      "log": "standalone-web-im-dec13-current-compat-chromium.log",
+      "sha256": "8fdfcf3db8a9eb08e6366ac99d504baed9b7292eb8b7f0355aaa5429b26c5566",
+      "passed": 136,
+      "failed": 0,
+      "skipped": 0
+    },
+    "playwrightWebKit": {
+      "log": "standalone-web-im-dec13-current-compat-webkit.log",
+      "sha256": "ecb4129386484af0ad663a7ae9262ed58a109a106590ad2d18c6eb63fd7df8ce",
+      "passed": 136,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "offlineSourceRebuild": {
+    "log": "standalone-web-im-dec13-release-offline-pinned.log",
+    "sha256": "b05a5502301282d96ce24a45c2af30b433da5f506a83558ac23f65b55197027c",
+    "rounds": 2,
+    "packagesReusedPerRound": 156,
+    "packagesDownloadedPerRound": 0,
+    "manifestFilesMatchedPerRound": 20,
+    "changedRepresentativeSourceMtimeAndModeOnSecondRound": true,
+    "matchedGitSourceMembers": 227,
+    "matchedPrecompiledSdkMembers": 6
+  },
+  "staticRelease": {
+    "path": "release-cf788ffc",
+    "manifestSha256": "7e1457d6f47635d56f0d6826f29548799a8eca5b853d2b4e5a86e627130b809d",
+    "sourceArchiveSha256": "732a847e3e707af2f6282dcb1f805de0869d0606f703519e0eac8a679191907a",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "deployed": false
+  },
+  "pending": [
+    "Exact corresponding Rust source and AB-P0-13 rights confirmation",
+    "Native Safari and complete Docker browser matrix",
+    "A separate build of subsequent local Auth changes"
+  ]
+}
