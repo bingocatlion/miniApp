@@ -1,0 +1,123 @@
+{
+  "checked_at": "2026-12-04T16:18:47.786781+00:00",
+  "scope": "Online device-bound Wire2 call events and Web binding source",
+  "openspec": "7/19",
+  "task": "5.2",
+  "red": [
+    "Before the v2 baseline, the real gateway assigned mailbox rather than relay routing.",
+    "After the baseline opened live delivery, the native event stream reached its unimplemented stub."
+  ],
+  "results": [
+    {
+      "engine": "chromium",
+      "browser_turn": {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "158.0.8127.91"
+      },
+      "native_online": {
+        "onlineAnswer": true,
+        "onlineIce": true,
+        "onlineOffer": true,
+        "probe": "wire2-p2p-call-online",
+        "retiredStreamRejected": true,
+        "siblingIsolated": true,
+        "signalsDidNotFallback": true,
+        "terminalMirrored": true
+      },
+      "native_offline": {
+        "answerAndIceRecovered": true,
+        "confirmationIdempotent": true,
+        "crossApplicationDenied": true,
+        "deviceIsolated": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true,
+        "rejectedStateRecovered": true,
+        "retiredHandleRejected": true,
+        "siblingDeviceAnswerDenied": true,
+        "terminalStateRecovered": true,
+        "wrongMailboxDeviceRejected": true
+      }
+    },
+    {
+      "engine": "playwright-webkit",
+      "browser_turn": {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "27.2"
+      },
+      "native_online": {
+        "onlineAnswer": true,
+        "onlineIce": true,
+        "onlineOffer": true,
+        "probe": "wire2-p2p-call-online",
+        "retiredStreamRejected": true,
+        "siblingIsolated": true,
+        "signalsDidNotFallback": true,
+        "terminalMirrored": true
+      },
+      "native_offline": {
+        "answerAndIceRecovered": true,
+        "confirmationIdempotent": true,
+        "crossApplicationDenied": true,
+        "deviceIsolated": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true,
+        "rejectedStateRecovered": true,
+        "retiredHandleRejected": true,
+        "siblingDeviceAnswerDenied": true,
+        "terminalStateRecovered": true,
+        "wrongMailboxDeviceRejected": true
+      }
+    }
+  ],
+  "native_accounts": 2,
+  "native_registered_devices": 3,
+  "native_signal_payload": "Fixed test bytes for transport verification",
+  "checks": {
+    "sdk_library_passed": 955,
+    "sdk_library_ignored": 6,
+    "sdk_call_signal_passed": 15,
+    "sdk_mailbox_passed": 3,
+    "sdk_turn_passed": 5,
+    "core_without_p2p_compile": true,
+    "wasm_binding_checked_on_native_target": true,
+    "both_typescript_declarations_passed": true,
+    "web_unit_passed": 233,
+    "distribution_passed": 3,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "real_browser_call_subscription_pending": true
+  },
+  "remaining": [
+    "Audited device encryption backend and Web call media integration",
+    "Actual browser signaling through the generated SDK"
+  ],
+  "static_manifest_sha256": "cce42ec00c66dbb7a4cedb3f6381e81861a4faa628d386e010cfd77c72483b1a",
+  "native_probe_sha256": "99a8435a9cc816206dd3b8970dcc729fe0c802e112c6140825b03034a2760fbe",
+  "log_sha256": {
+    "red": "251eade7e479c13ab64a9988e4fbc4e366d3eb4d056d6a0306fff59b10e95ae6",
+    "baseline-red": "4bcdfd81ed8490b2942d821545cda18a18af7f61f8cfeb0d04d837d2bfefebee",
+    "green-build": "a70eae89852bf440bc863ce3fa7a562842b0f5783269c9a5fc8216bed7c8de84",
+    "green": "5807947f489bf7ab52b80930aa7e67af6010c4c06888f49b07a1da754c4ba709",
+    "webkit": "21ba5bb78a06df6a9d8e013a0abfcd28bc0e5fb6c80c0249cf071ba6496edcd2",
+    "sdk-tests": "180f4cbe3bc2d5134d42efa055bbad04ad92c9162be14a1ff5a53f1bc19d05f2",
+    "wasm-native": "4158c8fd1478a5fcd1f63397f609a111663b2d688ba462ca01ce55af7af1e81d",
+    "no-p2p": "117dcd021be9f6a951dd88dae15be2a3390318d2a5eaaf4922cf7bbacc3b372d",
+    "dts": "bc8a6682d54a046163278885aa6e49ba88c27b5ed4c97b72f0f863871f235032",
+    "web-build": "3e774c2f96674a86fda09ba8b6a0ce54db1fd5b2d18ed2a568285e5b554cd1e0",
+    "web-unit": "85f50c85c32523455747a5739c4ff97fc5f8600acb49aa7fdc718f9c57a54a64",
+    "distribution": "193a8a42dbd55fce5929d4b891524d75fc31fc5ebd66a6d86a11ef0b3169ada5"
+  }
+}

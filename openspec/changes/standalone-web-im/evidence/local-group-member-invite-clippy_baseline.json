@@ -1,0 +1,56 @@
+[
+  {
+    "message": "redundant field names in struct initialization",
+    "path": "crates/mp-im/src/routing/offline.rs",
+    "line": 306,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "redundant field names in struct initialization",
+    "path": "crates/mp-im/src/routing/offline.rs",
+    "line": 307,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "redundant field names in struct initialization",
+    "path": "crates/mp-im/src/routing/ordering.rs",
+    "line": 278,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "this `if` statement can be collapsed",
+    "path": "crates/mp-im/src/p2p/call/redis.rs",
+    "line": 102,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "unneeded `return` statement",
+    "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+    "line": 315,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "unneeded `return` statement",
+    "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+    "line": 324,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "this boolean expression can be simplified",
+    "path": "crates/mp-im/src/protocol/legacy_upload.rs",
+    "line": 205,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "enclosing `Ok` and `?` operator are unneeded",
+    "path": "crates/mp-im/src/push/token_registration.rs",
+    "line": 462,
+    "source_identical_to_HEAD": true
+  },
+  {
+    "message": "very complex type used. Consider factoring parts into `type` definitions",
+    "path": "crates/mp-im/src/updates/event_bus/authorization_policy.rs",
+    "line": 26,
+    "source_identical_to_HEAD": true
+  }
+]

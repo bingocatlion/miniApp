@@ -1,0 +1,33 @@
+✖ should_enforce_atomic_group_storage_under_the_real_restricted_postgres_role (6513.07ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6562.280667
+
+✖ failing tests:
+
+test at web/apps/im/scripts/group-storage.integration.test.mjs:25:1
+✖ should_enforce_atomic_group_storage_under_the_real_restricted_postgres_role (6513.07ms)
+  Error: Command failed: /Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089 --test-threads=1 --nocapture
+  
+  thread 'membership_contract::should_deny_inviting_a_banned_member_even_after_the_group_message_position_advances' (72748862) panicked at crates/mp-im/tests/group_creation_postgres_contract/membership.rs:125:5:
+  invitation must preserve the ban
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+  
+      at genericNodeError (node:internal/errors:999:15)
+      at wrappedFn (node:internal/errors:544:14)
+      at ChildProcess.exithandler (node:child_process:417:12)
+      at ChildProcess.emit (node:events:514:20)
+      at maybeClose (node:internal/child_process:1125:16)
+      at ChildProcess._handle.onexit (node:internal/child_process:305:5) {
+    code: 101,
+    killed: false,
+    signal: null,
+    cmd: '/Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089 --test-threads=1 --nocapture',
+    stdout: '\nrunning 44 tests\ntest membership_contract::should_commit_invited_member_and_replace_group_state_for_every_current_member ... ok\ntest membership_contract::should_deny_inviting_a_banned_member_even_after_the_group_message_position_advances ... FAILED\ntest rpc_contract::should_cancel_a_delayed_group_mutation_before_commit_when_the_server_deadline_expires ... ok\ntest rpc_contract::should_create_a_stable_group_through_verified_dispatch_and_publish_only_after_commit ... ok\ntest rpc_contract::should_create_and_publish_group_state_through_the_serving_gateway_assembly ... ok\ntest rpc_contract::should_deliver_committed_group_state_to_another_gateway_through_real_redis ... ok\ntest rpc_contract::should_keep_current_group_queries_unavailable_to_legacy_dispatch ... ok\ntest rpc_contract::should_keep_the_committed_group_success_when_its_online_state_publisher_is_unavailable ... ok\ntest rpc_contract::should_map_rejected_group_storage_without_leaking_private_database_diagnostics ... ok\ntest rpc_contract::should_preserve_the_legacy_creation_guard_without_touching_group_storage ... ok\ntest rpc_contract::should_publish_a_group_committed_after_the_ack_deadline_and_replay_its_original_reference ... ok\ntest rpc_contract::should_query_current_group_details_with_exact_versions_and_stored_member_provenance ... ok\ntest rpc_contract::should_query_current_group_through_the_serving_gateway_without_mutation_side_effects ... ok\ntest rpc_contract::should_reject_unready_or_unavailable_current_group_queries_without_leaking_private_details ... ok\ntest rpc_contract::should_reject_unsynchronized_or_invalid_group_payloads_before_quota_and_storage ... ok\ntest rpc_contract::should_require_the_persistent_group_sync_baseline_even_when_the_live_connection_gate_is_open ... ok\ntest should_abort_an_outer_group_operation_transaction_and_release_its_key_for_another_connection ... ok\ntest should_accept_the_full_unicode_title_and_normalized_basic_group_capacity ... ok\ntest should_commit_recipient_specific_group_snapshots_in_the_same_transaction_as_creation ... ok\ntest should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction ... ok\ntest should_create_independent_app_scoped_groups_when_reusing_a_connection_across_tenants ... ok\ntest should_enforce_group_receipt_scope_in_the_database_and_reverse_its_schema_without_touching_group_tables ... ok\ntest should_hide_current_group_views_from_nonmembers_removed_members_and_inactive_host_users ... ok\ntest should_keep_identical_group_operation_ids_independent_across_creators_apps_and_tenants ... ok\ntest should_preserve_existing_full_width_state_heads_and_isolate_nonmembers_during_group_creation ... ok\ntest should_read_current_group_metadata_and_member_roles_independently_of_the_creation_receipt ... ok\ntest should_recheck_current_creator_and_group_membership_before_replaying_a_group_creation ... ok\ntest should_reject_a_nil_group_operation_id_without_persisting_a_group_or_receipt ... ok\ntest should_reject_invalid_group_titles_without_writing_group_metadata ... ok\ntest should_reject_invalid_or_cross_tenant_group_read_scopes_without_leaking_connection_settings ... ok\ntest should_reject_invalid_or_over_capacity_rosters_before_persisting_a_group ... ok\ntest should_reject_invisible_initial_members_without_persisting_partial_group_rows ... ok\ntest should_reject_mismatched_scope_or_invisible_creator_without_leaking_the_tenant_setting ... ok\ntest should_reject_reusing_a_group_operation_for_different_content_without_mutating_committed_state ... ok\ntest should_replay_the_same_group_creation_after_reconnect_without_allocating_more_member_state ... ok\ntest should_roll_back_group_and_all_recipient_states_when_any_state_write_or_final_commit_fails ... ok\ntest should_roll_back_group_state_and_operation_receipt_together_and_allow_retry_after_a_failed_commit ... ok\ntest should_roll_back_metadata_roster_and_periods_when_the_final_commit_is_rejected ... ok\ntest should_roll_back_pending_group_snapshots_when_the_callers_outer_transaction_aborts ... ok\ntest should_roll_back_the_whole_group_when_any_of_its_three_storage_writes_fails ... ok\ntest should_serialize_concurrent_group_state_allocations_in_normalized_member_order ... ok\ntest should_serialize_the_same_group_operation_across_concurrent_device_sessions ... ok\ntest should_validate_the_current_gateway_scope_before_replaying_a_committed_group_operation ... ok\ntest should_write_initial_group_states_in_only_the_authenticated_app_and_tenant_on_connection_reuse ... ok\n\nfailures:\n\nfailures:\n    membership_contract::should_deny_inviting_a_banned_member_even_after_the_group_message_position_advances\n\ntest result: FAILED. 43 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.67s\n\n',
+    stderr: "\nthread 'membership_contract::should_deny_inviting_a_banned_member_even_after_the_group_message_position_advances' (72748862) panicked at crates/mp-im/tests/group_creation_postgres_contract/membership.rs:125:5:\ninvitation must preserve the ban\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+  }

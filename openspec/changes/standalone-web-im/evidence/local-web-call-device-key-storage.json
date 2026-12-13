@@ -1,0 +1,80 @@
+{
+  "checkedAt": "2026-12-05T21:39:08+00:00",
+  "task": "Persist authenticated browser call device keys and bind lookup to a live host session",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "regression": {
+    "red": [
+      "Browser call device key storage is not implemented",
+      "Cipher factory did not receive the session-bound loader"
+    ],
+    "hostRuntimeTestsPassed": 7,
+    "webUnitTestsPassed": 284,
+    "normalEntryPoint": "createBrowserImRuntime provides the scoped key loader only after Auth and SDK checks",
+    "afterLogout": "loader and retained key reject use"
+  },
+  "browser": {
+    "chromium": {
+      "allDeviceTestsPassed": 6,
+      "newCallStorageChecks": [
+        "should restore the wrapped call device key after reload and restrict its use to the current session",
+        "should share a call key across tabs only for the same app account and bound device",
+        "should reject a tampered or transplanted call device key without silently overwriting it"
+      ]
+    },
+    "webkit": {
+      "allDeviceTestsPassed": 6,
+      "newCallStorageChecks": [
+        "should restore the wrapped call device key after reload and restrict its use to the current session",
+        "should share a call key across tabs only for the same app account and bound device",
+        "should reject a tampered or transplanted call device key without silently overwriting it"
+      ]
+    }
+  },
+  "storage": {
+    "algorithm": "Web Crypto X25519 private key wrapped with a nonextractable AES-GCM key",
+    "authenticatedContext": [
+      "storage version",
+      "IM application",
+      "account",
+      "wire device reference",
+      "Auth device key reference",
+      "public key"
+    ],
+    "creation": "scope-specific Web Lock and IndexedDB add committed before return",
+    "fixtureDataRetained": false
+  },
+  "staticDelivery": {
+    "build": "passed",
+    "distributionTestsPassed": 4,
+    "verifyStaticSdk": "passed",
+    "newSourceComparedWithArchive": true,
+    "manifestSha256": "788da408f4aa5e744e7225d74d6069e27731efa39d897a39a4dc124e416d8699",
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "10232459264",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "10232459264",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "authenticated remote public key distribution and rotation",
+    "production signal encryption and Wire2 call acceptance",
+    "new Rust WASM build remains paused"
+  ]
+}

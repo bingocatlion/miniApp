@@ -1,0 +1,43 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run src/session/ImSessionService.test.ts -t should_prevent_chat_from_becoming_ready
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/session/ImSessionService.test.ts (11 tests | 1 failed | 10 skipped) 6ms
+   × should_prevent_chat_from_becoming_ready_when_native_authority_was_revoked_during_initial_connection 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/session/ImSessionService.test.ts > should_prevent_chat_from_becoming_ready_when_native_authority_was_revoked_during_initial_connection
+AssertionError: expected [ 'connecting', 'ready' ] to deeply equal [ 'connecting', 'expired' ]
+
+- Expected
++ Received
+
+  [
+    "connecting",
+-   "expired",
++   "ready",
+  ]
+
+ ❯ src/session/ImSessionService.test.ts:27:18
+     25|
+     26|   // then
+     27|   expect(phases).toEqual(['connecting', 'expired']);
+       |                  ^
+     28|   expect(service.getRuntime()).toBeNull();
+     29|   expect(runtime.checkAuthorization).toHaveBeenCalledOnce();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 10 skipped (11)
+   Start at  17:42:43
+   Duration  761ms (environment 58%, setup 23%, transform 16%, tests 1%, import 1%, worker 1%)
+
+/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mp/im-web@0.1.0 test: `vitest run src/session/ImSessionService.test.ts -t should_prevent_chat_from_becoming_ready`
+Exit status 1

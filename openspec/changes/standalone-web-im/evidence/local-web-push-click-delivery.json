@@ -1,0 +1,113 @@
+{
+  "checkedAt": "2026-12-05T20:07:46.416726+00:00",
+  "tasks": [
+    "5.2",
+    "5.3"
+  ],
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-push-click-red.log",
+    "sha256": "a3d715d8033e45adce6970b443380155e5748e1bbee8ba7935245fb90341c771",
+    "unacknowledgedClickDidNotNavigate": true
+  },
+  "worker": {
+    "path": "/private/tmp/standalone-web-im-push-click-green.log",
+    "sha256": "14b7d242b5fb70ac6ba6de022d83a01fb45a0a3d1acab1b0172d30beaa087e3f",
+    "passed": 7,
+    "acknowledgementTimeoutMs": 1500,
+    "acknowledgementPreservesDocument": true,
+    "missingAcknowledgementNavigatesExistingTab": true,
+    "expiredBindingStopsFallback": true
+  },
+  "browser": {
+    "testUsesStaticAppAndSameOriginWorker": true,
+    "testDispatchesSyntheticAddress": true,
+    "validAddressAcknowledged": true,
+    "invalidAddressRejected": true,
+    "repeatedAddressPreservesHistory": true,
+    "systemNotificationClickVerified": false,
+    "chromiumShell": {
+      "path": "/private/tmp/standalone-web-im-push-click-chromium.log",
+      "sha256": "9f885d629ecea3eec3ebe33edd86c8de53b0a623aa64c156aa457717ac4d1c60",
+      "passed": 2
+    },
+    "webkitShell": {
+      "path": "/private/tmp/standalone-web-im-push-click-webkit.log",
+      "sha256": "6ff8d669d707cb0d05e4e6f0f49177b8a2fd0f61cc66d278c77cc0b219887f21",
+      "passed": 2
+    },
+    "chromiumCompatibilityFirstRun": {
+      "path": "/private/tmp/standalone-web-im-push-click-chromium-compat.log",
+      "sha256": "9f86352d4a9abb583d5fba2599f58557db24fd85b15c410cb24c9acd2e1fd1e6",
+      "passed": 91,
+      "timedOut": "should preserve original download bytes after a real browser decoder fails on an attachment"
+    },
+    "chromiumDecoderIsolatedRetry": {
+      "path": "/private/tmp/standalone-web-im-push-click-chromium-decoder-retry.log",
+      "sha256": "4354dd326956835d822d2b2ad7873cf14918b08f7203052b22ab83ea64182a00",
+      "passed": 1
+    },
+    "chromiumCompatibilitySerialRetry": {
+      "path": "/private/tmp/standalone-web-im-push-click-chromium-compat-retry.log",
+      "sha256": "78315724727a02bafb5d3e937c6a04ba73289d48c6042389c69fba76bbe5cb76",
+      "passed": 92
+    },
+    "webkitCompatibility": {
+      "path": "/private/tmp/standalone-web-im-push-click-webkit-compat.log",
+      "sha256": "8967e7f332a061b5808c3130b3f18dcb18d0cf62ae466fa8ac7b8d1f42b5dbca",
+      "passed": 92
+    }
+  },
+  "webUnit": {
+    "path": "/private/tmp/standalone-web-im-push-click-unit.log",
+    "sha256": "527510cdaf970dee11066d2239b7b2c1d0951061310f5c29d99b9f8d95d64693",
+    "passed": 280
+  },
+  "authHost": {
+    "path": "/private/tmp/standalone-web-im-push-click-host.log",
+    "sha256": "181eebacbafb64b2243a4a7a39b382f3853fd90303c99851b3930cd0e20ae214",
+    "passed": 14
+  },
+  "dockerMatrixConfiguration": {
+    "path": "/private/tmp/standalone-web-im-push-click-matrix-config.log",
+    "sha256": "2bd2d4f72a5a8390570e5c438e44dca048ee4126e1efc8b76fc2783c4b917692",
+    "passed": 25
+  },
+  "productionBuild": {
+    "path": "/private/tmp/standalone-web-im-push-click-build.log",
+    "sha256": "95c350caaa22da22beb7e86bf90af5a138b534d253c5b86aaea98d18d85e93da"
+  },
+  "staticDistribution": {
+    "path": "/private/tmp/standalone-web-im-push-click-distribution.log",
+    "sha256": "465ad255d5d21a681197609b28bf82e45a7de94d62f2244ab9181698cb4c34c6",
+    "passed": 4,
+    "workerSha256": "5e8e14f07c1a31b73e03280cf69ad6e226bba15cc961b176e432f2db8004cd32",
+    "manifestSha256": "1cbede03dea2772ab8732f9f3b7f4546542979341584282a4a492e8679f2fab9",
+    "sourceArchiveSha256": "5d4fe1d0078a37c70d3a1d3cedcc7d3e7c80ce238278545b40c40898bca45694",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "10244747264",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "10244747264",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "realFixtureStarted": false,
+  "frozenSdkMissingExports": 17
+}

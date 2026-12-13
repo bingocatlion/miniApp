@@ -1,0 +1,12 @@
+{
+  "recorded_at": "2026-12-02T12:49:34.152805+00:00",
+  "authorized_paths": [
+    "/private/tmp/miniapp-f6-ios-native-surface.5lqev5/target",
+    "/private/tmp/miniapp-f6-swift-release.xE4nG6/target"
+  ],
+  "removed": [
+    true,
+    true
+  ],
+  "free_gib": 15.35
+}

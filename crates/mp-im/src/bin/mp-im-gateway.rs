@@ -19,9 +19,12 @@ use mp_im::p2p::mailbox::{postgres::DieselP2pMailboxStore, P2pMailboxService};
 use mp_im::p2p::peer::postgres::register_postgres_peer_handlers;
 use mp_im::p2p::peer_certificate::postgres::PostgresPeerRegistrationAuthority;
 use mp_im::p2p::peer_revocation::run_host_scans;
+use mp_im::p2p::rpc::p2p_call_device_key_handlers::register_postgres_call_device_key_handlers;
 use mp_im::p2p::rpc::p2p_call_handlers::register_p2p_call_handlers_with_authority;
 use mp_im::p2p::rpc::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
+use mp_im::protocol::attachment_file::{AttachmentFileHost, AttachmentS3Config};
 use mp_im::protocol::platform_auth::PlatformSessionAuthenticator;
+use mp_im::protocol::user_profile::postgres::PostgresUsersGetFullUserHandler;
 use mp_im::protocol::websocket::{
     gateway::{RedisEnvelopeRelay, Wire2WebSocketConfig, Wire2WebSocketGateway},
     keyset::{resolve_key_set_document, SIGNED_KEYSET_ENV},
@@ -39,6 +42,7 @@ use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
 use mp_im::push::retry_config::{ExternalPushRetryRuntimeConfig, ExternalPushRetryWorkerConfig};
 use mp_im::push::token_envelope::configured_device_token_envelope_key_provider;
 use mp_im::push::token_rpc::register_postgres_device_token_handlers;
+use mp_im::push::web_push::{self, registry::WebPushSubscriptionCipher, WebPushTransport};
 use mp_im::routing::rate_limiter::{RateLimitConfig, RateLimiter};
 use mp_im::updates::config::{EventBusBackend, UpdatesConfig};
 use mp_im::updates::{
@@ -54,7 +58,7 @@ use std::fs::File;
 use std::future::Future;
 use std::io::{self, BufReader, Read};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -79,6 +83,8 @@ struct Settings {
     tls: Option<rustls::ServerConfig>,
     updates: UpdatesConfig,
     push_wrapping: PushWrapping,
+    attachment_storage: Option<AttachmentS3Config>,
+    attachment_direct_upload: bool,
 }
 
 impl Settings {
@@ -111,6 +117,9 @@ impl Settings {
             CacheKeyspace::from_env().map_err(|_| invalid("invalid Redis deployment keyspace"))?;
         let cache = CacheClient::open(&required("REDIS_URL")?, keyspace)
             .map_err(|_| invalid("REDIS_URL is invalid"))?;
+        let attachment_storage = attachment_storage_from_env()?;
+        let attachment_direct_upload =
+            attachment_direct_upload_from_env(attachment_storage.is_some())?;
         Ok(Self {
             database: required("DATABASE_URL")?,
             cache,
@@ -124,6 +133,8 @@ impl Settings {
             tls: load_tls()?,
             updates: UpdatesConfig::from_env(),
             push_wrapping: push_wrapping_from_env()?,
+            attachment_storage,
+            attachment_direct_upload,
         })
     }
 
@@ -144,6 +155,44 @@ fn required(name: &'static str) -> io::Result<String> {
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| invalid(format!("{name} must be configured")))
+}
+
+/// Loads the explicitly provisioned private S3 endpoint and credentials together.
+fn attachment_storage_from_env() -> io::Result<Option<AttachmentS3Config>> {
+    if [
+        "IM_ATTACHMENT_S3_ENDPOINT",
+        "IM_ATTACHMENT_S3_BUCKET",
+        "IM_ATTACHMENT_S3_REGION",
+        "IM_ATTACHMENT_S3_ACCESS_KEY",
+        "IM_ATTACHMENT_S3_SECRET_KEY",
+    ]
+    .iter()
+    .all(|name| env::var_os(name).is_none())
+    {
+        return Ok(None);
+    }
+    Ok(Some(AttachmentS3Config {
+        endpoint: required("IM_ATTACHMENT_S3_ENDPOINT")?,
+        bucket: required("IM_ATTACHMENT_S3_BUCKET")?,
+        region: required("IM_ATTACHMENT_S3_REGION")?,
+        access_key: required("IM_ATTACHMENT_S3_ACCESS_KEY")?,
+        secret_key: required("IM_ATTACHMENT_S3_SECRET_KEY")?,
+    }))
+}
+
+/// Direct browser PUT requires an explicitly enabled, configured private object store.
+fn attachment_direct_upload_from_env(has_attachment_storage: bool) -> io::Result<bool> {
+    let flag = env::var_os("IM_ATTACHMENT_S3_DIRECT_UPLOAD");
+    match flag.as_ref().map(|value| value.to_str()) {
+        None | Some(Some("false" | "0")) => Ok(false),
+        Some(Some("true" | "1")) if has_attachment_storage => Ok(true),
+        Some(Some("true" | "1")) => Err(invalid(
+            "IM_ATTACHMENT_S3_DIRECT_UPLOAD requires configured attachment S3 storage",
+        )),
+        _ => Err(invalid(
+            "IM_ATTACHMENT_S3_DIRECT_UPLOAD must be true or false",
+        )),
+    }
 }
 
 /// Opens the same wrapping provider used to write the host's push credentials.
@@ -359,8 +408,13 @@ fn shutdown_signal(gateway: Arc<Gateway>) -> io::Result<impl Future<Output = ()>
 }
 
 /// Assembles the runtime, binds the listener and removes this node on graceful shutdown.
-async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
+async fn serve(
+    settings: Settings,
+    pool: PgPool,
+    attachments: Option<Arc<AttachmentFileHost>>,
+) -> io::Result<()> {
     let local_endpoint_outbox = settings.uses_local_endpoint_outbox();
+    let web_push = load_browser_push(&settings, pool.clone())?;
     let mut auth = Wire2Gateway::default();
     auth.install_envelope_policy(&settings.hosts, &settings.keys)
         .map_err(|_| invalid("invalid IM Wire2 host policy"))?;
@@ -382,6 +436,11 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     );
     register_postgres_peer_handlers(server.rpc_server_mut(), pool.clone(), Arc::new(SystemClock))
         .map_err(|_| io::Error::other("IM peer registry startup failed"))?;
+    register_postgres_call_device_key_handlers(
+        server.rpc_server_mut(),
+        pool.clone(),
+        Arc::new(SystemClock),
+    );
     let mailbox = DieselP2pMailboxStore::new(pool.clone())
         .map_err(|_| io::Error::other("IM mailbox startup failed"))?;
     let mailbox_service = Arc::new(P2pMailboxService::new(mailbox.clone()));
@@ -424,6 +483,8 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         },
     );
     let rpc_limiter = Arc::new(RateLimiter::from_env(RateLimitConfig::default()));
+    let presence = relay.device_presence();
+    let presence_registry = Arc::new(OnceLock::new());
     {
         let mut server = gateway.message_server().write().await;
         let rpc = server.rpc_server_mut();
@@ -444,23 +505,41 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             ))),
         );
         rpc.register_handler(relay.typing_handler(pool.clone()));
-        rpc_policy::install(rpc, rpc_limiter.clone(), pool.clone(), &settings.hosts)?;
+        rpc.register_handler(Box::new(PostgresUsersGetFullUserHandler::new(
+            pool.clone(),
+            presence.clone(),
+            presence_registry.clone(),
+        )));
+        rpc_policy::install(
+            rpc,
+            rpc_limiter.clone(),
+            pool.clone(),
+            &settings.hosts,
+            attachments.clone(),
+            settings.attachment_direct_upload,
+        )?;
     }
-    let presence = relay.device_presence();
     let health = web::Data::new(Health {
         pool: pool.clone(),
         relay,
     });
     let app_health = health.clone();
     let app_gateway = web::Data::from(gateway.clone());
+    let browser_delivery = web_push.as_ref().map(|state| state.delivery());
     let shutdown = shutdown_signal(gateway.clone())?;
     let server = HttpServer::new(move || {
-        App::new()
+        let app = App::new()
             .app_data(app_gateway.clone())
             .app_data(app_health.clone())
             .route("/api/v1/health/live", web::get().to(live))
             .route("/api/v1/health/ready", web::get().to(ready))
             .configure(Gateway::configure)
+            .configure(web_push::http::configure);
+        if let Some(state) = &web_push {
+            app.app_data(state.clone())
+        } else {
+            app
+        }
     })
     .shutdown_signal(shutdown)
     // The drain window gives existing sockets time to finish before this final HTTP grace period.
@@ -530,6 +609,9 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         .await
         .map_err(io::Error::other)?;
     let cluster = runtime.cluster().expect("standalone IM uses a cluster");
+    presence_registry
+        .set(cluster.registry.clone())
+        .map_err(|_| io::Error::other("IM profile presence registry already bound"))?;
     let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
     let mailbox_hosts = settings
         .hosts
@@ -560,6 +642,14 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         .iter()
         .map(|host| (host.app_id, host.tenant_id))
         .collect::<std::collections::BTreeMap<_, _>>();
+    if let Some(attachments) = attachments {
+        background.push((
+            "attachment expiry",
+            tokio::spawn(
+                attachments.run_expiry_until_shutdown(hosts.clone(), worker_shutdown.subscribe()),
+            ),
+        ));
+    }
     background.push((
         "peer revocation scan",
         tokio::spawn(run_host_scans(
@@ -611,18 +701,21 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));
         let failures = Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl));
-        let dispatcher = Arc::new(PlainDmPushDispatcher::new(
-            pool.clone(),
-            envelope_keys,
-            Arc::new(PostgresCredentialSource::new(
+        let dispatcher = Arc::new(
+            PlainDmPushDispatcher::new(
                 pool.clone(),
-                settings.push_wrapping,
-            )),
-            failures.clone(),
-            authority.clone(),
-            presence,
-            cluster.registry.clone(),
-        ));
+                envelope_keys,
+                Arc::new(PostgresCredentialSource::new(
+                    pool.clone(),
+                    settings.push_wrapping,
+                )),
+                failures.clone(),
+                authority.clone(),
+                presence,
+                cluster.registry.clone(),
+            )
+            .with_browser_push(browser_delivery),
+        );
         let retry_settings = ExternalPushRetryRuntimeConfig::from_env();
         if retry_settings.enabled {
             let worker = PlainDmRetryWorker::new(
@@ -707,6 +800,68 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     result
 }
 
+/// Loads optional Web Push credentials without exposing them in configuration errors or logs.
+fn load_browser_push(
+    settings: &Settings,
+    pool: PgPool,
+) -> io::Result<Option<web::Data<web_push::http::WebPushHttp>>> {
+    const VAPID: &str = "IM_WEB_PUSH_VAPID_KEY_FILE";
+    const STORAGE: &str = "IM_WEB_PUSH_STORAGE_KEY_FILE";
+    const SUBJECT: &str = "IM_WEB_PUSH_SUBJECT";
+    const ORIGINS: &str = "IM_WEB_PUSH_ORIGINS";
+    if [VAPID, STORAGE, SUBJECT, ORIGINS]
+        .iter()
+        .all(|name| env::var_os(name).is_none())
+    {
+        return Ok(None);
+    }
+    let loopback = settings.bind_host == "localhost"
+        || settings
+            .bind_host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if settings.tls.is_none() && !loopback {
+        return Err(invalid(
+            "browser push requires TLS on a non-loopback listener",
+        ));
+    }
+    let vapid_key = read_browser_push_key(VAPID, 1024)?;
+    let storage_key = read_browser_push_key(STORAGE, 32)?;
+    let storage_key: &[u8; 32] = storage_key
+        .as_slice()
+        .try_into()
+        .map_err(|_| invalid("IM_WEB_PUSH_STORAGE_KEY_FILE must contain exactly 32 bytes"))?;
+    let origins = required(ORIGINS)?;
+    let origins: Vec<_> = origins.split(',').map(str::trim).collect();
+    let mut transport = WebPushTransport::new(&vapid_key, &required(SUBJECT)?, &origins)
+        .map_err(|_| invalid("invalid Web Push transport settings"))?;
+    const CA: &str = "IM_WEB_PUSH_CA_FILE";
+    if env::var_os(CA).is_some() {
+        let ca = read_browser_push_key(CA, 65_536)?;
+        transport = transport
+            .with_root_certificate(&ca)
+            .map_err(|_| invalid("invalid Web Push provider certificate"))?;
+    }
+    Ok(Some(web::Data::new(web_push::http::WebPushHttp::new(
+        pool,
+        settings.hosts.clone(),
+        transport,
+        WebPushSubscriptionCipher::new(storage_key),
+    ))))
+}
+
+/// Limits protected key reads and scrubs the temporary key bytes after configuration.
+fn read_browser_push_key(name: &'static str, limit: u64) -> io::Result<Zeroizing<Vec<u8>>> {
+    let mut key = Zeroizing::new(Vec::new());
+    File::open(required(name)?)
+        .and_then(|file| file.take(limit + 1).read_to_end(&mut key))
+        .map_err(|_| invalid(format!("{name} is unreadable")))?;
+    if key.len() as u64 > limit {
+        return Err(invalid(format!("{name} exceeds the expected key size")));
+    }
+    Ok(key)
+}
+
 /// Runs the read-only migration gate before the Actix runtime and listener start.
 fn main() -> ExitCode {
     let _ = tracing_subscriber::fmt()
@@ -717,7 +872,7 @@ fn main() -> ExitCode {
         )
         .with_writer(io::stderr)
         .try_init();
-    let settings = match Settings::from_env() {
+    let mut settings = match Settings::from_env() {
         Ok(settings) => settings,
         Err(error) => {
             eprintln!("IM gateway startup: {error}");
@@ -737,7 +892,19 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = actix_web::rt::System::new().block_on(serve(settings, pool)) {
+    let attachments = match settings
+        .attachment_storage
+        .take()
+        .map(|config| AttachmentFileHost::new(pool.clone(), config))
+        .transpose()
+    {
+        Ok(host) => host.map(Arc::new),
+        Err(error) => {
+            eprintln!("IM gateway attachment storage: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(error) = actix_web::rt::System::new().block_on(serve(settings, pool, attachments)) {
         eprintln!("IM gateway runtime: {error}");
         return ExitCode::FAILURE;
     }

@@ -15,6 +15,11 @@ use super::provider::{CredentialSource, ExternalPushProvider, PushPayload, PushR
 use super::retry_config::ExternalPushRetryWorkerConfig;
 use super::token_envelope::DeviceTokenEnvelopeKeyProvider;
 use super::token_targets::{DeviceTokenEndpointPushResolver, ResolvedDeviceTokenEndpoint};
+#[cfg(feature = "gateway-bin")]
+use super::{
+    plain_dm::{PlainDmPushResult, PlainDmRoute},
+    web_push::delivery::{WebPushDelivery, PROVIDER as WEB_PUSH_PROVIDER},
+};
 use crate::cluster::SharedClusterRegistry;
 use crate::envelope::rpc::PgPool;
 use crate::protocol::platform_auth::PlatformSessionAuthenticator;
@@ -23,16 +28,10 @@ use futures_util::{stream, StreamExt};
 use mp_kernel::im_push::DevicePushProvider;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
+#[cfg(feature = "gateway-bin")]
+use uuid::Uuid;
 
 const MAX_IN_FLIGHT_EVENTS: usize = 16;
-
-/// Result of revalidating a persisted route and, where eligible, contacting the provider.
-#[cfg(feature = "gateway-bin")]
-pub(crate) enum PlainDmRetryResult {
-    Sent,
-    Terminal(&'static str),
-    Transient(String),
-}
 
 /// Resolves current host credentials and sends a generic alert to confirmed offline endpoints.
 pub struct PlainDmPushDispatcher {
@@ -44,6 +43,8 @@ pub struct PlainDmPushDispatcher {
     presence: Arc<ClusterDevicePresence>,
     registry: SharedClusterRegistry,
     retry_delay: i64,
+    #[cfg(feature = "gateway-bin")]
+    browser: Option<WebPushDelivery>,
 }
 
 impl PlainDmPushDispatcher {
@@ -77,7 +78,22 @@ impl PlainDmPushDispatcher {
             retry_delay: ExternalPushRetryWorkerConfig::from_env()
                 .base_backoff_seconds
                 .max(1),
+            #[cfg(feature = "gateway-bin")]
+            browser: None,
         }
+    }
+
+    /// Connects the independent gateway's current browser subscription and transport configuration.
+    #[cfg(feature = "gateway-bin")]
+    pub fn with_browser_push(mut self, browser: Option<WebPushDelivery>) -> Self {
+        self.browser = browser;
+        self
+    }
+
+    /// Limits retry ownership to gateways that can send browser push.
+    #[cfg(feature = "gateway-bin")]
+    pub(crate) fn browser_push_configured(&self) -> bool {
+        self.browser.is_some()
     }
 
     /// Processes committed updates with bounded concurrency, independently of Wire2 delivery.
@@ -145,16 +161,43 @@ impl PlainDmPushDispatcher {
         else {
             return Ok(());
         };
-        if route.device_ids.is_empty() {
+        #[cfg(feature = "gateway-bin")]
+        let send_browser = route.web_push_eligible && self.browser_push_configured();
+        #[cfg(not(feature = "gateway-bin"))]
+        let send_browser = false;
+        if route.device_ids.is_empty() && !send_browser {
             return Ok(());
         }
         let online = self
             .presence
             .online_devices(&self.registry, app_id, user_id)
             .await?;
+        #[cfg(feature = "gateway-bin")]
+        if let Some(browser) = self.browser.as_ref().filter(|_| send_browser) {
+            let (_, result) = tokio::join!(
+                self.deliver_native(&route, app_id, user_id, pts, &online),
+                self.deliver_browser(browser, &route, app_id, user_id, pts, &online),
+            );
+            return result;
+        }
+        self.deliver_native(&route, app_id, user_id, pts, &online)
+            .await;
+        Ok(())
+    }
+
+    /// Preserves native-vendor routing and error handling for eligible offline devices.
+    async fn deliver_native(
+        &self,
+        route: &super::plain_dm::PlainDmRoute,
+        app_id: i64,
+        user_id: i64,
+        pts: i64,
+        online: &std::collections::HashSet<i64>,
+    ) {
         for device_id in route
             .device_ids
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|device| !online.contains(device))
         {
             let active = self
@@ -187,6 +230,60 @@ impl PlainDmPushDispatcher {
                 if let Err(reason) = self.send(&endpoint, &route.payload, pts).await {
                     tracing::warn!(app_id, pts, reason, "IM offline push outcome unavailable");
                 }
+            }
+        }
+    }
+
+    /// Sends to authorized offline browser versions and stores retryable results by exact binding.
+    #[cfg(feature = "gateway-bin")]
+    async fn deliver_browser(
+        &self,
+        browser: &WebPushDelivery,
+        route: &PlainDmRoute,
+        app: i64,
+        user: i64,
+        pts: i64,
+        online: &std::collections::HashSet<i64>,
+    ) -> Result<(), &'static str> {
+        let targets = browser.active(route.tenant_id, app, user).await?;
+        for target in targets
+            .into_iter()
+            .filter(|target| !online.contains(&target.device_id))
+        {
+            let version = target.subscription_version;
+            let device = target.device_id;
+            let (reason, detail, retry) =
+                match browser.send(route, app, user, device, version).await {
+                    PlainDmPushResult::Sent => continue,
+                    PlainDmPushResult::Terminal(reason) => (reason, reason.into(), false),
+                    PlainDmPushResult::Transient(detail) => ("transient", detail, true),
+                };
+            let now = chrono::Utc::now().timestamp();
+            let store = Arc::clone(&self.failures);
+            let delay = self.retry_delay;
+            let saved = tokio::task::spawn_blocking(move || {
+                let failure = ExternalPushFailureRecord::terminal(
+                    app,
+                    user,
+                    vec![device],
+                    Some(device),
+                    PushType::PtsUpdate,
+                    WEB_PUSH_PROVIDER,
+                    detail,
+                    now,
+                    reason,
+                );
+                if retry {
+                    let retry_key = format!("{}:web:{version}", retry_event_id(pts));
+                    store
+                        .enqueue_retry(failure.schedule_retry(retry_key, now.saturating_add(delay)))
+                } else {
+                    store.save_failure(failure)
+                }
+            })
+            .await;
+            if !matches!(saved, Ok(Ok(()))) {
+                tracing::warn!(app_id = app, pts, "browser push outcome unavailable");
             }
         }
         Ok(())
@@ -252,9 +349,9 @@ impl PlainDmPushDispatcher {
 
     /// Rebuilds the alert from durable state and sends only to the still-current endpoint.
     #[cfg(feature = "gateway-bin")]
-    pub(crate) async fn retry(&self, record: &ExternalPushFailureRecord) -> PlainDmRetryResult {
+    pub(crate) async fn retry(&self, record: &ExternalPushFailureRecord) -> PlainDmPushResult {
         use super::plain_dm::retry_position;
-        use PlainDmRetryResult::{Sent, Terminal, Transient};
+        use PlainDmPushResult::{Sent, Terminal, Transient};
 
         let Some(device_id) = record.device_id.filter(|id| *id > 0) else {
             return Terminal("missing_device_id");
@@ -267,15 +364,18 @@ impl PlainDmPushDispatcher {
         else {
             return Terminal("invalid_im_retry_position");
         };
-        let Some(identity) = &record.endpoint_identity else {
-            return Terminal("missing_endpoint_identity");
-        };
         let app_id = record.app_id;
         let user_id = record.user_id;
         let route = match read_route(self.pool.clone(), app_id, user_id, pts).await {
             Ok(Some(route)) => route,
             Ok(None) => return Terminal("no_unread_im_message"),
             Err(_) => return Transient("im_push_route_unavailable".into()),
+        };
+        if record.provider == WEB_PUSH_PROVIDER {
+            return self.retry_browser(record, &route, device_id).await;
+        }
+        let Some(identity) = &record.endpoint_identity else {
+            return Terminal("missing_endpoint_identity");
         };
         let owner = DeviceTokenEndpointOwnerScope {
             tenant_id: route.tenant_id,
@@ -335,6 +435,39 @@ impl PlainDmPushDispatcher {
                 Ok(_) => Terminal("invalid_device_token"),
                 Err(_) => Transient("invalid_endpoint_cleanup_unavailable".into()),
             },
+        }
+    }
+
+    /// Rechecks online presence and preserves the failed browser subscription version for retries.
+    #[cfg(feature = "gateway-bin")]
+    async fn retry_browser(
+        &self,
+        record: &ExternalPushFailureRecord,
+        route: &PlainDmRoute,
+        device: i64,
+    ) -> PlainDmPushResult {
+        use PlainDmPushResult::{Terminal, Transient};
+        let Some(browser) = &self.browser else {
+            return Terminal("browser_push_unconfigured");
+        };
+        let version = record
+            .event_id_or_msg_id
+            .as_deref()
+            .and_then(|value| value.rsplit_once(":web:"))
+            .and_then(|(_, value)| Uuid::parse_str(value).ok())
+            .filter(|version| !version.is_nil());
+        let Some(version) = version else {
+            return Terminal("browser_subscription_version_invalid");
+        };
+        let (app, user) = (record.app_id, record.user_id);
+        match self
+            .presence
+            .online_devices(&self.registry, app, user)
+            .await
+        {
+            Ok(online) if online.contains(&device) => Terminal("device_online"),
+            Ok(_) => browser.send(route, app, user, device, version).await,
+            Err(_) => Transient("device_presence_unavailable".into()),
         }
     }
 

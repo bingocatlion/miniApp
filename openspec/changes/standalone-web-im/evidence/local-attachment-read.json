@@ -1,0 +1,150 @@
+{
+  "target": "Standalone Web IM on-demand received attachment reads",
+  "verified_at_utc": "2026-12-03T16:34:29.478662+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "source_sha256": {
+    "sdk/core/src/file_protocol_client.rs": "13fd6b8a1ab65575ad47025fd2598f994b795b4a68711bf941d41b0599248894",
+    "sdk/core/src/im/credentials.rs": "3da3a2affe1c9cf051fffb323baf1440fa5d248f1934dd21b360a793381fd09a",
+    "sdk/core/examples/group_operations_native.rs": "620f7994445ace48a5ffb28aa6bf26b5bd941275095b7c0262c8cb915983d731",
+    "sdk/bindings-wasm/src/messaging_impl/client.rs": "36c05738f7005aa620ab6e7051976230ccc402e398c60b7b07dc2c72c32006f7",
+    "web/apps/im/src/chat/attachmentTypes.ts": "b5a1fff525b0be0e84b29b860c7f0a7f1b21018243fc88b21903a9da4ac63755",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "82eb2c5283a425f75d55e584789303c5850ea6729bf581ea9e07d307f6d99eea",
+    "web/apps/im/src/components/MessageAttachmentCard.tsx": "271b6526e6a33ca7b998392a877e8d2cbc8fc48456dc9898964a507419ace28d",
+    "web/apps/im/src/components/MessageAttachmentCard.test.tsx": "eeb59f17495398f03e8fdbd2e36f6f96fd542867a0dffaba10123ff2172601c9",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "6c5dea11cc627af48e06e8b6c5d288e962a2dbbd4df88273fe58b92aa657b13e",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "1ed5607ff695d25dbf1bc6789950db31fa068fd269aa22d08318ec2a06817ec9"
+  },
+  "native_probe_sha256": "ea1c95a921dcb19d58d6547566fb720bc821df1931bdfcc9a1140338b2dd77d8",
+  "red": {
+    "native_attachment_contract_failures": 2,
+    "web_interaction_failures": 3
+  },
+  "regression": {
+    "native_sdk": {
+      "passed": 935,
+      "existing_ignored": 6
+    },
+    "web_unit": 153,
+    "chromium_compatibility": 12,
+    "webkit_attachment_interaction": 1,
+    "static_build": true,
+    "openspec_strict": true
+  },
+  "real_auth_wss_postgresql_minio": {
+    "passed": 2,
+    "private_and_group_media": [
+      {
+        "bytes": 171,
+        "conversation": "private",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "private",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "b72fe0ed22aec26380924bcf3a2a3adba965a78a3e23718aa56d2adc116ff969"
+      },
+      {
+        "bytes": 844,
+        "conversation": "private",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "private",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      },
+      {
+        "bytes": 171,
+        "conversation": "group",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "group",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "b72fe0ed22aec26380924bcf3a2a3adba965a78a3e23718aa56d2adc116ff969"
+      },
+      {
+        "bytes": 844,
+        "conversation": "group",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "group",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "outsider_reads_denied": 8,
+    "recipient_messages_synchronized": 8,
+    "multipart_range_read": {
+      "bytes": 524320,
+      "ranges": 3
+    },
+    "direct_range_read": {
+      "bytes": 320032,
+      "ranges": 2
+    }
+  },
+  "browser_at_sdk_test_boundary": {
+    "engines": [
+      "Chromium",
+      "WebKit"
+    ],
+    "confirmed": [
+      "PNG decoding at mobile width",
+      "HTML attachment saved with original filename and exact bytes"
+    ]
+  },
+  "retained_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "new_download_export_in_existing_package": false
+  },
+  "pending": [
+    "compile WASM after build pause is lifted",
+    "browser authorization and live media through new WASM",
+    "browser attachment upload and send",
+    "standalone attachment acceptance entry"
+  ],
+  "logs_sha256": {
+    "core-red": "449d51781e50709a3dcac5ba030de4afa95861edeaf7fd15be86dc57ab2f7e5d",
+    "core-green": "65f9005068cf486fc1f933480c0ac495dd9070519f0c8720a9dcaffa3cf29737",
+    "web-red": "578cc1847fd973e2356c4d6cf4dcdf714d83ba52045a9aa9e4a3d00353692068",
+    "web-green": "b62a11b67e6427c0ed9f235eab58522ff82850d2803bbbe7b02cd4b04f062b35",
+    "web-build": "4bde06fde576e5151b5545ad33f1b11cfca7844b35cd84d6b9b97080273c6c92",
+    "probe-build": "4dcab3aaf55fc56c93bf1218bb65a4e4880991acc71c39a133306f9b9c318f26",
+    "browser-compat": "7249e723470d55c7d16f26e89704a44da359a45b5e269c575c28562cbf0ceced",
+    "webkit": "ac27cc3df2fc2b8405b3e2f038acb5e48fc767c8e9842f022c99834d6732e8d6",
+    "native-acceptance": "db33b09da451e0717158f4dc0137b433e03ebd2c4614cb404917f3f7f484ae0e"
+  },
+  "disk_cleanup": {
+    "removed_allocated_kib": {
+      "temporary_ios_build_products": 1239684,
+      "go_build_cache": 2924484,
+      "golangci_lint_cache": 24684
+    },
+    "removed_empty_temporary_avd_directory": true,
+    "available_kib_when_cleanup_completed": 74878120,
+    "kept_booted_simulators": [
+      "iOS 27.2: Zymi Thread Media D188",
+      "Android API 34: zymi_api34"
+    ],
+    "docker_engine_responding": true
+  }
+}

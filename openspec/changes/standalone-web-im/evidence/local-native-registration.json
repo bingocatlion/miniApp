@@ -1,0 +1,84 @@
+{
+  "recorded_at": "2026-12-03T13:03:56.470857+00:00",
+  "branch": "codex/standalone-web-im",
+  "source_sha256": {
+    "crates/mp-server/src/surfaces/native_login.rs": "83e5c9f0c43fe80a14398112f12cece7e0985c3a88e9aab88b4f83ede0a3c556",
+    "crates/mp-server/src/repository/diesel_impl/native_login.rs": "452677dba944fb162af0652b16b1bb5c703ac9e87b9f41ef818054ba49cb908e",
+    "crates/mp-server/src/repository/diesel_impl/native_signup.rs": "8b31380531d2d69122e545362f8643f4d6cd8e04507df6d4fa22b40e9e02d13e",
+    "crates/mp-server/src/outbox.rs": "f9b10d23360ae8b91b8cfba03927fea80b9fb127b98a9a17302ab3b16c12b787",
+    "crates/mp-server/tests/native_login_postgres_contract_test.rs": "6940dc2f20ee994419bba0f30b7bb4cce55cabad9be05fa01a187aaebfd7ac03",
+    "web/apps/im/host/server.mjs": "978381d694fe3a59a80533a717db579968f5df47f18d73262fd5eb3e7577c321",
+    "web/apps/im/host/server.test.mjs": "6cf08347a7cca5890db7ed113c29c761c209990ce4c1bb48b666e5de8babb3a6",
+    "web/apps/im/src/auth/identityHost.ts": "15db8861f259b28d3397b670d89ebe58aecc3fcf38059ada707483674f69ff79",
+    "web/apps/im/src/auth/identityHost.test.ts": "fa536adcb4497571de8ce04af79d050187150ec223d0c25afc4b1b59aed70f97",
+    "web/apps/im/src/auth/httpAuthDeviceSessionHost.ts": "0fe72e49f2ec86e754e85a4535d0775dda3ec553536fbc30913a2e0e307b23d0",
+    "db/migrations/core/2026-12-03-000059_0059_native_account_otp/up.sql": "e91a5245b7c5dacfcc38c8fb09f6caf022528210938324b489a69dd794236c56",
+    "db/migrations/core/2026-12-03-000059_0059_native_account_otp/down.sql": "9a96f0d236006efbabf458e96ce2a8504f2f6c72d8de131aee677b61dbcf9e05"
+  },
+  "red": {
+    "auth_http_status": 404,
+    "same_origin_host_http_status": 404,
+    "browser_adapter": "TypeError: beginNativeRegistration is not a function"
+  },
+  "verification": {
+    "postgres_http_contract": {
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "role": "mp_auth_app, NOSUPERUSER, NOBYPASSRLS",
+      "fixture_database": "local Docker PostgreSQL",
+      "cases": [
+        "should_refuse_eleventh_native_device_without_changing_current_session",
+        "should_reject_account_switch_without_native_logout",
+        "should_enforce_the_current_native_tenant_plan_device_limit",
+        "should_require_a_new_device_session_when_logging_into_another_account_after_logout",
+        "should_allow_tenth_native_device_and_reuse_its_bound_session",
+        "should_bind_native_account_and_current_device_session_after_password_login",
+        "should_exhaust_five_registration_code_attempts_without_binding_the_device",
+        "should_register_with_delivered_email_otp_and_assign_a_public_username",
+        "should_rate_limit_registration_otp_in_the_recipient_minute_and_day",
+        "should_consume_registration_otp_without_replacing_an_existing_user",
+        "should_grant_only_one_remaining_slot_to_concurrent_native_logins",
+        "should_lock_native_login_for_fifteen_minutes_after_ten_failures",
+        "should_require_otp_after_five_wrong_passwords_without_binding_the_device"
+      ]
+    },
+    "same_origin_host": {
+      "passed": 8,
+      "failed": 0,
+      "upstream": "recorded request assertions against local fixture"
+    },
+    "web_unit": {
+      "passed": 140,
+      "failed": 0
+    },
+    "browser_compat": {
+      "passed": 11,
+      "failed": 0,
+      "scope": "existing shell, keyboard/device, SDK and Auth fixtures using pinned WASM; no browser registration UI"
+    },
+    "typecheck": "passed",
+    "web_static_build": "passed",
+    "migration_lock_files": 212,
+    "openspec_strict": "passed",
+    "rustfmt": "passed",
+    "git_diff_check": "passed"
+  },
+  "verified_delivery_boundary": "Email OTP content is read from the isolated mp_notify.mail_queue by its fixture owner; no messages sent externally.",
+  "pending": [
+    "Production email dispatch",
+    "SMS registration and login OTP",
+    "Registration UI and browser signup with real Auth",
+    "Full standalone Web IM acceptance"
+  ],
+  "fixture_cleanup": {
+    "owned_databases_removed": 13,
+    "owned_roles_removed": 23,
+    "owned_databases_remaining": 0,
+    "preexisting_roles_preserved": 72
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  }
+}

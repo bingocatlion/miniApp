@@ -301,6 +301,16 @@ BEGIN
   IF to_regprocedure('mp_im.peer_scope_is_enabled(uuid,bigint)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION mp_im.peer_scope_is_enabled(uuid,bigint) TO ab_im_app;
   END IF;
+  IF to_regclass('ab_im.p2p_call_device_keys') IS NOT NULL THEN
+    REVOKE SELECT, INSERT, UPDATE, DELETE ON ab_im.p2p_call_device_keys FROM ab_im_app, ab_im_readonly, mp_ops_readonly;
+    GRANT EXECUTE ON FUNCTION
+      mp_im.publish_call_device_key(uuid,bigint,bigint,bigint,uuid,bigint,bigint,bytea,bytea,text,timestamptz),
+      mp_im.read_call_device_key(uuid,bigint,bigint,bigint,bigint,timestamptz)
+      TO ab_im_app;
+  END IF;
+  IF to_regprocedure('mp_im.read_own_call_key_revision(uuid,bigint,bigint,bigint)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.read_own_call_key_revision(uuid,bigint,bigint,bigint) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.authorize_mailbox_sender(uuid,bigint,bigint,bigint)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION mp_im.authorize_mailbox_sender(uuid,bigint,bigint,bigint) TO ab_im_app;
   END IF;
@@ -344,9 +354,26 @@ BEGIN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.has_active_platform_push_owner(uuid,bigint,bigint,bigint,timestamptz) TO ab_im_app;
   END IF;
+  IF to_regclass('ab_im.web_push_subscriptions') IS NOT NULL THEN
+    REVOKE SELECT ON ab_im.web_push_subscriptions FROM ab_im_readonly, mp_ops_readonly;
+    GRANT EXECUTE ON FUNCTION ab_im.bind_web_push_subscription(uuid,bigint,bigint,bigint,uuid,uuid,uuid,bytea),
+      ab_im.retire_web_push_subscription(uuid,bigint,bigint,bigint,uuid),
+      ab_im.active_web_push_subscriptions(uuid,bigint,bigint) TO ab_im_app;
+  END IF;
+  IF to_regprocedure('mp_im.read_web_push_browser(uuid,bigint,bytea)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.read_web_push_browser(uuid,bigint,bytea) TO ab_im_app;
+  END IF;
+  IF to_regprocedure('mp_im.can_transfer_web_push_session(uuid,bigint,bigint,bigint,uuid,uuid,timestamptz)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.can_transfer_web_push_session(uuid,bigint,bigint,bigint,uuid,uuid,timestamptz) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.read_protocol_user_profile(uuid,bigint,bigint)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_protocol_user_profile(uuid,bigint,bigint) TO ab_im_app;
+  END IF;
+  IF to_regprocedure('mp_im.search_protocol_users(uuid,bigint,text,integer)') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
+    GRANT EXECUTE ON FUNCTION mp_im.search_protocol_users(uuid,bigint,text,integer),
+      mp_im.read_protocol_user_identity(uuid,bigint,bigint) TO ab_im_app;
   END IF;
   IF to_regprocedure('mp_im.read_host_push_credential(uuid,bigint,text)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
@@ -368,5 +395,12 @@ BEGIN
   END IF;
   IF to_regclass('ab_im.p2p_peer_revocation_events') IS NOT NULL THEN
     REVOKE INSERT, UPDATE, DELETE ON ab_im.p2p_peer_revocation_events FROM ab_im_app;
+  END IF;
+END $$;
+
+-- Native membership is a core Auth concern, including installations without the IM schema.
+DO $$ BEGIN
+  IF to_regclass('mp_auth.native_user_host') IS NOT NULL THEN
+    REVOKE ALL ON mp_auth.native_user_host FROM mp_auth_app;
   END IF;
 END $$;

@@ -28,6 +28,7 @@ impl FileTransferHost for StorageHost {
 
     fn upload(
         &self,
+        _context: &RpcContext,
         actor: FileTransferActor,
         request: FileUploadRequest,
     ) -> ProtocolResult<UploadedFile> {
@@ -42,8 +43,9 @@ impl FileTransferHost for StorageHost {
             storage_path: "videos/File".into(),
             file_size: 4,
             md5: "storage-md5".into(),
-            download_url: "/download/File".into(),
+            download_url: Some("/download/File".into()),
             storage_mode: FileStorageModeValue::FileStorageModeLocal,
+            verified_mime_type: Some("audio/webm".into()),
             media: FileTransferMedia {
                 metadata: Some(FileMediaMetadata {
                     duration_ms: Some(21),
@@ -56,6 +58,7 @@ impl FileTransferHost for StorageHost {
 
     fn download(
         &self,
+        _context: &RpcContext,
         actor: FileTransferActor,
         file_id: &str,
         bucket: &str,
@@ -73,6 +76,7 @@ impl FileTransferHost for StorageHost {
                 end: 14,
                 total_size: u64::MAX,
             }),
+            content_type: None,
             media: FileTransferMedia::default(),
         })
     }
@@ -143,6 +147,7 @@ fn upload_encodes_committed_identity_and_persisted_media() {
     assert_eq!(response.storage_path, "videos/File");
     assert_eq!(response.file_size, 4);
     assert_eq!(response.md5, "storage-md5");
+    assert_eq!(response.verified_mime_type.as_deref(), Some("audio/webm"));
     assert_eq!(response.download_url.as_deref(), Some("/download/File"));
     assert_eq!(
         response.storage_mode(),

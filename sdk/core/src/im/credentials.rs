@@ -2,15 +2,16 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
-use super::adapter::{ProtocolClientRuntime, ReaderTask};
+use super::adapter::{FileProtocolRuntime, ProtocolClientRuntime, ReaderTask};
 use super::transport::manager::TransportConfig;
+use crate::config::FileTransferConnectionConfig;
 use crate::errors::{Result, SdkError};
 use crate::platform_adapter::TransportType;
 use im_protocol::{
     client::{ClientConfig, WireClientConfig},
     time::Instant,
     wire2::{
-        control::MESSAGE_ENVELOPE_V2,
+        control::{BASIC_GROUP_DIALOGS_V1, MESSAGE_ENVELOPE_V2},
         keys::{x25519_public, PinnedServerKey},
     },
 };
@@ -91,6 +92,169 @@ impl ImCredentialProvider {
         let exchange = self.fixed_exchange(device_session, access_token, noise_private_key, signer);
         self.connect_with_exchange(app_ref, exchange, None, None, None)
             .await
+    }
+
+    /// Registers this platform device as a relay-only call endpoint.
+    #[cfg(feature = "p2p")]
+    pub async fn register_wire2_relay_call_endpoint(
+        &self,
+        device_session: &str,
+        access_token: Option<&str>,
+        noise_private_key: &[u8; 32],
+        signer: &impl ImDeviceSigner,
+        runtime: &ProtocolClientRuntime,
+    ) -> Result<crate::p2p::Wire2RelayCallEndpoint> {
+        let (directory, certificate) = self
+            .certified_call_directory(
+                device_session,
+                access_token,
+                noise_private_key,
+                signer,
+                runtime,
+            )
+            .await?;
+        let endpoint_id = uuid::Uuid::now_v7().to_string();
+        let signature = signer.sign(endpoint_id.as_bytes()).await?;
+        directory
+            .register_relay_endpoint(endpoint_id, certificate, signature)
+            .await
+    }
+
+    /// Publishes a signed X25519 key using fresh Auth credentials for the current Wire2 device.
+    #[cfg(feature = "p2p")]
+    pub async fn publish_wire2_call_device_key(
+        &self,
+        device_session: &str,
+        access_token: Option<&str>,
+        noise_private_key: &[u8; 32],
+        signer: &impl ImDeviceSigner,
+        runtime: &ProtocolClientRuntime,
+        publication: crate::p2p::Wire2CallKeyPublication,
+    ) -> Result<bool> {
+        let (directory, certificate) = self
+            .certified_call_directory(
+                device_session,
+                access_token,
+                noise_private_key,
+                signer,
+                runtime,
+            )
+            .await?;
+        directory.publish_device_key(publication, certificate).await
+    }
+
+    /// Fetches a certificate without letting an Auth exchange switch the original Wire2 connection.
+    #[cfg(feature = "p2p")]
+    async fn certified_call_directory(
+        &self,
+        device_session: &str,
+        access_token: Option<&str>,
+        noise_private_key: &[u8; 32],
+        signer: &impl ImDeviceSigner,
+        runtime: &ProtocolClientRuntime,
+    ) -> Result<(crate::p2p::Wire2CallDirectory, String)> {
+        use super::{
+            group::AccountSession,
+            session_rpc::{ProtocolClientRpcTransport, SessionRpcTransport},
+        };
+
+        let account = ProtocolClientRpcTransport::from_runtime(runtime)
+            .envelope_sync_scope()
+            .and_then(|scope| scope.account_user_id())
+            .ok_or_else(|| {
+                SdkError::Auth("relay registration requires the current IM device".into())
+            })?;
+        let directory = AccountSession::from_runtime(account, runtime).wire2_call_directory()?;
+        let receipt = self
+            .exchange(
+                device_session,
+                access_token,
+                noise_private_key,
+                |proof| async move { signer.sign(&proof).await },
+            )
+            .await?;
+        if Url::parse(&runtime.server_url().await).as_ref().ok() != Some(&receipt.endpoint) {
+            return Err(SdkError::Auth(
+                "relay registration credential gateway changed".into(),
+            ));
+        }
+        receipt.require_connected_identity(runtime)?;
+        let certificate = receipt
+            .device_certificate
+            .filter(|wire| !wire.is_empty())
+            .ok_or_else(|| SdkError::Api {
+                code: 9012,
+                message: "P2P device certificate unavailable".into(),
+            })?;
+        directory.require_link()?;
+        Ok((directory, certificate))
+    }
+
+    /// Opens a file-only Wire2 channel for the host account on the same gateway and device.
+    /// The caller owns this short-lived channel and disconnects it after the transfer.
+    pub async fn connect_file(
+        &self,
+        app_ref: &str,
+        device_session: &str,
+        noise_private_key: &[u8; 32],
+        signer: &impl ImDeviceSigner,
+        normal: &ProtocolClientRuntime,
+    ) -> Result<FileProtocolRuntime> {
+        if app_ref.trim().is_empty() {
+            return Err(SdkError::Config(
+                "platform Wire2 App reference is required".into(),
+            ));
+        }
+        let initial = self
+            .exchange(
+                device_session,
+                None,
+                noise_private_key,
+                |proof| async move { signer.sign(&proof).await },
+            )
+            .await?;
+        if Url::parse(&normal.server_url().await).as_ref().ok() != Some(&initial.endpoint) {
+            return Err(SdkError::Auth("file credential gateway changed".into()));
+        }
+        initial.require_connected_identity(normal)?;
+        let authenticated =
+            normal.client().authenticated_session().await.map_err(|_| {
+                SdkError::Auth("file connection has no authenticated device".into())
+            })?;
+        let runtime = FileProtocolRuntime::connect(
+            TransportConfig {
+                server_url: initial.endpoint.to_string(),
+                preferred_transport: Some(TransportType::WebSocket),
+                enable_fallback: false,
+                ..Default::default()
+            },
+            ClientConfig {
+                wire: Some(initial.wire_client_config(app_ref)),
+                ..Default::default()
+            },
+            FileTransferConnectionConfig::default(),
+        )
+        .await?;
+        let started = async {
+            runtime.set_app_id(initial.app_id)?;
+            runtime
+                .restore_pre_authenticated_session(
+                    authenticated.device_id,
+                    authenticated.session_id,
+                )
+                .await?;
+            initial.require_connected_identity(normal)
+        }
+        .await;
+        if let Err(error) = started {
+            let _ = runtime.disconnect().await;
+            return Err(error);
+        }
+        tracing::debug!(
+            app_id = initial.app_id,
+            "platform file runtime authenticated"
+        );
+        Ok(runtime)
     }
 
     /// Opens a channel using the same credential source for the handshake and renewals.
@@ -535,7 +699,9 @@ impl ImCredentials {
         let mut config = WireClientConfig::new(self.server_key, app_ref);
         config.static_private_key = Some(*self.noise_private_key);
         config.access_token = Some(self.protocol_token.to_string());
-        config.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+        config
+            .capabilities
+            .extend([MESSAGE_ENVELOPE_V2.into(), BASIC_GROUP_DIALOGS_V1.into()]);
         config
     }
 }

@@ -1,0 +1,73 @@
+{
+  "recorded_at": "2026-12-02T16:30:01.414983+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "passed": {
+    "frontend_unit": 116,
+    "frontend_files": 16,
+    "host_runtime_preflight": 21,
+    "browser_authority_outbox_tabs_session": 7,
+    "browser_final_authority_after_json_null_fix": 1,
+    "production_frontend_build": true,
+    "typescript": true,
+    "openspec_strict": true
+  },
+  "auth_contract": {
+    "browser": "POST /api/im-auth/sessions/inspect",
+    "upstream": "GET /oauth2/session",
+    "credential": "Device",
+    "read_only": true,
+    "interval_ms": 15000
+  },
+  "scenarios": [
+    "Real live native device session inspection returns 200 and public identity only",
+    "Isolated admin revocation returns 401; loaded private history, username and unsent draft leave the view; SDK socket closes",
+    "Other browser account remains online",
+    "Explicit reauthentication restores committed history with an empty draft; revoked token remains 401",
+    "No replacement IM credentials before explicit reauthentication",
+    "Existing unknown-ack replay, cross-account queue isolation, logout and three tab scenarios pass joint regression",
+    "Transient failures and malformed data are not classified as revocation; stopped and old-generation callbacks discarded"
+  ],
+  "source_sha256": {
+    "web/apps/im/src/App.tsx": "e9827b808e9a48afd8dd1e45dd5b64c182ed46096ef5bd6d2e8c57f21abca937",
+    "web/apps/im/src/session/authorizationMonitor.ts": "b5b8822ff007959406043f215d158569db3ab4558d07f9f7a1741393e3db5c0c",
+    "web/apps/im/src/session/authorizationMonitor.test.ts": "dbbab9d6f87ff23030bfb1f5712e3ec9c3e247cae8065e29c4751b10c419c938",
+    "web/apps/im/src/session/ImSessionService.ts": "76bfa9324572c6e745c67a2815068c4e2af74239bf3a10b67c82652ecfe9083f",
+    "web/apps/im/src/session/ImSessionService.test.ts": "4703b4bc31b087293488bcbdb1ddb31914c40093c3d9e38593dae28c5f6c75d5",
+    "web/apps/im/src/auth/httpAuthDeviceSessionHost.ts": "95c43945aa270fdaee809a9c8ccbfc5de0eeeccf0b5e3fbb55c6e42344ac6dfd",
+    "web/apps/im/src/auth/httpAuthDeviceSessionHost.test.ts": "61891b2dc654c465f9e3c99025a11780e9f6c560008a91adf65748e217a6b880",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "c825e719748d6bb2766760dd13ac2cb2ce713592b6ed71a24a3cf5bf363fb3a2",
+    "web/apps/im/host/server.mjs": "4dc2ef1cdbae080a6d87b659ddf45632cbc239b5be5bc5d2d3a50d2ee2fca371",
+    "web/apps/im/host/server.test.mjs": "97cee03e57281691b2d5fec0d310fe612ed80f91e25b4ffbea5f0d1c65cec300",
+    "web/apps/im/scripts/browser-revocation.integration.test.mjs": "b06d712e197dd6ed7b8b1030b3e8025963f3e0f313bc3a3362e8d9047d411a2c",
+    "web/apps/im/vite.config.ts": "933a17f48eb87cbcbd983caceb24f23c01b969c45be296b9d4e9235335a1f4f8"
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "binary_sha256": {
+    "mp-server": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb",
+    "mp-migrate": "e725d7d18eb37fa3160392585e0b6c003d0e63e51f1a44d42f71a50cf875b5cb",
+    "mp-im-gateway": "1cdd6fda337805821a560f21c9b3a66fbbb8b35398e58e2b8f322954957dce30"
+  },
+  "logs": [
+    "local-authority-unit.txt",
+    "local-authority-regression.txt",
+    "local-authority-expired-final.txt"
+  ],
+  "screenshots": [
+    "output/standalone-web-im/authorization-expired.png"
+  ],
+  "cleanup": {
+    "browser_databases": 0,
+    "service_roles": 0,
+    "available_gib": 6.06
+  },
+  "limitations": [
+    "Foreground timer; background scheduling may be throttled",
+    "Not proof of full offline/reconnect support or all revocation boundaries",
+    "No WASM rebuild; full Docker/interactive gate stays 20 GiB",
+    "One earlier augmented test cancelled after large scheduling gaps; unchanged timeout and business assertions subsequently passed, phase timestamps retained",
+    "Seven-case joint regression predates the null-error-body one-line fix; the final authority case and full units were rerun after that fix"
+  ]
+}

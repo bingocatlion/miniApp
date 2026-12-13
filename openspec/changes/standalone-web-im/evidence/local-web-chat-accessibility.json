@@ -1,0 +1,71 @@
+{
+  "checked_at": "2026-12-04T05:53:37.695965+00:00",
+  "scope": "Narrow keyboard chat navigation and assistive technology status semantics on the existing Web build",
+  "browsers": {
+    "chromium": {
+      "version": "158.0.8127.91",
+      "compatibility_tests_passed": 29
+    },
+    "webkit": {
+      "version": "27.2",
+      "playwright_revision": "2388",
+      "compatibility_tests_passed": 29
+    }
+  },
+  "regressions": {
+    "focus": {
+      "browser_test_phrase": "move narrow chat focus",
+      "red_assertion": "Keyboard entry must focus the conversation heading",
+      "chromium": "passed",
+      "webkit": "passed"
+    },
+    "connectivity": {
+      "browser_test_phrase": "announce reconnect and connection recovery",
+      "red_assertion": "Narrow mode must expose connection changes outside the hidden sidebar",
+      "chromium": "passed",
+      "webkit": "passed"
+    },
+    "unread": {
+      "browser_test_phrase": "announce increased unread counts",
+      "red_assertion": "Unread updates must have a persistent live region outside the hidden list",
+      "chromium": "passed",
+      "webkit": "passed"
+    }
+  },
+  "worktree_checks": {
+    "web_unit_passed": 188,
+    "typescript_and_static_build": "passed",
+    "openspec_strict": "passed",
+    "whitespace": "passed"
+  },
+  "distribution_notice_files": {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "THIRD_PARTY_NOTICES.md": "e51472a9e1888ccbbb9821b9e0913dba55ff8dd2195f6bfdd7c50fe5e7456f7b",
+    "UUID-LICENSE": "beaa6b04fb82e41dd2ad679e19e27953afb5999b1abbb455b6564e78ebfeb332"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "excluded_from_this_run": [
+    "real screen-reader audio",
+    "physical mobile keyboard",
+    "live WebKit Auth/WSS",
+    "full clean-Docker acceptance"
+  ],
+  "source_sha256": {
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "72f817405b4045a375a3cb3b53f737ed0298971b4d0aa10c55721277237b2071",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "0944e1c0d4c77988b519bef40e00021d066cd25b118cf4a3a1be838489685b79",
+    "web/apps/im/README.md": "f4975402385593e176261ab40ce1a2de0d9cabb78aaaabd5f0370f747fe47da2",
+    "web/apps/im/THIRD_PARTY_NOTICES.md": "ee0e68f08b2aed6680dfd8443bb866188d6429699f1e7b25bbfcc3951c6502c4"
+  },
+  "test_logs_sha256": {
+    "focus_red": "5bef3fb607fa0d59dae484c987e52b40ffa07be6446ea9ff35c0ad9d089fef17",
+    "connectivity_red": "2cd6e0a1c5b7bdcd3613877d68dd394bc5e915246ffb25bdfeb6fe75df258f6d",
+    "unread_red": "94c71aa122f172ceec81825a317731e3ea6433769089dddd578dc65a220cf204",
+    "chromium": "4ef324dcfa7dd50928e5c67bb68df61ca31ef2f4dd92ee97479f5ed1ebe0588e",
+    "webkit": "952143b692175c644d5b9c3328924948e30a506eb1fbf473c382aa89cd03436e",
+    "web_unit": "7f761b0dd3affde614841cb6c8b6409f3180ac66abb01a958ed83ce6f06c6d21",
+    "static_build": "d1e187576647f220a327c449217ae79c1a17fb3c9559445010238cd01bc5586f"
+  }
+}

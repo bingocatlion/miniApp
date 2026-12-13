@@ -1,0 +1,225 @@
+{
+  "checked_at": "2026-12-05T03:51:42.476813+00:00",
+  "tasks": [
+    "4.3",
+    "4.4"
+  ],
+  "openspec": "7/19",
+  "scope": "Reusable attachment card reader lifetime and genuine frozen-package attachment history",
+  "red": "A pending download remained active after the mounted card lost its read capability.",
+  "controlled_browser_checks": [
+    "Native image decode",
+    "Withdrawal closes the preview and revokes the old object URL",
+    "Pending original download is aborted and its late response is ignored",
+    "Keyboard focus returns to the card",
+    "Restored reader obtains a new object URL"
+  ],
+  "results": [
+    {
+      "engine": "chromium",
+      "controlled_browser_tests_passed": 3,
+      "actual_auth_gateway_history_passed": true,
+      "native_attachment_checks": {
+        "nativeMedia": [
+          {
+            "bytes": 171,
+            "conversation": "private",
+            "kind": "photo",
+            "mime_type": "image/png",
+            "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+          },
+          {
+            "bytes": 1194,
+            "conversation": "private",
+            "kind": "video",
+            "mime_type": "video/mp4",
+            "sha256": "cbe6af141ba315fa373e97b85c865fde07ee05dc49ddbde38658d6e7ce799a65"
+          },
+          {
+            "bytes": 844,
+            "conversation": "private",
+            "kind": "audio",
+            "mime_type": "audio/wav",
+            "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+          },
+          {
+            "bytes": 42,
+            "conversation": "private",
+            "kind": "file",
+            "mime_type": "application/octet-stream",
+            "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+          },
+          {
+            "bytes": 171,
+            "conversation": "group",
+            "kind": "photo",
+            "mime_type": "image/png",
+            "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+          },
+          {
+            "bytes": 1194,
+            "conversation": "group",
+            "kind": "video",
+            "mime_type": "video/mp4",
+            "sha256": "cbe6af141ba315fa373e97b85c865fde07ee05dc49ddbde38658d6e7ce799a65"
+          },
+          {
+            "bytes": 844,
+            "conversation": "group",
+            "kind": "audio",
+            "mime_type": "audio/wav",
+            "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+          },
+          {
+            "bytes": 42,
+            "conversation": "group",
+            "kind": "file",
+            "mime_type": "application/octet-stream",
+            "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+          }
+        ],
+        "outsiderReadDenied": 8,
+        "synchronizedMessages": 8
+      },
+      "browser_history_views": [
+        {
+          "browserEngine": "chromium",
+          "phase": "first-open",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        },
+        {
+          "browserEngine": "chromium",
+          "phase": "reopen",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        }
+      ]
+    },
+    {
+      "engine": "webkit",
+      "controlled_browser_tests_passed": 3,
+      "actual_auth_gateway_history_passed": true,
+      "native_attachment_checks": {
+        "nativeMedia": [
+          {
+            "bytes": 171,
+            "conversation": "private",
+            "kind": "photo",
+            "mime_type": "image/png",
+            "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+          },
+          {
+            "bytes": 1194,
+            "conversation": "private",
+            "kind": "video",
+            "mime_type": "video/mp4",
+            "sha256": "4d94a23c35880f5b04a1c5346c2cb69a4124e4f6c732b97fe0e3634ca3958b30"
+          },
+          {
+            "bytes": 844,
+            "conversation": "private",
+            "kind": "audio",
+            "mime_type": "audio/wav",
+            "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+          },
+          {
+            "bytes": 42,
+            "conversation": "private",
+            "kind": "file",
+            "mime_type": "application/octet-stream",
+            "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+          },
+          {
+            "bytes": 171,
+            "conversation": "group",
+            "kind": "photo",
+            "mime_type": "image/png",
+            "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+          },
+          {
+            "bytes": 1194,
+            "conversation": "group",
+            "kind": "video",
+            "mime_type": "video/mp4",
+            "sha256": "4d94a23c35880f5b04a1c5346c2cb69a4124e4f6c732b97fe0e3634ca3958b30"
+          },
+          {
+            "bytes": 844,
+            "conversation": "group",
+            "kind": "audio",
+            "mime_type": "audio/wav",
+            "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+          },
+          {
+            "bytes": 42,
+            "conversation": "group",
+            "kind": "file",
+            "mime_type": "application/octet-stream",
+            "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+          }
+        ],
+        "outsiderReadDenied": 8,
+        "synchronizedMessages": 8
+      },
+      "browser_history_views": [
+        {
+          "browserEngine": "webkit",
+          "phase": "first-open",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        },
+        {
+          "browserEngine": "webkit",
+          "phase": "reopen",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "web_unit_passed": 244,
+    "distribution_passed": 3,
+    "static_build_passed": true,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "remaining_fixture_buckets": 0,
+    "strict_openspec": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true,
+    "source_archive_inputs_match": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "legacy_http_file_client": true,
+    "wire2_attachment_download": false,
+    "wire2_attachment_upload": false,
+    "wire2_attachment_queue": false
+  },
+  "remaining": [
+    "Verify genuine authorized browser reads and uploads of all four media types in private chats and groups with the required WASM exports."
+  ],
+  "static_manifest_sha256": "25defebcee46d4f3d9cfad8bc21a26eca4f995b14d03dbe4c32e4f72e9a944b8",
+  "source_archive_sha256": "ddb2f4e2e0b04fcb52ce8c29e871f5455b4137f4a712d716cdd6a829b35a271d",
+  "log_sha256": {
+    "red": "4940944b6c59e3374e4decf7ee04859634d322e7e7755842504d4dd89ca73eeb",
+    "focused": "d6463144413f3f36bbe896b9087faa5c06f6471f2297ad49f8235e2b409b9aee",
+    "chromium": "7d6af697b606467da2ee73b93c445c7bc906438dc7176374785ab5ef4bf51ece",
+    "webkit": "9c47685430e11270dcb57be709d8aba3118b7be36404b7d6a5d0464e73645063",
+    "real-chromium": "4cfbea88f2268cedf2498d8c5ef9eaa5b91a01284b6faeac48b2cfcdcc66fb4c",
+    "real-webkit": "4898176c292222e4842e4addef4e9f76e9e24c29ff096503d463c2215db95ad8",
+    "unit": "737439e0463f037de17bd29789e7064ed8c7e41a3c23594e54921e50a726be41",
+    "build": "b3539fba0a0be22fe2f1f58c69ce7a30e27c1be0958e954451a7a963d75eea7a",
+    "distribution": "bf1f70f56ced5536a30df75552025769a0abd8305a99b7adb03c0d7fb7b7924a"
+  }
+}

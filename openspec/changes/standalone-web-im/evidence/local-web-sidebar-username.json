@@ -1,0 +1,169 @@
+{
+  "date": "2026-12-06",
+  "task": "2.2",
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "red": {
+    "file": "/private/tmp/standalone-web-im-sidebar-username-red.log",
+    "sha256": "64a12e88d029650d62b657d3ae4c9dc97e05e63afaf58ddefad47fe516a9e1dd",
+    "failure": "The two existing conversations displayed no public username next to the shared nickname."
+  },
+  "realBrowserAuthAndWire2": {
+    "chromium": {
+      "sameNicknameAndUsername": {
+        "file": "/private/tmp/standalone-web-im-sidebar-username-live-chromium.log",
+        "sha256": "acdd677d3ee47063fb816a1ff73a99be32396cb31a4c4834133f069d3cd8d308",
+        "passed": 1,
+        "observations": {
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "uniquePublicUsernames": 3,
+          "matchingNicknames": 2,
+          "exactUsernameResults": 1,
+          "queryFocusRetained": true,
+          "keyboardSelected": true,
+          "intendedRecipientDelivered": true,
+          "sameNameContactExcluded": true,
+          "readReceipt": true,
+          "sidebarDisambiguatedBoth": true,
+          "localUsernameFilterOpenedOriginalConversation": true,
+          "refreshKeptExactConversation": true
+        }
+      },
+      "lostProfileAccess": {
+        "file": "/private/tmp/standalone-web-im-sidebar-username-privacy-chromium.log",
+        "sha256": "f58d5aa78b69ec6e1758d55a020c789e2a355012e209a7d8d2acb807ac7cf77f",
+        "passed": 1,
+        "observations": {
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "refreshedNickname": true,
+          "unavailableProfileCleared": true,
+          "draftAndFocusRecovered": true
+        }
+      }
+    },
+    "webkit": {
+      "sameNicknameAndUsername": {
+        "file": "/private/tmp/standalone-web-im-sidebar-username-live-webkit.log",
+        "sha256": "daddf8f324727631ffe98731fef5a1ab5eca2be6043235273bbbaab8eb2f4ca8",
+        "passed": 1,
+        "observations": {
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "uniquePublicUsernames": 3,
+          "matchingNicknames": 2,
+          "exactUsernameResults": 1,
+          "queryFocusRetained": true,
+          "keyboardSelected": true,
+          "intendedRecipientDelivered": true,
+          "sameNameContactExcluded": true,
+          "readReceipt": true,
+          "sidebarDisambiguatedBoth": true,
+          "localUsernameFilterOpenedOriginalConversation": true,
+          "refreshKeptExactConversation": true
+        }
+      },
+      "lostProfileAccess": {
+        "file": "/private/tmp/standalone-web-im-sidebar-username-privacy-webkit.log",
+        "sha256": "a7da3f5f9cab398414285f71b970cc3a7348317cfec7185c7824480ea6d55751",
+        "passed": 1,
+        "observations": {
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "refreshedNickname": true,
+          "unavailableProfileCleared": true,
+          "draftAndFocusRecovered": true
+        }
+      }
+    }
+  },
+  "controlledBrowserRegression": {
+    "chromium": {
+      "file": "/private/tmp/standalone-web-im-sidebar-username-ui-chromium.log",
+      "sha256": "1498e994306794a4f791f4a15250e01cc7f84bbf7483e423ec8ab471bac275a7",
+      "passed": 3
+    },
+    "webkit": {
+      "file": "/private/tmp/standalone-web-im-sidebar-username-ui-webkit.log",
+      "sha256": "ddecd6991146ebee88ae423b72823481340583f7f41a1c757a36c2836457deb8",
+      "passed": 3
+    }
+  },
+  "webUnits": {
+    "file": "/private/tmp/standalone-web-im-sidebar-username-units.log",
+    "sha256": "a7780c4542cba5ca65ca0d7e8124eec54ac2c2f19ad7e579198b71f981fae70a",
+    "passed": 277,
+    "typecheckPassed": true
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-sidebar-username-static-final.log",
+    "sha256": "1cf8a7e76b12e16adee627d2cd4be73d79f714cbe2a7db9a90f0d033aabfda25",
+    "passed": 4,
+    "manifestSha256": "6200cc491dfc47f878a68d42badfbe2fdd6935a3fcdfd4d2156b8c696281eea8",
+    "indexSha256": "8c34f2bb6089d9dd96405030072ec02a6d1cbce3a442a9ddb7694624b4f8f990",
+    "archiveSha256": "c22de1ca07e552cb2cfb72da6722ef423ecbb3ae113586ef7dd751d6ebfc7ce7",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedChangesVerified": [
+      "web/apps/im/README.md",
+      "web/apps/im/src/chat/PrivateChatWorkspace.tsx",
+      "web/apps/im/src/chat/workspace.css",
+      "web/apps/im/scripts/browser-dm.integration.test.mjs"
+    ]
+  },
+  "fullBrowserMatrix": {
+    "file": "/private/tmp/standalone-web-im-sidebar-username-matrix.log",
+    "sha256": "c6dfe3db732b59a1db245b361035f9b25c2d1ad123e13a4f82935bd9882a5551",
+    "ran": false,
+    "missingExports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ]
+  },
+  "cleanup": {
+    "isolatedDatabases": 0,
+    "isolatedServiceRoles": 0
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "28010975232",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "28010975232",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "scope": {
+    "wasmRebuilt": false,
+    "browserReplyWriteVerified": false,
+    "sidebarUsernameFilteringVerified": true
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "checked_at": "2026-12-04T13:59:53.564495+00:00",
+  "scope": "Device-scoped offline P2P mailbox SDK contract, WASM binding source and live native Auth/WSS acceptance",
+  "live_results": [
+    {
+      "browser_engine": "chromium",
+      "turn_media": {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "158.0.8127.91"
+      },
+      "native_mailbox": {
+        "confirmationIdempotent": true,
+        "deviceIsolated": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true
+      }
+    },
+    {
+      "browser_engine": "webkit",
+      "turn_media": {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "27.2"
+      },
+      "native_mailbox": {
+        "confirmationIdempotent": true,
+        "deviceIsolated": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true
+      }
+    }
+  ],
+  "initial_failures": [
+    "The mailbox contract reached the explicit unimplemented pull stub.",
+    "The local call fixture received PEER_CERTIFICATE_INVALID before it published the temporary Auth verification key and proved possession for both call devices."
+  ],
+  "live_fixture": "The real server routes an opaque test offer through its offline mailbox. No production encryption bridge or browser mailbox export is exercised.",
+  "checks": {
+    "sdk_library_passed": 953,
+    "sdk_library_existing_ignored": 6,
+    "mailbox_contract_passed": 3,
+    "turn_contract_passed": 5,
+    "call_signal_contract_passed": 15,
+    "wasm_binding_checked_on_native_target": true,
+    "both_typescript_declarations_passed": true,
+    "migration_lock_files": 242,
+    "openspec_passed": true,
+    "git_diff_check_passed": true
+  },
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0,
+    "available_disk_gib": 16.1
+  },
+  "wasm": {
+    "rebuilt": false,
+    "package_and_static_copy_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "commands": {
+    "sdk": "cargo test --locked --offline -p mp-sdk-core --no-default-features --features p2p,updates --lib --test wire2_p2p_mailbox --test wire2_turn_grant --test p2p_call_signal_tests",
+    "binding": "cargo check --locked --offline -p mp-sdk-wasm --features p2p",
+    "probe": "cargo build --locked --offline -p mp-sdk-core --no-default-features --features p2p,updates --example wire2_turn_grant_native",
+    "live": "pnpm --filter @mp/im-web test:acceptance:turn-grant"
+  },
+  "pending": [
+    "Generated browser WASM and real browser mailbox access",
+    "Production device encryption and end-to-end browser call signaling",
+    "Full clean Docker acceptance"
+  ],
+  "openspec": {
+    "completed_tasks": 7,
+    "total_tasks": 19
+  },
+  "source_sha256": {
+    "sdk/core/src/p2p/account_mailbox.rs": "cac0f763574deb0c9324d2d8fc3d7bb9c53cbd8ff7875ae6575176c4c1678f4b",
+    "sdk/core/tests/wire2_p2p_mailbox.rs": "8b692427b32020741cb13ecfc938580da225414f4077d39057d9b92af05e83c2",
+    "sdk/bindings-wasm/src/messaging_impl/p2p_mailbox.rs": "a8307daea03512056803e391115d61bde4804d5e927ace1f13ebf3bbb7807827",
+    "sdk/bindings-wasm/types/wire2-p2p-mailbox.d.ts": "a8c0d03614d0a5692d1558bd633899705e611929dc593b74da594bc60c65b6ae",
+    "sdk/core/examples/wire2_turn_grant_native.rs": "5b2f794797537349ef3d7584f603a08edd4ffb706d843317cc6c1a721376bf12",
+    "web/apps/im/scripts/browser-turn-grant.integration.test.mjs": "3d2f5a027622ee62d5dc8d72bf7e7b4689753171161337d2a289e119e285563c"
+  },
+  "log_sha256": {
+    "red": "ff241d84d062b1d3686fbdc5ee35b612b6f39ed39448f534b192bfbe4106f268",
+    "green": "6dabbff555cd4912c98811be02bccf66481c9ed80c7574162b86b0995f923ae4",
+    "binding": "dd00bc75c0c54dc2742a79ef562c052c519212308caa5612fd727a46a7e2b062",
+    "live": "7882d06f2ce81b2ccad9cab9351d5e50a64109b9c961565b51de0a556f6618e8",
+    "live-recheck": "963a3949cc7775486e3d465edbebd4d56365a73e8476ac536813683c2cbb035d",
+    "live-final": "c4ad39c4fa40c65c188a878a465bb98cb2ea9f70946a16c4ebb11261e96427c4",
+    "chromium": "e7f5128a35759567d0c6fac12c65a860ce7039d1c619a97cd4fc298a720b4eb4",
+    "webkit": "dd12196156698b07ed155075b4c63d39723de39952b1c773a27682d4ac381e12",
+    "core": "c07cc1ea2aa64da8978aab27c260ac4ec3d95c68132023266e508c0fb963c6f2"
+  }
+}

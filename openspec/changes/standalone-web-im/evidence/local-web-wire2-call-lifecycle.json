@@ -1,0 +1,100 @@
+{
+  "checked_at": "2026-12-04T16:04:52.969440+00:00",
+  "scope": "Native Wire2 call signaling to a single registered device and browser TURN allocation",
+  "openspec": "7/19",
+  "task": "5.2",
+  "red": [
+    "The native invitation reached the explicit unimplemented stub.",
+    "The native terminal decoder reached the explicit unimplemented stub."
+  ],
+  "results": [
+    {
+      "engine": "chromium",
+      "turn_browser_check": {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "158.0.8127.91"
+      },
+      "native_call_lifecycle": {
+        "answerAndIceRecovered": true,
+        "confirmationIdempotent": true,
+        "crossApplicationDenied": true,
+        "deviceIsolated": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true,
+        "rejectedStateRecovered": true,
+        "retiredHandleRejected": true,
+        "siblingDeviceAnswerDenied": true,
+        "terminalStateRecovered": true,
+        "wrongMailboxDeviceRejected": true
+      }
+    },
+    {
+      "engine": "webkit",
+      "turn_browser_check": {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "27.2"
+      },
+      "native_call_lifecycle": {
+        "answerAndIceRecovered": true,
+        "confirmationIdempotent": true,
+        "crossApplicationDenied": true,
+        "deviceIsolated": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true,
+        "rejectedStateRecovered": true,
+        "retiredHandleRejected": true,
+        "siblingDeviceAnswerDenied": true,
+        "terminalStateRecovered": true,
+        "wrongMailboxDeviceRejected": true
+      }
+    }
+  ],
+  "test_accounts": 2,
+  "registered_devices": 3,
+  "database_roles": "restricted",
+  "signal_payload": "Fixed test bytes for transport verification",
+  "checks": {
+    "sdk_library_passed": 953,
+    "sdk_library_ignored": 6,
+    "sdk_call_signal_passed": 15,
+    "sdk_mailbox_passed": 3,
+    "sdk_turn_passed": 5,
+    "sdk_wasm_checked_on_native_target": true,
+    "web_unit_passed": 233,
+    "distribution_passed": 3,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Browser device encryption backend subject to UX-60",
+    "Live online signaling delivery into the Web call lifecycle",
+    "Generated browser WASM and real product call acceptance"
+  ],
+  "static_manifest_sha256": "a9134bcb4a81f22dfc15bd7e648e5704930f9107c8e0557c432d897dfb69dd0a",
+  "native_probe_sha256": "fc3b13b45eb77dd915076a1024d0bae8400bb404d1fe8520777ed2615cfaf6b7",
+  "log_sha256": {
+    "link-red": "509b1e7f15b9ff8a68096aca0ddc62f85e5ac071b51210e093b719a380f61924",
+    "terminal-red": "56cd4090a7fa196823287d3064ad647b1c5267823a1254c224c5190a660c87b3",
+    "terminal-green-build": "6022cc03f139c6748d64a3508e3b8e90de93c095a60caab1fa6f953e116471b4",
+    "terminal-green": "43b42712ca60b6c847df29a9cccb72bb86904813b88662818ce079864cb542da",
+    "terminal-webkit": "80fccabcd3f34c4a61ca521a606bda2472da48dffdad0226db9f76149313e950",
+    "terminal-sdk-tests": "a90ff0a52baee96ad0ce260d507c9ba0861bce6891c90b6627ecccd673bd4aa8",
+    "terminal-wasm-native-check": "6bc42691a6f0ef4248ac1c834cc9f100c9f79b0704078d64b4e44bf32057346e",
+    "terminal-web-build": "77788667c9b7007c52bfab459653808a4bc8152119311cdadbae6af059201b38",
+    "terminal-web-test": "a83078e09f03056e2c68d639670c323ecb436ead1f79dea7f66e31c597806be1",
+    "terminal-distribution": "0519c926c4e34cc50424b9ed179a439f26d43244f1aa7155b75df764372fce07"
+  }
+}

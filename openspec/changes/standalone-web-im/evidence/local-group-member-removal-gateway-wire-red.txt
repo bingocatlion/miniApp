@@ -1,0 +1,23 @@
+    Blocking waiting for file lock on build directory
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+    Finished `test` profile [unoptimized] target(s) in 1m 02s
+     Running tests/group_invitation_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_invitation_contract_test-5070167b2e2e9c4a)
+
+running 1 test
+test should_keep_stable_group_invitation_fields_additive_and_explicit ... FAILED
+
+failures:
+
+---- should_keep_stable_group_invitation_fields_additive_and_explicit stdout ----
+
+thread 'should_keep_stable_group_invitation_fields_additive_and_explicit' (73018813) panicked at crates/mp-im-protocol/tests/group_invitation_contract_test.rs:69:21:
+missing stable member operation field MessagesDeleteChatUserRequest.operation_id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_keep_stable_group_invitation_fields_additive_and_explicit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p mp-im-protocol --test group_invitation_contract_test`

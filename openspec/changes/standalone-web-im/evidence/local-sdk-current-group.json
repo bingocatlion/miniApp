@@ -1,0 +1,415 @@
+{
+  "recorded_at": "2026-12-03T08:27:04.481396+00:00",
+  "goal_status": "active",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "committed": false,
+  "pushed": false,
+  "deployed": false,
+  "scope": "Fresh typed current group views, original AppImSession lease guard, actual native three-account Auth/Noise/WSS reads. No Web group or member-write completion claim.",
+  "passed": {
+    "sdk_library": 1130,
+    "sdk_library_failed": 0,
+    "sdk_library_existing_ignored": 7,
+    "group_view_pure_tests": 10,
+    "lease_pure_tests": 3,
+    "group_operation_storage_regression": 14,
+    "actual_native_gateway": 2,
+    "minimal_im_feature_check": true,
+    "native_probe_build": true,
+    "rustfmt_changed_files": true,
+    "git_diff_check": true,
+    "openspec_strict": true
+  },
+  "existing_ignored_tests": [
+    {
+      "test": "file::tests::test_file_manager_cache",
+      "reason": "TODO(S3, recorded): requires a live API endpoint (AuthManager::login against https://api.example.com)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "file::tests::test_file_upload_with_auth",
+      "reason": "TODO(S3, recorded): requires a live API endpoint (AuthManager::login against https://api.example.com)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "file::tests::test_upload_cached_file_auto_encrypts_payload_and_returns_encryption_info",
+      "reason": "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "file::tests::test_upload_cached_file_uses_provided_encryption_key",
+      "reason": "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "im::group::tests::peer_session_channel_only_spam_and_sticker_methods",
+      "reason": "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "im::sync::updates::native_storage::tests::query_performance_dialog_and_history_under_budget",
+      "reason": "performance test: run manually",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "im::sync::updates::sync_manager::tests::trigger_get_difference_processes_10000_updates_under_budget",
+      "reason": "performance test: run manually",
+      "ignored_in_HEAD": true
+    }
+  ],
+  "clippy": {
+    "passed": false,
+    "errors": 115,
+    "HEAD_identical_files": 37,
+    "other_diagnostic_lines_in_HEAD": true,
+    "new_group_view_or_session_diagnostics": 0,
+    "baseline": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-clippy-baseline.json"
+  },
+  "coverage_measured": false,
+  "commands": [
+    {
+      "check": "library",
+      "command": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--lib",
+        "--",
+        "--test-threads=2"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-library-final.txt",
+      "summaries": [
+        "test result: ok. 1130 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 19.52s"
+      ]
+    },
+    {
+      "check": "integration",
+      "command": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--test",
+        "group_operations_storage"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-integration-final.txt",
+      "summaries": [
+        "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s"
+      ]
+    },
+    {
+      "check": "probe",
+      "command": [
+        "cargo",
+        "build",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--example",
+        "group_operations_native"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-probe-final.txt",
+      "summaries": []
+    },
+    {
+      "check": "minimal",
+      "command": [
+        "cargo",
+        "check",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,rustls-tls",
+        "--lib"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-minimal-final.txt",
+      "summaries": []
+    },
+    {
+      "check": "clippy",
+      "command": [
+        "cargo",
+        "clippy",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--lib",
+        "--message-format=json",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 101,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-clippy-final.txt",
+      "summaries": []
+    }
+  ],
+  "actual_observed": {
+    "metadata_revision": "9007199254740993",
+    "member_revision_after_removal": "9007199254740996",
+    "remaining_members": 2,
+    "removed_caller_error": 404,
+    "original_operation_receipts": 1,
+    "receipt": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-public.json"
+  },
+  "state_setup": "Test SQL changes metadata/roles and removes a member; not role-management RPC, notification propagation, full AppImSession Auth or browser group acceptance.",
+  "native_probe_pin": {
+    "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/group-operations-native-067ab2a7dae19d84",
+    "sha256": "067ab2a7dae19d84cdddf1fbf4c950d3e61283c01e251fcce42fed83c4f270bf"
+  },
+  "tdd_runtime_red": [
+    "explicit group projection stub",
+    "missing verified v2 scope",
+    "nonpositive group query",
+    "wrong or foreign summary selected",
+    "negative version accepted",
+    "inconsistent full group accepted",
+    "old account outcome after context switch",
+    "explicit original lease guard stub",
+    "pending group query not cancelled on launch closure"
+  ],
+  "characterization_not_independent_red": [
+    "explicit zero and extreme versions",
+    "valid roster/title/role-specific wire time boundaries",
+    "public RPC denial preservation",
+    "empty or malformed wire bytes",
+    "live and completion-time closed lease outcomes"
+  ],
+  "resource_stops_not_red": [
+    "sdk-rpc-errors.log stopped below20",
+    "sdk-rpc-errors-green.log mistakenly zero tests without IM feature; corrected command passed9"
+  ],
+  "new_wasm_build": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "cleanup": {
+    "database_count": 0,
+    "temporary_auth_gateway_role_count": 0,
+    "receipt": "output/standalone-web-im/cache-cleanup-20261203.json"
+  },
+  "free_bytes": 24751362048,
+  "remaining": [
+    "full Foundation/AppImSession Auth lifecycle L3",
+    "member writes and notification propagation",
+    "group messages and browser group interface",
+    "reply sending and true inbound reply E2E",
+    "attachments, browser compatibility and complete delivery"
+  ],
+  "sources": {
+    "sdk/core/src/im/mod.rs": "b6716063934b120cf952590db11b3bed1c0bce35fd9ac1e16fe8e9637e7660d3",
+    "sdk/core/src/im/session.rs": "8654d678ba87672268df60d38c567ebe08ffac8d72dcabd0a38ffd7ed0ff6f8b",
+    "sdk/core/src/im/group_view.rs": "c5f1460c0c7ec12da647db495d6ee6eaeaecdf2475a9628e4849ac9ef8793dc8",
+    "sdk/core/src/im/group_view/tests.rs": "478baaa464d642d032e86eb21aecc7efb89fd7a290ae0d85d6fc2c1e1f71722f",
+    "sdk/core/examples/group_operations_native.rs": "4f3118f8769ae4efc5eb64eb42f0e8258bf6ef5c1a8ec4a2e4b1bd68e0bb173d",
+    "web/apps/im/scripts/native-group-fixture.mjs": "15706ff7617fd9fd1c3dfb70a5ce9eaf3c4df3d690737e7823c61a31782977fd",
+    "web/apps/im/scripts/native-group-operations.integration.test.mjs": "3a735b513ce840d645fbd0316532f5916c2c0e3c9ad8069b1e97b8775a10dbbf",
+    "web/apps/im/scripts/native-group-view.integration.test.mjs": "69cdfae94d1094d70bf78e9dad3473424dc59191d9a8595db99d1567c6eaec2f",
+    "web/apps/im/docs/current-group-api.md": "4a9e0a58586fc4007fe4546a562af85e903c40a37ca2fa205f79ea8afbe7c0dc",
+    "docs/architecture/standalone-web-im.md": "efd9d174774e6ca649a7620143172a70b4237c2a17003611906dfe9a06756c8a",
+    "docs/detailed-design/sdk/mp-sdk-core.md": "3d9ad2553019d5405d298f1622c3a3dbb7dba4db3768345bba019a584f43e7ef",
+    "docs/bugfix/BugFix-20261203-web-im-sdk-current-group-view.md": "d7a6500c007ab44ddba028527840d460b54dcbb4745e8f788625ed2ecf1c037e",
+    "openspec/changes/standalone-web-im/tasks.md": "066a73311607be310b9642959dd3de410ccbda3cc648c5cdb3d0546f6ccbfbb4",
+    "openspec/changes/standalone-web-im/progress.md": "1a5e1dcb322161679ec03d5315b6a526c3889c1e8e1ea754142cc1aa0d3d7391",
+    "openspec/changes/standalone-web-im/development-notes.md": "5e2304ec064904033203412780a37bc24272d897ca818d2337c81757d51de93c",
+    "openspec/changes/standalone-web-im/design.md": "80ad6dd189995a1e068a470b8dc69781ca0bc1cbfe8728f27c1e861ad8367ba8"
+  },
+  "logs": [
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-clippy-final.txt",
+      "sha256": "851593eab2a28a29286b4ced9a0edbc0703fc957aaa0809cdebdc2ee68b1dd2c"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-gateway.txt",
+      "sha256": "579535928ceb4292cea11b705f9d8bf0e2fa511d718092ed3f3cc76d039dac5e"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-integration-final.txt",
+      "sha256": "4ca4cfca41706abb1ffd89681c75ce78a40a46806a43d9b835e9df52f29d63e2"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-library-final.txt",
+      "sha256": "6039e0ab0de586d50bcbf17b2c3a0faa7e996ad08f3f5135ed7532b59e1a5c48"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-minimal-final.txt",
+      "sha256": "9950593b9e0b8fb608a93c24f224abbb71ac412a4fe447a65feab58ff8db1590"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-openspec-final.txt",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-probe-final.txt",
+      "sha256": "97b67b0e424e492976e87d431b41c21b0b43cd519dc6d23d4e871f98ed877974"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-lease-cancel-green.txt",
+      "sha256": "7b352f4a4a6668facd072151509d70ee9f53742c2e1595932a7cc3a598f78760"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-lease-cancel-red.txt",
+      "sha256": "d7124177fee15bfe42955e9c0ad522f31e2c1a3adc451311b6f1749056c4f400"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-lease-first-green.txt",
+      "sha256": "d7ef2652e907ac6c888f1ea0ab3e46901b1d8930f8f99f0cd2447c9527864592"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-lease-first-red.txt",
+      "sha256": "5054e16647a9209fc47efd0143675128c27cd5e779ca207bf5eb49ea7000d586"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-api-final.txt",
+      "sha256": "f3037bedab43325085f38c8bd6d0aa4eb660dccced55d4ee7137df56d1ab54c4"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-boundaries.txt",
+      "sha256": "4fdfc2735ea12738f92cbc4604a3df1b9507024c04561ed72d27b4bf99696938"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-consistency-green.txt",
+      "sha256": "4b8729c29557b229daca13949eba7f7aa01b88d0f1ab37f6b203f1a96a3a132c"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-consistency-red.txt",
+      "sha256": "7701f414266e4889ffab34ca4572ca0c49c8f4cef50bb81369c622ffb24d49cc"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-first-green.txt",
+      "sha256": "875ee906b407a0d26ffcd704737adc15a863efb7202b9bde10d6ff09b8f5cf2f"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-first-red.txt",
+      "sha256": "7a771e2394d3eb9a722b2740099340c720172e29cc4e3f1118031c0343dff8c7"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-id-green.txt",
+      "sha256": "a9aa9b36ef2a348aa145633613eaceed420ca5a9589d6053a4eac095fe1409a3"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-id-red.txt",
+      "sha256": "843189ec1e50afab794a23082edef6915bf199f880c016b4b5c2387ad3506a09"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-late-scope-green.txt",
+      "sha256": "f45c9e8b29af413ef268c8d01343aa7c3ebb5123f5ac1114d44017e619d03633"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-late-scope-red.txt",
+      "sha256": "1e32bbb73d5268a9e58012be97722d152ac11cb56b0ce7b112e1438e9069d219"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-peer-final.txt",
+      "sha256": "0978eb4e2ded653d434888ddba82fe1fcbf03b3a8310c9bce424f068890a2cc7"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-rpc-errors-correct-features.txt",
+      "sha256": "7787cedede954c4b1473588171f1aad03786181b720417d32bc7d8a36bd807ad"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-rpc-errors-green.txt",
+      "sha256": "3954180d542ebab6e8f5848fe3f369c707f20e5604c28a8e3fff1cf8cd873aba"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-rpc-errors.txt",
+      "sha256": "256920d31a6e3c8c7b7c6e25b6976dd361363b398cfdd33869c4affe88178eb2"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-scope-green.txt",
+      "sha256": "49b49a27e5f5b6dc319d854cdf59bf630fb3b0786ab7258ff6446372d4139fb7"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-scope-red.txt",
+      "sha256": "4ab34b6598b1782dc251955b6e0425cfd74e66f8b256bff2b42ee20bb0c6cf10"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-summary-green.txt",
+      "sha256": "2ce4a8c96cbebbad2ecd59042d104471c00fc077727c4bd3558da3ea15902843"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-summary-red.txt",
+      "sha256": "5c57e7c0d8712c13f032d3331a204940705636b3347efea00155c5b92c476811"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-versions-green.txt",
+      "sha256": "22e4acebfadf5a798a07ad81d97a89085298c6698c627ae082afcb985a9c4651"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-versions-red.txt",
+      "sha256": "14baf659ccc5cfc523917fb3bc1acfdfb124a952804f22095c5e538903624a5c"
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-group-view-sdk-wire-green.txt",
+      "sha256": "05b87698c2568ee52a64efdca532d5a4ac289956a2d294746d1e5d867ffff389"
+    }
+  ],
+  "static_checks": [
+    {
+      "check": "format",
+      "command": [
+        "rustfmt",
+        "--edition",
+        "2021",
+        "--check",
+        "--config",
+        "skip_children=true",
+        "sdk/core/src/im/session.rs",
+        "sdk/core/src/im/group_view.rs",
+        "sdk/core/src/im/group_view/tests.rs",
+        "sdk/core/examples/group_operations_native.rs"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-format-static.txt"
+    },
+    {
+      "check": "diff",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-diff-static.txt"
+    },
+    {
+      "check": "openspec",
+      "command": [
+        "pnpm",
+        "exec",
+        "openspec",
+        "validate",
+        "standalone-web-im",
+        "--strict"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-sdk-current-group-current-group-openspec-static.txt"
+    }
+  ],
+  "existing_ignored_tests_current_set_verified_against_checkpoint": true
+}

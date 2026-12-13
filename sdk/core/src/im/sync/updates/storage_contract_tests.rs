@@ -779,6 +779,81 @@ async fn delete_messages_recomputes_dialog_snapshot_contract() {
     }
 }
 
+/// Exact group points and their invalidation remain isolated from a same-ID private history.
+async fn assert_group_history_scope(storage: &dyn UpdatesStorage) {
+    use crate::wire2_config::EnvelopeSyncScope;
+
+    let scope = EnvelopeSyncScope {
+        app_id: storage.app_id(),
+        account_ref: "group-test-account".into(),
+        device_ref: "group-test-device".into(),
+    };
+    let other_device = EnvelopeSyncScope {
+        device_ref: "group-other-device".into(),
+        ..scope.clone()
+    };
+    let id = i64::MAX;
+    let pos = id - 2;
+    for (owner, key, label) in [
+        (&scope, id, &b"private"[..]),
+        (&scope, -id, &b"group"[..]),
+        (&scope, -17, &b"second group"[..]),
+        (&other_device, -id, &b"other device"[..]),
+    ] {
+        storage
+            .save_envelope_history_record(owner, key, pos, label)
+            .await
+            .unwrap();
+    }
+    let mut groups = storage.envelope_group_history_ids(&scope).await.unwrap();
+    groups.sort_unstable();
+    assert_eq!(groups, [17, id]);
+    storage
+        .delete_envelope_group_history(&scope, id)
+        .await
+        .unwrap();
+    for (owner, key, expected) in [
+        (&scope, id, vec![b"private".to_vec()]),
+        (&scope, -id, vec![]),
+        (&scope, -17, vec![b"second group".to_vec()]),
+        (&other_device, -id, vec![b"other device".to_vec()]),
+    ] {
+        assert_eq!(
+            storage
+                .read_envelope_history_records(owner, key, pos..=pos, 1, true)
+                .await
+                .unwrap(),
+            expected,
+        );
+    }
+    assert_eq!(
+        storage.envelope_group_history_ids(&scope).await.unwrap(),
+        [17]
+    );
+}
+
+/// Applies the group cache contract to each platform's active storage implementation.
+#[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+async fn scoped_group_history_keys_and_deletion_contract() {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        assert_group_history_scope(
+            open_native_storage_with_app_id("group_scope_sqlite", 91).as_ref(),
+        )
+        .await;
+        assert_group_history_scope(open_redb_storage_with_app_id("group_scope_redb", 91).as_ref())
+            .await;
+    }
+    #[cfg(target_arch = "wasm32")]
+    assert_group_history_scope(
+        open_wasm_storage_with_app_id("group_scope", 91)
+            .await
+            .as_ref(),
+    )
+    .await;
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 async fn holes_contract() {

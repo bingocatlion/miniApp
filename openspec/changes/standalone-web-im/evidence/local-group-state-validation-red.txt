@@ -1,0 +1,22 @@
+   Compiling mp-im v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im)
+    Finished `test` profile [unoptimized] target(s) in 23.62s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_im-6af27da75fed027e)
+
+running 1 test
+test protocol::websocket::gateway::redis_envelope::state_tests::should_reject_peer_account_states_that_cannot_be_persisted_as_valid_state_entries ... FAILED
+
+failures:
+
+---- protocol::websocket::gateway::redis_envelope::state_tests::should_reject_peer_account_states_that_cannot_be_persisted_as_valid_state_entries stdout ----
+
+thread 'protocol::websocket::gateway::redis_envelope::state_tests::should_reject_peer_account_states_that_cannot_be_persisted_as_valid_state_entries' (68988706) panicked at crates/mp-im/src/protocol/websocket/gateway/redis_envelope.rs:602:13:
+zero position must be rejected
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    protocol::websocket::gateway::redis_envelope::state_tests::should_reject_peer_account_states_that_cannot_be_persisted_as_valid_state_entries
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 925 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-im --lib`

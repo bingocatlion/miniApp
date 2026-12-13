@@ -1,0 +1,42 @@
+{
+  "ack_fault": "after actual RPC response and before local persistence",
+  "app_id": "2",
+  "creator_id": "549755813888",
+  "group_id": "1",
+  "operation": "0d522802-09e1-496d-8769-c78c59cb503c",
+  "probe": "native-group-operations",
+  "replay_markers": [
+    false,
+    true
+  ],
+  "views": [
+    {
+      "member_revision": "1",
+      "members": 3,
+      "revision": "0",
+      "user_id": "549755813888"
+    },
+    {
+      "member_revision": "1",
+      "members": 3,
+      "revision": "0",
+      "user_id": "549755813889"
+    },
+    {
+      "member_revision": "1",
+      "members": 3,
+      "revision": "0",
+      "user_id": "549755813890"
+    }
+  ],
+  "database": {
+    "groups": 1,
+    "requests": 1,
+    "members": 3,
+    "creator": "549755813888",
+    "revision": "0",
+    "member_revision": "1"
+  },
+  "transport": "actual Auth, Ed25519, Noise and pinned WSS; one injected post-RPC/pre-store ACK loss",
+  "checked_at": "2026-12-03T06:19:16.389Z"
+}

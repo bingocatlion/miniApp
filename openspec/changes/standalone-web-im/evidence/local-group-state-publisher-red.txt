@@ -1,0 +1,22 @@
+   Compiling mp-im v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im)
+    Finished `test` profile [unoptimized] target(s) in 22.30s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_im-6af27da75fed027e)
+
+running 1 test
+test protocol::websocket::gateway::redis_envelope::state_tests::should_encode_committed_peer_state_for_roundtrip_delivery_without_allocating_message_positions ... FAILED
+
+failures:
+
+---- protocol::websocket::gateway::redis_envelope::state_tests::should_encode_committed_peer_state_for_roundtrip_delivery_without_allocating_message_positions stdout ----
+
+thread 'protocol::websocket::gateway::redis_envelope::state_tests::should_encode_committed_peer_state_for_roundtrip_delivery_without_allocating_message_positions' (69043588) panicked at crates/mp-im/src/protocol/websocket/gateway/redis_envelope.rs:315:5:
+not implemented: committed account state peer publication
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    protocol::websocket::gateway::redis_envelope::state_tests::should_encode_committed_peer_state_for_roundtrip_delivery_without_allocating_message_positions
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 926 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-im --lib`

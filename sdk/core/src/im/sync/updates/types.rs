@@ -3,9 +3,12 @@
 //! 这些类型对应 SQLite 数据库表行，由 im-protocol protobuf 类型转换而来。
 //! 使用平坦结构（非嵌套），便于数据库 ORM 操作。
 
-use im_protocol::protocol::{peer, uk_updates, UkUpdate, UkUpdates};
+use im_protocol::protocol::{peer, uk_update, uk_updates, UkUpdate, UkUpdates};
 use prost::Message;
 use serde::{Deserialize, Serialize};
+
+/// Message and dialog key for a basic group, distinct from a user or channel.
+pub(super) const CHAT_PEER_TYPE: i32 = 2;
 
 /// Borrows enclosed updates in their original delivery order.
 pub(crate) fn extract_update_list(updates: &UkUpdates) -> &[UkUpdate] {
@@ -17,6 +20,28 @@ pub(crate) fn extract_update_list(updates: &UkUpdates) -> &[UkUpdate] {
     }
 }
 
+/// Identifies a private or ordinary group typing event without durable positions.
+pub(crate) fn realtime_typing_push(updates: &UkUpdates, app_id: i64) -> Option<&UkUpdate> {
+    let Some(uk_updates::Kind::Updates(packet)) = updates.kind.as_ref() else {
+        return None;
+    };
+    if packet.seq != 0 || !packet.users.is_empty() || !packet.chats.is_empty() {
+        return None;
+    }
+    let [update] = packet.updates.as_slice() else {
+        return None;
+    };
+    match update.kind.as_ref() {
+        Some(uk_update::Kind::UpdateUserTyping(typing)) if typing.user_id > 0 => Some(update),
+        Some(uk_update::Kind::UpdateChatUserTyping(typing)) if typing.chat_id > 0 => {
+            let actor = typing.from_id.as_ref().and_then(|peer| peer.kind.as_ref());
+            matches!(actor, Some(peer::Kind::PeerUser(user)) if user.user_id > 0 && user.app_id == Some(app_id))
+                .then_some(update)
+        }
+        _ => None,
+    }
+}
+
 /// Returns local coordinates for legacy numeric peers.
 pub(super) fn extract_peer_coords(
     peer_value: Option<&im_protocol::protocol::Peer>,
@@ -24,7 +49,7 @@ pub(super) fn extract_peer_coords(
     let peer_value = peer_value?;
     match peer_value.kind.as_ref() {
         Some(peer::Kind::PeerUser(value)) => Some((1, value.user_id)),
-        Some(peer::Kind::PeerChat(value)) => Some((2, value.chat_id)),
+        Some(peer::Kind::PeerChat(value)) => Some((CHAT_PEER_TYPE, value.chat_id)),
         Some(peer::Kind::PeerChannel(value)) => Some((3, value.channel_id)),
         _ => None,
     }
@@ -334,6 +359,9 @@ pub struct EnvelopeDialogRecord {
     /// Durable checkpoint of a scoped cache rebuild, stored on the progress record.
     #[prost(enumeration = "EnvelopeSnapshotPhase", tag = "6")]
     pub phase: i32,
+    /// Whether the durable cursor covers private dialogs and basic-group membership.
+    #[prost(bool, tag = "7")]
+    pub includes_basic_groups: bool,
 }
 
 /// Bootstrap progress for one authenticated Wire2 account and device.
@@ -351,6 +379,14 @@ impl EnvelopeDialogRecord {
     /// Returns the cursor of an already published initial snapshot.
     pub(super) fn ready_cursor(&self) -> Option<&str> {
         (self.phase == EnvelopeSnapshotPhase::Ready as i32).then_some(self.next_cursor.as_str())
+    }
+
+    /// Reuses a cursor only when the negotiated page has the same membership coverage.
+    pub(super) fn cursor_for_snapshot(&self, include_basic_groups: bool) -> Option<&str> {
+        if self.includes_basic_groups != include_basic_groups {
+            return None;
+        }
+        self.ready_cursor()
     }
 }
 
@@ -933,6 +969,8 @@ pub enum SdkUpdate {
         peer_type: i32,
         peer_id: i64,
         user_id: i64,
+        /// Action state when the update includes an action.
+        is_typing: Option<bool>,
     },
     /// 已读回执
     ReadHistoryUpdated {

@@ -1,0 +1,102 @@
+{
+  "recorded_at": "2026-12-02T17:00:21.727865+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "implemented": "atomic shared basic-group metadata, roster and initial member periods; no registered group RPC or browser UI",
+  "native_scope": "restricted ab_im_app in fresh migrated loopback PostgreSQL database",
+  "passed": {
+    "group_postgres_contracts": 9,
+    "group_postgres_ignored": 0,
+    "im_library": 919,
+    "im_library_existing_ignored": 5,
+    "im_library_failed": 0,
+    "migration_lock_files": 198,
+    "openspec_strict": true,
+    "rustfmt": true
+  },
+  "clippy": {
+    "passed": false,
+    "strict_errors": 9,
+    "new_groups_module_diagnostics": 0,
+    "source_baseline": [
+      {
+        "path": "crates/mp-im/src/p2p/call/redis.rs",
+        "sha256": "5f6d371fe0229134159da304189f216991821928c44641da8d3926588ecaa79e",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+        "sha256": "4a99a72de3d2e3cf95ffc07083b8d4182082bb8c06996fec92361022a8871fa3",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/protocol/legacy_upload.rs",
+        "sha256": "f5bd18f1fbfe506803ca5c1c2b4e1dcbe285d47c4903eddaeb8eb554a90da323",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/push/token_registration.rs",
+        "sha256": "48568091520d4d21f061edc30e0d41fdb32d95207aa0410dcaacba576d295a5a",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/offline.rs",
+        "sha256": "cd70ca73f1036dda86e13deee093d5b275ea1f750035342fc20e1e766cca96c6",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/ordering.rs",
+        "sha256": "7085b9578805ebe11180db382fea9ab61527c5eb07526a1dc95dc22aa1bf8884",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/updates/event_bus/authorization_policy.rs",
+        "sha256": "3a69150285882a08554edad4d1341117d69946abe458ad39e7fe46aa86e5e4bf",
+        "identical_to_HEAD": true
+      }
+    ],
+    "command": "cargo clippy --offline --locked -p mp-im --features gateway-bin --lib --no-deps -- -D warnings"
+  },
+  "source_sha256": {
+    "crates/mp-im/src/groups.rs": "3809c9a9e503f9aad8e577d0ef7514257c54f4b3b9e245a4d4847bbebe36cce7",
+    "crates/mp-im/src/lib.rs": "4f0ffafd9372bf67b4c7e1f4c9be1bd462fe1bd13df744a273c59986dc4aa27d",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "73196271a3950c162791b46f2f30968a5d4928d193ca4966be8096c726832520",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "246fac20a137074285bde80b7dc71883d96590efa150f647f48cde685ff2de3f",
+    "web/apps/im/scripts/local-dependencies.mjs": "1ebb425b1160e67f4cbbea617b5367f39d0b68e8bc40f00395fa774eb34202e1",
+    "web/apps/im/docs/group-storage-api.md": "09259337a8c15aa556ab20433214ba9841c6bd21992893b885f1fe5017cdbc08"
+  },
+  "native_contract_binary": {
+    "path": "/Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089",
+    "sha256": "7818c46a5e9fe80915b1500703ca7cb48dbe9aaa13b7c6947f0f635e5527ccb1"
+  },
+  "migrator_binary_sha256": "e725d7d18eb37fa3160392585e0b6c003d0e63e51f1a44d42f71a50cf875b5cb",
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "logs": [
+    "local-group-storage-native.txt",
+    "local-group-storage-library.txt",
+    "local-group-storage-clippy.txt",
+    "local-group-storage-initial-red.txt"
+  ],
+  "cleanup": {
+    "remaining_group_databases": 0,
+    "docker_version": "29.7.2",
+    "available_gib": 8.65,
+    "unapproved_cache_deleted": false
+  },
+  "remaining": [
+    "Group request idempotency and live gateway integration",
+    "Member invite/remove/roles and committed group updates",
+    "Canonical v2 chat send/history/sync storage and migrations",
+    "WASM exports and three-account browser group acceptance",
+    "Original reply, media, full Docker, WebKit and other incomplete OpenSpec tasks"
+  ],
+  "notes": [
+    "Initial Rust stub executed and failed before implementation",
+    "A premature roster edit while its test was queued was reverted; actual failed assertion was observed before implementing the bound",
+    "No existing 501/retired-method protection was removed",
+    "Outer transactions retain final commit responsibility before publication",
+    "No published group feature or full-gate pass is claimed"
+  ]
+}

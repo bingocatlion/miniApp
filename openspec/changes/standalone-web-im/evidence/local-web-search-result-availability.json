@@ -1,0 +1,70 @@
+{
+  "checked_at": "2026-12-04T08:52:40.035644+00:00",
+  "scope": "standalone Web IM conversation search result availability",
+  "tdd": {
+    "initial_assertion_failures": 2,
+    "regression_cases": [
+      "withdrawn result at the same sequence",
+      "result absent from the current history window"
+    ]
+  },
+  "browser_search": {
+    "sdk_boundary": "controlled; search uses the application SDK adapter",
+    "targeted_passed": {
+      "chromium": 2,
+      "webkit": 2
+    },
+    "checks": [
+      "continue from an empty search page",
+      "remove stale result after authoritative history lookup",
+      "focus returns to the search input",
+      "remaining match focuses exact full-width sequence",
+      "draft and read position preserved"
+    ]
+  },
+  "native_search": {
+    "passed": 1,
+    "accounts": 3,
+    "transport": "real local Auth and Wire2",
+    "checks": [
+      "private history pagination",
+      "outsider denied",
+      "private account positions unchanged",
+      "basic-group visibility after removal and rejoin"
+    ],
+    "gateway_sha256": "d8c42684abe8871e5db1335272d2c27d24c0eaaa319b841a55d6623b83b5e45d",
+    "probe_sha256": "c4665ee5c134e7e73d3ef73736f1e2299d2abb5308682269bd1cac84063e5a2a",
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0
+  },
+  "web_unit_passed": 204,
+  "static_web_build_passed": true,
+  "static_distribution_passed": 1,
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "live_web_search": "pending a generated SDK package with searchWire2Messages"
+  },
+  "openspec": {
+    "strict_validation_passed": true,
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "task_3_3": "open"
+  },
+  "log_sha256": {
+    "red": "723bc26778967434fbae839d0d4b2debf4819b5bbd5cc014e93207155b1e1397",
+    "green": "bc26cae893b874f874071fcf3db5ea1432ebddc1bfee8ebe557cafcd200fd778",
+    "chromium": "b14bd8d6757a8f7fa9d102b57b12e24536aa5778235f3fa868b4d4966b7428d5",
+    "webkit": "33cde10c6e4841e50fd472bda795c0d9622b20e98d2a2fad42a9ae0e63cdd6fe",
+    "unit": "1958e1b51f7a7d164c01ec3c9d2a9708a29e8ae1d5337bccb60c9de97f43d69b",
+    "native": "d6fb4ff2c849df876ab5813b3eb4b041af65a263332c045b1037f79a09217cad",
+    "build": "b08367a967d8966f1c0b93d5208c1663c23c2315fd155c8edf3263e9960bfa12",
+    "distribution": "b8b5c3a3eba95df623ffc600369f921631f9a5a5e051619a0c9fded54d739533",
+    "chromium_compat": "f9481d040cb2ad7d023e0c0f508c7fc6e1a2dd9a4dde7be2558c89988bccc593",
+    "webkit_compat": "aa24db8b1bb355fc7f4422e6c3ada3b24e3e04c5b100fcd53366f8acc9c0d4b6"
+  },
+  "browser_compatibility_passed": {
+    "chromium": 40,
+    "webkit": 40
+  }
+}

@@ -1,0 +1,96 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+error[E0308]: `?` operator has incompatible types
+   --> sdk/core/examples/group_operations_native.rs:103:58
+    |
+103 |         let signer = DeviceProof(SigningKey::from_bytes(&key(&identity.signing_seed)?));
+    |                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `[u8; 32]`, found `Zeroizing<[u8; 32]>`
+    |
+    = note: `?` operator cannot convert from `Zeroizing<[u8; 32]>` to `[u8; 32]`
+    = note: expected array `[u8; 32]`
+              found struct `Zeroizing<[u8; 32]>`
+help: consider dereferencing the type
+    |
+103 |         let signer = DeviceProof(SigningKey::from_bytes(&*key(&identity.signing_seed)?));
+    |                                                          +
+
+error[E0599]: no variant, associated function, or constant named `Storage` found for enum `mp_sdk_core::errors::SdkError` in the current scope
+   --> sdk/core/examples/group_operations_native.rs:181:40
+    |
+181 |                 .map_err(|_| RpcError::Storage("probe store unavailable".into()))?;
+    |                                        ^^^^^^^ variant, associated function, or constant not found in `mp_sdk_core::errors::SdkError`
+    |
+note: if you're trying to build a new `mp_sdk_core::errors::SdkError` consider using one of the following associated functions:
+      mp_sdk_core::errors::SdkError::network
+      mp_sdk_core::errors::SdkError::auth
+      mp_sdk_core::errors::SdkError::api
+      mp_sdk_core::errors::SdkError::validation
+      and 4 others
+   --> sdk/core/src/errors.rs:205:5
+    |
+205 |     pub fn network<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+213 |     pub fn auth<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+222 |     pub fn api(code: i32, message: String) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+230 |     pub fn validation<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no variant, associated function, or constant named `Storage` found for enum `mp_sdk_core::errors::SdkError` in the current scope
+   --> sdk/core/examples/group_operations_native.rs:188:40
+    |
+188 |                 .map_err(|_| RpcError::Storage("probe record unavailable".into()))?;
+    |                                        ^^^^^^^ variant, associated function, or constant not found in `mp_sdk_core::errors::SdkError`
+    |
+note: if you're trying to build a new `mp_sdk_core::errors::SdkError` consider using one of the following associated functions:
+      mp_sdk_core::errors::SdkError::network
+      mp_sdk_core::errors::SdkError::auth
+      mp_sdk_core::errors::SdkError::api
+      mp_sdk_core::errors::SdkError::validation
+      and 4 others
+   --> sdk/core/src/errors.rs:205:5
+    |
+205 |     pub fn network<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+213 |     pub fn auth<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+222 |     pub fn api(code: i32, message: String) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+230 |     pub fn validation<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no variant, associated function, or constant named `Storage` found for enum `mp_sdk_core::errors::SdkError` in the current scope
+   --> sdk/core/examples/group_operations_native.rs:190:38
+    |
+190 |                 return Err(RpcError::Storage(
+    |                                      ^^^^^^^ variant, associated function, or constant not found in `mp_sdk_core::errors::SdkError`
+    |
+note: if you're trying to build a new `mp_sdk_core::errors::SdkError` consider using one of the following associated functions:
+      mp_sdk_core::errors::SdkError::network
+      mp_sdk_core::errors::SdkError::auth
+      mp_sdk_core::errors::SdkError::api
+      mp_sdk_core::errors::SdkError::validation
+      and 4 others
+   --> sdk/core/src/errors.rs:205:5
+    |
+205 |     pub fn network<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+213 |     pub fn auth<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+222 |     pub fn api(code: i32, message: String) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+230 |     pub fn validation<S: Into<String>>(msg: S) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Some errors have detailed explanations: E0308, E0599.
+For more information about an error, try `rustc --explain E0308`.
+error: could not compile `mp-sdk-core` (example "group_operations_native") due to 4 previous errors

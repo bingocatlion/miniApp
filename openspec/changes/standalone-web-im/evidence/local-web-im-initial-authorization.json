@@ -1,0 +1,59 @@
+{
+  "recorded_at": "2026-12-03T09:47:13.447986+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Live native authorization check between provisional Wire2 scope confirmation and browser chat publication.",
+  "red": "A provisional runtime reached ready despite native authorization rejection.",
+  "fixture_scope": "Real application pages, Web Crypto, IndexedDB device storage and Web Locks in Chromium and WebKit. Auth HTTP and Wire2 SDK use explicit fixtures for the initial revocation scenario.",
+  "passed": {
+    "unit": 125,
+    "identity_host": 7,
+    "chromium": 10,
+    "webkit": 10,
+    "typescript_and_static_build": true
+  },
+  "pending": [
+    "Initial revocation with actual Auth and WSS",
+    "complete clean Docker browser acceptance",
+    "durable native group removal"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 15259369472,
+  "source_hashes": {
+    "web/apps/im/src/session/ImSessionService.ts": "d75c595c7f0dd229d3ea3d8fdf141a0048596f21723b104e5c06bfcc3520a057",
+    "web/apps/im/src/session/ImSessionService.test.ts": "c32cd481c87c5653115cca3009d20416219b42ae4cc886fc93654c2d27eb1dd7",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "3958142ccc12201751675bebe7fed038076272bf4893998590785672b20d00b2",
+    "web/apps/im/scripts/browser-initial-auth.test.mjs": "3aca2c808505f73f0130da32c4d6a6d7ec204e1664e2c8f300403b7a015ebfc3",
+    "web/apps/im/package.json": "acd1d4e4a359d8869a9b176c503fe74fdf9d8354c0cad2e74804f43a6f305564"
+  },
+  "logs": {
+    "red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-red.txt",
+      "sha256": "ae5c8e36c2f14b8f557bc3ca38d3124cf4d91d05a3c83c8abe69c27600296ae4"
+    },
+    "unit": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-unit.txt",
+      "sha256": "3132c87d91ed716fa176f9b5224431ae56f5bda5abc83656a3ea5b38c00d25fa"
+    },
+    "build": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-build.txt",
+      "sha256": "97b2200fc24f9cf8e80b6ed23b3439bbaaa0030fb6f650ebef4012e1368f4a10"
+    },
+    "host": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-host.txt",
+      "sha256": "80ac2658ed340e24298c1b1164ed30c9f2cd5eee6de8638e796d7574f0bd5235"
+    },
+    "chromium": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-chromium.txt",
+      "sha256": "337efe90deef7d7a550624f98eb84d663a675eafb338610605eff05199e370af"
+    },
+    "webkit": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-webkit.txt",
+      "sha256": "6666568857941b5df6793c50b089aff4c6ccbdc57df3bbc9637956c9d3ab5a04"
+    },
+    "docker-preflight": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-web-im-initial-authorization-docker-preflight.txt",
+      "sha256": "8f611a04dbd37f7f40ba1b608af41010eedee211e0ee080e95a9e17321c25a07"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run src/components/AttachmentDropZone.test.tsx
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/components/AttachmentDropZone.test.tsx (4 tests | 1 failed) 44ms
+   ❯ AttachmentDropZone (4)
+     × should_preserve_normal_paste_when_the_clipboard_file_cannot_be_materialized 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/AttachmentDropZone.test.tsx > AttachmentDropZone > should_preserve_normal_paste_when_the_clipboard_file_cannot_be_materialized
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/components/AttachmentDropZone.test.tsx:57:36
+     55|     fireEvent(target, paste);
+     56|
+     57|     expect(paste.defaultPrevented).toBe(false);
+       |                                    ^
+     58|     expect(onFiles).not.toHaveBeenCalled();
+     59|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  17:29:03
+   Duration  1.75s (import 58%, environment 24%, setup 13%, tests 3%, transform 2%)
+
+/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mp/im-web@0.1.0 test: `vitest run src/components/AttachmentDropZone.test.tsx`
+Exit status 1

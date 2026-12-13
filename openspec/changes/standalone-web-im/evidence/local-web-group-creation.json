@@ -1,0 +1,62 @@
+{
+  "checked_at": "2026-12-04T04:27:35.586473+00:00",
+  "scope": "browser basic-group creation with scope-bound stable request recovery",
+  "api": "MessagingClient.createWire2BasicGroup",
+  "native_real_auth_wss_postgres": {
+    "passed": 1,
+    "group_id": "9007199254740993",
+    "creator_id": "9007199254740993",
+    "roster_count": 3,
+    "stored_group_count": 1,
+    "stored_operation_count": 1,
+    "lost_gateway_ack_replay_markers": [
+      false,
+      true
+    ],
+    "shared_browser_sdk_replay": true,
+    "different_request_conflict": true,
+    "receipt_sha256": "e97cc1611ae82349f43dae4bc2c9b141dd89004fa14b651896606832fdc9f9d0"
+  },
+  "controlled_browser_sdk": {
+    "chromium_full_compatibility": 22,
+    "webkit_focused": 1,
+    "verified": [
+      "public username selection in a narrow browser",
+      "submission persisted before transport",
+      "same operation recovered after reload",
+      "another account on the same browser cannot read or replay the pending operation",
+      "opening requires a current group projection and history"
+    ]
+  },
+  "verified_unit_contracts": [
+    "a refused replay stays settled across reload until the user clears it",
+    "a confirmed group whose current view read fails can be reopened without sending another creation"
+  ],
+  "web_unit_tests": 180,
+  "native_core_unit_tests": 1160,
+  "native_core_unit_tests_ignored": 7,
+  "web_static_build": "passed using existing WASM",
+  "native_host_binding_check": "passed with existing js_sys deprecation warning",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "live_browser_group_creation": "pending regenerated WASM"
+  },
+  "remaining_fixture_databases": 0,
+  "remaining_fixture_roles": 0,
+  "native_probe_sha256": "1f940d6a713b5a6ee417b5adbbcbb7008b7fd7fa93ffbe57614312be7e83dbf1",
+  "test_logs_sha256": {
+    "sdk-red": "34fb99e8f521ab94fd0d500c3008e480aab289f3fdbd1652d23a8e3811f0c2fa",
+    "web-red": "647c14ede158286aaed9ffdc5574d3614dfdcb28a6aead07ab8786b5d3f95fc7",
+    "rejected-red": "7ca16e21ff93ea40753266207c22936bd4f5cdeb975c7197579f8e9aebf2b9a0",
+    "sdk-final": "301e4d489e3d7e50a7d6cde2cc95784acd4b7e212d9ccd7093c0ed39e9fca7b4",
+    "web-suite-final": "63ae7071900e14d33618f7c0bb8a25be176ba7f470e44e82da286075321f2315",
+    "web-types-final": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+    "web-dist-final": "995fbab00faeb30f4a8ac387e2e99e569897d50b4ee2d454249ad2a2d291cce2",
+    "chromium-final": "514a5c0bded9f01a4184ef8ddea3d7607b5d79bcfc26cdd276469195a967e3f2",
+    "webkit-final": "092c594967b340ec820b3a8750cc7d869dd6b19e27b5713d76df2b5013e2979b",
+    "wasm-host-final": "6d916ada86b95cdf2dd3dfcaaf9828def32c12d9f4d37f809a2d538fede29b3e",
+    "native-build": "943690d4dd15d8f2c2f556ada031894968a0d279a9f8db3034130ab90bc6e9cf",
+    "native-acceptance": "b0e4be7dc0cfe192eec40334e45aca7019def770c43588a80168b56f2857aaf0"
+  }
+}

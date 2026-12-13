@@ -4,7 +4,11 @@ use actix::{Actor, StreamHandler};
 use actix_web::{web, Error, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
 use async_trait::async_trait;
-use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
+use im_protocol::{
+    transport::Connection,
+    wire2::frame::{HEADER_LEN, MAX_RECORD_BODY},
+    ProtocolError, ProtocolResult,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{future::Future, sync::Arc, time::Duration};
 use tokio::{runtime::Handle, sync::mpsc};
@@ -40,7 +44,10 @@ where
         has_peer_addr = peer_addr.is_some(),
         "starting Wire2 WebSocket upgrade"
     );
-    ws::start(actor(peer_addr), request, payload)
+    // Each binary message contains one Wire2 frame, including its fixed header.
+    ws::WsResponseBuilder::new(actor(peer_addr), request, payload)
+        .frame_size(HEADER_LEN + MAX_RECORD_BODY)
+        .start()
 }
 
 /// Keeps socket cleanup on the gateway executor after the HTTP workers stop.

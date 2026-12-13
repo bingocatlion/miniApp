@@ -73,6 +73,7 @@ impl MultipartUploadHost for Storage {
             file_id: request.file_id,
             storage_path: "videos/stored-file".into(),
             storage_mode: FileStorageModeValue::FileStorageModeProxyS3,
+            verified_mime_type: Some("video/webm".into()),
         })
     }
 
@@ -166,6 +167,7 @@ fn multipart_handlers_preserve_file_session_and_storage_results() {
     )
     .unwrap();
     assert_eq!(completed.storage_path, "videos/stored-file");
+    assert_eq!(completed.verified_mime_type.as_deref(), Some("video/webm"));
     assert_eq!(
         completed.storage_mode(),
         FileStorageModeValue::FileStorageModeProxyS3

@@ -1,0 +1,57 @@
+{
+  "checkedAt": "2026-12-13T22:31:27+08:00",
+  "bug": "BF-20261213-WEB-272",
+  "scope": "Real browser device locks and partial loopback HTTP response using controlled Auth and SDK fixtures.",
+  "authRequestTimeoutMs": 10000,
+  "red": {
+    "log": "standalone-web-im-dec13-auth-timeout-red.log",
+    "sha256": "03242ec4cb95d23b1ab28d2df159a6c27e4eb2ed0ee5707fb4c5866530f31bc1",
+    "assertion": "The password login still had no rejection after 10 seconds."
+  },
+  "browsers": {
+    "chromium": {
+      "log": "standalone-web-im-dec13-auth-timeout-chromium.log",
+      "sha256": "e2d858cccdaa4079fe2b8fd829826e2b805979e22d697f3ba6a40db1c9654415",
+      "passed": 13
+    },
+    "webkit": {
+      "log": "standalone-web-im-dec13-auth-timeout-webkit.log",
+      "sha256": "2dc86e2dfaa393e6555988aa6f736d9a42fc4f6ea085aba06d2364062b610b5e",
+      "passed": 13
+    }
+  },
+  "webTests": {
+    "log": "standalone-web-im-dec13-auth-timeout-unit.log",
+    "sha256": "abb088702661fdb35de57079ec67ce43c1c8dbedb1d4848fb73a7b0735b74973",
+    "passed": 318
+  },
+  "hostTests": {
+    "log": "standalone-web-im-dec13-auth-host.log",
+    "sha256": "6e4e2f9e015de88207eeb48f40a3f1acf3204fd8b8d2e1107f44044859fcfd0b",
+    "passed": 14
+  },
+  "staticDistribution": {
+    "log": "standalone-web-im-dec13-auth-timeout-distribution.log",
+    "sha256": "b081d6c53c3690f6e1e0e2ceeb0b70c320b068819488d4506a41066413e6ea11",
+    "passed": 4
+  },
+  "staticBuild": {
+    "log": "standalone-web-im-dec13-auth-timeout-manifest.log",
+    "sha256": "35f40288adbe61449a18ccf30b2de53a261ed9b97fecbf70136c3097ed18884d",
+    "verifiedFiles": 20,
+    "wasmRebuilt": false,
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "fullDockerMatrix": {
+    "log": "standalone-web-im-dec13-frozen-matrix.log",
+    "sha256": "ff7b42ad98ea32013948701895fff9ffd3fd1a9273362191e80b77ec41b363f6",
+    "ranProductCases": false,
+    "requiredExports": 39,
+    "missingJavaScript": 28,
+    "missingWasm": 28
+  },
+  "openSpec": {
+    "completed": 7,
+    "total": 19
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "recorded_at": "2026-12-03T09:56:13.227456+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Production native SDK with application-session features. Real SQLite file and isolated transport fixture.",
+  "test_command": "cargo test --offline --locked -p mp-sdk-core --features im,im-group,client-storage-sqlite --test group_operations_storage",
+  "red": {
+    "passed": 17,
+    "failed": 1,
+    "reason": "explicit unimplemented durable removal queue"
+  },
+  "green": {
+    "passed": 19,
+    "failed": 0,
+    "ignored": 0
+  },
+  "contracts": [
+    "persistent same-UUID and exact-byte removal replay following an unknown result",
+    "full-width committed roster revision",
+    "transactional legacy creation and invitation queue migrations retaining operation order and outcomes"
+  ],
+  "pending": [
+    "real native Auth/WSS durable removal",
+    "browser group UI",
+    "room roles and messages"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 13285769216,
+  "source_hashes": {
+    "sdk/core/src/im/session.rs": "27808bf415e961fd1717a156deda7e467a43a86be4e4e47ee15d396e44ead03e",
+    "sdk/core/src/im/group_operations/mod.rs": "141bb5ef46c4ed68f850a2853bb847481970f06e535ab0b79e0f3202e67626d4",
+    "sdk/core/src/im/group_operations/native.rs": "cd0c4f71df5e56f1ccb67cd56360216c21ddaae7e42e318d05908cebb62fad21",
+    "sdk/core/src/im/group_operations/native/schema.rs": "2aecc5b1fff65e8477b32106bc8e297ecef45d18ba14599ef6bc4166d2005b14",
+    "sdk/core/tests/group_operations_storage.rs": "90a9b64d175fc78e144da29ea99304709c45b314ba289e1a8cb39ee52addb587"
+  },
+  "logs": {
+    "red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-durable-group-removal-red.txt",
+      "sha256": "1cfdfb46045c85f4d13b1049f2e393416017f3c1c4bddb3fcaf9bd811e956869"
+    },
+    "green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-durable-group-removal-green.txt",
+      "sha256": "80b639e5aa3b03617e85d5ca004cc1fc6caa628a6c367e8f037814bfaee09173"
+    }
+  }
+}

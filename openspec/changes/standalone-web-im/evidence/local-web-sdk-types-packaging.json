@@ -1,0 +1,66 @@
+{
+  "checked_at": "2026-12-05T16:37:51+08:00",
+  "tasks": [
+    "1.3",
+    "3.1",
+    "3.2",
+    "3.3",
+    "5.4"
+  ],
+  "type_contract": {
+    "public_entries": [
+      "types/index.d.ts",
+      "typescript/index.d.ts"
+    ],
+    "can_import_wire2_target_type": true,
+    "optional_runtime_exports": [
+      "createWire2BasicGroup",
+      "getCurrentBasicGroup",
+      "changeWire2BasicGroupMembership",
+      "queueWire2TextReply",
+      "queueWire2TextEdit",
+      "queueWire2Retract",
+      "queueWire2Reaction"
+    ],
+    "rejects_ambiguous_numeric_sequence_and_unknown_action": true
+  },
+  "sdk_packaging": {
+    "fixture_only": true,
+    "all_declarations_present": [
+      "pkg-web",
+      "pkg-nodejs",
+      "pkg-bundler",
+      "pkg-no-modules",
+      "pkg"
+    ],
+    "missing_baseline_release_checks": [
+      "check-wasm-history-api-docs.sh",
+      "check-wasm-release-gates.sh"
+    ],
+    "missing_release_check_aborts_before_toolchain": true,
+    "full_sdk_static_remaining": [
+      "group_operations_native.rs",
+      "private_reply_native.rs",
+      "group_operations_storage.rs"
+    ]
+  },
+  "static_rebuild": {
+    "offline_from_source_archive": true,
+    "identical_files": 18,
+    "source_sha256": "d5ea0ed9c54507c86dba64d99892da5b422438467d1843e198fa5ef7662d8ec6",
+    "manifest_sha256": "b2fa54d0de1e2d49b3cfbd9bdc38aaaca309e3c41ef061f31012657aabe2ceb7",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "regression": {
+    "web_unit": 249,
+    "auth_host": 14,
+    "preflight": 9,
+    "sdk_script_checks": 7,
+    "distribution": 3
+  },
+  "openspec_tasks": {
+    "complete": 7,
+    "total": 19
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "checked_at": "2026-12-05T11:17:35.694Z",
+  "task": "4.3",
+  "before_fix_chromium": {
+    "paused_after_close": false,
+    "ready_state_after_close": 4,
+    "retained_blob_source_after_close": true
+  },
+  "browser_compatibility": {
+    "chromium_passed": 61,
+    "playwright_webkit_passed": 61,
+    "media_and_object_urls": "Native browser playback and Blob URLs, with an attachment reader fixture at the SDK boundary.",
+    "starts_playback_before_exit": true,
+    "close_stops_playback_and_clears_source_and_ready_state": true,
+    "removing_reader_stops_playback_and_clears_source_and_ready_state": true,
+    "both_exit_paths_revoke_the_object_url": true,
+    "keyboard_focus_restored_to_opener_or_card": true,
+    "image_download_decoding_and_active_content_regressions_passed": true
+  },
+  "gates": {
+    "web_unit_passed": 259,
+    "distribution_passed": 3,
+    "static_bundle_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "static_distribution": {
+    "produced_static_manifest_sha256": "6942a59c8cf986c056021641f664d130817bdfb708ac5860fd626eec0b0f0786",
+    "source_archive_sha256": "ace77ebde0c6d0d04e6284c8d76921016a587e2464da1b2cac8608413f0bb50f",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false,
+    "authorized_attachment_download_export_available": false
+  },
+  "storage": {
+    "later_available_bytes": "19446165504",
+    "minimum_bytes": "21474836480",
+    "docker_native_preflight": "insufficient_disk_space",
+    "new_docker_or_native_attachment_runtime_started": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

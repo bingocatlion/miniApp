@@ -1,0 +1,80 @@
+{
+  "checkedAt": "2026-12-05T20:25:39.838488+00:00",
+  "tasks": [
+    "2.2",
+    "3.1",
+    "3.3"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-search-ime-escape-red.log",
+    "sha256": "8ccf9ee31eeedb3ab623618e5f414b36856a6751ad2c983f5985b45d5ff43b31"
+  },
+  "browserSearch": {
+    "controlledSdk": true,
+    "syntheticCompositionAndCandidateKey": true,
+    "operatingSystemImeVerified": false,
+    "dialogs": [
+      "contact_search",
+      "group_creation",
+      "group_invite",
+      "message_search"
+    ],
+    "focusQueryAndDraftPreserved": true,
+    "ordinaryEscapeOnDialogControlCloses": true,
+    "chromiumInitialVerifierTimedOut": {
+      "path": "/private/tmp/standalone-web-im-search-ime-escape-chromium.log",
+      "sha256": "e61b820117d1d378c10197a25239fc08f4d25c0a24a042519af8949b7ff4e35e"
+    },
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-search-ime-escape-chromium-verified.log",
+      "sha256": "1ca292664503cdf80fb96e407e2213d6b55aa5b33b82689a68cc39508e9af157",
+      "passed": 4
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-search-ime-escape-webkit-verified.log",
+      "sha256": "e11b82b74423c380d47a296f0d1a135ae917726d02421b96ae9f00d53caf883b",
+      "passed": 4
+    }
+  },
+  "webUnit": {
+    "path": "/private/tmp/standalone-web-im-search-ime-escape-unit.log",
+    "sha256": "dd44b3eea638d991343fddaa8e4e5334a9bc919f5466e818d4e3dd67c2b3814a",
+    "passed": 280
+  },
+  "productionBuild": {
+    "path": "/private/tmp/standalone-web-im-search-ime-escape-build.log",
+    "sha256": "a12ca12c19d59efb57ff74597a72c1e993d39f99a6356717816a4a3b98ebe0a6"
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-search-ime-escape-distribution.log",
+    "sha256": "1d61f49976a0c83a8e9e0cfc53d4708fc364d7ae8b35386c278873d87270ea35",
+    "passed": 4,
+    "staticSdkInventoryVerified": true,
+    "manifestSha256": "75642de05e536cb28feb9579ff49ff708ce2362a1290783bcb7492f9242da93d",
+    "sourceArchiveSha256": "d5d1b9885afefec5de41cd7442a6ea7c7f9d0247014ad9b2882f6a7a943eafda",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "14376026112",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "14376026112",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

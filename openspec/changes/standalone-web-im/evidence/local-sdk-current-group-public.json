@@ -1,0 +1,291 @@
+{
+  "original": {
+    "ack_fault": "after actual RPC response and before local persistence",
+    "app_id": "2",
+    "creator_id": "549755813888",
+    "group_id": "1",
+    "operation": "5df1f283-5ef9-4433-a9c2-9aa097246499",
+    "probe": "native-group-operations",
+    "replay_markers": [
+      false,
+      true
+    ],
+    "views": [
+      {
+        "about": "",
+        "admin_rights": null,
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "1",
+        "members": 3,
+        "revision": "0",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813889"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813890"
+          }
+        ],
+        "self_role": "creator",
+        "title": "原生稳定建群验收",
+        "user_id": "549755813888"
+      },
+      {
+        "about": "",
+        "admin_rights": null,
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "1",
+        "members": 3,
+        "revision": "0",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813889"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813890"
+          }
+        ],
+        "self_role": "member",
+        "title": "原生稳定建群验收",
+        "user_id": "549755813889"
+      },
+      {
+        "about": "",
+        "admin_rights": null,
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "1",
+        "members": 3,
+        "revision": "0",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813889"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813890"
+          }
+        ],
+        "self_role": "member",
+        "title": "原生稳定建群验收",
+        "user_id": "549755813890"
+      }
+    ]
+  },
+  "current": {
+    "group_id": "1",
+    "probe": "native-group-operations",
+    "views": [
+      {
+        "about": "独立版本读取",
+        "admin_rights": null,
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "9007199254740995",
+        "members": 3,
+        "revision": "9007199254740993",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1710000010",
+            "role": "admin",
+            "user_id": "549755813889"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813890"
+          }
+        ],
+        "self_role": "creator",
+        "title": "当前群资料",
+        "user_id": "549755813888"
+      },
+      {
+        "about": "独立版本读取",
+        "admin_rights": {
+          "change_info": true,
+          "invite_users": true
+        },
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "9007199254740995",
+        "members": 3,
+        "revision": "9007199254740993",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1710000010",
+            "role": "admin",
+            "user_id": "549755813889"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813890"
+          }
+        ],
+        "self_role": "admin",
+        "title": "当前群资料",
+        "user_id": "549755813889"
+      },
+      {
+        "about": "独立版本读取",
+        "admin_rights": null,
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "9007199254740995",
+        "members": 3,
+        "revision": "9007199254740993",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1710000010",
+            "role": "admin",
+            "user_id": "549755813889"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1796286041",
+            "role": "member",
+            "user_id": "549755813890"
+          }
+        ],
+        "self_role": "member",
+        "title": "当前群资料",
+        "user_id": "549755813890"
+      }
+    ]
+  },
+  "afterRemoval": {
+    "group_id": "1",
+    "probe": "native-group-operations",
+    "views": [
+      {
+        "about": "独立版本读取",
+        "admin_rights": null,
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "9007199254740996",
+        "members": 2,
+        "revision": "9007199254740993",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1710000010",
+            "role": "admin",
+            "user_id": "549755813889"
+          }
+        ],
+        "self_role": "creator",
+        "title": "当前群资料",
+        "user_id": "549755813888"
+      },
+      {
+        "about": "独立版本读取",
+        "admin_rights": {
+          "change_info": true,
+          "invite_users": true
+        },
+        "app_id": "2",
+        "group_id": "1",
+        "member_revision": "9007199254740996",
+        "members": 2,
+        "revision": "9007199254740993",
+        "roster": [
+          {
+            "inviter_id": null,
+            "joined_at_seconds": null,
+            "role": "creator",
+            "user_id": "549755813888"
+          },
+          {
+            "inviter_id": "549755813888",
+            "joined_at_seconds": "1710000010",
+            "role": "admin",
+            "user_id": "549755813889"
+          }
+        ],
+        "self_role": "admin",
+        "title": "当前群资料",
+        "user_id": "549755813889"
+      },
+      {
+        "error": 404,
+        "user_id": "549755813890"
+      }
+    ]
+  },
+  "database": {
+    "requests": 1,
+    "members": 2,
+    "revision": "9007199254740993",
+    "member_revision": "9007199254740996"
+  },
+  "state_setup": "test SQL; no member-management RPC or notification propagation claim",
+  "transport": "actual Auth, Ed25519, Noise and pinned WSS; public typed SDK fetch_current_group",
+  "checked_at": "2026-12-03T08:20:41.588Z"
+}

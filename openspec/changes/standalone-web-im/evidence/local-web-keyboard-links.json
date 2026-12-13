@@ -1,0 +1,119 @@
+{
+  "checked_at": "2026-12-05T15:57:09.143471+00:00",
+  "tasks": [
+    "2.2",
+    "5.3",
+    "5.4"
+  ],
+  "red": {
+    "login_and_desktop_fragment_replaced": true,
+    "composer_link_missing": true,
+    "log_sha256": "796b0a424f2ca79d0f9c70d2720a3566908f837ebd7fe92a07fb4c5b1689f4e3"
+  },
+  "targeted": {
+    "chromium": {
+      "passed": 4,
+      "log_sha256": "3b841a9d0c34b71a253418a946fa951cedbb49d240fe3f3c7ea21ca81c57877a"
+    },
+    "webkit": {
+      "passed": 4,
+      "log_sha256": "72b899786e994c585a4b1aec6e67a8a441a223d09a374047fddc3cf5f536284e"
+    }
+  },
+  "compatibility": {
+    "chromium": {
+      "passed": 80,
+      "log_sha256": "2bf0a20b250ca38685d84857aae953139696221d4cfa96b90280d46ad37e364f"
+    },
+    "webkit": {
+      "passed": 80,
+      "log_sha256": "8395126cb9f351a1e23ce949a0f9d1429beb0f2578ccd2f9c374ec6609587afa"
+    }
+  },
+  "real_private_docker": {
+    "chromium": {
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+      "staticManifestSha256": "d8be6078d4bbbd55ba9be18ca861991eb411942afbc99098798d8fe9aeb69796",
+      "project": "standalone-web-im-11924a7124d240b9",
+      "browserVersion": "158.0.8127.108",
+      "browserEngine": "chromium",
+      "fullWidthSequence": "9007199254741101",
+      "loginLocatorPreserved": true,
+      "selectedMessageFocused": true,
+      "desktopListFocus": true,
+      "composerFocus": true,
+      "returnTextReceived": true,
+      "log_sha256": "6a021168dbdcf6d30def200f437c726312496e68fe597d5f535e0778f87eca5e"
+    },
+    "webkit": {
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+      "staticManifestSha256": "d8be6078d4bbbd55ba9be18ca861991eb411942afbc99098798d8fe9aeb69796",
+      "project": "standalone-web-im-2fa31c1531564d5a",
+      "browserVersion": "27.2",
+      "browserEngine": "webkit",
+      "fullWidthSequence": "9007199254741101",
+      "loginLocatorPreserved": true,
+      "selectedMessageFocused": true,
+      "desktopListFocus": true,
+      "composerFocus": true,
+      "returnTextReceived": true,
+      "log_sha256": "b0ac389ec2b11a5d41014e7c18081aa1a21edeff61afd005db956808cb7b1735"
+    }
+  },
+  "real_content_scope": "Existing confirmed message addressed by notification-style URL, actual browser Auth and Wire2; no push provider in this test.",
+  "docker_cleanup": {
+    "verified_project_count": 2,
+    "remaining_containers_networks_and_volumes": 0
+  },
+  "checks": {
+    "web_unit_passed": 271,
+    "typecheck_passed": true,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "source_archive_matches": true,
+    "openspec_valid": true
+  },
+  "static_distribution": {
+    "manifest_sha256": "d8be6078d4bbbd55ba9be18ca861991eb411942afbc99098798d8fe9aeb69796",
+    "entry_sha256": "8b6fe59196f33d888aa726b5a3a83fd12f537dc249e64083d5d1d67195b948e5",
+    "source_archive_sha256": "248b44df8f82a8dd310c3c508aa8898b61c7598a241bbb6c01d7e45d65a4026b",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "disk_preflight": {
+    "available_bytes": 27990409216,
+    "minimum_bytes": 21474836480,
+    "docker_server": "29.7.2"
+  },
+  "complete_matrix": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  },
+  "focused_composer_shortcut_visible": {
+    "engines": [
+      "chromium",
+      "webkit"
+    ],
+    "viewport_widths_css_px": [
+      390,
+      1280
+    ],
+    "hit_test_passed": true
+  }
+}

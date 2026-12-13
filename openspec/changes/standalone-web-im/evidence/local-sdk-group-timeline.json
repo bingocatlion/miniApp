@@ -1,0 +1,51 @@
+{
+  "recorded_at": "2026-12-03T11:05:56.527689+00:00",
+  "scope": "Native group-message push and difference, scoped exact history and revocation",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "red": {
+    "failed": 1,
+    "reason": "a contiguous live group update must not require a difference",
+    "log": "/private/tmp/standalone-im-group-sdk-wire2-red.log"
+  },
+  "native_sdk_library": {
+    "passed": 1134,
+    "failed": 0,
+    "existing_ignored": 7,
+    "log": "/private/tmp/standalone-im-group-sdk-wire2-final.log"
+  },
+  "verified": [
+    "Production account push transaction and mocked difference RPC share one typed SQLite timeline.",
+    "Account cursor, message sequence and the original signed random ID preserve values outside the JS safe integer range.",
+    "Group and direct conversation with a shared numeric ID remain isolated.",
+    "Membership removal clears cached group content and suppresses late group message events.",
+    "Account cache reset clears derived group rows and the scoped canonical cache.",
+    "SQLite and Redb keep history of other devices and same-numbered private peers when a group is erased.",
+    "SQLite v010 preserves prior private rows and rolls back transactionally."
+  ],
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "Group history through the public application SDK, including membership restoration.",
+    "Actual group traffic across authenticated Auth/WSS sessions.",
+    "New browser WASM build and group UI acceptance."
+  ],
+  "source_sha256": {
+    "sdk/core/src/im/sync/migrations/v010_envelope_group_history_keys.sql": "8a042c0089cbb478f3c5279cf96e2e0fa1277e953ee7f10faf629d606f1ec1f8",
+    "sdk/core/src/im/sync/updates/dialog_pin.rs": "fc4f9bb6371f6fc083cf3b470bb0de3bd8529efb060c856a40a39e417a50dfc8",
+    "sdk/core/src/im/sync/updates/dialog_snapshot.rs": "8b7063d09218a3d1050004e53111823847f986c016ae1de5ce129ff22c425609",
+    "sdk/core/src/im/sync/updates/envelope_history.rs": "758de73ad36b951f960182431680b9624a061a88c31a9d0af15087b0f8a3548a",
+    "sdk/core/src/im/sync/updates/envelope_reset.rs": "46ed8f70340fe3878053f26e0dc4a032e9c4bb91b06192c22c02eb1d94a89672",
+    "sdk/core/src/im/sync/updates/envelope_sync.rs": "8d1045af6a92889c5bb87d01de142790a9c65d5ad588dffd89b7d25b4e52124a",
+    "sdk/core/src/im/sync/updates/group_timeline.rs": "d0418b2386656cd326b5e2f9c7223eee03659efc623b572f72450cbb46cb8771",
+    "sdk/core/src/im/sync/updates/migration.rs": "6c8658da361ced77e3000058ffc9ea784b5c149d7965cf0bb8c259f55efba3ba",
+    "sdk/core/src/im/sync/updates/mod.rs": "38a292b1db47f33cbc8cb413cc61171c4a21d2babedd7ab6b6532133ab0850bc",
+    "sdk/core/src/im/sync/updates/native_storage.rs": "089feabdb34ef7b7128f9ff868062eb4b3ba92f74591cfdd5e6d26130a1f0928",
+    "sdk/core/src/im/sync/updates/redb_storage.rs": "9fcda783baf5d0f56aad2ad5c264a4a9c55a7cf17239b5a13877d79a7360e47c",
+    "sdk/core/src/im/sync/updates/storage.rs": "d178d13a17ad8f34cb93bccc6a67589a409d8b44fa409636f6189ec1a0d79112",
+    "sdk/core/src/im/sync/updates/storage_contract_tests.rs": "72fed74ac104d4dac093d2e3fb2ea67bd834bfd331b9ce6ea7cc050f97c09aac",
+    "sdk/core/src/im/sync/updates/sync_manager.rs": "cc6d52c97d4225269bf2844a5c008cafd30471e7ea22d04915716fa18e095144",
+    "sdk/core/src/im/sync/updates/types.rs": "1ce6dd77da023ce02e5ec22a4220ba5b361c3356e43121d45062eab6d7970433",
+    "sdk/core/src/im/sync/updates/wasm_storage.rs": "434f1bb778a83baa1cde1ba6d89d520064f9a33039f3ac1f8ca5fe3411e125c7"
+  }
+}

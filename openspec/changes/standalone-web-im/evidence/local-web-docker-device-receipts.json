@@ -1,0 +1,73 @@
+{
+  "checkedAt": "2026-12-05T20:19:44.798119+00:00",
+  "tasks": [
+    "5.1",
+    "5.3"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-docker-device-receipts-red.log",
+    "sha256": "9b735946b1b39d8c41dada9179fcf7c4db4f2d083ff152a9875493549ff45496"
+  },
+  "dockerConfiguration": {
+    "path": "/private/tmp/standalone-web-im-docker-device-receipts-config.log",
+    "sha256": "30124168f3566de339bce8d968f7ac96f8e9d6de8cfab2c46b55e118daf0a2e7",
+    "passed": 26,
+    "deviceCliSelectsBothScenarios": true,
+    "matrixRunsDeviceSuiteInBothEngines": true
+  },
+  "realDockerDeviceCommand": {
+    "runtimeImage": "standalone-web-im:devices-auth-20261205",
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-docker-device-receipts-real-chromium.log",
+      "sha256": "553c63fe77f3f2ca2d0e4a2621fbd99420be0618288088f2af5694d715750e81",
+      "scenariosDispatched": 2,
+      "composeStarted": 0,
+      "reason": "insufficient_disk_space"
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-docker-device-receipts-real-webkit.log",
+      "sha256": "9c53cc9a594369efafaa3855f6f2d7734e29a4cd01157070ca757d5ccd84421e",
+      "scenariosDispatched": 2,
+      "composeStarted": 0,
+      "reason": "insufficient_disk_space"
+    },
+    "containersCreated": 0,
+    "liveDeviceRevocationVerified": false
+  },
+  "productionBuild": {
+    "path": "/private/tmp/standalone-web-im-docker-device-receipts-build.log",
+    "sha256": "c850b52f8221f8960b018e252d82f8999f7c4b16e295ea99b5d916c85d9e0705"
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-docker-device-receipts-distribution.log",
+    "sha256": "863e37b60fcbe85d948418d5834a341887107f1fdf9619c022672220b3123af5",
+    "passed": 4,
+    "staticSdkInventoryVerified": true,
+    "manifestSha256": "b679afcac696ad5a11b6c059610e5214db3c34f3d1d95332d318fc1153243f55",
+    "sourceArchiveSha256": "daa651dbcaf4990377258c4bbce8392bbd24577bbfcbdc1e4fe37fa6ca581f18",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "13763944448",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "13763944448",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

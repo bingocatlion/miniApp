@@ -1,0 +1,63 @@
+{
+  "checked_at": "2026-12-04T03:49:11.165167+00:00",
+  "scope": "authored private and ordinary group message retraction in the web composer and durable SDK outbox",
+  "browser_sdk_source_api": "MessagingClient.queueWire2Retract",
+  "native_local_auth_wire2_postgres_minio_and_frozen_chromium": {
+    "attachment_access_follows_visible_references": true,
+    "duplicate_operation_denied": true,
+    "durable_retraction_replayed": true,
+    "history_identity_preserved": true,
+    "incorrect_key_denied": true,
+    "native_online_retraction": true,
+    "non_author_denied": true,
+    "probe": "native-retraction",
+    "retained_pts_scrubbed": true,
+    "retry_idempotent": true,
+    "search_forward_and_edit_denied": true,
+    "group_membership_verified": true,
+    "frozen_cold_history_redacted": true
+  },
+  "integration_tests": 1,
+  "controlled_browser_sdk": {
+    "chromium_compatibility_tests": 20,
+    "webkit_retraction_tests": 1,
+    "verified": [
+      "narrow screen keyboard confirmation and cancellation",
+      "exact message coordinates beyond JavaScript safe integers",
+      "same operation ID after uncertain queue persistence",
+      "new operation ID after confirmed rejection",
+      "authoritative placeholder after the submission receipt",
+      "regular draft preserved across retraction"
+    ]
+  },
+  "concurrent_history_unit_contract": "retains the draft while discarding overlays and reply references for retracted targets",
+  "web_unit_tests": 176,
+  "native_sdk_lib_tests": 1157,
+  "native_sdk_lib_ignored": 7,
+  "native_host_binding_check": "passed with existing js_sys deprecation warning",
+  "web_static_build": "passed",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "real_browser_submission": "pending regenerated WASM",
+    "already_opened_frozen_cache_live_retraction": "pending"
+  },
+  "fixture_cleanup": {
+    "remaining_databases": 0,
+    "remaining_roles": 0,
+    "remaining_minio_buckets": 0
+  },
+  "native_probe_sha256": "73d8d93b803b2945bfc4b1bb438f1371bcc2825bc09a9dcab348e27dc081e341",
+  "test_logs_sha256": {
+    "sdk-red": "07eaed67be66aa7b089c18a88746e0f162726182fc2d6b63b13612c0142732ae",
+    "sdk-final": "17be8da9404dc739f05606b6346a76387960b67ddbcc67ba8b0aa55c160c1da8",
+    "web-red": "d63cdd6caf7cd3bafca2661f832b6ce0edf49c76e7fd3f2fca2e4dd059867e52",
+    "stale-web-red": "94b1135bfcb840eb1d00c5b68804be1f9dc5514a471b2770b989d559b003ec38",
+    "web-verified": "f7542770de8949055749b2b3b83fca9458be0d04746d067b2ac37f869bcb278c",
+    "web-build-final": "fdf8ff345987d64016d5bfa9f440844f9dff4924a3ef921377280fcf78d044b4",
+    "sdk-host": "4eb4a799b63e6fd4c924fef5503ce7c18a78a9ac060d97cd889d995dfedc28b6",
+    "acceptance-final": "1873159baddcc761079200ec5ee0d4ce8ef2f47ffb2443030f0f473ac7724c98",
+    "chromium-final": "b6b1f3855155fd453cc0f2189e97597b48a32199de93aad6c54cc7e97176cea9",
+    "webkit-final": "0df2800bf83709d4c63c43efbbb4474b67e9439a0a0d20d0cdd306c82ac01d6d"
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "checkedAt": "2026-12-06T08:41:27+08:00",
+  "openSpec": {
+    "task": "4.3",
+    "completed": 7,
+    "total": 19
+  },
+  "bug": "BF-20261206-WEB-230",
+  "rangeContract": {
+    "inclusiveBytePositions": [
+      "262142",
+      "262144"
+    ],
+    "resultLength": 3,
+    "privateTransportRequests": 1,
+    "invalidInputTransportRequests": 0,
+    "maxBytesPerWireRequest": 262144,
+    "checksReturnedBoundsContentTypeLengthAndFileSize": true
+  },
+  "red": {
+    "core": {
+      "path": "/private/tmp/standalone-web-im-range-core-red-protoc.log",
+      "sha256": "338431ea7f2a3dde7ecabfb2a8882faff56e0338434e5f158831d074cbc487da"
+    },
+    "browserAdapter": {
+      "path": "/private/tmp/standalone-web-im-attachment-range-web-red.log",
+      "sha256": "0c9bdc4d9098c2e32d185fe62e094b03ed750d4f94eca724c3e729e25812d01a"
+    }
+  },
+  "nativeSdk": {
+    "scope": "Native mp-sdk-core with the p2p feature and controlled SessionRpcTransport for the attachment-specific contracts.",
+    "targeted": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-range-core-green.log",
+      "sha256": "1faf7ce3f6ff81efa90bbb82771d21f9d49c9cfa9efdfaf02ba9fabab592ffa3"
+    },
+    "suite": {
+      "passed": 966,
+      "existingIgnored": 6,
+      "path": "/private/tmp/standalone-web-im-range-core-suite.log",
+      "sha256": "12d2fd98027e127b0c5d94f56686c70d8efe263d18f1d7b78bef60ee749d23dc"
+    },
+    "sharedCacheRecovery": "Ran with the already installed architecture-matched vendored PROTOC to regenerate the current checkout's schema.",
+    "initialCacheMismatch": {
+      "path": "/private/tmp/standalone-web-im-range-core-red.log",
+      "sha256": "1f5b54db628974e607785ce4a649bddb51e935c8449da377da298f03c4c7ce9c"
+    }
+  },
+  "webSdk": {
+    "scope": "The browser runtime test uses a controlled SDK with real runtime close and same-device reconnection paths.",
+    "rangeAvailabilityDependsOnExport": true,
+    "abortedRangesAreNotRequested": true,
+    "staleReadDiscardedAfterCloseOrLinkReplacement": true,
+    "tsPublicEntries": {
+      "path": "/private/tmp/standalone-web-im-attachment-range-sdk-types.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "suite": {
+      "passed": 291,
+      "path": "/private/tmp/standalone-web-im-attachment-range-web-suite.log",
+      "sha256": "db6b257ee4a1d03c4e9e1e3cb00f333b43a743ad0c3806b83dfa0f5d33e4ecc5"
+    },
+    "preflight": {
+      "passed": 15,
+      "path": "/private/tmp/standalone-web-im-attachment-range-preflight.log",
+      "sha256": "c7a4a092b9e25e1907387036b13723bce02d2fe38fffa3aaebea2c6087db0c27"
+    },
+    "compatibility": {
+      "chromium": {
+        "passed": 113,
+        "path": "/private/tmp/standalone-web-im-attachment-range-compat-chromium.log",
+        "sha256": "57bce96a5cee3bb645c0bc0966c5a4cfc800796960fc7969e926914216cdda11"
+      },
+      "playwrightWebKit": {
+        "passed": 113,
+        "path": "/private/tmp/standalone-web-im-attachment-range-compat-webkit.log",
+        "sha256": "c945458b0d8860bfcf6df8467a646f86d0aad145ca1c71109917f4fab821fb43"
+      }
+    }
+  },
+  "distribution": {
+    "build": {
+      "path": "/private/tmp/standalone-web-im-attachment-range-build.log",
+      "sha256": "a5435c0f4a79edc1d3e20674b46188bb899f65adb640e13b61c7604ccd525b04"
+    },
+    "checks": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-attachment-range-distribution.log",
+      "sha256": "4b4321df3f6d66ca4b397a5bc1fb8484b3e4537f5b31f813a9ba44ef9e9faa30"
+    },
+    "manifestSha256": "97ba6635bf06739196e6d543fa461b8594e1f8d5d05c431e89040aca21b27832",
+    "sourceArchiveSha256": "7de92c7563e5c76a69b8a65c583c95bffeea28e27bbc2d73f56f11b86af712b9"
+  },
+  "liveDockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8639860736",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "8639860736",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "8639860736",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "newRangeExportVerifiedInGeneratedBundle": false,
+    "emittedSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "HTTP range delivery from the viewer to the SDK",
+    "Generated browser SDK verification",
+    "Authenticated browser media playback in the Docker matrix"
+  ]
+}

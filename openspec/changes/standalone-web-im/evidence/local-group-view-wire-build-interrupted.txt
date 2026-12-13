@@ -1,0 +1,5 @@
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling zstd-safe v7.3.0
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+   Compiling zstd v0.13.3
+   Compiling proptest v1.12.0

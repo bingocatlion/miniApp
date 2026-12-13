@@ -1,0 +1,82 @@
+{
+  "checked_at": "2026-12-04T06:00:41.656228+00:00",
+  "scope": "Docker acceptance runtime storage guard and Chromium baseline attempt",
+  "docker_server": "29.7.2",
+  "images": {
+    "standalone-web-im:local": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "pgvector/pgvector:pg17": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+    "redis:7": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+    "chainguard/minio:latest": "sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a"
+  },
+  "real_baseline": {
+    "command": "pnpm --filter @mp/im-web test:acceptance:docker",
+    "first_run": {
+      "project": "standalone-web-im-df31dd0661a2400a",
+      "status": "reached subsequent iteration after login, delivery and cleanup assertions",
+      "isolated_project_resources_remaining": 0
+    },
+    "second_run": {
+      "status": "blocked_before_start",
+      "reason": "insufficient_disk_space"
+    },
+    "full_command": "failed_at_second_preflight",
+    "dist_entry_sha256": "f89843367a5bb5dfb942465316688afeb8740112f531f81f40f9fb9e03e6113b",
+    "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71"
+  },
+  "guard_regression": {
+    "command": "node --test web/apps/im/scripts/docker-acceptance-config.test.mjs web/apps/im/scripts/preflight.test.mjs",
+    "started_at_gib": 21,
+    "dropped_to_gib": 19,
+    "minimum_gib": 20,
+    "expected_exit": 1,
+    "verified_project_cleanup": [
+      "stop owned runtime",
+      "down owned project and volumes",
+      "remove temporary account directory"
+    ],
+    "fixture": "Isolated Docker CLI substitute and per-subprocess filesystem samples",
+    "config_and_preflight_passed": 11,
+    "local_runtime_passed": 10
+  },
+  "last_measured_preflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "14249816064",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "14249816064",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "pending": [
+    "live two-run smoke after the guard change",
+    "complete feature matrix on a clean Docker stack",
+    "WebKit real login and Wire2 on a clean Docker stack"
+  ],
+  "source_sha256": {
+    "web/apps/im/scripts/preflight.mjs": "881114a5ffbfaaa17003b5aecb8b98a8c1618bdda486488956806ae45e9e013c",
+    "web/apps/im/scripts/preflight.test.mjs": "372beef90f720a3b62c1f5c7ba8b912e3e984be1d248d573b8cf006143feca26",
+    "web/apps/im/scripts/docker-acceptance.mjs": "debde69cf7e79d75452cd7cff2960676bbc01988fd9073be7462f3d18add8e6e",
+    "web/apps/im/scripts/docker-acceptance-build.mjs": "26e74a26755e06a46654985736c232f84316850adb3434518be722d637be4d00",
+    "web/apps/im/scripts/docker-acceptance-config.test.mjs": "cf007e1a8d6bbc9b1d0c5308f5c23ffc85a4be70897bbe9e954d2b38b5aede2c"
+  },
+  "test_logs_sha256": {
+    "real_chromium_baseline": "d8c9919cea2921450065e5ea97799f5ca7b12cb97fb966e31d36284b8c553168",
+    "monitor_red": "c1212eb661f3f930778cb679ce519ca368702b93ff77f07932790c76b7bee392",
+    "cli_red": "ddac0d88f06d6765adb147c79009802e3b972ace38de00ff9c70dd702dc0c436",
+    "config_and_preflight": "81615bd0158b35e5dc4ece9e90f4c03dc54936ce17d2cbde19e57c9451aba42a",
+    "local_runtime": "8a721c1fa7eb93dbd7a5be67d6f935ab5c0a7ef3b54d7426f54ad91dbb58c84b",
+    "last_measured_preflight": "c74a9dd6e98d0c7287363b14fbd112e6eb780053738242491b454096fa9776cd"
+  }
+}

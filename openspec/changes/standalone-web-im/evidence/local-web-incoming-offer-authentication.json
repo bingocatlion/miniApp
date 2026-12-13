@@ -1,0 +1,187 @@
+{
+  "checkedAt": "2026-12-05T21:23:43+00:00",
+  "task": "Authenticate device offer before ringing in private browser calls",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "unitVerification": {
+    "red": "AssertionError: expected <dialog …(3)>…(3)</dialog> to be null",
+    "passed": 282,
+    "cases": [
+      "wait for device cipher before showing caller or requesting TURN",
+      "failed authentication frees the handle",
+      "late success after terminal cannot open a dialog",
+      "valid offer works after invalid and withdrawn offers",
+      "valid replay stays pending without duplicate decryption"
+    ]
+  },
+  "browserVerification": {
+    "turn": "real local Coturn",
+    "signalingAndDeviceCipher": "controlled fixture",
+    "engines": {
+      "chromium": {
+        "relayCommandTestsPassed": 5,
+        "workspaceObserved": {
+          "browser": "158.0.8127.108",
+          "received": [
+            {
+              "audio": 17250,
+              "video": 2431,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            },
+            {
+              "audio": 17196,
+              "video": 2435,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            }
+          ],
+          "cleanup": [
+            {
+              "opened": 4,
+              "freed": 4,
+              "tracksEnded": true,
+              "socketsClosed": true
+            },
+            {
+              "opened": 5,
+              "freed": 5,
+              "tracksEnded": true,
+              "socketsClosed": true
+            }
+          ],
+          "incomingIceBeforeAccept": true,
+          "unauthenticatedOfferHidden": true,
+          "authenticatedBeforeRingingWithoutMedia": true,
+          "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+          "remoteTracksStoppedWhileIceDecryptionHeld": true,
+          "mediaStoppedBeforeDelayedOffer": true,
+          "delayedOfferThenTerminal": [
+            "offer",
+            "terminal"
+          ],
+          "lostReceiptCallEvents": [
+            "offer",
+            "terminal"
+          ],
+          "deniedCameraRetriedOnSameController": true,
+          "didNotDecryptOfferAgain": true,
+          "retriedMedia": [
+            "audio"
+          ],
+          "retryAudioReceivedOverTurn": true
+        }
+      },
+      "webkit": {
+        "relayCommandTestsPassed": 5,
+        "workspaceObserved": {
+          "browser": "27.2",
+          "received": [
+            {
+              "audio": 17763,
+              "video": 5074,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            },
+            {
+              "audio": 17736,
+              "video": 5462,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            }
+          ],
+          "cleanup": [
+            {
+              "opened": 4,
+              "freed": 4,
+              "tracksEnded": true,
+              "socketsClosed": true
+            },
+            {
+              "opened": 5,
+              "freed": 5,
+              "tracksEnded": true,
+              "socketsClosed": true
+            }
+          ],
+          "incomingIceBeforeAccept": true,
+          "unauthenticatedOfferHidden": true,
+          "authenticatedBeforeRingingWithoutMedia": true,
+          "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+          "remoteTracksStoppedWhileIceDecryptionHeld": true,
+          "mediaStoppedBeforeDelayedOffer": true,
+          "delayedOfferThenTerminal": [
+            "offer",
+            "terminal"
+          ],
+          "lostReceiptCallEvents": [
+            "offer",
+            "terminal"
+          ],
+          "deniedCameraRetriedOnSameController": true,
+          "didNotDecryptOfferAgain": true,
+          "retriedMedia": [
+            "audio"
+          ],
+          "retryAudioReceivedOverTurn": true
+        }
+      }
+    }
+  },
+  "staticDelivery": {
+    "typecheckAndBuild": "passed",
+    "distributionTestsPassed": 4,
+    "verifyStaticSdk": "passed",
+    "manifestSha256": "8dc4c4c2e7742b87908350569fc2988be436401f17d2559d2a69c1957f360aab",
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "7024021504",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "7024021504",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "production device encryption and verifiable remote key retrieval",
+    "new Rust WASM build remains paused",
+    "full real Wire2 calling and clean Docker acceptance matrix"
+  ]
+}

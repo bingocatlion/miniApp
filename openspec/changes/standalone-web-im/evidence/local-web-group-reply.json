@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-12-04T05:21:14.349595+00:00",
+  "scope": "Durable PLAIN text replies to exact committed basic-group message positions",
+  "sdk": {
+    "command": "cargo test -p mp-sdk-core --no-default-features --features im,updates --lib",
+    "passed": 949,
+    "failed": 0,
+    "existing_ignored": 6
+  },
+  "web": {
+    "unit_passed": 187,
+    "typescript": "passed",
+    "controlled_sdk_browser": {
+      "Chromium": 1,
+      "WebKit": 1
+    },
+    "checked": [
+      "keyboard selection",
+      "exact group and target IDs",
+      "rejected draft restoration"
+    ]
+  },
+  "live_native_gateway": {
+    "status": "pending",
+    "reason": "native probe build terminated at the 20 GiB free-space guard",
+    "test": "node --test web/apps/im/scripts/native-group-reply.integration.test.mjs"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "live_browser_group_reply": "pending"
+  },
+  "source_sha256": {
+    "sdk/core/src/im/mod.rs": "897042ebb786e6598a4be5720e3bc305319d4cb253ddd05e18d19446ed41e37b",
+    "sdk/core/src/im/session.rs": "3d3e04923af667104b2cc3c67b4d450ffcbb8c2f7d854410658ac3975cc0191a",
+    "sdk/core/src/im/outbox/mod.rs": "4c447e694557a6e00481cfbb90a657b9f2a0352b7a227d6b58633aa6cc25c924",
+    "sdk/core/src/im/outbox/browser.rs": "ebf69d36de2c45039756027c801fd39e85b0dd468bc6aad9187e9bd65116125e",
+    "sdk/core/src/im/outbox/native.rs": "df275414459cb8e4b8bcf933bff8e23e9a4996f313a45fd141863630e13871bd",
+    "sdk/bindings-wasm/src/messaging_impl/client.rs": "160cab0310b6a2cc64f55f43e46d56b1bbf62629a7a888de80755143c4864984",
+    "sdk/core/examples/group_operations_native.rs": "fa43bdc150f279031f2efd870cfbcee18b68b5ede8bbe6ecf45d2cf0d17bcc0e",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "9e52ec8520b091a0fdd3112547f05fadb79df579a348180ee21d0b17a6325db9",
+    "web/apps/im/src/chat/PrivateChatService.ts": "4fd66c690d84171dbdc702a24b135bdcbef4e4824b870ffd3bf55c5594c11215",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "ca82517663c2f01a1fc6caf8db4cd588fc68f8b1182c66d513a85bfd4a9dd4ba",
+    "web/apps/im/src/sdk/privateMessaging.ts": "cc6360d13b9b357a80361ee2c5ff3436c1f5ef7f37088c9d028a8035cc9ae624",
+    "web/apps/im/scripts/native-group-reply.integration.test.mjs": "3a52c386236687e9a98b9a8ec6ea888ff5ec158e1db40ec27dce3ac569854e78",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "e684b08378aa1228e00b9e4c565733fbac21111ed5e82117b0fdae3a45d95827"
+  },
+  "test_logs_sha256": {
+    "core-runtime-red": "4cee8b932fcf9061d98cd820f0421268f866c414cd39ab8abaa6913317878bc1",
+    "core-green": "499a46b7b803c66a4b08c5c90040c018e5c1aaadddd981f84cf21bd15a586e2a",
+    "web-red": "55e56fef00eeae81f119f7d080b7852b231876c8762ce54f735b223d4fff2849",
+    "web-green": "ae790d1fab723a1d2b021d87277f242633c5dad290204058d143b6faae8c0caf",
+    "chromium": "77e84a79a0188cd0d72910596770d4a511c7931aca84dc42876d78ef8bade527",
+    "webkit": "5e0da0c20f94719ae7a118e1bb22ca4b1005abfea5b967abc4dd69c438bb3349",
+    "example-build": "c81ee17da8437060b75d77b3a92221c7984e76be551d939e26bb17bde6fce4aa"
+  }
+}

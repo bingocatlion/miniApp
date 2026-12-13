@@ -1,0 +1,183 @@
+{
+  "checkedAt": "2026-12-10T11:36:55+08:00",
+  "openSpec": {
+    "task": "5.2",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Host-native Auth and Wire2 gateway, isolated Docker PostgreSQL and Redis, and frozen Web SDK. Chromium uses native PushManager and FCM, followed by message-port delivery from the actual Worker in the browser. WebKit uses controlled push enrollment with real Auth and gateway.",
+  "chromiumNativeFcm": {
+    "path": "/private/tmp/standalone-web-im-dec10-fcm-native.log",
+    "sha256": "79d228fa65123f21c38fac615ade98180af440b1816065e89a0610799800b4b5",
+    "passed": 2,
+    "lostOptOutReceipt": {
+      "browserEngine": "chromium",
+      "enrollment": "native-fcm",
+      "originalGatewayCommit": true,
+      "dismissedBeforeReceipt": true,
+      "messageArrivedWhileReceiptHeld": true,
+      "workerBindingRemoved": true,
+      "freshAuthSession": true,
+      "exactVersionRetry": true,
+      "nativeSubscriptionReleased": true,
+      "replacementNativeFcmDelivered": true
+    },
+    "closedPageAndAddressDelivery": {
+      "engine": "chromium",
+      "nativeWorker": true,
+      "pushTransport": "fcm",
+      "noRecipientChatPage": true,
+      "enrollment": "native-push-manager",
+      "nativeUnsubscribeConfirmed": true,
+      "renewedAfterReopen": true,
+      "originalVersionDisarmed": true,
+      "noticeBodyOmitted": true,
+      "reopenedMessageFocused": true,
+      "unrelatedAccountDenied": true,
+      "existingWindowWorkerMessage": true,
+      "staleWorkerVersionDeclined": true,
+      "duplicateClickHistoryPreserved": true
+    },
+    "resources": {
+      "before": {
+        "databases": [],
+        "roles": [],
+        "redisKeys": []
+      },
+      "after": {
+        "databases": [],
+        "roles": [],
+        "redisKeys": []
+      },
+      "verifiedBinarySha256": {
+        "mp-im-gateway-push-opt-out-d2d746d01da58e08": "d2d746d01da58e088e6982988ef335637f85e3e9d3bfb3fc2c453be4afab7f0b",
+        "mp-migrate": "cbd0921e8a7f104a89283800b35f6111c42847a44d439604db19357b76fbf8bf",
+        "mp-server-managed-runtime-c49ce339ba743c2c": "c49ce339ba743c2c815cd0731500e7ac31845856c0585b5d04febb950e4139db"
+      }
+    },
+    "fixtureContainers": {
+      "started": [
+        "standalone-web-im-pg",
+        "standalone-web-im-redis"
+      ],
+      "restoredRunningState": {
+        "standalone-web-im-pg": false,
+        "standalone-web-im-redis": false
+      }
+    }
+  },
+  "playwrightWebKit": {
+    "path": "/private/tmp/standalone-web-im-dec10-fcm-webkit-controlled.log",
+    "sha256": "b1ab9e9c8964fa80d4c96db73d97fdcd6d0c5e82899f31c42ef1242934a6bd3f",
+    "passed": 2,
+    "lostOptOutReceipt": {
+      "browserEngine": "webkit",
+      "enrollment": "controlled",
+      "originalGatewayCommit": true,
+      "dismissedBeforeReceipt": true,
+      "messageArrivedWhileReceiptHeld": true,
+      "workerBindingRemoved": true,
+      "freshAuthSession": true,
+      "exactVersionRetry": true,
+      "nativeSubscriptionReleased": true
+    },
+    "foregroundFallback": {
+      "browserEngine": "webkit",
+      "openPageNotice": true,
+      "contentHidden": true,
+      "pagePreferenceRestored": true,
+      "localOptOut": true,
+      "gatewaySubscriptionWrites": 0
+    },
+    "resources": {
+      "before": {
+        "databases": [],
+        "roles": [],
+        "redisKeys": []
+      },
+      "after": {
+        "databases": [],
+        "roles": [],
+        "redisKeys": []
+      },
+      "verifiedBinarySha256": {
+        "mp-im-gateway-push-opt-out-d2d746d01da58e08": "d2d746d01da58e088e6982988ef335637f85e3e9d3bfb3fc2c453be4afab7f0b",
+        "mp-migrate": "cbd0921e8a7f104a89283800b35f6111c42847a44d439604db19357b76fbf8bf",
+        "mp-server-managed-runtime-c49ce339ba743c2c": "c49ce339ba743c2c815cd0731500e7ac31845856c0585b5d04febb950e4139db"
+      }
+    },
+    "fixtureContainers": {
+      "started": [
+        "standalone-web-im-pg",
+        "standalone-web-im-redis"
+      ],
+      "restoredRunningState": {
+        "standalone-web-im-pg": false,
+        "standalone-web-im-redis": false
+      }
+    }
+  },
+  "worker": {
+    "path": "/private/tmp/standalone-web-im-dec10-fcm-worker.log",
+    "sha256": "76e79cd370dd4650581d04f02af72b7cb33d13e1f5a2bb29ff41b0bbe6b3c6ea",
+    "passed": 11
+  },
+  "staticSmoke": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-dec10-fcm-static-chromium.log",
+      "sha256": "327172c49e47e381cdb6038c1685d92867b617c70ca230f2b14b0e232a1feb8c",
+      "passed": 2
+    },
+    "playwrightWebKit": {
+      "path": "/private/tmp/standalone-web-im-dec10-fcm-static-webkit.log",
+      "sha256": "20355629ab1ea643f3a0dcd577bc2ab3971db3b176ce127c0d482e67e133e194",
+      "passed": 2
+    }
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-dec10-fcm-build.log",
+    "sha256": "19017709a98261a77d6550586937f9904b996627cc70385a345a315c77d9f21a",
+    "sdkAndSourceArchiveVerified": true,
+    "wasmRebuilt": false,
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-fcm-distribution.log",
+    "sha256": "9be0e0a4a1051797002bd79dc1742e45db74fecf4bc5c36f348cd78e008c5008",
+    "passed": 4
+  },
+  "cleanLinuxDocker": {
+    "path": "/private/tmp/standalone-web-im-dec10-fcm-docker-image.log",
+    "sha256": "c2201f841a61b4904de1876c8f18eaa7b869addddfe5fa695f0832cc93a68e2c",
+    "result": "prior_runtime_image_absent"
+  },
+  "osNotificationCenterClickVerified": false,
+  "nativeSafariPushVerified": false,
+  "finalPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "22204178432",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "22204174336",
+        "ok": true
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "22204174336",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  }
+}

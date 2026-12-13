@@ -1,0 +1,209 @@
+{
+  "checkedAt": "2026-12-06T11:52:08+08:00",
+  "bug": "BF-20261206-WEB-238",
+  "openSpec": {
+    "tasks": [
+      "4.1",
+      "4.3"
+    ],
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "red": {
+    "assertion": "An upload receipt without MIME was incorrectly classified as Audio for a legacy WebM upload.",
+    "path": "/private/tmp/standalone-web-im-webm-rolling-red.log",
+    "sha256": "c0835e62dfc90a4596b84f7f5052412838e62d74c03d830a399ab15983ec1427"
+  },
+  "sdk": {
+    "passed": 970,
+    "failed": 0,
+    "existingIgnored": 6,
+    "scope": "Native mp-sdk-core with p2p. Controlled Wire2 RPC receipts exercise inline proxy, proxy multipart, direct PUT, and direct multipart. Absent and legacy-generic WebM MIME remain File. Matching MIME preserves audio or video kind. Existing cancellation, checksum, and checkpoint tests remain enabled.",
+    "path": "/private/tmp/standalone-web-im-webm-rolling-transport-matrix.log",
+    "sha256": "22979815860d1452b0c7c5fc78671746b3192c72de7fdeeafc03605db91241e0"
+  },
+  "gateway": {
+    "passed": 4,
+    "failed": 0,
+    "scope": "Native gateway-bin compiled, file access, transfer and multipart protocol contracts with controlled file hosts; all four successful upload receipts carry canonical MIME when supplied.",
+    "path": "/private/tmp/standalone-web-im-webm-rolling-gateway-contracts.log",
+    "sha256": "120575fc1cf471596637c99137312834d16eb73b4cc203f0e1785ec579f5f151"
+  },
+  "sourceSha256": {
+    "crates/mp-im-protocol/proto/api.proto": "4df972d662da5570697213515a40621f9dba6a5f075633b0ba93fd4ced99cd7a",
+    "crates/mp-im/src/protocol/attachment_file/catalog.rs": "e428228a3c740a3c406276b48eac2d134ad0ed3a58582c7e49fed73b9f2fb249",
+    "sdk/core/src/file_protocol_client/attachment_upload.rs": "7d30df376d5b3446c7314cdba369fa34fd96e660a5c1263f910c2f54e41b3151",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "db7d861e84f0634877180ff4f3f5eaa2e34caecd3692b9daa8720d1247c2f150"
+  },
+  "realStore": {
+    "ran": true,
+    "firstRun": {
+      "rustAssertionsPassed": 1,
+      "outerFixturePassed": false,
+      "reason": "A new temporary WebM fixture remained in the bucket and violated its exact expected object inventory. The same Rust test previously checked legacy MIME and same-ID replays against PostgreSQL and MinIO.",
+      "path": "/private/tmp/standalone-web-im-webm-rolling-real-red.log",
+      "sha256": "1fcae006cf4887dc0224682a15f8bca8379b60e51acf70260593373e08599715"
+    },
+    "correctedFixture": {
+      "compiled": true,
+      "log": {
+        "path": "/private/tmp/standalone-web-im-webm-rolling-minio-cleanup-retry-compile.log",
+        "sha256": "9f7811dc1f4edcdff7471abfced35d9189db4682fe926166a51ccf2f24bc7a93"
+      },
+      "runtimeVerified": false,
+      "reason": "Actual volume free space fell below the 20 GiB real-acceptance gate after the initial run."
+    },
+    "nativeBrowserProbeCompile": {
+      "path": "/private/tmp/standalone-web-im-webm-rolling-sdk-probe-compile.log",
+      "sha256": "4c2f0f4d0ac9314080c4084ce3b5c0f6916bad2581a5acb685cdcbb701ef9ae9"
+    },
+    "pinnedBinaries": {
+      "gateway": {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/webm-verified-receipt-gateway-4e1bedd2f86017ae",
+        "sha256": "4e1bedd2f86017ae28fa3c90d2b337f1fe576095a04c548e449da0ea53efd227"
+      },
+      "nativeSdk": {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/webm-verified-receipt-nativeSdk-ffb16fddbbc51c67",
+        "sha256": "ffb16fddbbc51c67ad16bc5bb9f304b25f030a3ad10a935e0cc2eeb682a3ffd3"
+      },
+      "groupStorageContract": {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/webm-verified-receipt-groupStorageContract-9db30558d054d25c",
+        "sha256": "9db30558d054d25c447c262cd63392612cfa81b62c030ffa014fde1d8642d9d9"
+      }
+    },
+    "remainingFixtureDatabases": 0,
+    "remainingFixtureBuckets": 0
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "18792968192",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "18792968192",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "18792968192",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "candidateChecks": {
+      "main-worktree": {
+        "path": "/Users/mac/Documents/miniApp/sdk/bindings-wasm/pkg",
+        "wasmSha256": "7ce0a14cb8415429bcf3b916fa41f2808d2efe37caf6dfd763737cd5ccc7d2f9",
+        "missingJavaScriptMethods": 29,
+        "missingWasmFunctionExports": 29,
+        "log": {
+          "path": "/private/tmp/standalone-web-im-webm-rolling-sdk-candidate-main-worktree.log",
+          "sha256": "1dcccfcc653f8f0b0eefdc08762890927fd4bbfc508e4cfd0c77550a3960a755"
+        }
+      },
+      "installed-frozen": {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/bindings-wasm/pkg-web",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "missingJavaScriptMethods": 27,
+        "missingWasmFunctionExports": 27,
+        "log": {
+          "path": "/private/tmp/standalone-web-im-webm-rolling-sdk-candidate-installed-frozen.log",
+          "sha256": "620d092d41f06b00e55eb6a09145c1a5befc3082392722219e675ebe3cea473e"
+        }
+      }
+    }
+  },
+  "cleanup": {
+    "steps": [
+      {
+        "cache": "/private/tmp/mantis-stage-commit-proof/go-cache",
+        "cacheKiBBefore": 7386916,
+        "freeBytesBefore": 13901529088,
+        "freeBytesAfter": 21474795520,
+        "sourceAndProofPreserved": true
+      },
+      {
+        "cache": "/Users/mac/Documents/zymi/zymi-services-rs/target/debug",
+        "cacheKiBBefore": 832736,
+        "freeBytesBefore": 21488402432,
+        "freeBytesAfter": 22423756800,
+        "gone": true
+      },
+      {
+        "caches": [
+          {
+            "cache": "/Users/mac/.gradle/caches/9.6.1/transforms",
+            "cacheKiBBefore": 1066424
+          },
+          {
+            "cache": "/Users/mac/.gradle/caches/transforms-4",
+            "cacheKiBBefore": 510860
+          },
+          {
+            "cache": "/Users/mac/.gradle/caches/9.6.1/generated-gradle-jars",
+            "cacheKiBBefore": 186196
+          },
+          {
+            "cache": "/Users/mac/.gradle/caches/8.7/generated-gradle-jars",
+            "cacheKiBBefore": 166676
+          },
+          {
+            "cache": "/Users/mac/.gradle/caches/build-cache-1",
+            "cacheKiBBefore": 114284
+          }
+        ],
+        "freeBytesBefore": 19165888512,
+        "freeBytesAfter": 21207339008
+      }
+    ],
+    "measuredFreeBytesRecovered": 10550071296,
+    "simulators": {
+      "iosBooted": 1,
+      "iosUnavailable": 0,
+      "androidBooted": 1,
+      "removed": 0
+    }
+  },
+  "sdkPreviousSuite": {
+    "passed": 969,
+    "failed": 0,
+    "existingIgnored": 6,
+    "scope": "Native mp-sdk-core with p2p; controlled Wire2 file responses; matching MIME, missing MIME, mismatch, legacy generic WebM, and old PNG compatibility.",
+    "path": "/private/tmp/standalone-web-im-webm-rolling-sdk-green.log",
+    "sha256": "d92cf47bb89cad74b015f8542608d5caae014c4c8e48d1d4bd19f934446e7aa8"
+  },
+  "previousDiskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "18963091456",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "18963091456",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "18963083264",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

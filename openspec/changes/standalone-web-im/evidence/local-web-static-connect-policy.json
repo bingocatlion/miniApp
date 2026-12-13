@@ -1,0 +1,45 @@
+{
+  "checked_at": "2026-12-05T12:42:07.969+00:00",
+  "task": "5.4",
+  "before_fix": {
+    "static_conversation_route_csp_header": null,
+    "regression_failed": true
+  },
+  "browser": {
+    "chromium_sdk_passed": 4,
+    "playwright_webkit_sdk_passed": 4,
+    "production_dist_login_shell_rendered_on_direct_route_and_reload": [
+      "chromium",
+      "webkit"
+    ],
+    "actual_generated_wasm_loaded": true,
+    "configured_loopback_wss_handshake_opened": true,
+    "configured_loopback_storage_request_reached": true,
+    "unconfigured_origin_requests_received": 0,
+    "inline_script_blocked": true
+  },
+  "gates": {
+    "web_unit_passed": 263,
+    "docker_configuration_passed": 14,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "docker_preflight": {
+    "passed": false,
+    "available_bytes": 12340908032,
+    "minimum_bytes": 21474836480,
+    "fresh_stack_started": false
+  },
+  "static_distribution": {
+    "manifest_sha256": "cb9bdd112b51f02a0a8ba7e4b2af30d624bfc5ad0c34b5bc9246f657c9788edf",
+    "source_archive_sha256": "1d7b7633a1ccf40ec9c6a0c1646cf4d6fb93d595b696d501f480ac7a3952f912",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

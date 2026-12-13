@@ -1,0 +1,75 @@
+{
+  "recordedAt": "2026-12-02T08:43:36.500488+00:00",
+  "baseCommit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktreeDirty": true,
+  "dockerServerVersion": "29.7.2",
+  "containers": [
+    {
+      "name": "standalone-web-im-pg",
+      "imageId": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+      "repoDigests": [
+        "pgvector/pgvector@sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4"
+      ],
+      "status": "running",
+      "ports": {
+        "5432/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "65405"
+          }
+        ]
+      }
+    },
+    {
+      "name": "standalone-web-im-redis",
+      "imageId": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+      "repoDigests": [
+        "redis@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+      ],
+      "status": "running",
+      "ports": {
+        "6379/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "65407"
+          }
+        ]
+      }
+    },
+    {
+      "name": "standalone-web-im-minio",
+      "imageId": "sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a",
+      "repoDigests": [
+        "chainguard/minio@sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a"
+      ],
+      "status": "running",
+      "ports": {
+        "9000/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "50350"
+          }
+        ]
+      }
+    }
+  ],
+  "probes": {
+    "postgres": "127.0.0.1:5432 - accepting connections",
+    "redis": "PONG",
+    "minioHttpStatus": 200
+  },
+  "migrations": {
+    "coreApplied": 57,
+    "imApplied": 38,
+    "rolesApplied": true,
+    "rlsApplied": true,
+    "evidence": "scripts/migrate/test-env.sh migrate exited 0; authoritative tables and restricted roles inspected"
+  },
+  "incomplete": [
+    "Auth native login",
+    "standalone IM gateway startup",
+    "three account seed",
+    "frontend service in acceptance stack",
+    "repeat clean-start/cleanup acceptance"
+  ]
+}

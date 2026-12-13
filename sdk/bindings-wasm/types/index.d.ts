@@ -1,7 +1,31 @@
-import type { Wire2HistoryPage, Wire2HistoryQuery, Wire2ReadReceipt } from "./wire2-history.js";
-export type { Wire2HistoryMessage, Wire2HistoryPage, Wire2HistoryQuery, Wire2MessageRef, Wire2ReadReceipt } from "./wire2-history.js";
-import type { Wire2OutboxStatus } from "./wire2-outbox.js";
-export type { Wire2OutboxStatus } from "./wire2-outbox.js";
+import type {
+  Wire2BasicGroupIdentity, Wire2BasicGroupRoster, Wire2ForwardRequest, Wire2GroupCreationResult,
+  Wire2GroupInfoField, Wire2GroupMembershipAction, Wire2GroupMembershipResult, Wire2HistoryPage,
+  Wire2HistoryQuery, Wire2MessageSearchPage, Wire2MessageTarget, Wire2ReadReceipt, Wire2TextEditTarget,
+} from "./wire2-history.js";
+export type {
+  Wire2BasicGroupIdentity, Wire2BasicGroupRoster, Wire2ForwardRequest, Wire2GroupCreationResult,
+  Wire2GroupInfoField, Wire2GroupMembershipAction, Wire2GroupMembershipResult, Wire2HistoryMessage,
+  Wire2HistoryPage, Wire2HistoryQuery, Wire2MessageRef, Wire2MessageSearchPage, Wire2MessageTarget,
+  Wire2ReadReceipt, Wire2TextEditTarget,
+} from "./wire2-history.js";
+import type { Wire2AttachmentMultipartOptions, Wire2AttachmentPutGrant, Wire2OutboxStatus, Wire2UploadedAttachment } from "./wire2-outbox.js";
+export type { Wire2AttachmentMultipartCheckpoint, Wire2AttachmentMultipartOptions, Wire2AttachmentMultipartPutGrant, Wire2AttachmentPutGrant, Wire2OutboxStatus, Wire2UploadedAttachment } from "./wire2-outbox.js";
+import type { Wire2P2pMailboxBatch } from "./wire2-p2p-mailbox.js";
+export type { Wire2P2pMailboxBatch, Wire2P2pMailboxItem, Wire2P2pMailboxReceipt } from "./wire2-p2p-mailbox.js";
+import type { Wire2P2pCallEvents } from "./wire2-p2p-call-events.js";
+export type { Wire2P2pCallEvent, Wire2P2pCallEvents, Wire2P2pOnlineSignal, Wire2P2pTerminalNotice } from "./wire2-p2p-call-events.js";
+import type { Wire2CallDeviceKey, Wire2CallKeyPublication, Wire2CallKeyReceipt, Wire2RegisteredCallDevice, Wire2RelayCallEndpoint } from "./wire2-p2p-call-directory.js";
+export type { Wire2CallDeviceKey, Wire2CallKeyPublication, Wire2CallKeyReceipt, Wire2RegisteredCallDevice, Wire2RelayCallEndpoint } from "./wire2-p2p-call-directory.js";
+import type { Wire2P2pCall } from "./wire2-p2p-call.js";
+export type { Wire2P2pCall, Wire2P2pCallDelivery } from "./wire2-p2p-call.js";
+
+export interface ImTurnGrant {
+  turnUrls: readonly string[];
+  turnUsername: string;
+  turnCredential: string;
+  expiresAt: number;
+}
 
 /**
  * Owl SDK WebAssembly TypeScript Definitions
@@ -870,11 +894,39 @@ export enum ImPushTokenProvider {
   Harmony = 3,
 }
 
-/**
- * Messaging Client
- * Real-time messaging with WebSocket connectivity
- */
+/** Encryption mode supported by the authenticated browser IM runtime. */
+export enum ImEncryption {
+  Plain = 0,
+  E2ee = 1,
+}
+
+/** A scoped profile observation. Only online observations carry an epoch-millisecond expiry. */
+export type ImPublicPresence = { state: 'online'; expiresAt: number } | { state: 'offline' };
+
+/** Public IM directory projection with exact decimal protocol identity. */
+export interface ImPublicUser {
+  userId: string;
+  username: string | null;
+  displayName: string;
+  presence?: ImPublicPresence;
+}
+
+/** Server-confirmed identity of one connected client instance. */
+export interface ConfirmedImScope {
+  appId: string;
+  userId: string;
+  deviceRef: string;
+}
+
+/** Messaging client with WebSocket connectivity and account-scoped operations. */
 export declare class MessagingClient {
+  /** Searches users visible to this client's confirmed IM application. */
+  searchImUsers(query: string, limit: number): Promise<ImPublicUser[]>;
+  /** Reads a public profile, including presence when confirmed, with a full-width protocol ID. */
+  getImUserProfile(userId: string): Promise<ImPublicUser>;
+
+  /** Reads only this instance's server-confirmed scope; null before connection or after disconnect. */
+  getConfirmedImScope(): Promise<ConfirmedImScope | null>;
   /**
    * Create a new messaging client
    * @param api_endpoint - API endpoint URL
@@ -885,12 +937,73 @@ export declare class MessagingClient {
   configure_protocol_runtime(user_id: string, access_token: string, server_url?: string | null): Promise<any>;
   /** Configure protocol runtime with explicit backend app_id for multi-tenant deployments. */
   configure_protocol_runtime_with_app_id(user_id: string, access_token: string, server_url: string | null | undefined, app_id: bigint): Promise<any>;
+  /** Configure the browser IM runtime from a platform device session and its Ed25519 signer. */
+  configureProtocolRuntimeFromPlatform(
+    auth_origin: string,
+    wire_app_ref: string,
+    device_session: string,
+    app_access_token: string | null | undefined,
+    noise_private_key: Uint8Array,
+    sign_device_proof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>,
+    encryption: ImEncryption,
+  ): Promise<void>;
+  /** Stages and confirms the file on the authenticated file connection. */
+  uploadWire2Attachment(
+    authOrigin: string, wireAppRef: string, deviceSession: string, noisePrivateKey: Uint8Array,
+    signDeviceProof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>,
+    conversation: string, clientMessageId: string, fileName: string, bytes: Uint8Array,
+    signal: AbortSignal, onProgress: (uploadedBytes: number) => void,
+    put?: ((grant: Wire2AttachmentPutGrant) => Promise<string | null>) | null,
+    multipart?: Wire2AttachmentMultipartOptions | null,
+  ): Promise<Wire2UploadedAttachment>;
+  /** Cancels a previously staged direct attachment owned by this device session. */
+  abortWire2MultipartAttachment(
+    authOrigin: string, wireAppRef: string, deviceSession: string, noisePrivateKey: Uint8Array,
+    signDeviceProof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>, fileId: string, uploadId: string,
+  ): Promise<void>;
+  /** Commits the confirmed reference under the same UUIDv7 as the upload. */
+  queueWire2Attachment(conversation: string, clientMessageId: string, fileId: string,
+    kind: Wire2UploadedAttachment['kind'], caption: string): Promise<void>;
+  /** Reads a private message attachment through the connected platform device, with cancellation. */
+  downloadWire2Attachment(
+    authOrigin: string,
+    wireAppRef: string,
+    deviceSession: string,
+    noisePrivateKey: Uint8Array,
+    signDeviceProof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>,
+    fileId: string,
+    sizeBytes: string,
+    mimeType: string,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>;
+  /** Reads inclusive decimal byte positions from an authorized message attachment. */
+  downloadWire2AttachmentRange(
+    authOrigin: string, wireAppRef: string, deviceSession: string, noisePrivateKey: Uint8Array,
+    signDeviceProof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>,
+    fileId: string, sizeBytes: string, mimeType: string, startByte: string, endByte: string, signal: AbortSignal,
+  ): Promise<Uint8Array>;
+  /** Configure an authenticated runtime with an explicit encryption mode. */
+  configureProtocolRuntimeWithEncryption(
+    user_id: string,
+    access_token: string,
+    server_url: string | null | undefined,
+    encryption: ImEncryption,
+    app_id?: bigint | null,
+  ): Promise<any>;
   /** Register or replace the host's token using this client's authenticated Wire2 session. */
   registerPushToken(provider: ImPushTokenProvider, token: string): Promise<void>;
   /** Remove this account's device binding and revoke its authorization. */
   onHostLogout(): Promise<void>;
   /** Persists PLAIN text. Reuse the UUIDv7 for retries after reconnecting. */
   queueWire2Text(conversation: string, clientMessageId: string, text: string): Promise<void>;
+  /** Queues a reply to an exact decimal history sequence, when available in this runtime. */
+  queueWire2TextReply?(conversation: string, clientMessageId: string, targetSequence: string, text: string): Promise<void>;
+  /** Queues an edit to a previously committed text message, when available in this runtime. */
+  queueWire2TextEdit?(conversation: string, clientMessageId: string, target: Wire2TextEditTarget, text: string): Promise<void>;
+  /** Queues a retraction to a previously committed message, when available in this runtime. */
+  queueWire2Retract?(conversation: string, clientMessageId: string, target: Wire2MessageTarget): Promise<void>;
+  /** Queues adding or removing a reaction, when available in this runtime. */
+  queueWire2Reaction?(conversation: string, clientMessageId: string, target: Wire2MessageTarget, emoji: string, remove: boolean): Promise<void>;
   /** Reads this account's local delivery status without requiring a socket. */
   getWire2OutboxStatus(clientMessageId: string): Promise<Wire2OutboxStatus | null>;
 
@@ -938,6 +1051,40 @@ export declare class MessagingClient {
   getHistory(conversation: string, query: Wire2HistoryQuery): Promise<Wire2HistoryPage>;
   /** Marks a PLAIN private dialog read through a positive decimal conversation position. */
   markRead(conversation: string, maxConvSeq: string): Promise<Wire2ReadReceipt>;
+  /** Publishes short-lived typing for an authenticated private or basic-group conversation. */
+  setWire2Typing(conversation: string, active: boolean): Promise<void>;
+  /** Reads the authorized current basic group, when available in this runtime. */
+  getCurrentBasicGroup?(groupId: string): Promise<Wire2BasicGroupIdentity>;
+  /** Creates a basic group using a stable operation ID, when available in this runtime. */
+  createWire2BasicGroup?(operationId: string, title: string, memberIds: string[]): Promise<Wire2GroupCreationResult>;
+  /** Applies a stable member operation, when available in this runtime. */
+  changeWire2BasicGroupMembership?(operationId: string, groupId: string, userId: string, action: Wire2GroupMembershipAction): Promise<Wire2GroupMembershipResult>;
+  getWire2BasicGroupRoster(groupId: string): Promise<Wire2BasicGroupRoster>;
+  editWire2BasicGroupInfo(groupId: string, field: Wire2GroupInfoField, value: string): Promise<void>;
+  /** Requests a relay grant on the confirmed link. Available with the p2p feature. */
+  getWire2TurnGrant?(): Promise<ImTurnGrant>;
+  /** Pulls the current device's offline envelopes. Available with the p2p feature. */
+  pullWire2P2pMailbox?(limit: number): Promise<Wire2P2pMailboxBatch>;
+  /** Subscribes to future online call events. Available with the p2p feature. */
+  subscribeWire2P2pCalls?(): Promise<Wire2P2pCallEvents>;
+  /** Opens signaling for the given call and same-app device. Available with the p2p feature. */
+  openWire2P2pCall?(callId: string, peerAccountId: string, peerDeviceId: string): Promise<Wire2P2pCall>;
+  /** Registers the authenticated browser using the enrolled platform device signer. */
+  registerWire2RelayCallEndpoint?(authOrigin: string, deviceSession: string,
+    appAccessToken: string | null | undefined, noisePrivateKey: Uint8Array,
+    signDeviceProof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>): Promise<Wire2RelayCallEndpoint>;
+  /** Lists registered call devices for the specified account. Available with the p2p feature. */
+  listWire2CallDevices?(accountId: string): Promise<Wire2RegisteredCallDevice[]>;
+  publishWire2CallDeviceKey?(authOrigin: string, deviceSession: string, appAccessToken: string | undefined, noisePrivateKey: Uint8Array,
+    publication: Wire2CallKeyPublication, signDeviceProof: (input: Uint8Array) => Uint8Array | Promise<Uint8Array>): Promise<Wire2CallKeyReceipt>;
+  getWire2CallDeviceKey?(accountId: string, deviceId: string, revision?: string): Promise<Wire2CallDeviceKey | null>;
+  /** Reads the current device's last publication as a decimal string, even after its proof expires. */
+  getWire2OwnCallKeyRevision?(): Promise<string>;
+  /** Sets the account's pin for a confirmed Wire2 private dialog or basic group. */
+  setWire2DialogPinned(conversation: string, pinned: boolean): Promise<void>;
+  setWire2DialogUnread(conversation: string, unread: boolean): Promise<void>;
+  searchWire2Messages(conversation: string, query: string, before: string | undefined, limit: number): Promise<Wire2MessageSearchPage>;
+  queueWire2Forward(conversation: string, clientMessageId: string, source: Wire2ForwardRequest): Promise<void>;
 
   /**
    * Search text messages in one private peer history.
@@ -1552,25 +1699,6 @@ declare global {
     MpSdk?: typeof MpSdk;
   }
 }
-
-// ============================================================================
-// Export All Types
-// ============================================================================
-
-export {
-  AuthManager,
-  FileClient,
-  FileManager,
-  MessagingClient,
-  StorageManager,
-  CacheManager,
-  BatchOperations,
-  PerformanceTimer,
-  WasmP2pTransportCapability,
-  WasmP2pTransportEnvelope,
-  SdkClient,
-  MpSdk,
-};
 
 export function verifyPluginPackageJson(inputJson: string): string;
 export function canonicalizePluginManifestJson(manifestJson: string): string;

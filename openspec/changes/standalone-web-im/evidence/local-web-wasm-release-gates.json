@@ -1,0 +1,38 @@
+{
+  "checked_at": "2026-12-05T16:54:42+08:00",
+  "scope": "SDK publish preparation; native shell and tooling fixtures, frozen binary measured read-only",
+  "source_gate": "check-wasm-history-api-docs: passed",
+  "package_entry": "npm run build:all",
+  "package_outputs_fixture": [
+    "pkg-web",
+    "pkg-nodejs",
+    "pkg-bundler",
+    "pkg-no-modules",
+    "pkg"
+  ],
+  "packaging_fixture_passed": 7,
+  "sdk_static_including_packaging_fixture_passed": 12,
+  "web_preflight_passed": 9,
+  "static_distribution_passed": 3,
+  "frozen_wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "raw_bytes": 28903038,
+    "raw_limit_bytes": 16777216,
+    "gzip_bytes": 6922584,
+    "gzip_budget_bytes": 2097152,
+    "complete_name_section_bytes": 9189552,
+    "estimated_raw_bytes_without_name_section": 19713486,
+    "missing_other_outputs": [
+      "pkg-nodejs",
+      "pkg-bundler",
+      "pkg-no-modules",
+      "pkg"
+    ],
+    "size_gate_exit": 1,
+    "rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

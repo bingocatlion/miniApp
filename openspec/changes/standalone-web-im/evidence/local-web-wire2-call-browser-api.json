@@ -1,0 +1,105 @@
+{
+  "checked_at": "2026-12-05T02:47:33.595746+00:00",
+  "task": "5.2",
+  "openspec": "7/19",
+  "scope": "Instance-bound Web call signaling source and typed recovery from the authenticated Wire2 mailbox",
+  "red": "The real Auth/Wire2 native probe reached the explicit mailbox decode stub.",
+  "runtime": {
+    "auth": "real local Auth",
+    "transport": "standalone Wire2 WSS",
+    "store": "restricted PostgreSQL",
+    "test_accounts": 2,
+    "test_devices": 3,
+    "signal_payload": "fixed test bytes",
+    "sdk_signaling_exercised_by": "native probe",
+    "chromium_fixture_cases_passed": 4,
+    "results": [
+      {
+        "gatewayConfigurationMatched": true,
+        "relayCandidate": true,
+        "browser": "158.0.8127.108"
+      },
+      {
+        "answerAndIceRecovered": true,
+        "confirmationIdempotent": true,
+        "crossApplicationDenied": true,
+        "deviceIsolated": true,
+        "mailboxCallEventsDecoded": true,
+        "offlineOffer": true,
+        "probe": "wire2-p2p-mailbox",
+        "redelivery": true,
+        "rejectedStateRecovered": true,
+        "retiredBatchDecodingDenied": true,
+        "retiredHandleRejected": true,
+        "siblingDeviceAnswerDenied": true,
+        "terminalStateRecovered": true,
+        "wrongMailboxDeviceRejected": true
+      },
+      {
+        "onlineAnswer": true,
+        "onlineIce": true,
+        "onlineOffer": true,
+        "probe": "wire2-p2p-call-online",
+        "retiredStreamRejected": true,
+        "siblingIsolated": true,
+        "signalsDidNotFallback": true,
+        "terminalMirrored": true
+      },
+      {
+        "chosenPeerReceivedOffer": true,
+        "deviceChoice": true,
+        "obsoleteWithdrawalSafe": true,
+        "probe": "wire2-p2p-call-registry",
+        "relayRegistration": true,
+        "withdrawalVisible": true,
+        "wrongDeviceProofDenied": true
+      }
+    ]
+  },
+  "checks": {
+    "sdk_library_passed": 956,
+    "sdk_library_ignored": 6,
+    "sdk_call_signal_passed": 15,
+    "sdk_mailbox_passed": 3,
+    "sdk_turn_passed": 5,
+    "wasm_binding_checked_on_native_target": true,
+    "both_typescript_declarations_passed": true,
+    "web_unit_passed": 233,
+    "distribution_passed": 3,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "retries": [
+    "The initial Web test run hit test and worker timeouts. The unchanged suite passed on rerun.",
+    "The initial full signaling run hit a registry fixture timeout. The unchanged suite passed on rerun."
+  ],
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_calls_pending": true
+  },
+  "remaining": [
+    "Reviewed device encryption and product media integration",
+    "Generated WASM and true Web call acceptance"
+  ],
+  "static_manifest_sha256": "37f31a758dcea37442354c5cf49c174378c2c2926410dbca350a07b291e3c110",
+  "native_probe_sha256": "9e9a006f43b2b393dc80a95285be3f57b474fbc4d0764a90d8d5863adb2dbdd5",
+  "log_sha256": {
+    "red": "5ff5b8f5a47006f69a46cbc27a0e47fbb1f8b71838378bcfc72f8b2969c0797d",
+    "green": "fdaa7caac6506f55d1f9f43c0be1435003ea60a42519a4581ead91f073a79d90",
+    "final-build": "e4424d07025715fbbb4224369c809b9c9eea5af9848b8e15e715d70cb06dbaef",
+    "final-offline": "e710fc11ab9a67fc86d9e741894d4ed64b1ea5eb9452c698f78521fe29296bcb",
+    "final-suite": "cb01bb16876ef177fcd84e382601cf16bea1be1cde29ac9e7e831e38baedda82",
+    "sdk-tests": "18f57a25bab871471a70a8296c2c86d713d993d7863b4d1431c440b6b48f4fdd",
+    "wasm-native": "a8888a57aa2ce5707c86436edfbb5e0f86706f79e5dae17d9f9eb4ddcdc68fa6",
+    "dts": "bc8a6682d54a046163278885aa6e49ba88c27b5ed4c97b72f0f863871f235032",
+    "web-build": "e65ea3b6a2af4bf6d1f8d67aac99decb2cc8456b236b97887e533da4b0a09a7f",
+    "web-unit": "fe576335bbf9059b63680646fd370f2d58b4a36a891f612a07481bcf3c30af0d",
+    "distribution": "0d7016fc6a133036677bab7bb7af63cbb9b76ffd182ed160f4de0ab8ae4b4af1"
+  }
+}

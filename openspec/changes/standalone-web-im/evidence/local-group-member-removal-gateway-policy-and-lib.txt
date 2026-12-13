@@ -1,0 +1,6 @@
+test result: ok. 923 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 30.72s
+test rpc_policy::tests::should_admit_current_group_details_as_a_unique_authenticated_read ... ok
+test rpc_policy::tests::should_admit_stable_group_removal_as_an_authenticated_mutation ... ok
+test rpc_policy::tests::should_admit_stable_group_creation_as_an_authenticated_mutation_in_the_serving_catalog ... ok
+test rpc_policy::tests::should_admit_stable_group_invitation_as_an_authenticated_mutation ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

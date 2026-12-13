@@ -1,5 +1,5 @@
 {
-  "contract_hash": "8cffcb96",
+  "contract_hash": "0a2ebe0f",
   "methods": [
     {
       "http": {
@@ -6095,6 +6095,115 @@
         {
           "method": "POST",
           "path": "/oauth2/revoke",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/oauth2/session/devices",
+        "query": []
+      },
+      "id": "oauth.session.devices",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "devices": {
+            "items": {
+              "properties": {
+                "device_key_ref": {
+                  "type": "string"
+                },
+                "is_current": {
+                  "type": "boolean"
+                },
+                "last_registered_at": {
+                  "type": "string"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "device_key_ref",
+                "is_current",
+                "revision"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "devices"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/oauth2/session/devices",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/session/devices:logout",
+        "query": []
+      },
+      "id": "oauth.session.devices.logout",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "device_key_ref": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_key_ref",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/session/devices:logout",
           "surface": "oauth"
         }
       ],

@@ -3,7 +3,7 @@
 //! 该实现直接落盘到 SQLite，覆盖 Updates 同步链路所需的状态、消息、会话、空洞、
 //! 待处理更新与持久化请求数据。所有写入操作均在本方法内立即提交，确保进程重启后可恢复。
 
-use super::dialog_pin::DM_STATE_PREFIX;
+use super::dialog_pin::{DM_STATE_PREFIX, GROUP_STATE_PREFIX};
 use super::migration::MigrationManager;
 use super::storage::{
     decode_envelope_dialog_record, decode_envelope_state_entry, Result, UpdatesStorage,
@@ -702,6 +702,16 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         &self,
         scope: &EnvelopeSyncScope,
     ) -> Result<Vec<StateEntry>> {
+        let mut entries = self.get_envelope_dialog_pin_entries(scope).await?;
+        entries.retain(|entry| entry.entity_key.starts_with(DM_STATE_PREFIX));
+        Ok(entries)
+    }
+
+    /// Reads the two conversation key ranges without scanning unrelated account state.
+    async fn get_envelope_dialog_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
         let scope = scope.clone();
         self.on_worker(move |storage| {
             scope.validate(storage.app_id)?;
@@ -710,7 +720,9 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                 .prepare_cached(
                     "SELECT payload FROM envelope_state_entries
              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3
-               AND entity_key >= ?4 AND entity_key < 'dialog:dm;'",
+               AND ((entity_key >= ?4 AND entity_key < 'dialog:dm;')
+                 OR (entity_key >= ?5 AND entity_key < 'dialog:chat;'))
+               AND entity_key LIKE '%:pinned'",
                 )
                 .map_err(sql_err)?;
             let rows = stmt
@@ -719,7 +731,8 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                         storage.app_id,
                         scope.account_ref,
                         scope.device_ref,
-                        DM_STATE_PREFIX
+                        DM_STATE_PREFIX,
+                        GROUP_STATE_PREFIX
                     ],
                     |row| row.get::<_, Vec<u8>>(0),
                 )
@@ -921,6 +934,61 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
              ON CONFLICT(app_id, account_ref, device_ref, peer_id, conv_seq) DO UPDATE SET payload = excluded.payload",
                 params![storage.app_id, scope.account_ref, scope.device_ref, peer_id, position, payload],
             ).map_err(sql_err)?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Uses the signed history key to list only this device's basic groups.
+    async fn envelope_group_history_ids(&self, scope: &EnvelopeSyncScope) -> Result<Vec<i64>> {
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT DISTINCT peer_id FROM envelope_history_records
+                     WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id < 0",
+                )
+                .map_err(sql_err)?;
+            let groups = stmt
+                .query_map(
+                    params![storage.app_id, scope.account_ref, scope.device_ref],
+                    |row| row.get::<_, i64>(0).map(|key| -key),
+                )
+                .map_err(sql_err)?;
+            groups.map(|row| row.map_err(sql_err)).collect()
+        })
+        .await
+    }
+
+    /// Removes exact group payloads without touching a same-numbered private dialog.
+    async fn delete_envelope_group_history(
+        &self,
+        scope: &EnvelopeSyncScope,
+        group_id: i64,
+    ) -> Result<()> {
+        if group_id <= 0 {
+            return Err(SdkError::invalid_input("invalid basic-group history ID"));
+        }
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage
+                .conn
+                .lock()
+                .execute(
+                    "DELETE FROM envelope_history_records
+                     WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3
+                       AND peer_id = -?4 AND peer_id < 0",
+                    params![
+                        storage.app_id,
+                        scope.account_ref,
+                        scope.device_ref,
+                        group_id
+                    ],
+                )
+                .map_err(sql_err)?;
             Ok(())
         })
         .await
@@ -3110,13 +3178,18 @@ fn current_schema_version(conn: &rusqlite::Connection) -> Result<i32> {
     Ok(max_version.unwrap_or(0))
 }
 
+/// Acquires the write reservation before reading and advancing the schema version.
 fn run_pending_migrations_with_conn(conn: &rusqlite::Connection) -> Result<()> {
-    let current_version = current_schema_version(conn)?;
-    MigrationManager::new().run_pending(conn, current_version)?;
-    let latest_version = current_schema_version(conn)?;
-    conn.pragma_update(None, "user_version", latest_version)
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql_err)?;
+    let current_version = current_schema_version(&transaction)?;
+    MigrationManager::new().run_pending(&transaction, current_version)?;
+    let latest_version = current_schema_version(&transaction)?;
+    transaction
+        .pragma_update(None, "user_version", latest_version)
         .map_err(sql_err)?;
-    Ok(())
+    transaction.commit().map_err(sql_err)
 }
 
 fn row_to_local_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<LocalMessage> {
@@ -3782,7 +3855,7 @@ mod tests {
             .get_schema_version()
             .await
             .expect("load schema version");
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
 
         let conn = rusqlite::Connection::open(db_path_str.as_str()).expect("reopen migrated db");
         let pragma_user_version: i32 = conn

@@ -1,0 +1,17 @@
+{
+  "ok": false,
+  "reason": "insufficient_disk_space",
+  "volumes": [
+    {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+      "availableBytes": "9310715904",
+      "ok": false
+    },
+    {
+      "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+      "availableBytes": "9310715904",
+      "ok": false
+    }
+  ],
+  "minimumBytes": "21474836480"
+}

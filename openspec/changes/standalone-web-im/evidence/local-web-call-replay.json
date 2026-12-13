@@ -1,0 +1,133 @@
+{
+  "checked_at": "2026-12-05T04:48:01.587640+00:00",
+  "task": "5.2",
+  "openspec": "7/19",
+  "scope": "Two live browser chat workspaces, controlled encrypted signaling and mailbox, and real loopback Coturn media",
+  "regression": {
+    "replay_previously_applied_ice_twice": true,
+    "pending_copies_previously_exhausted_candidate_slots": true,
+    "pending_candidates_carried_to_acceptance": 2,
+    "different_answer_denied": true,
+    "failed_candidate_can_retry": true,
+    "wrong_device_replay_denied": true
+  },
+  "browsers": {
+    "chromium": {
+      "browser": "158.0.8127.108",
+      "received": [
+        {
+          "audio": 17190,
+          "video": 2442,
+          "selected": [
+            "relay",
+            "relay"
+          ],
+          "attached": [
+            "audio",
+            "video"
+          ]
+        },
+        {
+          "audio": 17162,
+          "video": 2316,
+          "selected": [
+            "relay",
+            "relay"
+          ],
+          "attached": [
+            "audio",
+            "video"
+          ]
+        }
+      ],
+      "cleanup": [
+        {
+          "freed": 1,
+          "tracksEnded": true,
+          "socketsClosed": true
+        },
+        {
+          "freed": 1,
+          "tracksEnded": true,
+          "socketsClosed": true
+        }
+      ],
+      "incomingIceBeforeAccept": true,
+      "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true
+    },
+    "webkit": {
+      "browser": "27.2",
+      "received": [
+        {
+          "audio": 18460,
+          "video": 5240,
+          "selected": [
+            "relay",
+            "relay"
+          ],
+          "attached": [
+            "audio",
+            "video"
+          ]
+        },
+        {
+          "audio": 18482,
+          "video": 5195,
+          "selected": [
+            "relay",
+            "relay"
+          ],
+          "attached": [
+            "audio",
+            "video"
+          ]
+        }
+      ],
+      "cleanup": [
+        {
+          "freed": 1,
+          "tracksEnded": true,
+          "socketsClosed": true
+        },
+        {
+          "freed": 1,
+          "tracksEnded": true,
+          "socketsClosed": true
+        }
+      ],
+      "incomingIceBeforeAccept": true,
+      "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true
+    }
+  },
+  "checks": {
+    "web_unit_passed": 247,
+    "web_build_passed": true,
+    "static_distribution_passed": 3,
+    "strict_openspec": true,
+    "migration_lock_files": 244
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "sources_sha256": {
+    "src/sdk/browserRelayCall.ts": "fe1f2983cfa62a4e7691b355535c8a241a15e4b2352a1c97d2ba1d501e5ba8cb",
+    "src/chat/usePrivateCalls.ts": "42284682ebd43263d9ff7ff1f8664b3f586d69de9a7fa3330b4b43360a9a80e8",
+    "src/sdk/browserRelayCall.test.ts": "1c1b38f0d7878cc791eccf88d945e11c6fb78648ddd0a0760dfb9694906b537b",
+    "src/chat/PrivateChatWorkspace.test.tsx": "3a5b13fbc85df924da946ef34ce1ab2d606560273bd0204d0a37333dcd4bdf2b",
+    "scripts/browser-call-relay.test.mjs": "c12e6768a492dd210f68278c7f7dbdae75f107b38d1652829aa672d771b4ec51"
+  },
+  "log_sha256": {
+    "red": "0f648ae074ccd5f5eb7a155f271762496574714892af31b8827382e931087355",
+    "early-red": "c30c9df498de5e413bbb7449121f3b3ec45ed11f6b0f86b1f80a8e0d579b3e61",
+    "unit": "45b15a68d0d92fd4bd562ffe676658d5285f4749e64025bf9822d6b9cb61ed84",
+    "chromium": "b4545db3174f7d62a447c2bff474c64b37bf7991def5adbf0c2d7f6fbac7808d",
+    "webkit": "c79efd394a354f4b6fa234e909e92378021b9036b68823272603d64deebc74a4",
+    "build": "379137bd69a7d7cb84ac83393fd732f7a59de7c2a388742b9dcd970c0bf61eec",
+    "distribution": "aedd74fb58c457f498d6625f720f79ab7709711188dec1a5fb3701b5916293b2"
+  },
+  "remaining": [
+    "Production device encryption",
+    "End-to-end browser call acceptance using those credentials, real Wire2 signaling, and the updated WASM"
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "recorded_at": "2026-12-02T17:55:56.751888+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "implemented": "shared caller-scoped stable group operation receipts committed with group and initial member SEQs; no registered group RPC or browser group UI",
+  "native_scope": "fresh officially migrated loopback PostgreSQL; restricted ab_im_app role; current profile/membership validation and concurrent device sessions",
+  "passed": {
+    "group_postgres_contracts": 25,
+    "group_postgres_ignored": 0,
+    "im_library": 919,
+    "im_library_failed": 0,
+    "im_library_existing_ignored": 5,
+    "migration_lock_files": 200,
+    "HEAD_migrations_unchanged": 190,
+    "openspec_strict": true,
+    "rustfmt": true,
+    "git_diff_check": true
+  },
+  "migration_scope": "official fresh up includes IM 0140; composite FK tested; down.sql tested inside a rolled-back DDL transaction, not a full production downgrade",
+  "clippy": {
+    "passed": false,
+    "strict_errors": 9,
+    "new_groups_module_diagnostics": 0,
+    "source_baseline": [
+      {
+        "path": "crates/mp-im/src/p2p/call/redis.rs",
+        "sha256": "5f6d371fe0229134159da304189f216991821928c44641da8d3926588ecaa79e",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+        "sha256": "4a99a72de3d2e3cf95ffc07083b8d4182082bb8c06996fec92361022a8871fa3",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/protocol/legacy_upload.rs",
+        "sha256": "f5bd18f1fbfe506803ca5c1c2b4e1dcbe285d47c4903eddaeb8eb554a90da323",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/push/token_registration.rs",
+        "sha256": "48568091520d4d21f061edc30e0d41fdb32d95207aa0410dcaacba576d295a5a",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/offline.rs",
+        "sha256": "cd70ca73f1036dda86e13deee093d5b275ea1f750035342fc20e1e766cca96c6",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/ordering.rs",
+        "sha256": "7085b9578805ebe11180db382fea9ab61527c5eb07526a1dc95dc22aa1bf8884",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/updates/event_bus/authorization_policy.rs",
+        "sha256": "3a69150285882a08554edad4d1341117d69946abe458ad39e7fe46aa86e5e4bf",
+        "identical_to_HEAD": true
+      }
+    ],
+    "command": "cargo clippy --offline --locked -p mp-im --features gateway-bin --lib --no-deps -- -D warnings"
+  },
+  "source_sha256": {
+    "crates/mp-im/src/groups.rs": "eba7b738bec387eaf62953e63a992a65ffd63c5e337509ff1ee00d441c26684d",
+    "crates/mp-im/src/groups/state.rs": "c25ad2169d61d0e8f734cd73cea3ef37cffda707bafa5e848adcbe78b49ae518",
+    "crates/mp-im/src/groups/requests.rs": "c661cd6eb8efeb1a45b2a3798516e9c6b77bd0cc06e9f12990b2a95b3e317706",
+    "crates/mp-im/src/lib.rs": "4f0ffafd9372bf67b4c7e1f4c9be1bd462fe1bd13df744a273c59986dc4aa27d",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "491436c3bb317039802d58ccd11aced0614e422b2373e1aa0bbed9726547a613",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "246fac20a137074285bde80b7dc71883d96590efa150f647f48cde685ff2de3f",
+    "web/apps/im/docs/group-storage-api.md": "dcba0b10b31c3c445205fd4f683190bdbcca08001fbe92b6748220e9a898337e",
+    "db/migrations.lock.json": "a3204d271466ddaaeb282d7102466c0c13a393c7ddf6fb37bb7c9ca30a600217",
+    "db/migrations/im/2026-12-03-000140_0140_im_group_create_requests/up.sql": "a5fd4acd1efc7ec12146fbf41ab79030c533879cfad7e7cada5828a5387a9f29",
+    "db/migrations/im/2026-12-03-000140_0140_im_group_create_requests/down.sql": "601625d1ff3f1313b25ee84b4576af6055f20fdb2e13b0a43b449a6ef8589d20"
+  },
+  "native_contract_binary": {
+    "path": "/Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089",
+    "sha256": "200cbe1ffa002a71f5a989af5d6dc80953c77293bf434a4eb9f1c8ddb454d8c7"
+  },
+  "migrator_binary": {
+    "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-group-requests",
+    "sha256": "5baa51902ac13904ac5bf4c40cb9f7c553f3c5fb4dea9a8f7884d6c8da5011a5",
+    "embedded_migration_files": 200
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "logs": [
+    "local-group-requests-initial-red.txt",
+    "local-group-requests-first-green.txt",
+    "local-group-requests-conflict-red.txt",
+    "local-group-requests-nil-red.txt",
+    "local-group-requests-scope-red.txt",
+    "local-group-requests-eligibility-red.txt",
+    "local-group-requests-concurrent-red.txt",
+    "local-group-requests-native.txt",
+    "local-group-requests-library.txt",
+    "local-group-requests-clippy.txt"
+  ],
+  "cleanup": {
+    "remaining_test_databases": 0,
+    "remaining_service_roles": 0,
+    "docker_version": "29.7.2",
+    "available_gib": 5.72,
+    "unapproved_cache_deleted": false
+  },
+  "parent_checkpoints": [
+    "local-group-storage.json",
+    "local-group-state.json"
+  ],
+  "remaining": [
+    "Stable operation UUID in protocol request, SDK persistence and gateway registration",
+    "Post-commit online state publication and SDK group projection",
+    "Member invite/remove/roles and current group view",
+    "Canonical v2 chat send/history/sync storage and migrations",
+    "WASM exports and three-account browser group acceptance",
+    "Other original OpenSpec tasks"
+  ],
+  "notes": [
+    "Initial native build was stopped below 4 GiB and was not counted as RED; reran only after terminal process confirmation and disk recovery",
+    "Initial stub, conflict, nil key, invalid scope, revoked eligibility and duplicate-key concurrency each observed runtime RED before their implementation",
+    "Later fault/isolation/outer-rollback/schema cases characterize the implemented transaction contract; not claimed separate business RED cycles",
+    "Final 25 contracts reran after shared member normalization and diagnostic-only Debug logging refactor; final library and Clippy use current source",
+    "Replay returns original request receipt with no stale initial updates; current group view must be fetched through authorization after RPC wiring",
+    "No existing 501/retired-method protection was removed",
+    "Browser regression uses separate older pinned 198-file migration/runtime checkpoint; group receipt native fixture uses the new 200-file migrator",
+    "All changes remain local, uncommitted, unpushed and undeployed"
+  ]
+}

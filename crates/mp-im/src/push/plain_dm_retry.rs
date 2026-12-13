@@ -3,8 +3,8 @@
 use super::external_push_failure_store::{
     ExternalPushFailureRecord, ExternalPushFailureStore, ExternalPushRetryOutcome,
 };
-use super::plain_dm_dispatch::{PlainDmPushDispatcher, PlainDmRetryResult};
 use super::retry_config::{claim_due_retry, next_retry_at, ExternalPushRetryWorkerConfig};
+use super::{plain_dm::PlainDmPushResult, plain_dm_dispatch::PlainDmPushDispatcher};
 use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::types::UpdatesStorageError;
 use futures_util::{stream, StreamExt};
@@ -66,8 +66,14 @@ impl PlainDmRetryWorker {
         let store = Arc::clone(&self.store);
         let hosts = Arc::clone(&self.hosts);
         let limit = self.config.batch_size;
+        let allow_browser = self.dispatcher.browser_push_configured();
         let due = tokio::task::spawn_blocking(move || {
-            store.list_due_plain_dm_retries(chrono::Utc::now().timestamp(), limit, &hosts)
+            store.list_due_plain_dm_retries(
+                chrono::Utc::now().timestamp(),
+                limit,
+                &hosts,
+                allow_browser,
+            )
         })
         .await
         .map_err(storage_task_failed)??;
@@ -102,12 +108,12 @@ impl PlainDmRetryWorker {
         };
         let max_attempts = self.config.max_attempts;
         let result = if attempt > max_attempts {
-            PlainDmRetryResult::Terminal("retry_attempts_exhausted")
+            PlainDmPushResult::Terminal("retry_attempts_exhausted")
         } else {
             tokio::time::timeout(RETRY_ATTEMPT_TIMEOUT, self.dispatcher.retry(&record))
                 .await
                 .unwrap_or_else(|_| {
-                    PlainDmRetryResult::Transient("im_retry_deadline_elapsed".into())
+                    PlainDmPushResult::Transient("im_retry_deadline_elapsed".into())
                 })
         };
 
@@ -116,12 +122,12 @@ impl PlainDmRetryWorker {
         let store = Arc::clone(&self.store);
         let settled = tokio::task::spawn_blocking(move || {
             let outcome = match &result {
-                PlainDmRetryResult::Sent => ExternalPushRetryOutcome::Succeeded,
-                PlainDmRetryResult::Terminal(reason) => ExternalPushRetryOutcome::Terminal(reason),
-                PlainDmRetryResult::Transient(_) if attempt >= max_attempts => {
+                PlainDmPushResult::Sent => ExternalPushRetryOutcome::Succeeded,
+                PlainDmPushResult::Terminal(reason) => ExternalPushRetryOutcome::Terminal(reason),
+                PlainDmPushResult::Transient(_) if attempt >= max_attempts => {
                     ExternalPushRetryOutcome::Terminal("retry_attempts_exhausted")
                 }
-                PlainDmRetryResult::Transient(error) => ExternalPushRetryOutcome::Pending {
+                PlainDmPushResult::Transient(error) => ExternalPushRetryOutcome::Pending {
                     due: next_retry_at(chrono::Utc::now().timestamp(), base_delay, attempt + 1),
                     error,
                 },

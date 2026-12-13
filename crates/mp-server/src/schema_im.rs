@@ -555,7 +555,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    ab_im.group_member_period (app_id, peer_type, peer_id, user_id, joined_pts) {
+    ab_im.group_member_period (app_id, peer_type, peer_id, user_id, joined_pts, interval_ordinal) {
         tenant_id -> Uuid,
         app_id -> Int8,
         #[max_length = 20]
@@ -568,6 +568,7 @@ diesel::table! {
         state -> Text,
         joined_at -> Timestamptz,
         left_at -> Nullable<Timestamptz>,
+        interval_ordinal -> Int8,
     }
 }
 

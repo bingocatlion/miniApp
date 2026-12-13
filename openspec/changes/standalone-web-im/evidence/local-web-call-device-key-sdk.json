@@ -1,0 +1,97 @@
+{
+  "checkedAt": "2026-12-05T22:06:59+00:00",
+  "task": "Connect the call device key directory to native SDK, WASM source and browser host",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "regressions": {
+    "red": [
+      "native validation was not implemented",
+      "browser host had no directory",
+      "candidate accepted a missing publication and query export"
+    ],
+    "nativeP2pTestsPassed": 6,
+    "tests": [
+      "exact target and revision",
+      "expired, tampered or wrong-device proof rejected",
+      "local publication scoped to Auth identity",
+      "pending receipt discarded after logout",
+      "pending lookup discarded from the retired connection after same-device recovery and new lookup succeeds"
+    ],
+    "browserAppUnitTestsPassed": 286
+  },
+  "nativeBindingCheck": {
+    "result": "passed",
+    "target": "host architecture; the wasm32-only publication branch was not compiled",
+    "warning": "existing js_sys has_own_property deprecation in utils.rs"
+  },
+  "candidate": {
+    "expectedMethods": 28,
+    "frozenExitCode": 1,
+    "missingFromBothLayers": {
+      "content": [
+        "getCurrentBasicGroup",
+        "getWire2BasicGroupRoster",
+        "createWire2BasicGroup",
+        "changeWire2BasicGroupMembership",
+        "editWire2BasicGroupInfo",
+        "queueWire2TextReply",
+        "uploadWire2Attachment",
+        "queueWire2Attachment",
+        "downloadWire2Attachment",
+        "queueWire2TextEdit",
+        "queueWire2Reaction",
+        "queueWire2Forward",
+        "queueWire2Retract",
+        "searchWire2Messages",
+        "setWire2DialogPinned",
+        "setWire2DialogUnread",
+        "setWire2Typing"
+      ],
+      "calls": [
+        "registerWire2RelayCallEndpoint",
+        "subscribeWire2P2pCalls",
+        "pullWire2P2pMailbox",
+        "openWire2P2pCall",
+        "listWire2CallDevices",
+        "getWire2TurnGrant",
+        "publishWire2CallDeviceKey",
+        "getWire2CallDeviceKey"
+      ]
+    },
+    "dockerConfigurationTestsPassed": 28,
+    "preflightTestsPassed": 14
+  },
+  "staticDelivery": {
+    "build": "passed",
+    "distributionTestsPassed": 4,
+    "verifyStaticSdk": "passed",
+    "declarationsComparedWithArchive": true,
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "staticManifestSha256": "f3bba7979c598d91bcc560f5b017b12e525861f3af250c87284cac052870d708"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "6176235520",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "6176235520",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "default production call cipher and publication/rotation workflow",
+    "real Auth and Wire2 publication and lookup from browser",
+    "generation and validation of new Rust WASM remain paused"
+  ]
+}

@@ -169,6 +169,8 @@
 | `oauth.im.credentials` | `POST /oauth2/im:credentials` | 设备会话 `Device mpdv_…`（已绑定 mp_user；F 主路径）或用户 token（`im.session`，MVP3 起）（ADR-0001） | → `{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key, device_certificate?}`（租户启用 P2P 时返回证书，见 ADR-0003）；`protocol_token` 为 JWT `aud=mp-im`、TTL 900s（feature im） |
 | `oauth.native.register`、`oauth.native.login`、`oauth.native.otp` | `POST /oauth2/native:register`、`POST /oauth2/native:login`、`POST /oauth2/native:otp` | 设备会话 | 平台原生账号（source=native）；`{login_id, password \| otp}` → 设备用户绑定 |
 | `oauth.session.me`、`oauth.session.logout` | `GET /oauth2/session`、`POST /oauth2/session:logout` | 设备会话 | SDK 用户会话 |
+| `oauth.session.devices` | `GET /oauth2/session/devices` | 设备会话 | → `{devices[{device_key_ref, is_current:bool, platform?, last_registered_at?, revision:string}]}`。仅当前原生账号在同宿主绑定的设备 |
+| `oauth.session.devices.logout` | `POST /oauth2/session/devices:logout` | 设备会话 | `{device_key_ref, revision:string}` → `{}`。退出同账号同宿主的另一设备，版本变化时要求刷新。 |
 
 `oauth.im.credentials` 请求须携带 `X-Wire2-Device-Key` 和 `X-Wire2-Device-Proof`。使用 `Bearer mpat_…` 时同时提交 `X-Device-Session: mpdv_…`。签名输入、编码和请求示例见 [IM 凭据](../services/mp-im.md#31-设备会话换取-im-凭据)。
 

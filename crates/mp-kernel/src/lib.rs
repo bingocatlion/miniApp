@@ -2,6 +2,7 @@
 
 pub mod device_certificate;
 pub mod ids;
+pub mod im_call_device_key_proof;
 #[cfg(feature = "clock")]
 pub mod im_device_profile;
 pub mod im_device_proof;

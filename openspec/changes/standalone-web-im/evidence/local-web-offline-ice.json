@@ -1,0 +1,90 @@
+{
+  "checked_at": "2026-12-05T04:41:20.320985+00:00",
+  "task": "5.2",
+  "openspec": "7/19",
+  "scope": "An independent native Wire2 gateway using real Auth, Redis and a restricted local PostgreSQL fixture",
+  "signal_payload": "Fixed test bytes to verify the transport and storage contract",
+  "previous_result": "The mailbox recovered two items after two distinct candidates and one answer.",
+  "identifier_check": "The real PostgreSQL varchar(128) mailbox ID column required a fixed-length identifier.",
+  "mailbox": {
+    "chromium": {
+      "answerAndIceRecovered": true,
+      "confirmationIdempotent": true,
+      "crossApplicationDenied": true,
+      "deviceIsolated": true,
+      "distinctIceRecovered": 2,
+      "iceAcknowledgedIndependently": true,
+      "iceRetryDeduplicated": true,
+      "mailboxCallEventsDecoded": true,
+      "offlineOffer": true,
+      "probe": "wire2-p2p-mailbox",
+      "redelivery": true,
+      "rejectedStateRecovered": true,
+      "retiredBatchDecodingDenied": true,
+      "retiredHandleRejected": true,
+      "siblingDeviceAnswerDenied": true,
+      "terminalStateRecovered": true,
+      "wrongMailboxDeviceRejected": true
+    },
+    "webkit": {
+      "answerAndIceRecovered": true,
+      "confirmationIdempotent": true,
+      "crossApplicationDenied": true,
+      "deviceIsolated": true,
+      "distinctIceRecovered": 2,
+      "iceAcknowledgedIndependently": true,
+      "iceRetryDeduplicated": true,
+      "mailboxCallEventsDecoded": true,
+      "offlineOffer": true,
+      "probe": "wire2-p2p-mailbox",
+      "redelivery": true,
+      "rejectedStateRecovered": true,
+      "retiredBatchDecodingDenied": true,
+      "retiredHandleRejected": true,
+      "siblingDeviceAnswerDenied": true,
+      "terminalStateRecovered": true,
+      "wrongMailboxDeviceRejected": true
+    }
+  },
+  "regressions": {
+    "wire2_chromium_fixture_passed": 4,
+    "wire2_webkit_fixture_offline_probe_passed": 1,
+    "browser_turn_passed": {
+      "chromium": 4,
+      "webkit": 4,
+      "note": "Controlled signaling with real loopback Coturn media"
+    },
+    "mp_im_library_passed": 939,
+    "mp_im_library_ignored": 5,
+    "web_unit_passed": 245,
+    "static_distribution_passed": 3,
+    "strict_openspec": true,
+    "migration_lock_files": 244
+  },
+  "fixture_cleanup": {
+    "remaining_web_im_browser_databases": 0,
+    "remaining_web_im_browser_roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "gateway_sha256": "cd1fb8797d926a6e37f1176d81dcf88113e673729323efe38cc868991c1a8f8b",
+  "native_probe_sha256": "899183bfc96ba0569fcda40d0aaaac467f1bc63546836dcd800c52c363003ed9",
+  "remaining": [
+    "Production device encryption component",
+    "End-to-end browser signaling and media with the newer WASM"
+  ],
+  "log_sha256": {
+    "red": "e671cce2a1e81383b1d9371530d71705c3c76a866093166c5fb5ad82d3ed2103",
+    "id-length": "c1ae00ea137166aa63779cb83af95cd2dee176d7a65aa6c21bb74659a9389990",
+    "gateway-build": "ae7a39858ff482e2bc40541956f59adfd033bbf20cbf67045c5d42f35fae582c",
+    "wire2-chromium": "8dd075735c7b205a9eb84bb614ede0f01a7276de42f46e7e247d3e5d307d1cef",
+    "wire2-webkit": "78ad786c9fd053c59e2856fecdf6353d8d68e9504a345dee35198c58f281288b",
+    "im-tests": "bd4516b880f833fb8f0119d92b835d352cc4ac8165abc32b6584878395819f87",
+    "relay-chromium": "7490edc700f4547035f76f53a228fc28bf78ddb5d93eaa1099ede9c526eafff2",
+    "relay-webkit": "87e259ae5ff26542ee992aede3de5b8e873515f97555347f60baa3fb8da38008",
+    "web-test": "80f74844b75ab79ecd34ee7d3d2b566632a10a96d5a6a1546176b4fa42bfa433",
+    "distribution": "20e8c0b02a7e94f8072735e57a08fb01af6082e15101d02aa91ecee79cdf49f6"
+  }
+}

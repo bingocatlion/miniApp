@@ -1,0 +1,17 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run --maxWorkers=1
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+
+ Test Files  17 passed (17)
+      Tests  120 passed (120)
+   Start at  01:30:54
+   Duration  10.15s (environment 43%, import 35%, setup 14%, tests 7%, transform 1%)
+
+Environment  jsdom was created 17 times · 3.81s total, 43% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

@@ -1,0 +1,141 @@
+{
+  "checkedAt": "2026-12-06T09:13:56+08:00",
+  "task": {
+    "id": "4.3",
+    "completed": 7,
+    "total": 19
+  },
+  "bug": "BF-20261206-WEB-232",
+  "oldBrowserRed": {
+    "path": "/private/tmp/standalone-web-im-range-batch-red.log",
+    "sha256": "1d6f94fc93017be68e338f6ea14709bcfc5f196bc5a692a466d83eb90be9118c"
+  },
+  "playback": {
+    "scope": "Actual Chromium and WebKit Service Worker and native media elements with a controlled SDK range port.",
+    "range": [
+      500123,
+      2000122
+    ],
+    "length": 1500000,
+    "sdkRequestsBefore": 6,
+    "sdkRequestsAfter": [
+      [
+        500123,
+        762266
+      ],
+      [
+        762267,
+        1810842
+      ],
+      [
+        1810843,
+        2000122
+      ]
+    ],
+    "firstReadLimitBytes": 262144,
+    "nextReadLimitBytes": 1048576,
+    "previousPageProtocol": {
+      "noAdvertisedLimit": true,
+      "rangeBytes": 800000,
+      "sdkCalls": 4,
+      "maxBytesPerCall": 262144
+    },
+    "noWholeFileReads": true
+  },
+  "nativeWireContract": {
+    "scope": "Native mp-sdk-core with p2p and a controlled file transport. The WASM binding opens one authenticated file connection per SDK range call, and the native client splits that range using the same transport.",
+    "wireLimitBytes": 262144,
+    "allowedBatchWireRequests": 4,
+    "deniedThirdWireRequest": {
+      "status": 404,
+      "stoppedBeforeFourth": true,
+      "returnedNoPartialBatch": true
+    },
+    "suite": {
+      "passed": 967,
+      "ignored": 6,
+      "path": "/private/tmp/standalone-web-im-range-batch-native.log",
+      "sha256": "76ecab0f9d4d654945ffe3c63c0a5f3eab41e88cbee85e1a5bcbd7b0d2fe6e17"
+    }
+  },
+  "checks": {
+    "webUnit": {
+      "passed": 291,
+      "path": "/private/tmp/standalone-web-im-range-batch-unit.log",
+      "sha256": "a506ea2335a1842b40b4f2da9b1f9645d8a013b902c6eb4e8fb92869bf31f9f6"
+    },
+    "browserCompatibility": {
+      "chromium": {
+        "passed": 115,
+        "path": "/private/tmp/standalone-web-im-range-batch-chromium.log",
+        "sha256": "4336d93bb0335d8fc5283169602c45abaeda287bde547f7f42eb2bcb1fca99e3"
+      },
+      "webkit": {
+        "passed": 115,
+        "path": "/private/tmp/standalone-web-im-range-batch-webkit.log",
+        "sha256": "ee6db2506a1c86fbeff3e31ed994c76cb2704f357aee11459f0e447453c73405"
+      }
+    },
+    "pushWorker": {
+      "passed": 7,
+      "path": "/private/tmp/standalone-web-im-range-batch-push.log",
+      "sha256": "5007e80d6e5c0589118c1a8371704c436bfc0c15c9048cfc7daf63e18479574d"
+    },
+    "distribution": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-range-batch-distribution-final.log",
+      "sha256": "16c7e8600d0d95dd0c1ba005d1cb3e0298d85e1a991fceef8f3c0271998485c6"
+    },
+    "openSpec": {
+      "path": "/private/tmp/standalone-web-im-range-batch-openspec.log",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0"
+    },
+    "migrationLock": {
+      "files": 248,
+      "path": "/private/tmp/standalone-web-im-range-batch-lock.log",
+      "sha256": "1ec068b966dd71212b3ec0046de6ca063ca677852572aceee63209b33bcaa436"
+    }
+  },
+  "release": {
+    "staticBuild": {
+      "path": "/private/tmp/standalone-web-im-range-batch-build-final.log",
+      "sha256": "a37da71e8635a359fce377d42feb36f1a254fbb8cbdb9c7781d385dae5ed2424"
+    },
+    "manifestSha256": "31282e9b839cf274ff1284ea57adfcbebe44a13669796357f20ac538195794d1",
+    "sourceArchiveSha256": "593206954eb6b39eecb81ce9743380d071dd3cade5bf3a5ed2a3727940b32baf",
+    "emittedWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "realBrowserAcceptance": {
+    "fixture": "Private and group browser upload/download both use a 2 MiB WAV and verify a 1500000 byte HTTP range with SHA-256.",
+    "preflight": {
+      "path": "/private/tmp/standalone-web-im-range-batch-e2e-preflight.log",
+      "sha256": "975361ce1f4ca3880bf8967498324d10d911ad141baac6ac0b4d474c6c24c5df"
+    },
+    "verified": false,
+    "blockedByFrozenSdk": true
+  },
+  "liveDockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "6510026752",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "6510026752",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "6510026752",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

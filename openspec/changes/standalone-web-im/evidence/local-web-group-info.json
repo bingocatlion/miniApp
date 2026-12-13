@@ -1,0 +1,81 @@
+{
+  "checked_at": "2026-12-04T15:50:20.020141+00:00",
+  "scope": "Independent title and description edits for an authenticated Wire2 basic group",
+  "openspec": "7/19",
+  "task": "3.1",
+  "red": {
+    "web": "Editing title button was absent",
+    "wire2": "1005 Invalid constructor ID: 1937260541"
+  },
+  "live_gateway": {
+    "auth": "Real local Auth",
+    "transport": "Standalone Wire2 WSS",
+    "store": "Restricted PostgreSQL",
+    "tested_accounts": 3,
+    "native_cases_passed": 2,
+    "group_info": {
+      "about_cleared": true,
+      "about_length_validated": true,
+      "admin_without_permission_denied": true,
+      "cross_app_denied": true,
+      "group_id": "9007199254740993",
+      "idempotent_no_extra_position": true,
+      "member_denied": true,
+      "offline_recovered": true,
+      "online_confirmed": true,
+      "probe": "native-group-info",
+      "removed_denied": true,
+      "unchanged_member_revision": true
+    },
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0,
+    "gateway_sha256": "c1208a7e19d15aa1132372df9dbe64cd7141e6d5529c6af564dc118a285d0bc8",
+    "native_probe_sha256": "c8b16ba6c052086baf42d83a710f6c557d3998602040672412c32796a0beecf3"
+  },
+  "browser": {
+    "controlled_chromium_passed": 2,
+    "controlled_playwright_webkit_passed": 2,
+    "real_chromium_auth_regression_passed": 1,
+    "controlled_checks": [
+      "roster revocation",
+      "narrow keyboard editing",
+      "full-width ID",
+      "independent fields",
+      "preserved draft after observed remote rename"
+    ]
+  },
+  "checks": {
+    "web_unit_passed": 233,
+    "static_distribution_passed": 3,
+    "gateway_library_passed": 939,
+    "gateway_library_ignored": 5,
+    "gateway_binary_passed": 10,
+    "native_host_binding": true,
+    "typescript_declarations": true,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "real_browser_group_info_write_pending": true
+  },
+  "static_manifest_sha256": "a13008528378549532bd3836b75f64acc55892861026e1261331f18a651aa32b",
+  "log_sha256": {
+    "web-red": "ccd106aa7ab11e6a3f998a937d965f6d4b38cb2d63b8324096fbd6fc745191da",
+    "rpc-red": "a4b779da64fb6738573d2be2626963dff71079d6cc000b1b49ae5104f93834b3",
+    "gateway-build": "122df89ec71b9733b63641e4c11ae06647d3946fed2973e87b57b96151dc2e9a",
+    "sdk-build": "8329ebc74a5b4b8cec8c532be9479b08f2916192d1b85635fa4e6011b4deeaa1",
+    "rpc-green": "bcebfe0cea64fe10cb2f00a8b1c46addb3d35dc894bd69af93d9e56fd716b11e",
+    "browser-auth": "711b601a574a2c949abc64d2d48cb424609b2840bc3a59f96704b6bad3fb6791",
+    "chromium": "831e8190a5fc0dd528dd356b21b287c012233ee1afdc646c02c58c0e20292709",
+    "webkit": "92305929705cfb94ed06096d45744f17953d5afd08233d34a5562418e81350cf",
+    "web-full": "550ffc86af02053c35d0835d3426fc8487e5ec2ebbcc64ff71afcd06af5849f2",
+    "web-build": "e07a2886e98d60a922f9ee8a3cab8e5dbecd6aa0f7f85db5e27cf7ab3f730eb9",
+    "distribution": "3253fb5abb422a84e61ff3a3265d700c5c8a1fc9b90d87c1b2f4fa83cbf19d76",
+    "gateway-tests": "61549d6ed4ff4adfdb023ee04866db76f6d922ed4f5331aabe01e42a80e28c37",
+    "wasm-native-check": "e4a6113510cf6b3446aa1c67e882c60d023167a74f52d259f53486acb94befbf",
+    "ts-declarations": "e959b4acb4c0985221d0254b8f8793748ffb9c8f4908250a957e61bcdc47c41b"
+  }
+}

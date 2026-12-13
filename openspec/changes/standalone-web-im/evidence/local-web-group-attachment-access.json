@@ -1,0 +1,161 @@
+{
+  "checked_at": "2026-12-04T15:32:12.301174+00:00",
+  "scope": "Group attachment byte access across membership changes and preview cleanup on definitive attachment denial",
+  "open_spec_accepted": "7/19",
+  "red": {
+    "web": "An explicit attachment visibility denial was displayed as a transient failure while the previous preview remained mounted"
+  },
+  "live_file_access": {
+    "transport": [
+      "real local Auth",
+      "Wire2 WSS",
+      "restricted PostgreSQL",
+      "MinIO"
+    ],
+    "groupId": "9007199254740993",
+    "nativeMedia": [
+      {
+        "bytes": 171,
+        "conversation": "private",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "private",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "7b8ac7eaeca0960e9a7128e5a4112288fb696378d80326c5a4d594ea16f5cae6"
+      },
+      {
+        "bytes": 844,
+        "conversation": "private",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "private",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      },
+      {
+        "bytes": 171,
+        "conversation": "group",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "group",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "7b8ac7eaeca0960e9a7128e5a4112288fb696378d80326c5a4d594ea16f5cae6"
+      },
+      {
+        "bytes": 844,
+        "conversation": "group",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "group",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "outsiderReadDenied": 8,
+    "after_rejoin_bytes": 262181,
+    "after_rejoin_sha256": "7c3802d20e6c52781d832c75edba896a2f3744eeb52bcdd543743c106fc132ac",
+    "allowed_after_rejoin": 4,
+    "denied_after_removal": 4,
+    "membership_gap_denied": true,
+    "private_retained_access": 4,
+    "same_file_link": true,
+    "sender_retained_access": 4,
+    "retainedObjects": 10,
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0,
+    "fixture_buckets_remaining": 0
+  },
+  "browser": {
+    "controlled_preview": {
+      "chromium_passed": 2,
+      "playwright_webkit_passed": 2,
+      "unavailable_file_closed": true,
+      "object_urls_released": true,
+      "original_keyboard_focus_restored": true,
+      "same_file_read_allowed_after_reauthorization": true,
+      "membership_invalidation_cleared_restored_preview": true
+    },
+    "real_private_timeline_metadata": {
+      "chromium": [
+        {
+          "browserEngine": "chromium",
+          "phase": "first-open",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        },
+        {
+          "browserEngine": "chromium",
+          "phase": "reopen",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        }
+      ],
+      "webkit": [
+        {
+          "browserEngine": "webkit",
+          "phase": "first-open",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        },
+        {
+          "browserEngine": "webkit",
+          "phase": "reopen",
+          "readExport": false,
+          "downloadActions": 0,
+          "unavailableMessages": 4,
+          "downloadedSha256": {}
+        }
+      ]
+    }
+  },
+  "checks": {
+    "web_unit_passed": 232,
+    "static_distribution_passed": 3,
+    "production_build_passed": true,
+    "openspec_strict": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_full_media_send_and_download_pending": true
+  },
+  "static_manifest_sha256": "c91881e532d02986bb6349e5a10340ec57bb76017212b3ffcf1b3d80f42f9b3f",
+  "log_sha256": {
+    "viewer-red": "3c6f84a9f92bbd534173233491ccdeb656864a10c80380c45ec056f41d823791",
+    "live": "f7cac42dbef8c92f67547460583cc01ecc24b190de47602435f1a85eef289f79",
+    "live-webkit": "2bfaae61807b48248bcfb1cdb71022916664e241b9fd895b2e8f1702d0fded08",
+    "chromium": "2dd7d3320d14b3bd07bdc5202ba12f896dfc59318c78ae2ed7372e4cc219d215",
+    "webkit": "97007f165d5fb4f60a282e5f6f062e67e35ba555ab2d7a1144d3ac38f3414cb0",
+    "unit": "b3e78450a789a7de0c3bc7ee15ffcda4b70c6130a033bab999610a2c91d147ca",
+    "final-build": "48fbe2dcd8d660942b1d329071d59c300b9f176bff3aa12e021cd497235c6f90",
+    "distribution": "1b01f46c08b36a7061ff302f164ea586d133c92c038a969bf29489dc39fa1b0b"
+  }
+}

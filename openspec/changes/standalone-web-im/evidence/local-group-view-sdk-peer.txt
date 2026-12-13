@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized] target(s) in 0.50s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 1 test
+test im::group::tests::account_messages_get_full_chat_by_id_serializes_request ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1116 filtered out; finished in 0.00s
+

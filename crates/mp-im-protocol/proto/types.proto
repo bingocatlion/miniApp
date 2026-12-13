@@ -17844,6 +17844,19 @@ message MessageAnnotations {
   int32 forwards = 8;   // channels
   int32 reply_count = 9;
   int64 as_of_conv_seq = 10; // last relation envelope merged into these annotations (§8.2)
+  optional ForwardOrigin forward_origin = 11; // server-attested metadata for delivered forwarded content
+  optional MessageEditRevision live_edit = 12; // live/difference projection; history uses fields 1–3 and 10
+  int64 retracted_at_conv_seq = 13; // terminal withdrawal; the delivered envelope contains no original content
+  optional MessageReactionRevision reaction_revision = 14; // complete per-reader PLAIN reaction snapshot
+}
+
+// A complete, monotonic revision of an existing PLAIN message.
+message MessageEditRevision {
+  MessageContent content = 1;
+  int64 edit_date_ms = 2;
+  int32 revision = 3;
+  int64 as_of_conv_seq = 4;
+  int32 reply_count = 5;
 }
 
 message ReactionSummary {
@@ -17851,6 +17864,12 @@ message ReactionSummary {
   int32 count = 2;
   bool chosen = 3;                     // per reader
   repeated int64 recent_user_ids = 4;  // at most 3
+}
+
+// Ordered independently of edits and reply counts, including an empty list after removals.
+message MessageReactionRevision {
+  int64 as_of_conv_seq = 1;
+  repeated ReactionSummary results = 2;
 }
 
 message LinkPreview {

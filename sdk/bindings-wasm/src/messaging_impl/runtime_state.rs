@@ -4,25 +4,15 @@ use futures::FutureExt;
 use im_protocol::protocol::{
     contact, contact_status, contacts_blocked, contacts_contacts, contacts_found,
     contacts_imported_contacts, imported_contact, input_contact, input_dialog_peer, input_peer,
-    input_user, peer, peer_blocked, user, user_full, user_status, users_user_full,
-    ApiMethodId, AuthImportWebTokenAuthorizationRequest, ContactsBlockRequest,
-    ContactsDeleteContactsRequest, ContactsGetBlockedRequest, ContactsGetContactsRequest,
-    ContactsImportContactsRequest, ContactsSearchRequest, ContactsUnblockRequest, InputContact,
-    InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerChannelCtor, InputPeerChatCtor,
-    InputPeerUserCtor, InputPhoneContactCtor, InputUser, InputUserCtor, UpdatesGetDifferenceRequest,
-    User, UsersGetFullUserRequest,
+    input_user, peer, peer_blocked, user, user_full, user_status, users_user_full, ApiMethodId,
+    AuthImportWebTokenAuthorizationRequest, ContactsBlockRequest, ContactsDeleteContactsRequest,
+    ContactsGetBlockedRequest, ContactsGetContactsRequest, ContactsImportContactsRequest,
+    ContactsSearchRequest, ContactsUnblockRequest, InputContact, InputDialogPeer,
+    InputDialogPeerCtor, InputPeer, InputPeerChannelCtor, InputPeerChatCtor, InputPeerUserCtor,
+    InputPhoneContactCtor, InputUser, InputUserCtor, UpdatesGetDifferenceRequest, User,
+    UsersGetFullUserRequest,
 };
 use js_sys::{Promise, Reflect, Uint8Array};
-use once_cell::sync::OnceCell;
-use prost::Message as ProstMessage;
-use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::panic::AssertUnwindSafe;
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
-use tokio::sync::{Mutex, Notify};
 use mp_sdk_core::group_channel_session::ProtocolClientRpcTransport;
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::im_protocol_adapter::{AccountWakeupHandler, ProtocolClientRuntime};
@@ -35,10 +25,20 @@ use mp_sdk_core::updates::{
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use mp_sdk_core::{
     AccountSession, ChannelForwardMessagesOptions, ChannelSession, ChatAdminRights,
-    DialogId as CoreDialogId, DialogPeerType as CoreDialogPeerType,
-    FeedContentKindValue, FeedMediaPublishOptions, GroupSession, PeerId as CorePeerId,
-    PeerType as CorePeerType, SlowMode, UpdateApplyOutcome, UpdatesStateSnapshot,
+    DialogId as CoreDialogId, DialogPeerType as CoreDialogPeerType, FeedContentKindValue,
+    FeedMediaPublishOptions, GroupSession, PeerId as CorePeerId, PeerType as CorePeerType,
+    SlowMode, UpdateApplyOutcome, UpdatesStateSnapshot,
 };
+use once_cell::sync::OnceCell;
+use prost::Message as ProstMessage;
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use tokio::sync::{Mutex, Notify};
 // uk-sdk-crypto is denied (UX-60); an API-compatible placeholder keeps the private E2EE runtime disabled.
 use self::crypto_unavailable::WasmCryptoMachine;
 use uuid::Uuid;
@@ -198,7 +198,11 @@ impl From<mp_sdk_core::sdk_api::SdkDialogPage> for WasmDialogPage {
     /// Uses the Web paging argument width so the continuation is reusable as a JS number.
     fn from(value: mp_sdk_core::sdk_api::SdkDialogPage) -> Self {
         Self {
-            dialogs: value.dialogs.into_iter().map(WasmDialogSummary::from).collect(),
+            dialogs: value
+                .dialogs
+                .into_iter()
+                .map(WasmDialogSummary::from)
+                .collect(),
             folder_id: value.folder_id,
             limit: value.limit as u32,
             offset: value.offset as u32,
@@ -287,9 +291,8 @@ struct ProtocolRuntimeState {
 static PROTOCOL_RUNTIME: OnceCell<Arc<Mutex<Option<ProtocolRuntimeState>>>> = OnceCell::new();
 static PROTOCOL_RUNTIME_CONFIGURE_LOCK: OnceCell<Arc<Mutex<()>>> = OnceCell::new();
 static POLL_UPDATES_SINGLE_FLIGHT_LOCK: OnceCell<Arc<Mutex<()>>> = OnceCell::new();
-static WASM_HISTORY_LOADS: OnceCell<
-    Arc<Mutex<HashMap<WasmHistoryLoadKey, Arc<Notify>>>>,
-> = OnceCell::new();
+static WASM_HISTORY_LOADS: OnceCell<Arc<Mutex<HashMap<WasmHistoryLoadKey, Arc<Notify>>>>> =
+    OnceCell::new();
 static WASM_PENDING_REQUESTS: OnceCell<Arc<Mutex<HashMap<i64, WasmPendingRequest>>>> =
     OnceCell::new();
 static WASM_PENDING_REQUEST_SEQ: AtomicI64 = AtomicI64::new(1);
@@ -324,14 +327,13 @@ impl UpdateListener for SharedWasmUpdateListener {
     fn on_update(&self, update: SdkUpdate) {
         if let Some(callback) = clone_shared_callback(&self.callback) {
             let payload = sdk_update_to_payload(update);
-            let kind = payload.get("kind").and_then(|value| value.as_str()).unwrap_or("");
+            let kind = payload
+                .get("kind")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             let payload_json = payload.to_string();
             let event = js_sys::Object::new();
-            let _ = Reflect::set(
-                &event,
-                &JsValue::from_str("kind"),
-                &JsValue::from_str(kind),
-            );
+            let _ = Reflect::set(&event, &JsValue::from_str("kind"), &JsValue::from_str(kind));
             let _ = Reflect::set(
                 &event,
                 &JsValue::from_str("payloadJson"),
@@ -382,11 +384,7 @@ impl SessionRpcTransport for WasmHarnessRpcTransport {
         self.inner.envelope_history_scope()
     }
 
-    async fn call(
-        &self,
-        method_id: i32,
-        payload: Vec<u8>,
-    ) -> mp_sdk_core::errors::Result<i64> {
+    async fn call(&self, method_id: i32, payload: Vec<u8>) -> mp_sdk_core::errors::Result<i64> {
         let payload = self.maybe_override_get_difference_pts_total_limit(method_id, payload)?;
         self.inner.call(method_id, payload).await
     }
@@ -484,22 +482,18 @@ fn create_protocol_runtime_sdk_api(
     let rpc: Arc<dyn SessionRpcTransport> = if let Some(pts_total_limit_override) =
         pts_total_limit_override.or_else(wasm_harness_pts_total_limit_override)
     {
-            Arc::new(WasmHarnessRpcTransport {
-                inner: base_rpc,
-                pts_total_limit_override: Some(pts_total_limit_override),
-            })
-        } else {
-            base_rpc
-        };
+        Arc::new(WasmHarnessRpcTransport {
+            inner: base_rpc,
+            pts_total_limit_override: Some(pts_total_limit_override),
+        })
+    } else {
+        base_rpc
+    };
     let mut updates_config = UpdatesConfig::default();
     updates_config.current_user_id = Some(protocol_user_id);
     Ok(Rc::new(
-        mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
-            updates_storage,
-            rpc,
-            &updates_config,
-        )
-        .with_app_id(app_id),
+        mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(updates_storage, rpc, &updates_config)
+            .with_app_id(app_id),
     ))
 }
 
@@ -1077,12 +1071,15 @@ fn apply_persisted_state_to_runtime(
     runtime: &ProtocolClientRuntime,
     persisted: &PersistedUpdatesState,
 ) {
-    runtime.update_state().lock().restore_account_state(UpdatesStateSnapshot {
-        pts: persisted.pts.max(0),
-        qts: persisted.qts.max(0),
-        date: persisted.date.max(0),
-        seq: persisted.seq.max(0),
-    });
+    runtime
+        .update_state()
+        .lock()
+        .restore_account_state(UpdatesStateSnapshot {
+            pts: persisted.pts.max(0),
+            qts: persisted.qts.max(0),
+            date: persisted.date.max(0),
+            seq: persisted.seq.max(0),
+        });
 }
 
 /// Builds the browser runtime's bounded request for a legacy difference page.
@@ -1332,11 +1329,15 @@ fn sdk_update_to_payload(update: SdkUpdate) -> serde_json::Value {
             peer_type,
             peer_id,
             user_id,
+            is_typing,
         } => serde_json::json!({
             "kind": "user_typing",
             "peer_type": peer_type,
             "peer_id": peer_id,
             "user_id": user_id,
+            "peer_id_string": peer_id.to_string(),
+            "actor_user_id": user_id.to_string(),
+            "is_typing": is_typing,
         }),
         SdkUpdate::ReadHistoryUpdated {
             peer_type,
@@ -1407,6 +1408,7 @@ fn sdk_update_to_payload(update: SdkUpdate) -> serde_json::Value {
             "peer_id": peer_id,
             "min_id": min_id,
             "max_id": max_id,
+            "group_id": (peer_type == CORE_PEER_TYPE_CHAT).then(|| peer_id.to_string()),
             "reason": reason,
         }),
         SdkUpdate::EncryptedSessionGap {
@@ -2844,8 +2846,9 @@ impl PreauthenticatedProtocolSession {
             .wire_client_config(now_us)
             .map_err(map_core_error)?;
         if self.wire2_message_envelope_v2 {
+            use im_protocol::wire2::control::{BASIC_GROUP_DIALOGS_V1, MESSAGE_ENVELOPE_V2};
             wire.capabilities
-                .push(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2.into());
+                .extend([MESSAGE_ENVELOPE_V2.into(), BASIC_GROUP_DIALOGS_V1.into()]);
         }
         Ok(wire)
     }

@@ -127,6 +127,18 @@ Webhook（对外，catalog §8 目录）：
 
 `MAIL_TRANSPORT`（`smtp|ses|log`）、`SMTP_URL`、`MAIL_FROM_DOMAIN`、`WEBHOOK_TIMEOUT_SECS`（10）、`WEBHOOK_MAX_CONCURRENCY`（64）、`WEBHOOK_PER_CLIENT_CONCURRENCY`（4）、`WEBHOOK_DISABLE_AFTER`（50）、`WEBHOOK_ALLOW_HTTP_SANDBOX`（true）、`KMS_WEBHOOK_WRAP_REF`、`SMS_PROVIDER`（`none`）。
 
+原生注册与登录的 `native_registration_otp` 和 `native_login_otp` 共用 `mail_sender` 租约。启用 `MP_ROLE=worker`、`MAIL_TRANSPORT=smtp`，通过 `SMTP_URL` 配置 SMTPS 或强制 STARTTLS，通过 `MAIL_FROM_DOMAIN` 配置 `no-reply` 的发件域名。SMTP worker 使用具有 `mp_platform_app` 和 `mp_notify_worker` 成员权限的数据库登录身份。生产和预发布要求加密传输。开发及测试可以使用免认证的回环 SMTP。SMTP URL 可能包含凭据，只通过 worker 的密钥配置注入。
+
+注册邮件按租户语言模板、系统语言模板和系统 `zh-CN` 模板回退。该邮件单独投递，使用稳定的 `Message-ID`，收到 SMTP 接受回执后记为 `sent`。过期和拒收的邮件停止投递，所有终态清除队列中的验证码明文。临时失败仅在验证码有效期允许时重试。SMTP 确认丢失时仍可能重复投递同一封邮件。
+
+```sh
+export MP_ROLE=worker
+export MAIL_TRANSPORT=smtp
+export MAIL_FROM_DOMAIN=example.org
+# Set SMTP_URL from the worker's secret configuration before starting mp-server.
+mp-server serve
+```
+
 ## 9. 指标
 
 `mp_webhook_deliveries_total{event,outcome}`、`mp_webhook_delivery_duration_seconds{event}`（名称以 `ops/observability.md` §3 为准）、`mp_webhook_pending`、`mp_webhook_disabled_clients`、`mp_mail_sent_total{template,result}`、`mp_mail_pending`、`mp_inbox_items_created_total{kind}`。

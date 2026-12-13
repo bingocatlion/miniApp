@@ -1405,8 +1405,9 @@ fn call_key(record: &P2pCallStateRecord) -> CallKey {
     (record.app_id, record.call_id.clone())
 }
 
+/// Gives distinct trickle ICE candidates separate mailbox slots and deduplicates exact retries.
 fn call_signal_item_id(signal: &P2pCallSignal) -> String {
-    format!(
+    let id = format!(
         "call:{}:{}:{}:{}:{}:{}",
         signal.call_id,
         signal.sender_account_id,
@@ -1414,7 +1415,15 @@ fn call_signal_item_id(signal: &P2pCallSignal) -> String {
         signal.target_account_id,
         signal.target_device_id,
         signal.signal_type
-    )
+    );
+    if signal.signal_type == P2pCallSignalTypeValue::P2pCallSignalIce as i32 {
+        let mut digest = Sha256::new();
+        digest.update((id.len() as u64).to_be_bytes());
+        digest.update(id.as_bytes());
+        digest.update(&signal.encrypted_signal);
+        return format!("call-ice:{:x}", digest.finalize());
+    }
+    id
 }
 
 fn call_signal_trace_id(signal: &P2pCallSignal) -> String {

@@ -1,0 +1,36 @@
+{
+  "recorded_at": "2026-12-03T03:41:46.449911+00:00",
+  "authorization": "Explicit user approval for all three listed Harmony temporary target directories",
+  "audit": [
+    {
+      "path": "/private/tmp/miniapp-f7-harmony-p2p-ohos-d__1n1tc/target",
+      "size_kib": 1657444,
+      "symlink": false,
+      "lsof_exit": 1,
+      "active_handles": false,
+      "active_process_reference": false
+    },
+    {
+      "path": "/private/tmp/miniapp-f7-harmony-im-ohos.fJVRUz/target",
+      "size_kib": 1571548,
+      "symlink": false,
+      "lsof_exit": 1,
+      "active_handles": false,
+      "active_process_reference": false
+    },
+    {
+      "path": "/private/tmp/miniapp-f7-harmony-release.umEK99/target",
+      "size_kib": 1042012,
+      "symlink": false,
+      "lsof_exit": 1,
+      "active_handles": false,
+      "active_process_reference": false
+    }
+  ],
+  "free_gib_before": 2.86,
+  "free_gib_after": 4.12,
+  "actual_free_delta_gib": 1.26,
+  "sources_preserved": true,
+  "new_wasm_build": false,
+  "other_cache_deleted": false
+}

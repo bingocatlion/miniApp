@@ -6,6 +6,8 @@ pub mod cluster;
 pub mod device_ready;
 #[cfg(feature = "postgres")]
 pub mod envelope;
+#[cfg(feature = "postgres")]
+pub mod groups;
 #[cfg(feature = "server")]
 pub mod p2p;
 #[cfg(feature = "server")]

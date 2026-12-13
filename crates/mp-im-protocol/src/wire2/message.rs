@@ -408,7 +408,7 @@ impl WireMessage {
         self.encode_with(false)
     }
 
-    /// Serialize; when `compress` is set the body is zstd-compressed if it is at least 1 KiB and shrinks.
+    /// Serialize with zstd when it shrinks the body within the receiver's Wire2 expansion budget.
     pub fn encode_with(&self, compress: bool) -> WireResult<Vec<u8>> {
         self.encode_inner(compress, true)
     }
@@ -458,12 +458,16 @@ impl WireMessage {
             ));
         }
         let mut flags = if self.end_stream { FLAG_END_STREAM } else { 0 };
-        let compressed_body =
-            if compress && self.body.len() >= MessageLimits::AUTHENTICATED.compress_threshold {
-                compress::compress_body(&self.body)
-            } else {
-                None
-            };
+        let compressed_body = if compress
+            && self.body.len() >= MessageLimits::AUTHENTICATED.compress_threshold
+        {
+            compress::compress_body(&self.body).filter(|frame| {
+                self.body.len() as u64
+                    <= compress::allowed_decompressed(frame.len(), &MessageLimits::AUTHENTICATED)
+            })
+        } else {
+            None
+        };
         if compressed_body.is_some() {
             flags |= FLAG_COMPRESSED;
         }
@@ -600,4 +604,25 @@ pub fn traceparent_ext(trace_id: [u8; 16], parent_id: [u8; 8], sampled: bool) ->
 
 fn err(reason: WireReason, detail: impl Into<String>) -> WireError {
     WireError::new(reason, detail)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// A normal binary file range remains readable without changing the decoder's expansion limit.
+    #[test]
+    fn should_serialize_a_highly_compressible_file_range_within_the_peer_budget() {
+        let message = WireMessage::new(
+            Fields::Response {
+                request_id: 1,
+                method_id: crate::protocol::ApiMethodId::ApiFileDownload as u32,
+            },
+            vec![0x37; 256 * 1024],
+        );
+        let encoded = message.encode_with(true).unwrap();
+        let decoded = WireMessage::decode(&encoded, &MessageLimits::AUTHENTICATED).unwrap();
+        assert!(!decoded.compressed);
+        assert_eq!(decoded.message.body, message.body);
+    }
 }

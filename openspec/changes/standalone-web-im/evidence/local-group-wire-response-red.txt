@@ -1,0 +1,25 @@
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+    Finished `test` profile [unoptimized] target(s) in 0.88s
+     Running tests/group_creation_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_creation_contract_test-0c46269eb80976e1)
+
+running 2 tests
+test should_preserve_the_stable_group_operation_key_on_its_incremental_wire_tag ... ok
+test should_preserve_the_original_group_reference_and_replay_marker_alongside_the_legacy_result ... FAILED
+
+failures:
+
+---- should_preserve_the_original_group_reference_and_replay_marker_alongside_the_legacy_result stdout ----
+
+thread 'should_preserve_the_original_group_reference_and_replay_marker_alongside_the_legacy_result' (68662629) panicked at crates/mp-im-protocol/tests/group_creation_contract_test.rs:68:5:
+assertion `left == right` failed: stable group reference and replay status must not be discarded
+  left: [10, 2, 10, 0]
+ right: [10, 2, 10, 0, 162, 6, 11, 8, 2, 16, 129, 128, 128, 128, 128, 128, 128, 16, 168, 6, 1]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_preserve_the_original_group_reference_and_replay_marker_alongside_the_legacy_result
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-im-protocol --test group_creation_contract_test`

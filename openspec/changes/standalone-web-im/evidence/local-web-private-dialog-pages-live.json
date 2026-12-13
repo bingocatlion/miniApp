@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-05T03:44:45.657757+00:00",
+  "task": "2.2",
+  "openspec": "7/19",
+  "scope": "Built standalone Web IM with native Auth, independent Wire2 gateway, isolated PostgreSQL and frozen WASM",
+  "fixture": {
+    "persisted_dialogs": 53,
+    "visible_dialogs": 52,
+    "unavailable_dialogs": 1,
+    "raw_page_size": 50
+  },
+  "red": {
+    "browser": "An unavailable profile caused zero visible rows and no load-more action even though other profiles resolved.",
+    "unit": "The raw profile denial was forwarded instead of projected as a distinct unavailable-peer error."
+  },
+  "results": [
+    {
+      "browserEngine": "chromium",
+      "viewport": 390,
+      "firstPage": 49,
+      "allDialogs": 52,
+      "oldestPeer": "bob",
+      "unavailablePeerHidden": true,
+      "newestMovedToFirstWithoutPageLoss": true,
+      "sequence": "9007199254741001",
+      "draftPreserved": true,
+      "readReceipt": true,
+      "otherAccountDenied": true
+    },
+    {
+      "browserEngine": "webkit",
+      "viewport": 390,
+      "firstPage": 49,
+      "allDialogs": 52,
+      "oldestPeer": "bob",
+      "unavailablePeerHidden": true,
+      "newestMovedToFirstWithoutPageLoss": true,
+      "sequence": "9007199254741001",
+      "draftPreserved": true,
+      "readReceipt": true,
+      "otherAccountDenied": true
+    }
+  ],
+  "checks": {
+    "web_unit_passed": 243,
+    "distribution_passed": 3,
+    "static_build_passed": true,
+    "source_archive_inputs_match": true,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "strict_openspec": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true
+  },
+  "remaining": [
+    "Send a private reply directly from the browser with the generated WASM exposing the durable reply API."
+  ],
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "static_manifest_sha256": "a3a844c3fb24ee7b03a92fec5246df02723ad4697bb4733161ec8230536de893",
+  "source_archive_sha256": "e6643944fa7af2bb55e4d4ae218809dfa6a4f28f11b88220351fec769dca7cb2",
+  "log_sha256": {
+    "banned-red": "c734bf4edaf3599c63e186937e4b709c7b9fb2aa36b7b1a511c6b5f99c3d81f3",
+    "unit-red": "c087c339ae19d12f433b6557aa44ef02ccef978258e3046bbb0e4a26809cdde7",
+    "final-chromium": "47843ab3fbd755776d86348ca979187274d9029ffb1265cd7a863fd3cce3cee6",
+    "final-webkit-rerun": "b40108d1bb1531217577966a9e5ff47dea0e042bc828a71a05d6a8ce4a304eca",
+    "final-unit": "1b21c03a8d5fe52e2d82b9d0143d1012a8bfebe081697033ca540222bc4d264b",
+    "build": "4360f9ba7735bdd039f166fa29b19ac8c07e929d06c68c69bf355859c8edba7b",
+    "distribution": "e7e24274094cbd42683af98272ef2474c0a6644456529b4245165f878d430b9d"
+  }
+}

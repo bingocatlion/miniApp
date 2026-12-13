@@ -1,0 +1,107 @@
+{
+  "recorded_at": "2026-12-03T14:45:15.739735+00:00",
+  "branch": "codex/standalone-web-im",
+  "source_sha256": {
+    "crates/mp-server/src/repository/diesel_impl/native_login.rs": "8070e074bc8229cc9ffd20466c9a935c96aeecab84c0bd54fb6e87d117c3a808",
+    "crates/mp-server/src/repository/diesel_impl/native_otp.rs": "67f95bcd3fcac26860bc5bba1c35835bebf96e81b001f00b1c92011afcd2e55a",
+    "crates/mp-server/src/repository/diesel_impl/native_signup.rs": "af60edaf2e0a42c28c6fadfa1afbadf8f1885b3ec43c9738da38d2dc84ae3be8",
+    "crates/mp-server/src/surfaces/native_login.rs": "9b6c1e0319d075cc0a255dad5d1e3fc413782363e683f4b63387c996ef76c516",
+    "crates/mp-server/src/mail_sender.rs": "e85f3ecccee464fbe5e40e80ead028e857da290fb5444306c64aee749a94b4c8",
+    "crates/mp-server/tests/native_login_postgres_contract_test.rs": "0e69f9f46c3e5026c27089c82371f835f8b742128f1bb2cd9a5f682f688f85ed",
+    "crates/mp-server/tests/mail_sender_postgres_contract_test.rs": "e5ebf72b8142f2be61e1450f07c29cef3f5352ccfc9a21a376e98cd6067eccc5",
+    "db/migrations/core/2026-12-03-000061_0061_native_login_mail/up.sql": "e1b87f2a593111b010a63466fb49fd68e5ee8ce86aca48ba6ce49154d5a7e6a0",
+    "db/migrations/core/2026-12-03-000061_0061_native_login_mail/down.sql": "c8fa986e966b6be5c0ae7228e0fc08f044c395c7d1334c04fca2844adfa1843f",
+    "web/apps/im/host/server.mjs": "66c71699384b6092d418dd9e5ab2e0ccf43d55c6e0e31fe2b5006b21572e825a",
+    "web/apps/im/host/server.test.mjs": "775187b6652ded38a65406ad7e96c49438115e15bf0077d6dc7bcd2de60e4b00",
+    "web/apps/im/src/auth/identityHost.ts": "f3bd1e202831435c074665dd2bb296162bc9d71f7ddcdd650ff4c2b7ea3de960",
+    "web/apps/im/src/auth/httpAuthDeviceSessionHost.ts": "970802d6e03e5d85f2ccaecffc27a08b5e513f2d8423f03f79ea71c4cd997cf4",
+    "web/apps/im/src/auth/LoginScreen.tsx": "da8fbc65e7c100d4d739732ab78fb0fcbcbaed9a03c625d46bbbab7b996c9ad4",
+    "web/apps/im/src/auth/EmailOtpScreen.tsx": "54c8765413ccdc93afa68ea45cab046d554042c12b26e04bf77c41e450d0b932",
+    "web/apps/im/src/App.tsx": "80be0e6130883442ebd4b5395ff8a3921c27c179516a83459d1268bbb041fbc7",
+    "web/apps/im/scripts/browser-login-otp.integration.test.mjs": "6ad160042ecb284a7d36d798aedc8067953e0a35ae32cfb44fdeaccc27a49636"
+  },
+  "binaries": {
+    "mp-server": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-login-otp-acceptance-71e208ee1ae4ebd3",
+      "sha256": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+      "features": [
+        "database",
+        "diesel",
+        "diesel-backend",
+        "im",
+        "miniapp-distribution",
+        "miniapp-sdk-oauth",
+        "protocol-storage-postgres",
+        "redis-cache"
+      ]
+    },
+    "mp-migrate": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-login-otp-acceptance-2b2a7358a5d963eb",
+      "sha256": "2b2a7358a5d963ebe28804a0d4e320060654bac662b4d0774226eccd7b0fa804",
+      "features": [
+        "default",
+        "im"
+      ]
+    },
+    "mp-im-gateway": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-private-acceptance-47fa3f2d6b62aaaa",
+      "sha256": "47fa3f2d6b62aaaa384975a18f5dc327c6c4bb5a8ee544eab8120dfc77e9b1ab"
+    }
+  },
+  "observed_before_fix": [
+    "Auth responded 400 to login-purpose OTP requests",
+    "The browser host omitted error code 1104",
+    "The Web UI lacked an email sign-in form",
+    "Same-second, independent device registration requests reused a signature and received 401"
+  ],
+  "verification": {
+    "native_auth_postgres": {
+      "passed": 18,
+      "failed": 0
+    },
+    "mail_worker": {
+      "passed": 5,
+      "failed": 0,
+      "transport": "real SMTP on loopback"
+    },
+    "host": {
+      "passed": 10,
+      "failed": 0
+    },
+    "web_unit": {
+      "passed": 145,
+      "failed": 0
+    },
+    "chromium_compatibility": {
+      "passed": 11,
+      "failed": 0
+    },
+    "webkit_compatibility": {
+      "passed": 11,
+      "failed": 0
+    },
+    "chromium_live_otp": "Five wrong passwords, Auth 1104, same proven session across challenge and OTP, correct account after real Wire2 connection, and cleared failure count",
+    "chromium_live_registration_regression": "Registration, Wire2, another account finding the new username, and password sign-in after logout",
+    "chromium_live_combined_run_passed": true,
+    "otp_source_in_browser_tests": "isolated PostgreSQL Notify queue",
+    "core_0061": "PostgreSQL up/down/up verified login templates and the mail due index",
+    "migration_lock_files": 216,
+    "openspec_strict": "passed",
+    "rustfmt": "passed",
+    "git_diff_whitespace": "passed",
+    "web_typecheck_and_build": "passed"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "cleanup": {
+    "owned_native_roles_removed": 18,
+    "older_native_roles_preserved": 72
+  },
+  "remaining": [
+    "production external SMTP delivery",
+    "SMS OTP",
+    "remaining standalone Web IM feature and delivery acceptance"
+  ]
+}

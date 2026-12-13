@@ -1,0 +1,171 @@
+{
+  "recorded_at": "2026-12-03T04:01:46.374362+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "implemented": [
+    "Exact optional current group revision/member_revision wire extensions on response tags 100/101",
+    "Async current group RPC with negotiated identity, dual baseline and current membership checks",
+    "Serving gateway registration and authenticated read-only policy",
+    "Stored group/member time and inviter projection with caller-specific current roles and permission flags"
+  ],
+  "passed": {
+    "restricted_postgres_contracts": 42,
+    "postgres_failed": 0,
+    "postgres_ignored": 0,
+    "im_library": 923,
+    "im_library_failed": 0,
+    "im_library_existing_ignored": 5,
+    "gateway_policy_tests": 2,
+    "protocol_contracts": 25,
+    "legacy_sdk_api_tests": 86,
+    "sdk_raw_group_query_test": 1,
+    "browser_dm_regressions": 4,
+    "migration_lock_files": 200,
+    "HEAD_migrations_unchanged": 190,
+    "git_diff_check": true,
+    "openspec_strict": true
+  },
+  "native_scope": "Actual Noise-negotiated trusted fixture identity binding, production dispatch and restricted PostgreSQL. Existing real Redis group case included. Current group query does not claim full Auth/JWT/TCP/TLS E2E.",
+  "browser_scope": "Fixed new gateway binary with full Auth/Dist/WSS on reused WASM. Four original DM/contact/history/emulated-keyboard regressions; no browser group UI, exact group query browser export or full browser suite.",
+  "clippy": {
+    "passed": false,
+    "baseline_errors": 9,
+    "new_module_diagnostics": 0,
+    "baseline": [
+      {
+        "path": "crates/mp-im/src/p2p/call/redis.rs",
+        "sha256": "5f6d371fe0229134159da304189f216991821928c44641da8d3926588ecaa79e",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+        "sha256": "4a99a72de3d2e3cf95ffc07083b8d4182082bb8c06996fec92361022a8871fa3",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/protocol/legacy_upload.rs",
+        "sha256": "f5bd18f1fbfe506803ca5c1c2b4e1dcbe285d47c4903eddaeb8eb554a90da323",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/push/token_registration.rs",
+        "sha256": "48568091520d4d21f061edc30e0d41fdb32d95207aa0410dcaacba576d295a5a",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/offline.rs",
+        "sha256": "cd70ca73f1036dda86e13deee093d5b275ea1f750035342fc20e1e766cca96c6",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/ordering.rs",
+        "sha256": "7085b9578805ebe11180db382fea9ab61527c5eb07526a1dc95dc22aa1bf8884",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/updates/event_bus/authorization_policy.rs",
+        "sha256": "3a69150285882a08554edad4d1341117d69946abe458ad39e7fe46aa86e5e4bf",
+        "identical_to_HEAD": true
+      }
+    ]
+  },
+  "formatting": {
+    "changed_query_modules_and_functions": "passed rustfmt",
+    "full_repository_pass": false,
+    "limitations": [
+      "SDK peer_ops has pre-existing formatting differences; its only source changes are two absent extension fields",
+      "After tests, protocol module declarations and one user discovery assertion were formatted only; no business behavior changes"
+    ]
+  },
+  "source_sha256": {
+    "crates/mp-im-protocol/proto/api.proto": "b3d714b415fc78c4a4c43fdb93e67deda4c05d751d855bca8de8fe5c916527bb",
+    "crates/mp-im-protocol/tests/group_view_contract_test.rs": "11f971fa590ecbc2592b02d55e9b4986cc14c6b91e2ff5a7255eee9a0470a280",
+    "crates/mp-im/src/protocol.rs": "a19f29b1d1293964193ed808ef765377d1b5c610618e8629792a577d7f912d82",
+    "crates/mp-im/src/protocol/group_read.rs": "7d254e335223e10c0ad1ab2667fd8e9e0e80be17614ff3989f0510ec76c4eba2",
+    "crates/mp-im/src/groups/read.rs": "4a8a99b636b6fedc7e3314b3886d56c7aa2a49e0a3f3ce37b3564f220fd01cf6",
+    "crates/mp-im/src/routing/chat_details.rs": "d61b02ef79da210562f605cde71c7217e6e181e54bc76b3697f5253d9116a573",
+    "crates/mp-im/src/protocol/websocket/gateway/envelope.rs": "2b983b218b97d5fbbd34b9fc6f3c20e0766a545835ad32fb1e62cde632fef9d8",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "ff0347af71fad63562286f6aaece396a2a4c832fe1d3db0d8e19c3e0cb6c3d43",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "40c9f45a55352f4710105055c38d542f0378050c8bc07ca025f94d1673e10d61",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "450cc2238e0f7b2765aad3ca9d10bd8b2a6c11f44afea6d922593a0ba6eed957",
+    "sdk/core/src/sdk_api/tests.rs": "fd2b3539b00ace26717be727bef6557302657c4aaafbbdbdf80a020706699b1e",
+    "sdk/core/src/im/group/peer_ops.rs": "cd4a723b2b453c34da3b7bf23c216c1a8676a3570e4b87dbe0b50b68931c0463",
+    "web/apps/im/docs/group-storage-api.md": "49d1c8cfe7d1c0ad3daaaaf79750fda26aafe4589b1c507ee3f1af345e637c61"
+  },
+  "binaries": {
+    "gateway": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-group-view",
+      "sha256": "bbcf7e652f438cbad44add8f20e91ea28925585193ca9b164e685e462fc46a69"
+    },
+    "migrator": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-group-requests",
+      "sha256": "5baa51902ac13904ac5bf4c40cb9f7c553f3c5fb4dea9a8f7884d6c8da5011a5"
+    },
+    "auth": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server",
+      "sha256": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb"
+    }
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "cleanup": {
+    "group_databases": 0,
+    "browser_databases": 0,
+    "auth_roles": 0,
+    "available_gib": 87.72,
+    "authorized_cache_cleanup_receipts": [
+      "authorized-android-dart-cache-cleanup.json",
+      "authorized-harmony-cache-cleanup.json"
+    ],
+    "unapproved_cache_deleted": false
+  },
+  "preflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "94978416640",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "94978416640",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "logs": [
+    "local-group-view-wire-red.txt",
+    "local-group-view-wire-final.txt",
+    "local-group-view-rpc-red.txt",
+    "local-group-view-assembly-red.txt",
+    "local-group-view-policy-red.txt",
+    "local-group-view-policy-green.txt",
+    "local-group-view-native.txt",
+    "local-group-view-library.txt",
+    "local-group-view-clippy.txt",
+    "local-group-view-sdk-api.txt",
+    "local-group-view-sdk-peer.txt",
+    "local-group-view-browser.txt"
+  ],
+  "limits": [
+    "Full task remains 2/19; no completion claim",
+    "Legacy int32 versions are compatibility projections; exact group table counters remain distinct from account SEQ and StateEntry resource revision",
+    "Current WASM get_full_chat returns summary counts, not the new full current view or exact revisions",
+    "Strict Clippy and full coverage gates not passed or measured",
+    "Uncommitted, unpushed, undeployed"
+  ],
+  "remaining": [
+    "Durable SDK stable group operations and results with account/lease isolation",
+    "Complete current group projection and WASM API when builds resume",
+    "Invite/remove/role transactions and propagation",
+    "Canonical v2 group messages/history/sync",
+    "Original remaining attachment, browser compatibility and delivery scope"
+  ]
+}

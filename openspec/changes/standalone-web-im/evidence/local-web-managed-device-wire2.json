@@ -1,0 +1,61 @@
+{
+  "checked_at": "2026-12-04T10:44:15.947538+00:00",
+  "scope": "Three live browser enrollments, remote logout of only the other device on the same native account",
+  "command": "pnpm --filter @mp/im-web test:acceptance:devices",
+  "fixture": {
+    "browser": "Current static distribution with the frozen WASM",
+    "auth": "Current Rust device-session router linked into a loopback acceptance authority, sharing restricted PostgreSQL with the login process",
+    "transport": "Real signed Wire2 session on the independent loopback gateway",
+    "target_session_observation": "Target browser Auth inspection returns 503 during the close check. Normal Auth inspection is restored afterwards.",
+    "native_binary_sha256": {
+      "managed_device_auth": "80420eba5a4f73a392411b0532086b596fe408a89a0ee9e7673c96c2e3cfd208",
+      "login_auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+      "wire2_gateway": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+      "migrate": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0"
+    }
+  },
+  "observed": {
+    "chromium": {
+      "engine": "chromium",
+      "devicesBefore": 2,
+      "originalTargetClosed": true,
+      "callerWire2Preserved": true,
+      "otherAccountPreserved": true,
+      "afterLogoutDeliveryAndRead": true,
+      "staleRevisionStatus": 409,
+      "reauthenticatedHistory": true
+    },
+    "webkit": {
+      "engine": "webkit",
+      "devicesBefore": 2,
+      "originalTargetClosed": true,
+      "callerWire2Preserved": true,
+      "otherAccountPreserved": true,
+      "afterLogoutDeliveryAndRead": true,
+      "staleRevisionStatus": 409,
+      "reauthenticatedHistory": true
+    }
+  },
+  "webkit_runtime_restored": true,
+  "runtime_regression_passed": 10,
+  "residual_browser_fixture_databases": 0,
+  "residual_browser_fixture_roles": 0,
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "openspec": {
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "strict_validation": true,
+    "task_5_1": "open"
+  },
+  "log_sha256": {
+    "red": "cb110396e5c54e17364454019c8773abf5fd23f12849b6681d65d33142422cf3",
+    "chromium": "6373cb5fa13e7ba75c422063f033ebe9900766e1ef28ba15d9e060e61a1be477",
+    "webkit": "55bf47fd4fb10c4d2c055df64beffb735679c133979048b668e359dd9465e08e",
+    "webkit-final": "55472f0adf0a0b9130b98f50247b880b4ed4c64c73a79c6ed1ba3851396a995a",
+    "runtime": "affae1a2740b9a3ce01063fb738e32f90ba0fbab2e45fc7c68dbf3ba3f3dd95d",
+    "webkit-install": "4afb287f2b5618f6bcbca3c862aef9d2a93f32b7f76b91138d76596d3b8102a5"
+  }
+}

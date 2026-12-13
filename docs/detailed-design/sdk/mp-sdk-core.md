@@ -662,11 +662,72 @@ let history = im.history(MessagesGetHistoryRequest {
 im.unregister_update_listener(&listener)?;
 ```
 
+#### 稳定群创建与当前群读取（实施中）
+
+原生 `AppImSession::queue_group_creation(operation, title, invited_users)` 先保存不可变的 UUID 和请求字节，独立于文本发件箱恢复；`group_creation_status` 保留 Queued、Created 或 Rejected。未知确认继续重用原操作，不能把传输编号当作最终群引用。原生持久化及三账号真实 Auth/WSS 的同键恢复合同见 [稳定群操作 API](../../../web/apps/im/docs/group-operations-sdk-api.md)。
+
+`AppImSession::queue_group_role_change(operation, group_id, target_user, is_admin)` 和 `group_role_status(operation)` 使用同一持久队列和原始启动票据。SQLite 版本 2 在事务中保留旧操作顺序及回执，角色确认要求确切的群引用及完整的成员版本。宿主将操作回执用于恢复，将当前群视图用于展示角色。 [角色变更 API 与示例](../../../web/apps/im/docs/group-operations-sdk-api.md#原生稳定角色变更)
+
+`im::group_view::fetch_current_group(&transport, group_id)` 单独读取当前授权基本群，返回 CurrentGroupView、GroupMember 和 GroupMemberRole。应用/调用者来自已验证的 v2 transport，资料 revision 与 member_revision 保持完整 i64 且拥有独立计数器域；兼容 int32 版本、消息 PTS 和状态资源 rev 不参与补齐或比较。当前成员的角色、邀请者和 wire 时间按实际构造读取；用户资料单独加载。接口和示例见 [当前群 API](../../../web/apps/im/docs/current-group-api.md)，实现与验收状态见 OpenSpec 任务快照。
+
+`AppImSession::current_group_view(group_id)` 使用本实例 runtime 与原始 ImLease，发送前检查、等待中取消、返回后复核；关闭原票据为 1302，解绑为 9010。下层投影不反向依赖 session，不从旧建群回执恢复当前权限。当前三账号实测是公开低层 SDK 查询，完整 Foundation/Auth 生命周期及浏览器导出仍待验收。
+
+
+该读取路径不修改旧 LocalChat 的必填字段或 raw 查询合同。群列表的持久投影、角色写入、更新传播、WASM 导出和 Web 群入口继续单独验收；新的 WASM 构建保持暂停。
+
+#### 普通群消息更新
+
+应用通过 `AppImSession::register_update_listener` 订阅已提交的账号更新。`SdkUpdate::NewMessage` 中 `peer_type == 2` 表示普通群，`peer_id` 是群 ID，`message_id` 是完整的会话序号。实时推送与 `updates.getDifference` 使用相同的时间线键。账户 PTS 在同一事务中推进。成员移除触发 `HistoryInvalidated`，原因值为 `group_membership_removed`。范围为该群的整条时间线，随后可能收到清空消息摘要的 `DialogUpdated`。
+
+```rust,ignore
+// In the registered UpdateListener:
+match update {
+    SdkUpdate::NewMessage { message } if message.peer_type == 2 => {
+        show_group_message(message.peer_id, message.message_id, message);
+    }
+    SdkUpdate::HistoryInvalidated { peer_type: 2, peer_id, .. } => {
+        clear_group_timeline(peer_id); // 0 denotes a reset of all cached groups.
+    }
+    _ => {}
+}
+```
+
+群更新保留原始信封和完整序号。缓存内容受同一应用、账号、设备作用域和成员移除状态约束。应用会话的群历史逐页通过独立网关校验当前成员资格与可见历史区间。成员状态、账户重建代次或连接在请求期间改变时，SDK 取消该请求。网关对离群账号返回 404。
+
+```rust,ignore
+let group = im.history_conversation("chat:9007199254740993")?;
+let page = im.history(MessagesGetHistoryRequest {
+    conversation: Some(group),
+    before_conv_seq: 9007199254741000,
+    limit: 30,
+    ..Default::default()
+}).await?;
+```
+
+Web 绑定源码的 `history("chat:<id>", query)` 使用同一应用会话路径，锚点和返回序号都使用十进制字符串。新的 WASM 生成包仍待构建和浏览器验收。
+
+独立浏览器 IM 使用实例级 `MessagingClient`。当前群资料导出返回 `appId`、`callerId`、`groupId` 与 `title`。浏览器在展示群前复核当前实例身份。消息更新刷新该群的授权历史。群撤权的 `history_invalidated` 事件提供十进制 `group_id`，前端可立即清除对应活动内容。
+
+`edit_basic_group_info` 通过当前 Wire2 transport 单独写入群名称或简介，并校验提交回执。浏览器绑定 `editWire2BasicGroupInfo` 复核原连接是否仍有效，`getWire2BasicGroupRoster` 提供十进制资料版本 `infoRevision` 和当前调用人的 `canEditInfo`。 [接口与示例](../../../web/apps/im/docs/group-operations-sdk-api.md#普通群资料编辑)
+
+```ts
+const group = await client.getCurrentBasicGroup('9007199254740993');
+const conversation = `chat:${group.groupId}`;
+const history = await client.getHistory(conversation, { limit: 30 });
+await client.queueWire2Text(conversation, clientMessageUuidV7, text);
+```
+
+Web 应用仅在当前 SDK 提供 `getCurrentBasicGroup` 时开启群会话投影。群已读回执与群成员管理继续单独接入。
+
+Wire2 连接协商 `im.dialogs.basic_groups.v1` 后，SDK 在 `messages.getDialogs` 请求中设置 `include_basic_groups`。新设备从账户基线开始发现普通群。已有私聊快照的设备从第一页补扫，在旧检查点可用期间仍可读原私聊数据。SDK 与页内会话一起保存分页模式和下一页游标，重连时沿用同模式的已提交游标。接入旧网关或省略该选项时收到私聊页。类型化群摘要保存群 ID 和排序信息，群资料和历史由在线授权接口读取。
+
 #### 原生 Rust 发件箱
 
 已取得的 `AppImSession` 可在连接中断时调用 `queue_message`。SDK 在本地提交后返回，按应用、Auth origin 及已验证的 Wire2 账号与设备保存队列。新连接打开时会按入队顺序提交待发送消息。输入使用 UUIDv7，SDK 为它生成固定的 Wire2 `random_id`。重复提交相同内容复用本地状态，复用 ID 提交不同内容返回 409。应用解绑并选择清理本地数据时同时清理发件箱。
 
 `outbox_status` 返回 `Queued`、`Sent(SendResult)` 或 `Rejected { code }`。SDK 收到匹配的服务端回执并写盘后才报告 `Sent`。连接问题或不确定的回执保留原始请求，退避后复用同一请求重试。
+
+回复、回应和文件引用消息收到服务端 403 或 404 时，原操作以 `Rejected { code }` 结束，发件箱继续处理下一条。重试原 UUIDv7 仍返回保留的拒绝结果。原生与浏览器发件箱共用这一回执处理逻辑。
 
 服务端已经提交消息但连接在回执到达前中断时，宿主仍会看到 `Queued`。同一账号和设备重新打开发件箱后，SDK 重发该消息的原始信封和 `random_id`，并将服务端返回的原消息位置写入回执。待发消息随后继续按入队顺序发送。
 
@@ -728,6 +789,34 @@ let im = try await ImClient.fromPlatformWithEncryption(
 浏览器宿主已有 Wire2 授权时，可用 `MessagingClient.configureProtocolRuntimeWithEncryption(userId, accessToken, serverUrl, ImEncryption.Plain, appId)` 配置 IM，其中最后一个参数为可选的 `bigint`。传入 `ImEncryption.E2ee` 时 Promise 以 `code === 9012` 拒绝，检查发生在使用授权和替换当前连接之前。
 
 浏览器宿主也可由平台设备会话直接打开 IM。传入已登记设备的签名回调。回调接收待签名的 `Uint8Array`，返回 64 字节签名或解析为签名的 Promise。SDK 通过同源 Auth 入口换凭据，以回执中的账号、设备、WSS 地址与服务端公钥建立 Wire2。初始差量和发件箱准备完成后，发送、历史与推送登记使用该连接。续期在同一连接上调用签名回调并使用本次配置的宿主凭据。宿主轮换凭据后重新调用该入口。
+
+启用 `p2p` 后，Rust `AccountSession::get_wire2_turn_grant()` 和绑定源码中的 `MessagingClient.getWire2TurnGrant()` 可在已认证设备上请求 `p2p.callGetIceServers`。应用与账号来自 Wire2 确认身份，回执返回前再次核对设备和客户端实例。`ImTurnGrant` 只携带 TURN 地址、用户名、凭据和 JavaScript 安全整数范围内的 Unix 毫秒过期时间。缺少中继配置、过期、身份变化时返回错误。调用方应在通话开始时获取，并仅在内存中使用。 [独立 Web IM 联验示例](../../../web/apps/im/README.md#浏览器音视频中继验收)
+
+`AccountSession::pull_wire2_p2p_mailbox(limit)` 和绑定 `MessagingClient.pullWire2P2pMailbox(limit)` 使用同一已认证的应用、账号和设备。拉取时显式请求通话终态，校验整批条目的收件设备、数量及唯一 ID。应用持久处理条目后，用批次句柄确认处理成功的子集。已确认但回执丢失时可重试原子集。校验回执只覆盖本次 ID，身份发生变化时丢弃响应。浏览器接线保留密文字节及完整精度的 ID。 [绑定示例](../../../sdk/bindings-wasm/README.md#读取离线-p2p-邮箱)
+
+`AccountSession::wire2_p2p_call(call_id, peer)` 捕获原 Wire2 连接和一个同应用的远端设备。宿主在完成设备登记和加密后，把指定设备的密文字节交给 `invite`、`answer` 或 `send_ice`。`reject` 和 `hangup` 以当前参与设备提交终态。重连后用原通话 ID 和设备重新创建句柄。返回的投递回执区分网关中继及设备邮箱。
+
+```rust
+let peer = mp_sdk_core::p2p::P2pDeviceTarget::new(app_id, peer_account_id, peer_device_id);
+let call = account.wire2_p2p_call(&call_id, peer)?;
+let delivery = call.invite(&encrypted_offer).await?;
+```
+
+应用使用 `mailbox_signal` 检查条目及内部信令的通话与设备坐标，随后交给加密组件。服务端的拒接或挂断通知使用 `mailbox_terminal`，处理后通过原邮箱批次确认。 [信令验收回执](../../../openspec/changes/standalone-web-im/evidence/local-web-wire2-call-lifecycle.json)
+
+首次离线收件可使用 `Wire2P2pMailboxBatch::call_event(item_id)`，从已认证批次中读取指定条目并核对内外应用、设备和时间。Web 绑定源码通过 `readCallEvent` 返回与在线订阅相同的事件。收到新邀约后可用事件里的发送方设备坐标调用 `openWire2P2pCall`，随后提交由设备加密组件生成的字节。原链接退役后重新订阅、拉取和创建句柄。 [浏览器接口示例](../../../sdk/bindings-wasm/README.md#提交通话信令)
+
+`ProtocolClientRuntime::subscribe_wire2_p2p_calls()` 订阅当前 Wire2 v2 连接的后续事件。应用先订阅，再完成同步基线和设备在线准备。收到 `Wire2P2pCallEvent::Signal` 后，将密文字节交给该设备的加密组件。收到 `Terminal` 后，按通话 ID 切换状态。读取等待在原连接退役时结束。若消费者超过有界缓冲，`recv` 返回跳过事件的错误，终态可从邮箱补收。
+
+启用 `p2p` 的浏览器绑定源码提供 `MessagingClient.subscribeWire2P2pCalls()`。设备标识和时间使用完整十进制字符串，信令保持为 `Uint8Array`。关闭订阅可结束等待，聊天室连接继续工作。网页产品仍需接入经审查的设备加密组件与媒体界面，并用新版 WASM 验收。 [在线事件回执](../../../openspec/changes/standalone-web-im/evidence/local-web-wire2-call-online.json)
+
+`ImCredentialProvider::register_wire2_relay_call_endpoint` 从现有 Auth 设备换取证书，复核当前 Wire2 应用、账号、设备、Noise 公钥和网关地址。端点 ID 由 SDK 生成并由同一设备密钥签名，登记有效期为 **60 秒**。操作句柄只能在原认证连接撤销原端点。旧端点被替换后，撤销原端点返回 `false`。
+
+`AccountSession::wire2_call_directory()?.devices_for_account(peer_account_id)` 查找同应用指定账号的有效登记，返回完整设备坐标、显示名和中继标记。将选中的设备传给 `wire2_p2p_call`。提交时网关检查该设备的在线连接，并按现有合同选择在线中继或设备邮箱。 [端点验收回执](../../../openspec/changes/standalone-web-im/evidence/local-web-wire2-call-registry.json)
+
+`ImCredentialProvider::publish_wire2_call_device_key` 复用 Auth 凭据交换和原 Wire2 设备保护，验证本地登记公钥的签名及证书期限，然后提交公钥证明。成功时返回是否重放。用 `AccountSession::wire2_call_directory()?.device_key(account_id, device_id, revision)` 读取指定设备的当前公钥或精确的历史版本。SDK 验证返回的作用域、版本和签名，并拒绝换连接后的结果。 [通话公钥目录回执](../../../openspec/changes/standalone-web-im/evidence/local-web-call-device-key-sdk.json)
+
+同一目录的 `own_key_revision()` 查询认证设备最后一次发布的版本，当前证明过期后仍可用于续期。WASM 绑定入口 `getWire2OwnCallKeyRevision()` 返回十进制字符串。任一入口在版本缺失或在途连接被替换时返回错误。 [续期回执](../../../openspec/changes/standalone-web-im/evidence/local-web-call-key-renewal.json)
 
 ```ts
 await client.configureProtocolRuntimeFromPlatform(

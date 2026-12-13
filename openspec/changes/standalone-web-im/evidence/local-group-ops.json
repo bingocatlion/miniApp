@@ -1,0 +1,564 @@
+{
+  "recorded_at": "2026-12-03T06:01:21.016711+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "goal_status": "active",
+  "working_tree_dirty": true,
+  "committed": false,
+  "pushed": false,
+  "deployed": false,
+  "scope": "Native SDK durable group creation store, AppImSession wiring and pure lifecycle/retry scheduling. Real temporary SQLite with service-boundary transport fakes. Not a real SDK/Auth/gateway or Web group acceptance.",
+  "implemented": [
+    "persist immutable UUID and canonical bytes before network; retain exact canonical Chat reference",
+    "unknown acknowledgement, reopened store and failed receipt persistence retry original bytes",
+    "scope isolation, permanent denial retention, immutable input conflict and canonical receipt validation",
+    "recheck verified transport before/after waits; reject unreadable or mismatched stored operation IDs",
+    "native AppImSession queue/status facade; original lease and shared app files gate",
+    "single AccountSendQueue owner with independent private/group drivers; cancel on closure/expiry",
+    "idle Notify and 500ms to 30s exponential retry; 428 schedules account catch-up"
+  ],
+  "passed": {
+    "sdk_library": 1117,
+    "sdk_library_failed": 0,
+    "sdk_library_existing_ignored": 7,
+    "group_storage_contracts": 14,
+    "group_storage_failed": 0,
+    "group_storage_ignored": 0,
+    "new_pure_lifecycle_and_driver_tests": 7,
+    "native_api_doctest": 1,
+    "minimal_im_feature_check": true,
+    "rustfmt_changed_sources": true,
+    "git_diff_check": true,
+    "openspec_strict": true
+  },
+  "commands": [
+    {
+      "check": "library",
+      "command": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--lib",
+        "--",
+        "--test-threads=2"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-library-final.txt",
+      "summaries": [
+        "test result: ok. 1117 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 19.28s"
+      ]
+    },
+    {
+      "check": "integration",
+      "command": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--test",
+        "group_operations_storage"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-integration-final.txt",
+      "summaries": [
+        "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s"
+      ]
+    },
+    {
+      "check": "minimal",
+      "command": [
+        "cargo",
+        "check",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,rustls-tls",
+        "--lib"
+      ],
+      "exit_code": 0,
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-minimal-final.txt",
+      "summaries": []
+    },
+    {
+      "check": "clippy",
+      "command": [
+        "cargo",
+        "clippy",
+        "--offline",
+        "--locked",
+        "-p",
+        "mp-sdk-core",
+        "--no-default-features",
+        "--features",
+        "im,im-group,updates,request,rustls-tls",
+        "--lib",
+        "--message-format=json",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 101,
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-clippy-final.txt",
+      "summaries": []
+    },
+    {
+      "check": "rustfmt",
+      "exit_code": 0,
+      "command": [
+        "rustfmt",
+        "--check",
+        "--edition",
+        "2021",
+        "--config",
+        "skip_children=true",
+        "sdk/core/src/im/mod.rs",
+        "sdk/core/src/im/group_operations/mod.rs",
+        "sdk/core/src/im/group_operations/native.rs",
+        "sdk/core/src/im/group_operations/native/binding.rs",
+        "sdk/core/src/im/group_operations/native/dispatch.rs",
+        "sdk/core/src/im/session.rs",
+        "sdk/core/tests/group_operations_storage.rs"
+      ],
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-static-rustfmt.txt"
+    },
+    {
+      "check": "diff",
+      "exit_code": 0,
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-static-diff.txt"
+    },
+    {
+      "check": "openspec",
+      "exit_code": 0,
+      "command": [
+        "openspec",
+        "validate",
+        "standalone-web-im",
+        "--strict"
+      ],
+      "log": "openspec/changes/standalone-web-im/evidence/local-group-ops-static-openspec.txt"
+    }
+  ],
+  "api_doctest_log": "openspec/changes/standalone-web-im/evidence/local-group-ops-doc-final.txt",
+  "existing_ignored_tests": [
+    {
+      "test": "file::tests::test_file_manager_cache",
+      "reason": "TODO(S3, recorded): requires a live API endpoint (AuthManager::login against https://api.example.com)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "file::tests::test_file_upload_with_auth",
+      "reason": "TODO(S3, recorded): requires a live API endpoint (AuthManager::login against https://api.example.com)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "file::tests::test_upload_cached_file_auto_encrypts_payload_and_returns_encryption_info",
+      "reason": "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "file::tests::test_upload_cached_file_uses_provided_encryption_key",
+      "reason": "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "im::group::tests::peer_session_channel_only_spam_and_sticker_methods",
+      "reason": "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "im::sync::updates::native_storage::tests::query_performance_dialog_and_history_under_budget",
+      "reason": "performance test: run manually",
+      "ignored_in_HEAD": true
+    },
+    {
+      "test": "im::sync::updates::sync_manager::tests::trigger_get_difference_processes_10000_updates_under_budget",
+      "reason": "performance test: run manually",
+      "ignored_in_HEAD": true
+    }
+  ],
+  "clippy": {
+    "passed": false,
+    "errors": 115,
+    "new_group_or_session_diagnostics": 0,
+    "HEAD_identical_files": 37,
+    "other_file_diagnostic_lines_in_HEAD": true,
+    "evidence": "openspec/changes/standalone-web-im/evidence/local-group-ops-clippy-baseline.json",
+    "note": "115 is this feature-scoped library check, not a claim that four earlier baseline errors were fixed."
+  },
+  "coverage_measured": false,
+  "tdd": [
+    {
+      "behavior": "durable queue",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-initial-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-first-green.txt"
+    },
+    {
+      "behavior": "immutable input conflict",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-conflict-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-conflict-green.txt"
+    },
+    {
+      "behavior": "retained permanent denial",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-denial-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-denial-green.txt"
+    },
+    {
+      "behavior": "identity change during storage wait",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-scope-race-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-scope-race-green.txt"
+    },
+    {
+      "behavior": "identity change during acknowledgement wait",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-late-ack-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-late-ack-green.txt"
+    },
+    {
+      "behavior": "launch closes while waiting for storage gate",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-lease-red-final.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-lease-green.txt"
+    },
+    {
+      "behavior": "idle wakeup",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-driver-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-driver-idle-green.txt"
+    },
+    {
+      "behavior": "bounded exponential retry",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-backoff-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-backoff-green.txt"
+    },
+    {
+      "behavior": "private queue independence and lifecycle cancellation",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-queues-red.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-queues-green.txt"
+    },
+    {
+      "behavior": "stored request operation cannot replace its record key",
+      "red": "openspec/changes/standalone-web-im/evidence/local-group-ops-corrupt-request-red-final.txt",
+      "green": "openspec/changes/standalone-web-im/evidence/local-group-ops-integration-final.txt"
+    }
+  ],
+  "not_red": [
+    "executor.log had a test-fixture compilation error; corrected before characterization run",
+    "lease test error code was corrected from 9104 to existing 1302 contract before implementation; final stub RED rerun retained",
+    "boundary and failure-path characterizations that passed existing code are not reported as independent TDD red cycles"
+  ],
+  "environment": {
+    "at": "2026-12-03T05:57:57.616620+00:00",
+    "free_bytes": 72737153024,
+    "docker": {
+      "exit_code": 0,
+      "version": "29.7.2"
+    }
+  },
+  "free_bytes_at_recording": 80465776640,
+  "new_wasm_build": false,
+  "retained_generated_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "main_tasks_completed": 2,
+  "main_tasks_total": 19,
+  "not_yet_verified_or_implemented": [
+    "native AppImSession with actual Auth/gateway unknown-ACK/reopen and unbind faults",
+    "full current group SDK projection and explicit independent version domains",
+    "membership/roles and group message live/offline delivery",
+    "group operation IndexedDB/WASM/browser exports and UI; new WASM builds paused",
+    "remaining attachments, operations, notifications/P2P and WebKit criteria in original tasks"
+  ],
+  "sources": [
+    {
+      "path": "sdk/core/src/im/mod.rs",
+      "sha256": "73bf2cc5f7c9ba3dc0c2211c1e38009329af411c88409fcf51b60a2d09842e81",
+      "bytes": 2714
+    },
+    {
+      "path": "sdk/core/src/im/session.rs",
+      "sha256": "da8acee40b918524a4005cb8cb4a052be70db35ae47fa76e60609731687e876f",
+      "bytes": 44029
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/mod.rs",
+      "sha256": "8af4e98bedd26c77222a6afa5520ac86aef360dbc3af792db829e0a70dcdc46c",
+      "bytes": 1373
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/native.rs",
+      "sha256": "2bcbe768a6d687ada36eb8050b92a8583929b04a357ab3d7e9b110f1d8bb7086",
+      "bytes": 12907
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/native/binding.rs",
+      "sha256": "dbd375fe63cc31f84b39a18f3d01144fd788d3b971fb8247e11d944cf2177d06",
+      "bytes": 2842
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/native/dispatch.rs",
+      "sha256": "a1e1c90338ffcccb8d95e8d2c6cdd5e0af8723cf27c3fc71a6bd233b649444e8",
+      "bytes": 4771
+    },
+    {
+      "path": "sdk/core/tests/group_operations_storage.rs",
+      "sha256": "fcbf79674b24ed94677e7e3f60d33ad0ff449d471ebd8f9943ddaa4bf3ef4106",
+      "bytes": 42879
+    },
+    {
+      "path": "docs/architecture/standalone-web-im.md",
+      "sha256": "d025cd12e8eef9fedaeee8b2183e1f63c2c6212e3f70a344063dde505cc40fc6",
+      "bytes": 21148
+    },
+    {
+      "path": "BugFixIndex.md",
+      "sha256": "38e072f77cd8c8bca2357707aecb8e3e92bf5230a2e38ac36bf8ce967ca0e67b",
+      "bytes": 172480
+    },
+    {
+      "path": "docs/bugfix/BugFix-20261203-web-im-sdk-group-operations.md",
+      "sha256": "0d6b4dd6990ce98bf281227b3c4fef046199814f55b433f01ed141fcefc27cee",
+      "bytes": 2396
+    },
+    {
+      "path": "web/apps/im/README.md",
+      "sha256": "e9e8d3287ba1f4d8af639ae04099954936e2c8ef05266e1889188fdfc1c3e72f",
+      "bytes": 8600
+    },
+    {
+      "path": "web/apps/im/docs/group-operations-sdk-api.md",
+      "sha256": "a2f9d2862ac45313aa508f92254aa308b0221c0d21239b523493910346cee1f7",
+      "bytes": 5331
+    },
+    {
+      "path": "web/apps/im/docs/group-storage-api.md",
+      "sha256": "6bdfa4cf7333e7e23e7b01d795a827cc51803bd437f8ad09aa36411685891493",
+      "bytes": 15135
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/tasks.md",
+      "sha256": "5b2262e0f48022ca68ab1ffbf1856555fdf5d61dc75efb6b1c863a96f56d163c",
+      "bytes": 5031
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/progress.md",
+      "sha256": "4c8ab475e2dcd65aac5ae19b475e34bf273cbdc73ef394f88d37f221d72c7ede",
+      "bytes": 22501
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/design.md",
+      "sha256": "1fe25396299d4d0fe652f7fcd3e6055d284aa34f6d5664268e7ec3ef301a31cb",
+      "bytes": 25199
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/development-notes.md",
+      "sha256": "0fdfe7dc2ffa562f33ced567875362d5ee4e01ea425cf1a675a7ffd4450a5e99",
+      "bytes": 35980
+    }
+  ],
+  "logs": [
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-backoff-green.txt",
+      "sha256": "7377f07e80d65c9dc55560432986d83c48869e6c111df9ae8500f52c692a64ec",
+      "bytes": 1310
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-backoff-red.txt",
+      "sha256": "40c43c7007c08dc6608a75dffcf6508217021e114fbda45dc7f907d841b5f80f",
+      "bytes": 1628
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-binding-green.txt",
+      "sha256": "8cb875bd7e670bb480dd3b010b5d0e9dd23533c76298c555e299fe6012472ca9",
+      "bytes": 1803
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-clippy-final.txt",
+      "sha256": "2b73ad27d562c0b9389d2c5d1dd296ec18d15d1f6815adbca9a3443e9be95eeb",
+      "bytes": 586364
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-conflict-green.txt",
+      "sha256": "78bce41bf550e405361361dea55c112bc1a268e1382b80f7da507c52b87b211f",
+      "bytes": 615
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-conflict-red.txt",
+      "sha256": "6b4c8cf06b2f41f7905e6774b90216c576156c3ab474e29cb9171c4178410d2c",
+      "bytes": 1270
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-corrupt-request-red-final.txt",
+      "sha256": "345e9545c3b4420a5d95d49664569d06db6f70975cedaefa906d2a6cc19042d5",
+      "bytes": 1100
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-corrupt-request-red.txt",
+      "sha256": "97afd05af48f7f9bc25018d3f7e09c05e79defb4b203fb7caabe633fd0bd2f4c",
+      "bytes": 1100
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-denial-green.txt",
+      "sha256": "71cd9a64b812a9076e6c3103a2437574d01e3c593affd9f4448d4c6cbbfb83f5",
+      "bytes": 908
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-denial-red.txt",
+      "sha256": "601e1792b3153a58721e23b43c15a2e7b3fed0a372088cce6159f303b3ebd2cf",
+      "bytes": 1510
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-doc-final.txt",
+      "sha256": "590a475aa40f42c20921d38367d399866b53ce67395bdb1e663d38292558d462",
+      "bytes": 292
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-driver-idle-green.txt",
+      "sha256": "ae3b97aefcb0fbc3941af177c599fe062e6a4d4fb1552180f9622bb7529c9d8b",
+      "bytes": 1188
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-driver-red.txt",
+      "sha256": "9a8d33ad060f93d099b50deec9d990a4ba12b4e692a74d6ab172e28d2e224eed",
+      "bytes": 1627
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-executor-final.txt",
+      "sha256": "fb7589316867451a12942046242828fd29e72ff9f222b989718a040a7c193fab",
+      "bytes": 1600
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-executor.txt",
+      "sha256": "333fd43d1f07daa61d179a61c16197ff2ce5bf0e99eccb1c37d0d32690e6e7fe",
+      "bytes": 1000
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-first-green.txt",
+      "sha256": "9d1c6d7895ead5267e04f54a3e085d92a526ef0140df41115799bb467762205d",
+      "bytes": 515
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-initial-red.txt",
+      "sha256": "5a20643af9203632956e0249a6137279b94e632faa2973980c72427f13b5cfa6",
+      "bytes": 1149
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-integration-final.txt",
+      "sha256": "c1d497a3ef623f9b62ad2e0628dfaa6ac560cecd0915f972a97a8ecc6322919f",
+      "bytes": 1680
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-late-ack-green.txt",
+      "sha256": "bd555397d6c4b70720200a0723fd267f37e6cfa6c64159e53eeae730b21d36cd",
+      "bytes": 1293
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-late-ack-red.txt",
+      "sha256": "a7b12df97dfd8917898bc2543144153dbf03e61434cd36bfdbfe538275ac3fc2",
+      "bytes": 1969
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-lease-green.txt",
+      "sha256": "2bbc2ed3ebf32d71b4877558c2b69bbe5d163ed068d4fa076619b6e023d04bd1",
+      "bytes": 508
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-lease-red-final.txt",
+      "sha256": "7f9e303dcb94f005aeaaa1f4f6dff171c1c9a9aac5329c4375d685abbc048fb6",
+      "bytes": 1645
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-lease-red.txt",
+      "sha256": "a0eb1337b3c5a62d8a129aa65b55dd81c519dd37050fbccb747e66cec477bbca",
+      "bytes": 1645
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-library-final.txt",
+      "sha256": "328fff306d80b5b06b14e59a8b933c57261632a315244749d6a84db99793ff89",
+      "bytes": 112694
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-lost-ack.txt",
+      "sha256": "5a166d38d5cd17b430b3be84f673cef5d2c58ee301183ffe250f47c712b15dd2",
+      "bytes": 724
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-minimal-final.txt",
+      "sha256": "dcc5f7abd15d51628100604b65ae33a32588a7ed68bc7e5d416b1bb020996e3f",
+      "bytes": 158
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-queues-green.txt",
+      "sha256": "69a5be09b165f2a4de15761cc28f5e98b10d38479673b440d0c1048d91a4d6df",
+      "bytes": 63372
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-queues-red.txt",
+      "sha256": "978046ba2aecec3fdb6baf4a1dd296723987e109884597447ecda987534e5e73",
+      "bytes": 1591
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-receipts.txt",
+      "sha256": "76b1b783318c307220c82a1bc084f1783aaea840d61a5e7f14e19b265feeceac",
+      "bytes": 1089
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-scope-race-green.txt",
+      "sha256": "2a89f82d88923806f653ae1ce71963d68476c156d5944cc2a2f165b7e6324f42",
+      "bytes": 1186
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-scope-race-red.txt",
+      "sha256": "c45c9100f6cdc06e6f64067fb8ca296f9b79dd59bd617e05cdccdab15460d982",
+      "bytes": 1828
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-scope.txt",
+      "sha256": "bf3cc4151e6b9723ade32150f9f9c0ddfd52f9bfd686467a128d8c4ca3e4a7d9",
+      "bytes": 828
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-static-diff.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-static-openspec.txt",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0",
+      "bytes": 36
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-static-rustfmt.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-storage-fault.txt",
+      "sha256": "7f42116736c208423fa4c00d138b69370455e2506c3f4321dd1e350940d3fbb5",
+      "bytes": 1372
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-transient.txt",
+      "sha256": "2e3db72d777bb6f38205ee764217eac63e524b8978ebb700183efee122c04a79",
+      "bytes": 1008
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-ops-validation.txt",
+      "sha256": "31a6f54cff731cad99762d41f3cc0b8591e6ace1dd3e43001c634ee4c0019f6a",
+      "bytes": 1509
+    }
+  ]
+}

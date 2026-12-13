@@ -1,0 +1,57 @@
+   Compiling zeroize v1.9.1
+   Compiling futures-sink v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.2
+   Compiling tokio v1.54.1
+   Compiling cipher v0.4.4
+   Compiling curve25519-dalek v4.1.3
+   Compiling universal-hash v0.5.1
+   Compiling poly1305 v0.8.0
+   Compiling num-traits v0.2.19
+   Compiling url v2.5.8
+   Compiling chacha20 v0.9.1
+   Compiling sha1 v0.10.7
+   Compiling aead v0.5.2
+   Compiling tungstenite v0.21.0
+   Compiling chacha20poly1305 v0.10.1
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+   Compiling uuid v1.29.0
+   Compiling futures-executor v0.3.34
+   Compiling prost v0.12.6
+   Compiling tracing-subscriber v0.3.23
+   Compiling moka v0.12.16
+   Compiling futures v0.3.34
+   Compiling serde_json v1.0.154
+   Compiling snow v0.10.0
+   Compiling tokio-tungstenite v0.21.0
+   Compiling ed25519-dalek v2.2.0
+   Compiling x25519-dalek v2.0.1
+   Compiling tokio-stream v0.1.19
+   Compiling proptest v1.12.0
+   Compiling tokio-test v0.4.6
+   Compiling prost-types v0.12.6
+    Finished `test` profile [unoptimized] target(s) in 29.57s
+     Running tests/group_creation_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_creation_contract_test-0c46269eb80976e1)
+
+running 1 test
+test should_preserve_the_stable_group_operation_key_on_its_incremental_wire_tag ... FAILED
+
+failures:
+
+---- should_preserve_the_stable_group_operation_key_on_its_incremental_wire_tag stdout ----
+
+thread 'should_preserve_the_stable_group_operation_key_on_its_incremental_wire_tag' (68654620) panicked at crates/mp-im-protocol/tests/group_creation_contract_test.rs:22:5:
+assertion `left == right` failed: operation key cannot be dropped during retry serialization
+  left: [18, 12, 231, 168, 179, 229, 174, 154, 229, 136, 155, 229, 187, 186, 24, 120]
+ right: [18, 12, 231, 168, 179, 229, 174, 154, 229, 136, 155, 229, 187, 186, 24, 120, 162, 6, 36, 48, 49, 56, 102, 50, 48, 100, 53, 45, 102, 54, 48, 48, 45, 55, 48, 48, 48, 45, 56, 48, 48, 48, 45, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 52, 50]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_preserve_the_stable_group_operation_key_on_its_incremental_wire_tag
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-im-protocol --test group_creation_contract_test`

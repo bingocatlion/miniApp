@@ -229,6 +229,16 @@ pub fn full_chat_response(
     members: impl IntoIterator<Item = FullChatMember>,
     notify_settings: PeerNotifySettings,
 ) -> Vec<u8> {
+    build_full_chat_response(details, summary, members, notify_settings).encode_to_vec()
+}
+
+/// Builds the unchanged legacy result so negotiated callers can attach their exact revision fields.
+pub fn build_full_chat_response(
+    details: FullChatDetails<'_>,
+    summary: Chat,
+    members: impl IntoIterator<Item = FullChatMember>,
+    notify_settings: PeerNotifySettings,
+) -> MessagesGetFullChatResponse {
     let (participants, users) = members
         .into_iter()
         .map(|member| {
@@ -259,6 +269,8 @@ pub fn full_chat_response(
         })),
     };
     MessagesGetFullChatResponse {
+        revision: None,
+        member_revision: None,
         result: Some(MessagesChatFull {
             kind: Some(messages_chat_full::Kind::MessagesChatFull(
                 MessagesChatFullCtor {
@@ -269,7 +281,6 @@ pub fn full_chat_response(
             )),
         }),
     }
-    .encode_to_vec()
 }
 
 /// Keeps the legacy constructor, inviter fallback and timestamp for each member role.

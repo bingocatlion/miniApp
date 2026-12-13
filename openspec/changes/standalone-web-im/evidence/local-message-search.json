@@ -1,0 +1,67 @@
+{
+  "checked_at": "2026-12-03T18:17:20.140450+00:00",
+  "scope": "standalone private and basic-group conversation message search",
+  "protocol": "messages.search",
+  "web_api": "MessagingClient.searchWire2Messages",
+  "builds": {
+    "gateway_sha256": "d8c42684abe8871e5db1335272d2c27d24c0eaaa319b841a55d6623b83b5e45d",
+    "native_probe_sha256": "c4665ee5c134e7e73d3ef73736f1e2299d2abb5308682269bd1cac84063e5a2a",
+    "binding_compiles_on_native_host": true,
+    "web_static_build_with_frozen_wasm": true
+  },
+  "tests": {
+    "web_unit_passed": 166,
+    "gateway_catalog_passed_before_retirement_fix": 9,
+    "gateway_lib_passed_before_retirement_fix": 926,
+    "gateway_lib_ignored": 5,
+    "authenticated_wire2": {
+      "accounts": 3,
+      "private": {
+        "full_width_sequence_pagination": true,
+        "literal_wildcard_and_case_insensitive_matching": true,
+        "other_conversation_excluded": true,
+        "outsider_denied": true,
+        "searching_peer_pts_qts_seq_unchanged": true
+      },
+      "basic_group": {
+        "removed_member_denied": true,
+        "visible_ranges_after_rejoin": true,
+        "excluded_absence_messages_after_rejoin": true
+      },
+      "remaining_fixture_databases": 0
+    },
+    "narrow_browser_search": {
+      "chromium": true,
+      "webkit": true,
+      "sdk_boundary": "controlled",
+      "continue_empty_range": true,
+      "keyboard_focus_on_full_width_sequence": true,
+      "draft_survives": true,
+      "return_latest": true
+    },
+    "chromium_chat_regression_passed": 8,
+    "gateway_search_unit_final_passed": 3
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "frozen_runtime_explains_unavailable_search": true,
+    "live_browser_search": "pending a generated package containing searchWire2Messages"
+  },
+  "test_logs_sha256": {
+    "gateway_catalog_red": "231bccacd2f470b12c9ad3630c725577628a221e013501741d8a081791882ea8",
+    "gateway_catalog_green": "7949a3f4efc637e167744462beb15b792b9fbd6fed458246c17019cc3e99419b",
+    "web_entry_red": "094bb9f18ecb745b47cd52cc7f71df7050cfc110638b12ce1315b0b0c67d54e8",
+    "unavailable_explanation_red": "8047711f96b04195c423649746ff2dad3efaf83383f4a0ecf32e199d80a37deb",
+    "web_unit": "2f7743643a9fe3e4270fae231c0c595b525c431b0bd19ccc2decc62d7b194258",
+    "web_static_build": "ca3068dcccfaa7e6fcad2a3136f0b339563b354fc8ac6aef3303c0c761999c58",
+    "chromium_regression": "672c6019441685396444c78835524708fdcd1bf0b2ce638041a78be98e82a0ca",
+    "chromium_search": "6f6c9b97ea93ea5a672ce93b9ee05aef8d8ba27120879f9f6d43959553bbd16f",
+    "webkit_search": "c2c7ab1fe0a0a1e9af39c218c58af9e61a7734babdc4e02168efdd3e09b02ae6",
+    "gateway_lib_before_retirement_fix": "c237d4621b9dc41f4064cb09b99e3b048bd10c905242b139dd6cd5198b0874cb",
+    "first_wire2_attempt": "ccdaa849d15bc8af5bf134fbd6540b8d6e34c9d5814217dce5244743037c9633",
+    "authenticated_wire2_final": "4a9a2ce0ff0853fcb7ac17f26d31f9519026e7c9f0d1a1a6a98bb2fc242094dd",
+    "binding_native_check": "fb7c8b4e2a4b3bd3e03bd7e61a326f76502cb4685bdbf66fc95282f36ef7d4ca",
+    "gateway_search_unit_final": "a3a71ec26571c92feed6102ddd28720b5849665d39c7b0331c78a567cd0aea2a"
+  }
+}

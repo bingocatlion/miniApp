@@ -1,0 +1,89 @@
+{
+  "checked_at": "2026-12-04T11:19:29.668875+00:00",
+  "scope": "Real browser Device authentication and subscription CRUD through the same-origin host and independent TLS gateway",
+  "fixture_subscription": "Generated P-256 receiver key and authentication secret using the browser subscription wire schema",
+  "command": "pnpm --filter @mp/im-web test:acceptance:push-subscription",
+  "browser": [
+    {
+      "engine": "chromium",
+      "configuredPublicKey": true,
+      "exactOrigin": true,
+      "encryptedStorage": true,
+      "staleVersionStatus": 409,
+      "revokedDeviceStatus": 401,
+      "secondAccountIsolated": true
+    },
+    {
+      "engine": "webkit",
+      "configuredPublicKey": true,
+      "exactOrigin": true,
+      "encryptedStorage": true,
+      "staleVersionStatus": 409,
+      "revokedDeviceStatus": 401,
+      "secondAccountIsolated": true
+    }
+  ],
+  "postgresql": {
+    "role": "ab_im_app",
+    "assertions": [
+      "live device session can bind a subscription",
+      "a replay retains the original sealed data",
+      "only the verified account receives its exact subscription",
+      "user, host and device identity must all match",
+      "gateway role cannot read a different tenant",
+      "gateway role cannot bind a different tenant",
+      "a different live session cannot displace the current binding",
+      "a renewed device login does not revive its prior session subscription",
+      "renewed session can bind after the old session is revoked",
+      "a late provider response cannot retire the newer subscription",
+      "current version can be disabled",
+      "a replay cannot resurrect a disabled version",
+      "a deliberate enable uses the new version and the previous fence",
+      "a retried enable accepts its already active replacement version",
+      "only the latest version is eligible",
+      "the live browser bearer resolves its own current subscription",
+      "expired credentials and other host scopes cannot read a binding",
+      "the browser bearer does not substitute for the tenant scope",
+      "native platform keys cannot manage browser push"
+    ],
+    "residual_databases": 0,
+    "residual_roles": 0
+  },
+  "regressions": {
+    "http_host": 14,
+    "web_unit": 220,
+    "native_passed": 938,
+    "native_failed": 0,
+    "native_ignored": 5
+  },
+  "native_binary_sha256": {
+    "gateway": "796e1e81ffdcdf17e0ffef4b4f7cddd49d05d5b66893cdb624d06c52228fb0c0",
+    "auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "migrate": "c88c315a72fc0f5774eb37d4605b6c78f76f9c0ddb126c50e9290fbafba36e88"
+  },
+  "log_sha256": {
+    "standalone-web-im-push-subscription-chromium.log": "70c4039b680001464603b4a135567403f822916eb9b14315f5394e6408363781",
+    "standalone-web-im-push-subscription-webkit.log": "3c93eacc39bcac4e80cdd776799eac8acc29aaf837f31dbba9c22fa9b44f3f68",
+    "standalone-web-im-push-browser-authority-red.log": "2a2d77a7f6d99ac1acab1e0589ca909b366252c683faefcb4f9e4e08ab41d8a1",
+    "standalone-web-im-push-browser-authority-green.log": "7f2a5a7b8498c1b2a0b91662ced38e8fc6bb673a24bac95aa0326856e9849941",
+    "standalone-web-im-push-auth-host-red.log": "060a668f8149b3c26aee7fae9d0944a0d34c8f5fdaf34abb0118d5a37d05bab1",
+    "standalone-web-im-push-auth-host-green.log": "177cf60dc1ac535ff93757615925c5ec3f7dfa65822b02de67eca4fffa8359ef",
+    "standalone-web-im-push-http-red.log": "79c909684015cabbcded2b468660ca12fb0f3bf1be880673633c8b1b1ccf3ff9",
+    "standalone-web-im-push-http-native-green.log": "b1dba4bf6afa9592ea63bcd94ec4da2c9716482862e1e804815240061c7dd340",
+    "standalone-web-im-push-web-unit.log": "bfb0e673a3e83a9f5dbd17f8b858586315d6a4e0276eff58b06e218688dea212"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19,
+    "task_5_2_complete": false
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "PushManager and Service Worker enrollment",
+    "committed message dispatch and retry",
+    "notification display and authorized navigation after closing the page"
+  ]
+}

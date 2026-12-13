@@ -1,0 +1,33 @@
+{
+  "checked_at": "2026-12-05T07:52:19.151683+00:00",
+  "task": "5.3",
+  "command": "pnpm --filter @mp/im-web test:acceptance:safari",
+  "native_safari": {
+    "version": "27.2 (22625.2.8.11.9)",
+    "webdriver_session_http_status": 500,
+    "outcome": "remote automation must be enabled",
+    "browser_preferences_changed": false,
+    "product_validation_run": false,
+    "log_sha256": "b61cbbee2a5e97f6ac84d7969d11db645ecacc1b0c3ffc6c3a60919578dc17c5",
+    "recheck_log_sha256": "5b4ba947b3982234d5d0c29b2c33103e353b63f8ae2e6da7f608e2e3f548fd6a",
+    "rechecked_at": "2026-12-05T08:15:03.008192+00:00"
+  },
+  "scenario_verification": {
+    "browser_engine": "Playwright WebKit",
+    "peer_browser_engine": "Chromium",
+    "webdriver_transport": "loopback fixture backed by Playwright WebKit",
+    "bidirectional_chinese": true,
+    "full_width_sequence": true,
+    "read_receipts": true,
+    "history_after_sign_in": true,
+    "log_sha256": "6b161a17379471cb22593e47fc97a49ebba79e272227cb1a121bad438e5d5b75"
+  },
+  "resources": {
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0
+  },
+  "wasm": {
+    "rebuilt": false
+  },
+  "apple_webdriver_setup": "https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver"
+}

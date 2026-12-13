@@ -1,0 +1,79 @@
+{
+  "checkedAt": "2026-12-05T21:46:41+00:00",
+  "task": "Bind the Web IM call public key to the existing platform device signature",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "proof": {
+    "fixture": "docs/contracts/fixtures/wire2-call-device-key-proof.json",
+    "fixtureSha256": "b4e6a546ec43ea3c2b4a070696528f5295bd10a5f10b8af567758d04a04415da",
+    "domain": "mp-im:call-device-key:v1 followed by a NUL byte",
+    "testsBeforeImplementation": [
+      "browser encoder not implemented",
+      "local key signing not implemented",
+      "Rust encoder not implemented"
+    ],
+    "signedFields": [
+      "IM application",
+      "account ID",
+      "Wire2 device ID",
+      "key revision",
+      "Unix-second expiry",
+      "Auth device key reference",
+      "X25519 public key"
+    ],
+    "browserVerification": [
+      "shared canonical bytes and signed vector",
+      "wrong device and signer rejected",
+      "expired proof rejected",
+      "changed public key, revision and expiry rejected",
+      "local key proof verified against the active browser Auth signer",
+      "retired local key cannot sign"
+    ],
+    "nativeVerification": [
+      "same canonical bytes and signed vector",
+      "verified Auth certificate required",
+      "mismatched device rejected",
+      "expired or beyond-certificate proof rejected",
+      "tampered key rejected"
+    ],
+    "browserDeviceTestsPassed": {
+      "chromium": 7,
+      "playwrightWebkit": 7
+    },
+    "mpKernelNativeLibraryTestsPassed": 19,
+    "webUnitTestsPassed": 284
+  },
+  "staticDelivery": {
+    "build": "passed",
+    "distributionTestsPassed": 4,
+    "verifyStaticSdk": "passed",
+    "fixtureComparedWithArchive": true,
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "staticManifestSha256": "300107d74c6d32fb4bbb3b35028ddc3bc53c6bb01968b3eab0cfa13940efac58"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "9466679296",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "9466679296",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "trusted gateway publication and lookup with live revocation and rotation",
+    "production signal encryption and full Wire2 acceptance",
+    "new Rust WASM build remains paused"
+  ]
+}

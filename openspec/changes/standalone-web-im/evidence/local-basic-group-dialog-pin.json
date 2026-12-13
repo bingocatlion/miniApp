@@ -1,0 +1,71 @@
+{
+  "checked_at": "2026-12-04T14:52:41.687867+00:00",
+  "scope": "Canonical ordinary-group conversation pins on the standalone Wire2 gateway, native SDK and Web UI",
+  "open_spec_accepted": "7/19",
+  "red": {
+    "web": "the group header had no pin action",
+    "live_gateway": "400 PRIVATE_DIALOG_REQUIRED"
+  },
+  "live": {
+    "auth": "local real Auth",
+    "transport": "independent WSS gateway",
+    "store": "restricted PostgreSQL",
+    "tests_passed": 3,
+    "unique_accounts": 3,
+    "group_member_devices": 3,
+    "group_pin": {
+      "cold_snapshot": true,
+      "cross_app_denied": true,
+      "group_id": "9007199254740993",
+      "idempotent": true,
+      "mixed_order_on_second_device": true,
+      "offline_remove_and_rejoin_unpinned": true,
+      "outsider_denied": true,
+      "owner_only": true,
+      "probe": "native-group-dialog-pin",
+      "removed_member_denied": true,
+      "migration_rollback_guard": true,
+      "private_rank_preserved_on_reapply": true
+    },
+    "private_pin_frozen_chromium_readback": true,
+    "membership_history_regression": true,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0
+  },
+  "browser": {
+    "pin_sdk_boundary": "controlled",
+    "chromium_compatibility_passed": 44,
+    "webkit_pin_and_presence_focused_passed": 2,
+    "webkit_first_compatibility": "presence scenario timed out; outer runner deadline interrupted the suite",
+    "webkit_compatibility_passed": 44,
+    "webkit_compatibility_isolated_retry": true
+  },
+  "checks": {
+    "web_unit_passed": 229,
+    "web_distribution_passed": 2,
+    "production_build": true,
+    "gateway_check": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true,
+    "openspec_strict": true,
+    "native_host_binding_check": true
+  },
+  "wasm": {
+    "built_again": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_gateway_group_pin_still_pending": true
+  },
+  "static_manifest_sha256": "67f21add427d0db51b6d873d373487790afd1b8ada14e3cf3e95bd93f9f1965a",
+  "log_sha256": {
+    "web_red": "8d6fd211d0a334714040d7234292ff913c49ef0787505fa905985b6eab2c2553",
+    "gateway_red": "8babbf97ec45f9541f92539f9e39ee826139ab631e18421363fd09353701d8fc",
+    "live": "19dec40549a42d4bd1d9f5aea1b953f8a84292d3e09224737fd2e51db0a599f6",
+    "web_unit": "9843b64dc6817917f21a4a5fafa0ef33ad0991e007001ce5d6f3b8314188de17",
+    "chromium": "dfb61d8b79b0c7f1b3e201361fd49044428e43dc5b5c4010768d397d571f9a11",
+    "webkit_first": "5dae5d8430d519f7867995f48a99ed2c494577cc5665212cb414a31ed03c3cc5",
+    "webkit_focused": "0ea56007bee815ea0a4b1a02a29ce512dde6c3f4a7f264e5b4321e5717106566",
+    "gateway_check": "50137f6102b31398dc9b691d09cdbc031f7f5e3558a654dcec756a84acd5a520",
+    "binding_host_check": "4cd706bb97f211db65b5505d4c3923437f3c1f613932fc65e6a2b638cb331a9b",
+    "webkit_final": "99c48a0cab30663f5601a3fe4b46495a74cfbb20121929945b30bb10157d5a14"
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "checkedAt": "2026-12-05T21:07:51.027678+00:00",
+  "task": "5.3",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "browserCompatibility": {
+    "command": "pnpm --filter @mp/im-web test:browser:compat",
+    "enginesRunSerially": true,
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-current-compat-chromium.log",
+      "sha256": "e80f3039503b0d532a84a4ec61b2323ed4d6bcad7c1a45a4662351157c4e42a1",
+      "passed": 96,
+      "skipped": 0
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-current-compat-webkit.log",
+      "sha256": "3163bf1a7fb4a8eec8bc12d2fcc3e5ad72282dc26fb6dbae6560942e191e4094",
+      "passed": 96,
+      "skipped": 0
+    },
+    "fullRealDockerAcceptance": false
+  },
+  "nativeSafari": {
+    "path": "/private/tmp/standalone-web-im-current-compat-native-safari.log",
+    "sha256": "168bd9949f6c408933ab7afa8dbebd4bc6f88d0208b7a2eb5a51164e1c519069",
+    "createdWebDriverSession": false
+  },
+  "authHost": {
+    "path": "/private/tmp/standalone-web-im-current-compat-host.log",
+    "sha256": "c2e3d0f88c6b588ee0f71893c808834bf22ddbb44435047e9ff6ec0e0e36cd96",
+    "passed": 14
+  },
+  "preflightContracts": {
+    "path": "/private/tmp/standalone-web-im-current-compat-preflight.log",
+    "sha256": "8e69e785c8ef08700e4b197a2416583bde520ad075b302f0d4a7956b6b3077a9",
+    "passed": 14
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-current-compat-distribution.log",
+    "sha256": "a459e224d39a9c49578dcb4cbe3f46f35ac57a695cfcc87fcb8f1f3f9a102e22",
+    "passed": 4,
+    "manifestSha256": "b616f6b50420641940ef164f056fc9cac31c63f18564e286f510216995d9b421",
+    "sourceArchiveSha256": "58f052f8b56f019a67a40e63d54d6b91d26764f737f398467e6140eaf996f94b",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "dockerMatrix": {
+    "path": "/private/tmp/standalone-web-im-current-compat-matrix.log",
+    "sha256": "1df3dd4115e50a3f480b6988cd82cddc94240b1cc97391672d38680a7f919ae1",
+    "missingJavaScriptMethods": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "missingWasmFunctions": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "started": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8681717760",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "8681717760",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

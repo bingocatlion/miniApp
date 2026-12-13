@@ -1,0 +1,84 @@
+{
+  "checked_at": "2026-12-05T11:33:09.432Z",
+  "task": "2.2",
+  "before_fix": {
+    "expected_unavailable_results_after_profile_refusal": 0,
+    "actual_unavailable_results": 1
+  },
+  "live_browser": {
+    "authentication_and_wire2": "Real loopback Auth and standalone Wire2 with isolated migrated PostgreSQL databases.",
+    "target_retired_inside_fixture_after_search_returned": true,
+    "suite_results": [
+      {
+        "browserEngine": "chromium",
+        "viewport": 390,
+        "sameNameResults": 2,
+        "nicknameCodePoints": 64,
+        "surroundingWhitespaceTrimmed": true,
+        "imeCandidateEnterIgnored": true,
+        "imeCandidateArrowPreservedFocus": true,
+        "arrowNavigation": true,
+        "cancelPreservedFilter": true,
+        "openClearedFilter": true,
+        "exactRecipientDelivered": true,
+        "readReceipt": true,
+        "otherAccountDenied": true,
+        "unavailableSearchRowRemoved": true,
+        "queryFocusRecovered": true,
+        "preservedDraft": true
+      },
+      {
+        "browserEngine": "webkit",
+        "viewport": 390,
+        "sameNameResults": 2,
+        "nicknameCodePoints": 64,
+        "surroundingWhitespaceTrimmed": true,
+        "imeCandidateEnterIgnored": true,
+        "imeCandidateArrowPreservedFocus": true,
+        "arrowNavigation": true,
+        "cancelPreservedFilter": true,
+        "openClearedFilter": true,
+        "exactRecipientDelivered": true,
+        "readReceipt": true,
+        "otherAccountDenied": true,
+        "unavailableSearchRowRemoved": true,
+        "queryFocusRecovered": true,
+        "preservedDraft": true
+      }
+    ],
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_service_roles": 0
+  },
+  "browser_compatibility": {
+    "chromium_passed": 62,
+    "playwright_webkit_passed": 62,
+    "sdk_profile_fixture_reported_real_error_shape": true
+  },
+  "storage": {
+    "targeted_build_cache": "/Users/mac/Library/Caches/go-build",
+    "cache_size_before_cleanup": "3.8 GiB",
+    "cache_size_immediately_after_cleanup": "8 KiB",
+    "active_handles_checked_before_cleanup": true,
+    "guarded_preflight_after_cleanup_available_bytes": "22971756544",
+    "latest_preflight_available_bytes": "21094445056",
+    "minimum_bytes": "21474836480",
+    "latest_preflight_passed": false
+  },
+  "static_distribution": {
+    "manifest_sha256": "45cdcdab87d93f27f331cc254fc766a1441e9ec6c3f27626925eb4ac9af707cd",
+    "app_source_archive_sha256": "ce50983195cc6425e76a7c2f84f13c76ca0c3569e69f0c1e5e963cf00e7766f3",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "gates": {
+    "web_unit_passed": 259,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

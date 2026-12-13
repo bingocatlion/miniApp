@@ -547,5 +547,278 @@
 | 2026-12-02 | BF-20261202-21 | 小程序独立宿主缺少反向依赖门禁 | 平台构建 / IM 源码导出 | 原门禁只核对平台包存在，导出保留种子 ZIP 依赖 | 真实双向依赖图、模拟边拒绝、本机分发与锁定导出 | [详情](docs/bugfix/BugFix-20261202-miniapp-im-build-boundary.md) |
 | 2026-12-02 | BF-20261202-22 | Web 应用会话重连漏掉离线 IM 消息 | SDK WASM / 差量同步 | 重连创建内存存储，首次差量重置游标 | Chrome 同票据重连补齐五条，验证回调与历史位置 | [详情](docs/bugfix/BugFix-20261202-wasm-app-im-reconnect.md) |
 | 2026-12-02 | BF-20261202-23 | 浏览器桥目录在启用受信请求后验证失败 | Web 宿主桥 / 验收 | 成功样本指定了未许可的域名，夹具缺少授权和 HTTPS 服务 | Chrome 真 worker 核对 Bearer、3416、授权 scope 及按构建与票据判定的桥行为 | [详情](docs/bugfix/BugFix-20261202-browser-bridge-catalog-request.md) |
+| 2026-12-02 | BF-20261202-24 | WASM 平台 IM 类型声明缺方法且重复导出不通过 TypeScript | SDK WASM 类型声明 | 新 wasm-bindgen 浏览器入口未同步声明，主文件又重复导出类 | 两个声明入口的浏览器方法调用样例严格编译通过 | [详情](docs/bugfix/BugFix-20261202-wasm-platform-im-types.md) |
 | 2026-12-02 | BF-20261202-25 | Android NDK 不完整导致 Harmony 构建提前退出 | SDK 工具链 | 共享环境脚本在严格模式下把找不到可选编译器当成命令失败 | Bash 与 zsh 验证，OHOS 双 ABI 链接和宿主测试通过 | [详情](docs/bugfix/BugFix-20261202-ohos-optional-android-toolchain.md) |
 | 2026-12-02 | BF-20261202-F7-01 | Android 宿主仪器测试启动或安装未就绪 | F7 / Android demo | Runner 未打包，冷启动未等 Activity，旧 AVD 分区不足 | Gradle 设备 XML 2 项通过和真实双宿主 IM | [详情](docs/bugfix/BugFix-20261202-f7-android-demo-test-start.md) |
+| 2026-12-02 | BF-20261202-WEB-01 | Web IM 刷新及复登生成新设备 | Web IM 身份宿主 | 登录每次生成临时密钥，缺少持久化和跨标签协调 | Chrome 验证不可导出密钥恢复、损坏拒绝、双标签共享及 Noise 副本隔离 | [详情](docs/bugfix/BugFix-20261202-web-im-device-key-persistence.md) |
+| 2026-12-02 | BF-20261202-WEB-02 | Auth 原生登录目录存在但生产入口返回 404 | Auth / Web IM | 生成合同没有对应资源挂载 | 密码/锁定、套餐设备额度、并发最后名额和退出换号等身份合同共 14 项通过 | [详情](docs/bugfix/BugFix-20261202-auth-native-login-route.md) |
+| 2026-12-02 | BF-20261202-WEB-03 | 浏览器 IM 真实身份链路缺少装配条件 | Web IM / Auth / WASM | issuer、缓存、正式迁移、序列化和本地依赖匹配未统一 | 三账号 Auth/Wire2、生命周期与 URL/专用容器端口校验 | [详情](docs/bugfix/BugFix-20261202-web-im-runtime-integration.md) |
+| 2026-12-02 | BF-20261202-WEB-04 | 用户搜索已注册仍被禁用表拒绝，旧 WASM 读取全局身份 | Web IM / 网关 / WASM | 注册表、禁用表和客户端实例状态未统一 | 数据库隔离、真实用户名搜索与大整数身份双向私聊 | [详情](docs/bugfix/BugFix-20261202-web-im-user-discovery.md) |
+| 2026-12-02 | BF-20261202-WEB-05 | 窄屏聊天堆叠、草稿丢失和分页刷新覆盖旧页 | Web IM / tweb 交互 | CSS、导航、BigInt 排序和历史窗口版本未统一 | 390px、草稿/输入法/焦点、55 条分页及新消息锚点回归 | [详情](docs/bugfix/BugFix-20261202-web-im-chat-layout.md) |
+| 2026-12-02 | BF-20261202-WEB-06 | 用户名大表回填耗尽共享锁且查重全表扫描 | Auth / 数据库迁移 | 旧用户回填逐名持有事务锁，唯一索引建立太晚 | 2 万既有用户原子迁移约 1.3 秒通过，既有迁移哈希不变 | [详情](docs/bugfix/BugFix-20261202-web-im-username-backfill-locks.md) |
+| 2026-12-02 | BF-20261202-WEB-07 | 同设备多个标签同时认证和连接消息 | Web IM / 浏览器生命周期 | 仅协调密钥初始化，缺少完整会话所有者 | 设备租约、失败释放、关闭失效、并发认证和真实双标签回归 | [详情](docs/bugfix/BugFix-20261202-web-im-tab-ownership.md) |
+| 2026-12-02 | BF-20261202-WEB-08 | Auth 撤销且网关断开后页面仍显示已连接 | Web IM / Auth 生命周期 | 缺少有效会话观察，旧连接 listener 不覆盖 Wire2 | 检查接口、失效清理、代次与在途请求边界及真实私聊撤销回归 | [详情](docs/bugfix/BugFix-20261202-web-im-authorization-loss.md) |
+| 2026-12-03 | BF-20261203-WEB-09 | 建群缺少资料与初始成员的单事务存储 | Web IM / 共享群存储 | 原仓储分次调用，兼容入口仍保留原子性保护 | 受限角色、作用域和人数边界、三阶段写入及 COMMIT 故障回滚 | [详情](docs/bugfix/BugFix-20261203-web-im-atomic-group-storage.md) |
+| 2026-12-03 | BF-20261203-WEB-10 | 群资料提交后缺少成员可恢复状态 | Web IM / 共享群状态 | 未在建群事务内分配全部成员的账户 SEQ | 三账号恢复、大 SEQ、并发分配、作用域、状态与最终提交故障整体回滚 | [详情](docs/bugfix/BugFix-20261203-web-im-atomic-group-state.md) |
+| 2026-12-03 | BF-20261203-WEB-11 | 移动键盘弹出后输入区仍在布局视口底部 | Web IM / tweb 输入体验 | 仅使用 100dvh，未观察 VisualViewport | 有效视口、缩放回退、逐帧/卸载，真实消息下模拟键盘与阅读锚点 | [详情](docs/bugfix/BugFix-20261203-web-im-keyboard-viewport.md) |
+| 2026-12-03 | BF-20261203-WEB-12 | 建群提交后确认丢失可重复创建群 | Web IM / 群操作回执 | 缺少稳定跨连接业务键与并发去重事务 | 重放、冲突、当前资格、并发、跨作用域、故障和外层回滚，迁移复合外键 | [详情](docs/bugfix/BugFix-20261203-web-im-group-operation-receipts.md) |
+| 2026-12-03 | BF-20261203-WEB-13 | 建群 RPC 提交前取消未回滚或提交后丢失通知 | Web IM / 异步群控制器 | blocking worker 未区分提交前取消与提交中的确认超时 | 实际 dispatcher 时限、受限 PG、最终提交可见性及同键重放 | [详情](docs/bugfix/BugFix-20261203-web-im-group-rpc-cancellation.md) |
+| 2026-12-03 | BF-20261203-WEB-14 | 独立网关缺少建群注册与账户状态中继 | Web IM / Wire2 / Redis | 业务处理器未装配，Peer 中继只收消息 PTS 和 typing | 网关装配 RED、策略目录 RED、状态结构与编码及真实 Redis 双节点密文投递 | [详情](docs/bugfix/BugFix-20261203-web-im-group-gateway-state-relay.md) |
+| 2026-12-03 | BF-20261203-WEB-15 | 重放后缺少当前授权的群资料与角色读取 | Web IM / 共享群仓储 | 不可变创建回执不能代替当前成员和资料 | 当前资料及大整数版本、权限、资格拒绝、作用域和连接复用 | [详情](docs/bugfix/BugFix-20261203-web-im-current-group-view.md) |
+| 2026-12-03 | BF-20261203-WEB-16 | 当前群视图缺少查询接线与完整版本 | Web IM / 群查询 / 协议 | 未注册读取，旧 int32 版本不能保留当前资料与名册计数器 | 版本 wire RED、RPC stub RED、网关与策略 RED，时间/邀请者和拒绝边界 | [详情](docs/bugfix/BugFix-20261203-web-im-current-group-rpc.md) |
+| 2026-12-03 | BF-20261203-WEB-17 | SDK 建群确认未知或换号后丢失原操作边界 | SDK / 群操作持久化 | 传输关联号不能当结果，等待磁盘和确认后缺少身份复核 | 原字节重放、冲突、拒绝、落盘故障、两种换号窗口与票据关闭 | [详情](docs/bugfix/BugFix-20261203-web-im-sdk-group-operations.md) |
+| 2026-12-03 | BF-20261203-WEB-18 | SDK 当前群读取缺少完整版本与作用域投影 | SDK / 群视图 | 旧兼容摘要无法保留独立双版本与当前角色，跨等待缺少身份复核 | 版本、目标选择、合法边界、响应一致性及换号后丢弃旧结果 | [详情](docs/bugfix/BugFix-20261203-web-im-sdk-current-group-view.md) |
+| 2026-12-03 | BF-20261203-WEB-19 | Web 历史丢弃引用且关闭后仍返回旧页 | Web IM / 历史投影 | 只映射正文，异步历史缺少返回时运行态检查 | 引用精度、会话边界、异常片段、关闭竞态与 React 转义 | [详情](docs/bugfix/BugFix-20261203-web-im-received-reply.md) |
+| 2026-12-03 | BF-20261203-WEB-20 | 群邀请缺少原子名册及账户状态写入 | Web IM / 群仓储 | 仅有初始名册写入，追加成员需保持当前资格、封禁与状态版本 | 受限 PostgreSQL 的三人快照、封禁、管理员权限、并发和写失败整体回滚 | [详情](docs/bugfix/BugFix-20261203-web-im-group-invite-state.md) |
+| 2026-12-03 | BF-20261203-WEB-21 | 旧邀请重试可能在成员离群后再次加入 | Web IM / 群邀请回执 | 仅查当前成员不能守住跨连接业务操作身份 | 受限 PostgreSQL 首次提交、测试 SQL 移除和原键重放，名册与状态不变 | [详情](docs/bugfix/BugFix-20261203-web-im-group-invite-receipts.md) |
+| 2026-12-03 | BF-20261203-WEB-22 | 私聊引用无法跳到已加载原消息 | Web IM / 详情时间线 | 引用只显示片段，未按作者和消息 ID 定位 | 高位 ID 与重复随机 ID、移动 Chromium 键盘滚动焦点及草稿 | [详情](docs/bugfix/BugFix-20261203-web-im-reply-jump.md) |
+| 2026-12-03 | BF-20261203-WEB-23 | 原生 SDK 缺少可重放的邀请队列 | Web IM / 原生群操作 | 旧持久记录仅识别建群，邀请未知确认无法跨重开恢复 | 真实 SQLite 先落盘、相同字节重放、高位回执、旧表升级及类型冲突 | [详情](docs/bugfix/BugFix-20261203-web-im-sdk-durable-invitation.md) |
+| 2026-12-03 | BF-20261203-WEB-24 | 同一消息位置无法重新入群 | Web IM / 成员区间 | 旧主键缺少同位置区间序号 | 正式 0141 基线 RED、0142 迁移与实库重新邀请 | [详情](docs/bugfix/BugFix-20261203-web-im-group-member-period-rejoin.md) |
+| 2026-12-03 | BF-20261203-WEB-25 | 离群状态和重放缺少原子存储 | Web IM / 群成员 | 移除须保持区间、名册、账户状态与原回执一致 | 受限实库权限、删除标记、重入、重放及写入回滚 | [详情](docs/bugfix/BugFix-20261203-web-im-group-removal.md) |
+| 2026-12-03 | BF-20261203-WEB-26 | 联系人服务残留旧联系码入口 | Web IM / 联系人搜索 | 界面已直接搜索，服务仍接受旧联系码且格式校验发生在资料调用之后 | 单测验证查询前拒绝旧格式，Chromium 验证通过昵称打开会话 | [详情](docs/bugfix/BugFix-20261203-web-im-direct-contact.md) |
+| 2026-12-03 | BF-20261203-WEB-27 | 剪贴板文件无法取出时拦截普通粘贴 | Web IM / 附件选择 | 根据剪贴板条目类型提前取消默认事件 | 对比可读文件和空 File 两种事件的默认行为 | [详情](docs/bugfix/BugFix-20261203-web-im-attachment-paste.md) |
+| 2026-12-03 | BF-20261203-WEB-28 | WebKit 普通 Tab 跳过会话链接 | Web IM / 键盘导航 | WebKit 默认键盘设置跳过未显式进入焦点顺序的链接 | 登录壳和聊天页真实 WebKit 复现，双引擎验证 Tab、Enter 及草稿保留 | [详情](docs/bugfix/BugFix-20261203-web-im-webkit-keyboard.md) |
+| 2026-12-03 | BF-20261203-WEB-29 | 单条发送被明确拒绝后丢失可编辑原文 | Web IM / 私聊发件箱 | 页面只记录待发 ID，终态拒绝时移除 ID 并显示通用错误 | 原会话失败气泡、迟到回执、草稿保护、双浏览器键盘恢复 | [详情](docs/bugfix/BugFix-20261203-web-im-failed-send.md) |
+| 2026-12-03 | BF-20261203-WEB-30 | 初次显示聊天时缺少当前 Auth 复核 | Web IM / 会话授权 | Wire2 确认后直接展示聊天，15 秒检查尚未触发 | 连接前确认、撤销关闭、暂时失败重试、迟到响应丢弃、浏览器复登 | [详情](docs/bugfix/BugFix-20261203-web-im-initial-auth.md) |
+| 2026-12-03 | BF-20261203-WEB-31 | 原生 SDK 缺少耐久移除回放 | SDK / 群操作 | 原队列只识别建群和邀请 | SQLite 事务升级、未知确认跨重开原字节重试、精确成员版本 | [详情](docs/bugfix/BugFix-20261203-web-im-sdk-durable-removal.md) |
+| 2026-12-03 | BF-20261203-WEB-32 | 群角色变更缺少原子持久回执 | Web IM / 群成员 | 角色权限、成员版本及各账户状态需要一致提交 | 群主授权、提权及撤权、跨连接重放和 0144 降级保护 | [详情](docs/bugfix/BugFix-20261203-web-im-group-admin-storage.md) |
+| 2026-12-03 | BF-20261203-WEB-33 | 私聊列表无法打开后续页 | Web IM / 私聊列表 | 筛选后丢弃了原始续页偏移与入口 | 窄屏空页续读、并发合并、刷新、失败按原偏移重试 | [详情](docs/bugfix/BugFix-20261203-web-im-dialog-pagination.md) |
+| 2026-12-03 | BF-20261203-WEB-34 | SDK 角色变更缺少持久重放 | SDK / 群操作 | 旧队列只识别建群、邀请和移除 | SQLite v2、保留原序与回执、同字节跨重开重放、无效回执不结算 | [详情](docs/bugfix/BugFix-20261203-web-im-sdk-group-role-queue.md) |
+| 2026-12-03 | BF-20261203-WEB-35 | 规范信封表不接受普通群 | IM / 规范消息存储 | DM 约束没有群引用和成员区间位置 | 0145 复合外键、独立群 PTS、私聊保留和有数据时降级保护 | [详情](docs/bugfix/BugFix-20261203-web-im-group-envelope-storage.md) |
+| 2026-12-03 | BF-20261203-WEB-36 | 群历史缺少在线资格与成员区间过滤 | IM / 群历史 | 独立网关只接受私聊的规范会话引用 | 当前宿主与名册授权、离群间隙过滤、完整序号和可见页头 | [详情](docs/bugfix/BugFix-20261203-web-im-group-history-entitlement.md) |
+| 2026-12-03 | BF-20261203-WEB-37 | 群消息无法发送及离群后补拉旧正文 | IM / 群发送与差量 | 规范发送只接受 DM，账户更新抓取缺少群授权复核 | 群事务、接收者与幂等回执、失去资格时游标重建 | [详情](docs/bugfix/BugFix-20261203-web-im-group-send-and-catchup.md) |
+| 2026-12-03 | BF-20261203-WEB-38 | 规范群推送和补拉无法写入时间线 | SDK / Wire2 账户更新 | PLAIN 解码把群信封按 DM 参与方解析 | 规范在线应用、SQLite 差量和撤权、双存储作用域合同 | [详情](docs/bugfix/BugFix-20261203-web-im-sdk-group-timeline.md) |
+| 2026-12-03 | BF-20261203-WEB-39 | 应用的历史入口拒绝普通群引用 | SDK / Wire2 历史 | 应用只构造私聊历史查询 | 完整分页序号、成员权限变化取消、真实三账号重入与补拉 | [详情](docs/bugfix/BugFix-20261203-web-im-app-group-history.md) |
+| 2026-12-03 | BF-20261203-WEB-40 | 空群缺少会话入口且网页只消费私聊 | SDK / Web IM | 群状态未投影空会话，浏览器按用户坐标过滤 | 首条消息前入列表、同号隔离、撤权清理和窄屏返回 | [详情](docs/bugfix/BugFix-20261203-web-im-group-dialog-ui.md) |
+| 2026-12-03 | BF-20261203-WEB-41 | 新设备首次同步缺少已有群 | IM / SDK 会话快照 | 基线跨过已投递邀请，列表快照只包含私聊 | 当前成员分页、旧请求兼容、撤权顺序和新设备空群发现 | [详情](docs/bugfix/BugFix-20261203-web-im-cold-group-discovery.md) |
+| 2026-12-03 | BF-20261203-WEB-42 | 已有私聊缓存的设备升级后缺少已有群 | IM / SDK 会话快照 | 旧完成标记直接跳过快照，旧续页只覆盖私聊 | 分页模式协商、SQLite 跨启动续页、真实 Auth/WSS 的旧检查点发现空群 | [详情](docs/bugfix/BugFix-20261203-web-im-upgraded-group-discovery.md) |
+| 2026-12-03 | BF-20261203-WEB-43 | 私聊验收入口退出后残留测试资源 | Web IM / 本地运行 | Chromium 驱动抢先退出，Auth 与网关共用的 Redis 前缀未清理 | 真实命令两次启动及 Ctrl+C 回收，核对临时目录、数据库、角色与 Redis 前缀 | [详情](docs/bugfix/BugFix-20261203-web-im-private-acceptance-cleanup.md) |
+| 2026-12-03 | BF-20261203-WEB-44 | 浏览器私聊断线后仍显示已连接且同页缺少补收 | Web IM / Wire2 恢复 | 界面固定显示初次状态，旧运行时断链后缺少同页接回路径 | 实际关闭 WSS、校验同一身份、保留草稿、自动补收及刷新后精确序号 | [详情](docs/bugfix/BugFix-20261203-web-im-private-reconnect.md) |
+| 2026-12-03 | BF-20261203-WEB-45 | 私聊回复发送缺少耐久引用和草稿入口 | Web IM / 回复 | 原文本队列入口只构造正文 | 保留完整回复位置及原 UUID、会话草稿、真实收件与跳转 | [详情](docs/bugfix/BugFix-20261203-web-im-durable-private-reply.md) |
+| 2026-12-03 | BF-20261203-WEB-46 | 原生邮箱注册验证码与账号创建返回 404 | Auth / Web IM | 目录已有验证码和注册合同，Auth 与同源宿主缺少挂载 | 受限 PostgreSQL 邮件队列、验证码限额与一次性消费、设备绑定、用户名及宿主转发 | [详情](docs/bugfix/BugFix-20261203-web-im-native-registration.md) |
+| 2026-12-03 | BF-20261203-WEB-47 | 独立 Web IM 登录页缺少邮箱注册入口 | Web IM / 设备租约 | Auth 和同源宿主已挂载注册，页面只允许密码登录 | 真实 Chromium 注册、验证码输错后重试、跨标签互斥、Wire2、复登及另一账号搜索 | [详情](docs/bugfix/BugFix-20261203-web-im-browser-registration.md) |
+| 2026-12-03 | BF-20261203-WEB-48 | 注册验证码留在 Notify 邮件队列 | Auth / Notify worker | 已有 `mail_sender` 角色配置，启动时没有 SMTP 发送器 | 实际 worker 进程和回环 SMTP，确认、退信、过期、重试与明文清除 | [详情](docs/bugfix/BugFix-20261203-web-im-registration-mail-delivery.md) |
+| 2026-12-03 | BF-20261203-WEB-49 | 密码失败后无法改用邮箱验证码登录 | Auth / Notify / Web IM | Auth 未接受登录 OTP，同源宿主丢弃 1104，同秒独立设备请求使用相同签名 | 受限 PostgreSQL、回环 SMTP、宿主签名合同和真实 Chromium 登录 | [详情](docs/bugfix/BugFix-20261203-web-im-login-otp.md) |
+| 2026-12-03 | BF-20261203-WEB-50 | 规范消息未绑定已确认的附件对象 | Web IM / Wire2 附件 | 规范发送只处理文本与位置，群媒体权限未区分附件类型 | 受限 PostgreSQL 事务、确认和回执、成员区间及四类媒体权限 | [详情](docs/bugfix/BugFix-20261203-web-im-attachment-message-access.md) |
+| 2026-12-03 | BF-20261203-WEB-51 | 独立文件 RPC 缺少对象字节传输 | Web IM / 独立文件通道 | 独立网关缺少私有 S3 装配和可恢复的上传确认 | 专用文件连接、实际 MinIO、确认恢复和按消息授权的范围读取 | [详情](docs/bugfix/BugFix-20261203-web-im-attachment-proxy-transfer.md) |
+| 2026-12-03 | BF-20261203-WEB-52 | 独立网关未回收过期暂存附件 | Web IM / 独立文件通道 | 对象过期仅限制消息提交，存储对象继续累积 | 受限 PostgreSQL、MinIO 对象列表、行锁、删除失败重试和消息引用保留 | [详情](docs/bugfix/BugFix-20261203-web-im-attachment-expiry.md) |
+| 2026-12-03 | BF-20261203-WEB-53 | 独立网关缺少共享分片上传方法 | Web IM / 独立文件通道 | 独立网关没有分片存储宿主和 RPC 注册 | 真实 WSS 断线续传、范围下载、摘要校验和分片清理 | [详情](docs/bugfix/BugFix-20261203-web-im-attachment-multipart.md) |
+| 2026-12-04 | BF-20261204-WEB-54 | 独立网关缺少预签名上传与确认 | Web IM / 独立文件通道 | 对象直传未接入独立附件目录 | 实际 MinIO 校验签名、范围、摘要、到期、条件写入及暂存回收 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-direct-upload.md) |
+| 2026-12-04 | BF-20261204-WEB-55 | 附件更新阻断差分，Web 历史丢失文件信息 | Web IM / SDK 接收 | 规范附件缺少同步投影，Web 适配器只读取文本 | 私聊、普通群、原生 PTS 和 Chromium 历史回读 | [详情](docs/bugfix/BugFix-20261204-web-im-received-media.md) |
+| 2026-12-04 | BF-20261204-WEB-56 | 附件卡片缺少按需读取，分段响应需要校验 | Web IM / Wire2 文件 | 缺少专用连接桥接及元数据校验 | 原生范围校验、浏览器预览和普通文件保存 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-read.md) |
+| 2026-12-04 | BF-20261204-WEB-57 | 附件选择与消息提交未连接 | Web IM / 文件发送 | 浏览器输入栏缺少上传和确认引用队列 | 分片续传、取消、提交异常重试和会话隔离 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-send.md) |
+| 2026-12-04 | BF-20261204-WEB-58 | 网页未使用预签名直传，PUT 回执丢失时缺少对象确认 | Web IM / 文件发送 | 未配置受信上传源和带条件 PUT 的确认路径 | 浏览器跨域 200/412、实际网关摘要确认及首传回执丢失 | [详情](docs/bugfix/BugFix-20261204-web-im-direct-attachment.md) |
+| 2026-12-04 | BF-20261204-WEB-59 | 公开验收命令只能启动私聊 | Web IM / 本地验收 | 启动入口缺少文件宿主和真实媒体准备 | 公开附件命令、对象摘要及退出回收 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-acceptance-entry.md) |
+| 2026-12-04 | BF-20261204-WEB-60 | 本地验收依赖已运行的宿主机服务 | Web IM / Docker 验收 | 缺少独立 Compose 配置及构建和启动入口 | Compose 启动范围、空间保护、空依赖迁移和退出回收 | [详情](docs/bugfix/BugFix-20261204-web-im-docker-acceptance.md) |
+| 2026-12-04 | BF-20261204-WEB-61 | Web 私聊缺少输入状态 | Web IM / Wire2 | 无位置通知被送入持久同步，SDK 丢失取消动作 | 实时监听、完整账号 ID、输入节流及窄屏验收 | [详情](docs/bugfix/BugFix-20261204-web-im-private-typing.md) |
+| 2026-12-04 | BF-20261204-WEB-62 | 独立 Web 私聊缺少置顶操作 | Web IM / Wire2 | 置顶事务仅由宿主服务调用，页面未读取置顶顺序 | 独立策略与共享事务、确认后更新会话列表 | [详情](docs/bugfix/BugFix-20261204-web-im-private-dialog-pin.md) |
+| 2026-12-04 | BF-20261204-WEB-63 | 独立 Web IM 缺少会话内消息搜索 | Web IM / Wire2 | 网关未开放规范搜索，历史游标未接入搜索界面 | 扫描范围、群成员可见区间、精确消息跳转 | [详情](docs/bugfix/BugFix-20261204-web-im-message-search.md) |
+| 2026-12-04 | BF-20261204-WEB-64 | 独立 Web IM 缺少手动未读标记 | Web IM / Wire2 | 独立网关未装配标记操作，会话快照未读取账号标记 | 同账号跨设备同步及数字未读保留 | [详情](docs/bugfix/BugFix-20261204-web-im-dialog-unread.md) |
+| 2026-12-04 | BF-20261204-WEB-65 | 独立 Web IM 无法转发规范消息 | Web IM / Wire2 | 明文发送拒绝转发引用，冻结 SDK 拒绝正文内的来源字段 | 授权范围、原消息标识、重试与兼容投影 | [详情](docs/bugfix/BugFix-20261204-web-im-message-forward.md) |
+| 2026-12-04 | BF-20261204-WEB-66 | 规范文本编辑被发送校验拒绝或被本地去重忽略 | Web IM / Wire2 | 编辑缺少权威存储，SDK 将编辑当成重复新消息 | 原行修订、账号差量、群可见范围和历史合并 | [详情](docs/bugfix/BugFix-20261204-web-im-text-edit.md) |
+| 2026-12-04 | BF-20261204-WEB-67 | 网页编辑回执可能被更早的并发修订误确认 | Web IM / 发件箱 | 仅检查编辑修订号是否递增 | 对照本次编辑的完整序号、保留修改输入和等待提示 | [详情](docs/bugfix/BugFix-20261204-web-im-compose-text-edit.md) |
+| 2026-12-04 | BF-20261204-WEB-68 | 规范撤回未接入，原始 PTS 可重放旧正文 | Web IM / Wire2 | 明文关系路由拒绝 DELETE，历史缓存不识别撤回终态 | 同事务保留原标识并清除内容，补差遮盖原载荷，附件引用撤权 | [详情](docs/bugfix/BugFix-20261204-web-im-retraction.md) |
+| 2026-12-04 | BF-20261204-WEB-69 | 网页无法提交撤回，另一端撤回后编辑框仍保留原文 | Web IM / 发件箱 | 撤回缺少独立入队入口，打开的编辑和引用仍持有旧消息 | 确认与稳定重试、权威占位后清理旧上下文并保留普通草稿 | [详情](docs/bugfix/BugFix-20261204-web-im-compose-retraction.md) |
+| 2026-12-04 | BF-20261204-WEB-70 | 规范消息回应被拒绝，历史合并可能丢失最后移除 | Web IM / Wire2 | 规范明文路由缺少 REACTION，缓存复用了回复位置 | 独立位置、按账号投影、真实收发权限和键盘焦点 | [详情](docs/bugfix/BugFix-20261204-web-im-message-reaction.md) |
+| 2026-12-04 | BF-20261204-WEB-71 | 网页缺少建群入口和重载后的稳定提交 | Web IM / 群聊 | 独立网关已有稳定创建，浏览器缺少实例调用和待确认记录 | 完整成员标识、同账号恢复、跨账号隔离及当前群资格 | [详情](docs/bugfix/BugFix-20261204-web-im-group-creation.md) |
+| 2026-12-04 | BF-20261204-WEB-72 | 网页缺少当前群成员及权限操作 | Web IM / 群成员 | 浏览器只读取摘要，缺少成员版本和稳定操作调用 | 当前权限、同键重试、旧名单与群资格撤销 | [详情](docs/bugfix/BugFix-20261204-web-im-group-roster.md) |
+| 2026-12-04 | BF-20261204-WEB-73 | 本地群聊入口和原生 TLS 依赖环境默认值 | Web IM / 本地运行 | 群参数未分流，OpenSSL 可能把回环服务器证书生成为 CA | 群准备、三账号登录、两轮资源回收和回环 TLS 服务器证书 | [详情](docs/bugfix/BugFix-20261204-web-im-loopback-leaf-certificate.md) |
+| 2026-12-04 | BF-20261204-WEB-74 | 已登录后台标签缺少桌面消息通知 | Web IM / 通知 | 权限、账号开关和冻结 SDK 的完整坐标需要同时验证 | 实际 Chromium 通知、会话导航、去重和跨账号开关隔离 | [详情](docs/bugfix/BugFix-20261204-web-im-page-notifications.md) |
+| 2026-12-04 | BF-20261204-WEB-75 | 普通群不能引用消息回复 | Web IM / 发件箱 | 回复入口和 SDK 复用了仅允许私聊的解析 | 精确群标识、完整目标、重试指纹、键盘操作及草稿恢复 | [详情](docs/bugfix/BugFix-20261204-web-im-group-reply.md) |
+| 2026-12-04 | BF-20261204-WEB-76 | 当前设备授权缺少查看入口和注册设备比对 | Web IM / Auth | 会话检查只比较账号，页面无法核验当前设备状态 | 同源 Auth、账号和设备双比对、有效期回显及失效清理 | [详情](docs/bugfix/BugFix-20261204-web-im-current-device.md) |
+| 2026-12-04 | BF-20261204-WEB-77 | 浏览器中继验收在连接建立前读取统计 | Web IM / WebRTC | Coturn 就绪日志变化，异步 Playwright 等待条件提前返回 | 检查实际 relay 就绪和逐次读取 RTP 与选中候选数据 | [详情](docs/bugfix/BugFix-20261204-web-im-browser-turn.md) |
+| 2026-12-04 | BF-20261204-WEB-78 | 窄屏隐藏会话列表后丢失焦点或状态反馈 | Web IM / 可访问性 | 隐藏的会话行仍是原焦点，连接恢复和未读变化缺少窄屏播报区 | 键盘往返、草稿保留和确权未读数的双引擎回归 | [详情](docs/bugfix/BugFix-20261204-web-im-mobile-keyboard-status.md) |
+| 2026-12-04 | BF-20261204-WEB-79 | Docker 验收启动后空间不足仍保持运行 | Web IM / Docker 验收 | 运行入口仅在启动前获取容量 | 运行期容量采样、失败回执和本轮 Compose 资源清理 | [详情](docs/bugfix/BugFix-20261204-web-im-docker-storage-guard.md) |
+| 2026-12-04 | BF-20261204-WEB-80 | 独立静态包缺少按打包结果生成的许可清单 | Web IM / 分发 | 预置声明只列部分依赖，两个 npm 包缺少许可证原文 | 独立构建、按版本补全上游文本及静态服务读取 | [详情](docs/bugfix/BugFix-20261204-web-im-bundled-licenses.md) |
+| 2026-12-04 | BF-20261204-WEB-81 | 窄屏媒体预览缺少焦点范围且离开时继续读取 | Web IM / 附件 | 媒体内嵌消息行，隐藏会话没有卸载附件卡 | 对话框键盘回归、取消延迟读取及对象 URL 清理 | [详情](docs/bugfix/BugFix-20261204-web-im-media-preview-focus.md) |
+| 2026-12-04 | BF-20261204-WEB-82 | 刷新或登录后无法通过会话地址恢复历史 | Web IM / 路由 | 视图引用仅在本次会话有效，静态入口未覆盖会话路径 | 作用域分页解析、权限重查、双浏览器导航及静态入口 | [详情](docs/bugfix/BugFix-20261204-web-im-conversation-links.md) |
+| 2026-12-04 | BF-20261204-WEB-83 | 私聊标题栏缺少联系人资料入口 | Web IM / 用户资料 | 会话头像只展示首字母 | 实例级重新查询、会话代次隔离及双浏览器键盘回归 | [详情](docs/bugfix/BugFix-20261204-web-im-contact-profile.md) |
+| 2026-12-04 | BF-20261204-WEB-84 | 真实 Auth 联验不能选择 WebKit | Web IM / 浏览器验收 | 夹具固定 Chromium，等待关闭时会因 WebKit 的 socket 错误先退出 | 显式选择引擎、观察实际 WSS 关闭以及双浏览器真实登录与私聊 | [详情](docs/bugfix/BugFix-20261204-web-im-webkit-real-auth.md) |
+| 2026-12-04 | BF-20261204-WEB-85 | 文件拖到聊天记录区无法暂存 | Web IM / 附件 | 文件拖放事件只绑定到输入区 | 活动会话统一接收文件、保留草稿以及明确提交后回读 | [详情](docs/bugfix/BugFix-20261204-web-im-history-drop.md) |
+| 2026-12-04 | BF-20261204-WEB-86 | 状态复核耗尽同源宿主登录配额 | Web IM / Auth 宿主 | 准入、连接和定期核验共用同一 IP 的计数 | 分开计数并保留上限，真实三账号静态私聊链接联合验收 | [详情](docs/bugfix/BugFix-20261204-web-im-auth-host-rate.md) |
+| 2026-12-04 | BF-20261204-WEB-87 | 窄屏媒体历史复跑等待隐藏侧栏 | Web IM / 验收夹具 | 从会话链接复登会自动打开聊天，旧夹具仍等待侧栏状态 | 检查可见连接状态并断言原地址及四类附件恢复 | [详情](docs/bugfix/BugFix-20261204-web-im-storage-acceptance.md) |
+| 2026-12-04 | BF-20261204-WEB-88 | 侧栏搜索无法直接查找新联系人 | Web IM / 用户搜索 | 侧栏输入只用于已有会话筛选 | 复用查询和身份核验，覆盖输入法、窄屏和版本回退 | [详情](docs/bugfix/BugFix-20261204-web-im-sidebar-contact-search.md) |
+| 2026-12-04 | BF-20261204-WEB-89 | 附件解码失败后预览弹窗无反馈 | Web IM / 附件 | 只检查声明的格式，播放器错误未进入 UI | 释放失败的 URL，保留按当前权限下载原文件的入口 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-preview-fallback.md) |
+| 2026-12-04 | BF-20261204-WEB-90 | 附件上传重试沿用旧进度，提交结果未知时可误移除 | Web IM / 附件发送 | 上传与提交共用失败状态，丢失提交响应后停止核验 | 分开处理两阶段，保持原会话与耐久回执 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-submit-recovery.md) |
+| 2026-12-04 | BF-20261204-WEB-91 | 私聊滚动及弹窗遮挡时提前发送已读 | Web IM / 已读回执 | 自动跟随和已读的滚动阈值不同，回执未检查模态状态 | 统一末尾判定，关闭弹窗后重查及合并待确认回执 | [详情](docs/bugfix/BugFix-20261204-web-im-visible-read-receipts.md) |
+| 2026-12-04 | BF-20261204-WEB-92 | 网页丢失入队结果后重试生成新消息标识 | Web IM / 发件箱 | 等到入队返回后才按 UUID 追踪发送状态 | 原会话待确认记录、同一意图重试及回查真实回执 | [详情](docs/bugfix/BugFix-20261204-web-im-text-submit-recovery.md) |
+| 2026-12-04 | BF-20261204-WEB-93 | 会话内搜索仍能选择已不可用的消息 | Web IM / 消息搜索 | 历史定位只核对序号，搜索页没有移除已失效的结果 | 核对当前历史状态，移除对应结果，保留游标与焦点 | [详情](docs/bugfix/BugFix-20261204-web-im-search-result-availability.md) |
+| 2026-12-04 | BF-20261204-WEB-94 | 预览正常时无法从查看器直接下载原件 | Web IM / 附件查看器 | 下载动作只存在于卡片和解码失败界面 | 查看器复用当前授权读取，覆盖错误、取消和下载字节 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-viewer-download.md) |
+| 2026-12-04 | BF-20261204-WEB-95 | Auth 已撤销但退出响应丢失时无法换号 | Web IM / 设备会话 | 只根据退出响应决定是否释放租约 | 原凭据复核、关闭工作区、重试和同设备换号 | [详情](docs/bugfix/BugFix-20261204-web-im-logout-recovery.md) |
+| 2026-12-04 | BF-20261204-WEB-96 | 桌面通知点击只打开会话最新一页 | Web IM / 通知 | 打开会话时丢弃通知绑定的消息位置 | 按准确序号读取历史，覆盖撤回回退及已读保护 | [详情](docs/bugfix/BugFix-20261204-web-im-notification-anchor.md) |
+| 2026-12-04 | BF-20261204-WEB-97 | 联系人搜索错误限制表情昵称，组字期间提前提交 | Web IM / 联系人搜索 | UTF-16 长度与目录合同不一致，新建会话缺少组字检查 | 统一码点校验，保护输入法并用公开用户名区分同名结果 | [详情](docs/bugfix/BugFix-20261204-web-im-contact-search-unicode.md) |
+| 2026-12-04 | BF-20261204-WEB-98 | 浏览器通话提前挂断后采集轨道仍运行 | Web IM / WebRTC | 轨道直到附加到连接时才由通话持有 | 入队前接管轨道，挂断后丢弃续做操作并释放晚到流 | [详情](docs/bugfix/BugFix-20261204-web-im-call-track-release.md) |
+| 2026-12-04 | BF-20261204-WEB-99 | 静态交付包缺少使用说明和逐文件校验 | Web IM / 分发 | 产物只有许可文本，升级回退只比对入口和 WASM 摘要 | 同源交付部署与上游来源说明，用标准清单核对实际输出 | [详情](docs/bugfix/BugFix-20261204-web-im-static-delivery.md) |
+| 2026-12-04 | BF-20261204-WEB-100 | 回复原消息离开当前页后无法跳转 | Web IM / 回复 | 时间线只从已加载消息寻找引用目标 | 按原作者和完整消息标识分页查找，覆盖取消、游标停滞和双浏览器真实收件 | [详情](docs/bugfix/BugFix-20261204-web-im-reply-history.md) |
+| 2026-12-04 | BF-20261204-WEB-101 | 联系人资料缺少可信在线状态 | Web IM / 联系人资料 | 独立资料处理器及实例级 SDK 未投影跨节点设备状态 | 授权后读取完整设备视图，验证到期、断开及旧包兼容 | [详情](docs/bugfix/BugFix-20261204-web-im-contact-presence.md) |
+| 2026-12-04 | BF-20261204-WEB-102 | 账号页面无法退出同账号其他设备 | Web IM / 设备会话 | Auth 只提供当前设备查询和退出 | 由已绑定的原生凭据列出同宿主设备，按绑定版本远程退出 | [详情](docs/bugfix/BugFix-20261204-web-im-managed-devices.md) |
+| 2026-12-04 | BF-20261204-WEB-103 | 已登记的网页离线订阅收不到消息派发 | Web IM / 浏览器外推 | 已提交私聊观察器只调用原生供应商 | 复用 PTS 和完整在线视图，按 Auth 会话和版本派发并持久重试 | [详情](docs/bugfix/BugFix-20261204-web-im-push-delivery.md) |
+| 2026-12-04 | BF-20261204-WEB-104 | 启用 Web Push 配置后 WebKit 登录页失去响应 | Web IM / 浏览器通知 | 工作区准备通知状态时提前注册 Service Worker | 将首次注册移入显式通知开启，保留原订阅状态恢复并复验真实登录 | [详情](docs/bugfix/BugFix-20261204-web-im-webkit-lazy-worker.md) |
+| 2026-12-04 | BF-20261204-WEB-105 | 同一浏览器复登后无法重新开启 Web Push | Web IM / 浏览器通知 | 旧 Auth 会话仍持有订阅，页面清除了原版本 | 令旧版本停止显示通知，凭原版本将订阅转移到较新会话 | [详情](docs/bugfix/BugFix-20261204-web-im-push-reopen.md) |
+| 2026-12-04 | BF-20261204-WEB-106 | 独立网关找不到预签名分片方法 | Web IM / 文件通道 | 直传开关只注册单对象方法 | 接入作用域内的 S3 预签名分片、续签、确认和回收 | [详情](docs/bugfix/BugFix-20261204-web-im-direct-multipart.md) |
+| 2026-12-04 | BF-20261204-WEB-107 | 网页大附件未使用预签名分片 | Web IM / 附件发件 | 网页直传入口只接收整对象回执 | 同一工作区保留已确认分片，按原上传句柄续传与取消 | [详情](docs/bugfix/BugFix-20261204-web-im-browser-multipart.md) |
+| 2026-12-04 | BF-20261204-WEB-108 | 下载高压缩率附件时 Wire2 断开 | Wire2 / 文件响应 | 发送端采用接收端预算之外的压缩结果 | 按现有解压预算选择压缩或原始响应，复验整文件下载 | [详情](docs/bugfix/BugFix-20261204-wire2-compression-response-budget.md) |
+| 2026-12-04 | BF-20261204-WEB-109 | 离线 P2P 邮箱缺少实例级入口 | Web SDK / Wire2 | 旧兼容方法新建 SDK 客户端并由调用方传账号和设备 | 从当前 Wire2 身份派生范围，等待应用处理后确认原批次的子集 | [详情](docs/bugfix/BugFix-20261204-web-im-bound-mailbox.md) |
+| 2026-12-04 | BF-20261204-WEB-110 | 静态交付缺少可重建的前端源码 | Web IM / 分发 | 分发只有许可证和来源说明，初版源码档案含本机所有者和打包时间 | 随静态包生成源码档案，归一化打包元数据，从干净目录逐文件重建验收 | [详情](docs/bugfix/BugFix-20261204-web-im-source-archive.md) |
+| 2026-12-04 | BF-20261204-WEB-111 | 加载旧消息时聊天记录进入自动播报 | Web IM / 可访问性 | 整条时间线共用实时播报属性 | 独立公告当前会话的已确认入站计数，按全宽消息序号滤除历史与重复事件 | [详情](docs/bugfix/BugFix-20261204-web-im-current-message-announcement.md) |
+| 2026-12-04 | BF-20261204-WEB-112 | 普通群缺少置顶 | Web IM / Wire2 | 网关和浏览器只接受私聊置顶 | 当前成员的账号状态、混合排序及离群清除 | [详情](docs/bugfix/BugFix-20261204-web-im-basic-group-dialog-pin.md) |
+| 2026-12-04 | BF-20261204-WEB-113 | 冻结 WASM 缺少随包的 Rust 依赖许可 | Web IM / 分发 | 静态包仅保留预编译 SDK 随附许可证 | 按 Cargo 锁核对许可原文，构建时校验实际 WASM 和工具链版权摘要 | [详情](docs/bugfix/BugFix-20261204-web-im-rust-wasm-notices.md) |
+| 2026-12-04 | BF-20261204-WEB-114 | 普通群缺少输入状态 | Web IM / Wire2 | 独立网关与实时 SDK 分发只处理私聊 | 当前群成员跨节点投递，独立统计及清除多人输入状态 | [详情](docs/bugfix/BugFix-20261204-web-im-basic-group-typing.md) |
+| 2026-12-04 | BF-20261204-WEB-115 | 附件失权后预览继续展示旧对象 | Web IM / 附件 | 明确的文件不可用回执走通用重试提示 | 关闭失权预览、清理 URL、恢复焦点及实库验证群成员区间 | [详情](docs/bugfix/BugFix-20261204-web-im-attachment-access-preview.md) |
+| 2026-12-04 | BF-20261204-WEB-116 | 普通群资料只能读取 | Web IM / 群资料 | 独立网关缺少标题及简介写入 | 原子资料更新、成员账户同步、权限与窄屏操作 | [详情](docs/bugfix/BugFix-20261204-web-im-group-info-write.md) |
+| 2026-12-05 | BF-20261205-WEB-117 | 通话信令缺少设备绑定的 SDK 入口 | Web IM / Wire2 通话 | 调用方自行组装坐标并处理原始离线字节 | 原连接校验、指定设备回执与离线终态解析 | [详情](docs/bugfix/BugFix-20261205-web-im-wire2-call-lifecycle.md) |
+| 2026-12-05 | BF-20261205-WEB-118 | SDK 缺少在线通话事件订阅 | Web IM / Wire2 通话 | 通话 PUSH 缺少设备绑定的类型化订阅 | 在线事件隔离、连接退出和邮箱终态补收 | [详情](docs/bugfix/BugFix-20261205-web-im-wire2-online-call-events.md) |
+| 2026-12-05 | BF-20261205-WEB-119 | 浏览器缺少中继通话端点登记及发现 | Web IM / Wire2 通话 | Auth 证书与设备签名尚未接入 Web 登记 | 原设备签名、指定账号发现、精确撤销与实际投递 | [详情](docs/bugfix/BugFix-20261205-web-im-relay-call-registry.md) |
+| 2026-12-05 | BF-20261205-WEB-120 | 浏览器缺少信令提交及未知离线邀约读取 | Web IM / Wire2 通话 | Web 缺少设备绑定发送句柄和原批次通知解析 | 原连接保护、通话事件类型与真实离线补收 | [详情](docs/bugfix/BugFix-20261205-web-im-wire2-call-browser-api.md) |
+| 2026-12-05 | BF-20261205-WEB-121 | 网页通话缺少信令与媒体协调 | Web IM / WebRTC | RTC 提前发出候选，业务信令和媒体缺少同一通话所有者 | 按设备处理信令、确认后释放 ICE 与挂断清理 | [详情](docs/bugfix/BugFix-20261205-web-im-relay-call-controller.md) |
+| 2026-12-05 | BF-20261205-WEB-122 | 网页通话端点、邮箱和媒体缺少连接生命周期 | Web IM / 通话 | 60 秒端点租约及在线订阅缺少同一认证所有者 | 续期、按处理结果确认邮箱、换连接与退出清理 | [详情](docs/bugfix/BugFix-20261205-web-im-call-runtime-link.md) |
+| 2026-12-05 | BF-20261205-WEB-123 | 从设备目录发起的网页通话无法解密 | Web IM / 通话 | 目录显示字段进入呼出端加密上下文 | 固定双方设备坐标并在两个独立浏览器页面复跑通话 | [详情](docs/bugfix/BugFix-20261205-web-im-call-device-context.md) |
+| 2026-12-05 | BF-20261205-WEB-124 | 无法读取一名历史联系人的资料时私聊列表为空 | Web IM / 私聊列表 | 单个资料 404 使对应页整体失败 | 精确过滤资料已不可访问条目并保留原始分页偏移 | [详情](docs/bugfix/BugFix-20261205-web-im-unavailable-peer-pagination.md) |
+| 2026-12-05 | BF-20261205-WEB-125 | 附件读取端口撤回后仍显示原预览 | Web IM / 附件查看器 | 读取请求和对象 URL 只在卡片卸载时清理 | 更换读取端口与文件元数据时终止读取、释放 URL 和恢复焦点 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-reader-scope.md) |
+| 2026-12-05 | BF-20261205-WEB-126 | 冻结 SDK 的兼容结果不足以判断网页发件能力 | Web IM / 浏览器验收 | 兼容用例允许缺失新增导出 | 真实发件命令启动前列出所缺方法 | [详情](docs/bugfix/BugFix-20261205-web-im-browser-writes-preflight.md) |
+| 2026-12-05 | BF-20261205-WEB-127 | 联系人搜索结果缺少方向键选择 | Web IM / 用户搜索 | 搜索框仅拦截组字期间的 Enter | 原生焦点移动、同名账号精确收件及窄屏返回 | [详情](docs/bugfix/BugFix-20261205-web-im-contact-keyboard.md) |
+| 2026-12-05 | BF-20261205-WEB-128 | 离线通话只保留同一设备对的最后一条 ICE 候选 | Wire2 / 通话邮箱 | 所有候选共用同一邮箱条目 ID | 不同密文独立入箱，同密文重试复用且逐条确认 | [详情](docs/bugfix/BugFix-20261205-web-im-offline-ice.md) |
+| 2026-12-05 | BF-20261205-WEB-129 | 浏览器重复应用邮箱补发的候选 | Web IM / 通话信令 | 已处理信令未按原密文识别重投，来电队列重复入列 | 同一通话的副本可确认，原信令只应用一次 | [详情](docs/bugfix/BugFix-20261205-web-im-call-replay.md) |
+| 2026-12-05 | BF-20261205-WEB-130 | 建群和邀请搜索无法准确输入或选择同名成员 | Web IM / 群成员搜索 | 输入被 UTF-16 长度截断，分散的输入法和键盘逻辑 | 共享目录校验、键盘选择及公开用户名确认 | [详情](docs/bugfix/BugFix-20261205-web-im-group-contact-search.md) |
+| 2026-12-05 | BF-20261205-WEB-131 | 无权回复反复重试并阻塞发件箱 | SDK / 私聊和普通群回复 | 共享发送器只将回应的 403、404 作为最终拒绝 | 记录回复拒绝并继续处理下一条，复验离群历史和幂等回执 | [详情](docs/bugfix/BugFix-20261205-web-im-group-reply-rejection.md) |
+| 2026-12-05 | BF-20261205-WEB-132 | 文件确认后失权的附件消息阻塞发件箱 | SDK / 普通群与私聊附件 | 文件引用的 403、404 未结算为最终拒绝 | 按附件消息类型处理拒绝，验证队列续发和重入后回执稳定 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-removal-rejection.md) |
+| 2026-12-05 | BF-20261205-WEB-133 | 附件引用失效后无法恢复原文件及附言 | Web IM / 附件发送 | 上传完成后丢弃文件，重新上传中断时读取了另写的草稿 | 保留原文件及附言，用新消息标识重新上传，原操作保持拒绝 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-retry-after-rejection.md) |
+| 2026-12-05 | BF-20261205-WEB-134 | 点击发送后输入框失去焦点 | Web IM / 私聊输入区 | 禁用已聚焦的发送按钮后，浏览器会将焦点移出输入区 | 用户提交时立即聚焦输入框，确认入队后仅清理原草稿 | [详情](docs/bugfix/BugFix-20261205-web-im-compose-send-focus.md) |
+| 2026-12-05 | BF-20261205-WEB-135 | 跳到已加载旧消息后无法一键返回最新 | Web IM / 消息历史 | 返回操作只在搜索及跨页定位视图显示 | 普通时间线也可返回末尾，保留已加载历史与草稿 | [详情](docs/bugfix/BugFix-20261205-web-im-return-latest.md) |
+| 2026-12-05 | BF-20261205-WEB-136 | 多个待发附件在键盘展开后遮挡输入和发送按钮 | Web IM / 窄屏附件输入 | 聊天壳缩小后，附件及多行草稿仍按布局视口占高 | 按聊天壳的实际可视高度限制两个独立滚动区 | [详情](docs/bugfix/BugFix-20261205-web-im-composer-keyboard-attachments.md) |
+| 2026-12-05 | BF-20261205-WEB-137 | 剪贴板只提供文件列表时无法粘贴附件 | Web IM / 附件输入 | 剪贴板处理只读取项目列表 | 优先使用实际文件列表，保留项目后备和普通文字粘贴 | [详情](docs/bugfix/BugFix-20261205-web-im-clipboard-filelist.md) |
+| 2026-12-05 | BF-20261205-WEB-138 | 检出时间改变 Web 源码包校验值 | Web IM / 静态交付 | USTAR 条目保留工作树修改时间 | 对临时源码副本统一文件时间，再做离线重建和完整校验 | [详情](docs/bugfix/BugFix-20261205-web-im-static-rebuild-mtime.md) |
+| 2026-12-05 | BF-20261205-WEB-139 | 确认输入法候选字时侧栏提前打开联系人搜索 | Web IM / 联系人搜索 | 忽略了组字结束后仍携带键码 229 的按键 | 侧栏和搜索弹窗统一识别候选按键，双引擎核对正常搜索及真实收发 | [详情](docs/bugfix/BugFix-20261205-web-im-contact-ime-candidates.md) |
+| 2026-12-05 | BF-20261205-WEB-140 | 取消附件卡片读取后丢失键盘焦点 | Web IM / 附件卡片 | 取消逻辑只聚焦查看器内的下载按钮 | 保存发起读取的按钮，取消后恢复焦点并丢弃迟到字节 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-card-cancel-focus.md) |
+| 2026-12-05 | BF-20261205-WEB-141 | Web Push 拒绝使已获许可的页面提醒无法开启 | Web IM / 桌面通知 | 页面提醒和关页推送由同一个订阅结果决定 | 区分 Push API 拒绝和临时错误，按账号和设备保存页面提醒选择 | [详情](docs/bugfix/BugFix-20261205-web-im-push-page-fallback.md) |
+| 2026-12-05 | BF-20261205-WEB-142 | 浏览器 SDK 群聊和消息操作声明缺失，打包遗漏引用文件 | Web IM / WASM SDK | Rust 绑定和公开声明分开维护，构建仅复制主声明 | 严格编译两套声明，验证干净目录的五套 SDK 输出与独立 Web 源码归档 | [详情](docs/bugfix/BugFix-20261205-web-im-sdk-type-packaging.md) |
+| 2026-12-05 | BF-20261205-WEB-143 | 公开原生验收探针与存储合同未通过 SDK 异步静态检查 | SDK / 原生验收 | 两个探针和一个竞态测试显式阻塞运行时 | 探针从 Tokio 单线程入口启动，竞态测试保留独立限流存储线程 | [详情](docs/bugfix/BugFix-20261205-web-im-async-native-probes.md) |
+| 2026-12-05 | BF-20261205-WEB-144 | 完整 WASM SDK 构建缺少历史与发布检查 | SDK WASM / 发布准备 | 分叉保留构建调用，原检查仍依赖被移除的前端布局，npm 多目标入口绕过包装流程 | 恢复本仓门禁，在编译前校验历史合同，打包后校验生成声明、五种输出与体积 | [详情](docs/bugfix/BugFix-20261205-web-im-wasm-release-gates.md) |
+| 2026-12-05 | BF-20261205-WEB-145 | 中文组字提前触发会话内搜索 | Web IM / 消息搜索 | 消息搜索未使用已有的输入法和键盘处理 | 活跃组字和候选 Enter 不提交，双引擎验证键盘定位、草稿及已读位置 | [详情](docs/bugfix/BugFix-20261205-web-im-message-search-keyboard.md) |
+| 2026-12-05 | BF-20261205-WEB-146 | 干净 Docker 缺少浏览器群聊与附件验收入口 | Web IM / Docker 验收 | 群聊与附件浏览器场景使用单独的本机服务夹具 | 两个场景复用现有 Compose 项目，先核对 SDK 导出和静态 WASM | [详情](docs/bugfix/BugFix-20261205-web-im-docker-browser-matrix.md) |
+| 2026-12-05 | BF-20261205-WEB-147 | Docker 矩阵缺少网页直接发送私聊回复 | Web IM / Docker 验收 | 本机回复用例没有干净 Compose 入口或完整序号设置 | 复用回复用例与 PostgreSQL 初始会话设置，双引擎验收原消息序号与已读 | [详情](docs/bugfix/BugFix-20261205-web-im-docker-private-reply.md) |
+| 2026-12-05 | BF-20261205-WEB-148 | 浏览器挂断可早于在途邀约或应答 | Web IM / 中继通话 | 本地关闭直接提交终态，与在途描述请求竞争 | 媒体立即结束，信令请求结算后在同一通话提交挂断，双引擎验证处理顺序 | [详情](docs/bugfix/BugFix-20261205-web-im-call-hangup-order.md) |
+| 2026-12-05 | BF-20261205-WEB-149 | 通话邮箱补收阻塞端点续期和在线订阅重建 | Web IM / P2P 通话 | 一个定时循环等待整个邮箱批次后才检查在线状态 | 初次登记后分别调度在线维护和邮箱补收，保留单批次和有序处理 | [详情](docs/bugfix/BugFix-20261205-web-im-call-link-renewal.md) |
+| 2026-12-05 | BF-20261205-WEB-150 | 普通信令延迟接收端的远端挂断 | Web IM / P2P 通话 | 在线读和邮箱按条等待普通信令处理，终态排在慢解密之后 | 已读终态直接交付，普通信令有序处理，邮箱按处理结果确认 | [详情](docs/bugfix/BugFix-20261205-web-im-call-terminal-priority.md) |
+| 2026-12-05 | BF-20261205-WEB-151 | 键盘操作待发送附件后丢失焦点 | Web IM / 附件 | 上传和取消会移除当前焦点控件，文件名未进入上传失败状态区域 | 键盘操作先聚焦输入框，复用每个文件的状态区域并补齐文件名 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-upload-accessibility.md) |
+| 2026-12-05 | BF-20261205-WEB-152 | 源码包受检出文件权限影响 | Web IM / 静态交付 | 打包阶段保留了源文件权限 | 统一暂存文件权限并核对归档元数据与离线重建摘要 | [详情](docs/bugfix/BugFix-20261205-web-im-source-archive-modes.md) |
+| 2026-12-05 | BF-20261205-WEB-153 | 联系人资料遇到未知状态后停止刷新 | Web IM / 联系人资料 | 刷新计时依赖在线状态字段，后台读失败也会停止复查 | 打开期间继续核验，明确失权立即清除旧资料 | [详情](docs/bugfix/BugFix-20261205-web-im-contact-profile-refresh.md) |
+| 2026-12-05 | BF-20261205-WEB-154 | 复用本地数据库的浏览器验收绕过启动磁盘检查 | Web IM / 本机验收 | 原生夹具直接检查现有容器并初始化 PostgreSQL | 进入夹具时复用 20 GiB 启动检查 | [详情](docs/bugfix/BugFix-20261205-web-im-native-browser-storage-preflight.md) |
+| 2026-12-05 | BF-20261205-WEB-155 | 关闭通知后其他标签页仍弹出通知 | Web IM / 消息通知 | 已打开的标签页持有各自的开关状态，旧推送预备结果可恢复开关 | 按应用、账号和设备同步开关并解除旧提示 | [详情](docs/bugfix/BugFix-20261205-web-im-notification-tab-preference.md) |
+| 2026-12-05 | BF-20261205-WEB-156 | 浏览器矩阵可使用混合的静态 SDK 产物 | Web IM / Docker 验收 | 只比对 WASM 摘要，旧 JS 绑定和被替换的脚本仍进入调度 | 双重核对源码归档绑定与静态浏览器入口 | [详情](docs/bugfix/BugFix-20261205-web-im-browser-matrix-static-sdk.md) |
+| 2026-12-05 | BF-20261205-WEB-157 | 旧推送可在异步执行后显示或跳转 | Web IM / Web Push | Worker 在异步操作前读取一次绑定，回退后的地址仍保留撤回消息定位 | 通知按原版本收尾，跳转前复核绑定，回退到最新时清除旧定位 | [详情](docs/bugfix/BugFix-20261205-web-im-push-late-version.md) |
+| 2026-12-05 | BF-20261205-WEB-158 | 重复点击同一通知后需要返回两次 | Web IM / Web Push | 应用重复将当前消息地址写入历史 | 精确地址相同时保留原历史，真实 Worker 消息验证定位与一次返回 | [详情](docs/bugfix/BugFix-20261205-web-im-push-window-history.md) |
+| 2026-12-05 | BF-20261205-WEB-159 | 邀约或应答丢失回执后远端仍等待 | Web IM / 中继通话 | 描述发送失败只关闭本地控制器 | 在描述请求结算后关闭媒体并尝试提交终态，原错误立即交给调用方 | [详情](docs/bugfix/BugFix-20261205-web-im-call-description-receipt.md) |
+| 2026-12-05 | BF-20261205-WEB-160 | 退出附件预览后媒体继续播放 | Web IM / 附件查看器 | 移除播放器和释放对象 URL 后，已装载的媒体仍可播放 | 播放器退出时暂停并清空媒体源，浏览器回归验证关闭和授权撤回 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-playback-release.md) |
+| 2026-12-05 | BF-20261205-WEB-161 | 联系人失权后仍出现在搜索结果 | Web IM / 用户搜索 | 打开前发现资料不可访问时只显示通用失败 | 移除该账号并恢复查询焦点，保留其他同名结果和原搜索词 | [详情](docs/bugfix/BugFix-20261205-web-im-contact-search-revocation.md) |
+| 2026-12-05 | BF-20261205-WEB-162 | 浏览器矩阵可调度使用未列入清单的旧脚本 | Web IM / Docker 验收 | 核验了清单已列文件，遗漏目录中额外可提供的文件 | 使用同一静态路由规则核对可加载资产，未列文件在调度前拒绝 | [详情](docs/bugfix/BugFix-20261205-web-im-matrix-asset-inventory.md) |
+| 2026-12-05 | BF-20261205-WEB-163 | 群成员面板首次读取期间遗漏角色更新 | Web IM / 群成员 | 收到第一份名单后才订阅当前群更新 | 在名单读取前订阅该群，过滤旧响应，并在临时失败后继续接收更新 | [详情](docs/bugfix/BugFix-20261205-web-im-group-roster-initial-update.md) |
+| 2026-12-05 | BF-20261205-WEB-164 | 群成员失去权限后保留旧操作确认 | Web IM / 群成员 | 新名单只禁用确认键，仍保留原目标和邀请结果 | 撤销未提交的失效操作并恢复焦点，权限恢复后重新选择 | [详情](docs/bugfix/BugFix-20261205-web-im-group-confirmation-revocation.md) |
+| 2026-12-05 | BF-20261205-WEB-165 | 一条附件回执查询失败使后续消息无法结算 | Web IM / 发件箱 | 批量查询任一回执失败即退出，丢弃同轮已读取结果 | 保留待确认附件，按该轮可读回执推进其他消息 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-receipt-isolation.md) |
+| 2026-12-05 | BF-20261205-WEB-166 | 附件端等待回执时后续消息延迟结算 | Web IM / 发件箱 | 按批等待所有回执，定时器又发起同一条查询 | 回执逐条结算，同一消息只保留一次进行中的查询 | [详情](docs/bugfix/BugFix-20261205-web-im-attachment-slow-receipt.md) |
+| 2026-12-05 | BF-20261205-WEB-167 | 迟到的状态响应将新订阅标为已过期 | Web IM / Web Push | 旧状态响应清理了另一标签页新写入的绑定 | 按当前绑定复核状态，仅清理对应版本的提示 | [详情](docs/bugfix/BugFix-20261205-web-im-push-status-order.md) |
+| 2026-12-05 | BF-20261205-WEB-168 | 旧关闭回执取消重新开启的通知 | Web IM / Web Push | 关闭回执返回后直接取消浏览器当前订阅 | 按原版本关闭提示，并在取消浏览器订阅前核对版本 | [详情](docs/bugfix/BugFix-20261205-web-im-push-disable-order.md) |
+| 2026-12-05 | BF-20261205-WEB-169 | 独立静态入口缺少浏览器连接来源策略 | Web IM / 静态部署 | 会话入口与 Worker 响应没有发送 CSP | 使用当前 Auth、网关与直传来源配置策略，验证冻结 WASM 保持可加载 | [详情](docs/bugfix/BugFix-20261205-web-im-static-connect-policy.md) |
+| 2026-12-05 | BF-20261205-WEB-170 | 网页操作缺少可关联耗时与结果 | Web IM / 诊断 | 既有调试记录缺少阶段耗时与页面范围 | 记录有限的结果分类、随机范围及操作编号，保留原认证和发送行为 | [详情](docs/bugfix/BugFix-20261205-web-im-operation-diagnostics.md) |
+| 2026-12-05 | BF-20261205-WEB-171 | 会话预览和消息时间对比度偏低 | Web IM / 可访问性 | 小字号文字与背景的实测对比度不足 | 调整选中、提示及消息状态配色，核对桌面和窄屏计算样式 | [详情](docs/bugfix/BugFix-20261205-web-im-chat-text-contrast.md) |
+| 2026-12-05 | BF-20261205-WEB-172 | 粘贴显示的公开用户名搜不到账号 | Web IM / 用户目录 | 显示使用 `@`，目录按字面匹配带前缀的输入 | 用生成用户名合同识别前缀，保留原输入和其他昵称 | [详情](docs/bugfix/BugFix-20261205-web-im-displayed-username-search.md) |
+| 2026-12-05 | BF-20261205-WEB-173 | 重连后联系人或历史仍等待旧 SDK | Web IM / 重连 | 查询开始的连接已退役，响应仍可进入当前页面 | 新连接上重查一次，丢弃旧结果与错误 | [详情](docs/bugfix/BugFix-20261205-web-im-replaced-link-reads.md) |
+| 2026-12-05 | BF-20261205-WEB-174 | 网关响应慢时无法取消联系人核验 | Web IM / 联系人搜索 | 核验期间禁用取消，WebKit 点击按钮时未保留触发焦点 | 中止会话打开，保留草稿和侧栏筛选，真实双引擎回归 | [详情](docs/bugfix/BugFix-20261205-web-im-contact-selection-cancel.md) |
+| 2026-12-05 | BF-20261205-WEB-175 | 矩阵预检漏过 WASM 函数缺失和归档内混包 | Web IM / 交付验收 | 只核对 JavaScript 方法及归档绑定 | 核对实际二进制函数导出及归档 WASM 摘要 | [详情](docs/bugfix/BugFix-20261205-web-im-wasm-binary-preflight.md) |
+| 2026-12-05 | BF-20261205-WEB-176 | 窄屏群聊标题和操作按钮被裁切 | Web IM / 可访问性 | 群名与多个工具固定挤在一行 | 窄视口按需换行，双引擎核对按钮边界、键盘与草稿 | [详情](docs/bugfix/BugFix-20261205-web-im-chat-header-reflow.md) |
+| 2026-12-05 | BF-20261205-WEB-177 | 本机浏览器验收中途空间不足仍继续 | Web IM / 验收 | 复用本机容器的夹具只做启动检查 | 中止本轮子进程启动或关闭已运行浏览器，按原路径回收独有资源 | [详情](docs/bugfix/BugFix-20261205-web-im-native-browser-storage-runtime.md) |
+| 2026-12-05 | BF-20261205-WEB-178 | 群消息缺少发送者身份 | Web IM / 群历史 | 时间线只展示正文和时间 | 按精确作者 ID 查询公开资料，同名显示用户名并丢弃迟到结果 | [详情](docs/bugfix/BugFix-20261205-web-im-group-message-authors.md) |
+| 2026-12-05 | BF-20261205-WEB-179 | 等待旧页期间继续滚动会跳回发起分页时的位置 | Web IM / 历史分页 | 分页锚点在点击时固定 | 提交新历史前按视图最新滚动更新锚点，双引擎覆盖分页期间收件 | [详情](docs/bugfix/BugFix-20261205-web-im-pending-history-anchor.md) |
+| 2026-12-05 | BF-20261205-WEB-180 | 聊天历史跨天难以区分消息日期 | Web IM / 聊天时间线 | 时间戳仅显示时分 | 按本地日历显示日期标题，前插同日合并并保留阅读锚点 | [详情](docs/bugfix/BugFix-20261205-web-im-history-dates.md) |
+| 2026-12-05 | BF-20261205-WEB-181 | 键盘跳转会覆盖通知定位，长会话缺少输入框入口 | Web IM / 可访问性 | 列表链接使用片段导航，消息操作排在输入框前 | 列表跳转直接移动焦点，标题通往普通或编辑输入框 | [详情](docs/bugfix/BugFix-20261205-web-im-keyboard-links.md) |
+| 2026-12-06 | BF-20261206-WEB-182 | 迟到的附件预览会打断聊天输入 | Web IM / 附件查看 | 读取完成时只检查已打开的对话框 | 离开卡片后取消预览读取，丢弃迟到数据并保持焦点 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-preview-focus.md) |
+| 2026-12-06 | BF-20261206-WEB-183 | 联系人搜索等待期间焦点丢失 | Web IM / 用户目录 | 焦点停留在即将禁用的按钮 | 搜索框保留焦点，提示当前查询状态并避免重复提交 | [详情](docs/bugfix/BugFix-20261206-web-im-contact-search-status.md) |
+| 2026-12-06 | BF-20261206-WEB-184 | Docker 构建和启动之间低空间未及时拦截 | Web IM / 本地验收 | 阶段沿用旧余量，Compose 启动不响应磁盘中止 | 阶段前重新测量，低空间停止本轮命令组后回收本轮资源 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-launch-reserve.md) |
+| 2026-12-06 | BF-20261206-WEB-185 | 摄像头不可用后无法在原来电改用语音 | Web IM / 中继通话 | 应答前采集失败时释放通话句柄并关闭来电 | 保留原来电及已验证信令，实际 TURN 验证语音重试 | [详情](docs/bugfix/BugFix-20261206-web-im-call-capture-retry.md) |
+| 2026-12-06 | BF-20261206-WEB-186 | 等待预览期间选择下载被忽略 | Web IM / 附件卡片 | 单一忙碌状态挡住切换读取用途 | 下载取消预览并用当前权限读取原文件，丢弃迟到字节 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-switch-download.md) |
+| 2026-12-06 | BF-20261206-WEB-187 | Docker 矩阵默认只验收 Chromium | Web IM / 交付验收 | 默认引擎由测试进程单独决定 | 入口串行调度两个引擎并传播失败 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-dual-matrix-default.md) |
+| 2026-12-06 | BF-20261206-WEB-188 | Docker 验收缺少浏览器原生 FCM 路径 | Web IM / 通知验收 | 原入口的网关只允许本轮回环推送服务 | 单独启用 FCM 并验证实际浏览器关页收件、消息定位和访问隔离 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-chromium-fcm.md) |
+| 2026-12-06 | BF-20261206-WEB-189 | 通话加密没有已核验的设备会话创建入口 | Web IM / 通话 | 宿主只能传入应用级加密对象 | 核验当前 Auth 和 Wire2 后创建，退出时取消会话级状态 | [详情](docs/bugfix/BugFix-20261206-web-im-call-host-cipher.md) |
+| 2026-12-06 | BF-20261206-WEB-190 | 完整浏览器矩阵遗漏会话管理操作 | Web IM / Docker 验收 | 矩阵只调度私聊基线、群聊与附件用例 | 增加私聊管理用例及两层 SDK 导出检查 | [详情](docs/bugfix/BugFix-20261206-web-im-browser-message-operations.md) |
+| 2026-12-06 | BF-20261206-WEB-191 | WASM 完整打包失败时覆盖已有生成包 | SDK WASM / 发布准备 | wasm-pack 直接写入现用目录，再执行发布检查 | 同磁盘暂存并检查，通过后替换，失败恢复旧包 | [详情](docs/bugfix/BugFix-20261206-web-im-wasm-package-preservation.md) |
+| 2026-12-06 | BF-20261206-WEB-192 | 同名私聊回到会话列表后无法用用户名区分 | Web IM / 会话侧栏 | 局部筛选只匹配并展示昵称 | 同名时显示公开用户名，按已有会话引用打开并复验真实已读 | [详情](docs/bugfix/BugFix-20261206-web-im-sidebar-username.md) |
+| 2026-12-06 | BF-20261206-WEB-193 | 浏览器矩阵接受混入旧来源记录的静态包 | Web IM / 分发 | 静态服务可读取交付资料，矩阵未核对其摘要 | 共用文件列表，验证唯一清单条目与实际字节 | [详情](docs/bugfix/BugFix-20261206-web-im-distribution-notices.md) |
+| 2026-12-06 | BF-20261206-WEB-194 | 中文候选键误退出窄屏聊天或取消回复 | Web IM / 聊天输入 | Enter 有输入法键码保护，Esc 只检查组字状态 | 共用输入法按键判定，验证多行文本只送达一次 | [详情](docs/bugfix/BugFix-20261206-web-im-composer-ime.md) |
+| 2026-12-06 | BF-20261206-WEB-195 | 附件读取自行结束时丢失键盘焦点 | Web IM / 附件 | 已聚焦的取消按钮随忙碌状态移除 | 删除前按原读取动作恢复焦点，覆盖实际下载与失败重试 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-settlement-focus.md) |
+| 2026-12-06 | BF-20261206-WEB-196 | 群成员操作确认未承接键盘焦点 | Web IM / 群成员 | 邀请结果卸载或行操作被禁用后没有聚焦确认区 | 先聚焦取消，恢复原输入或原行，双引擎核对 Tab 提交 | [详情](docs/bugfix/BugFix-20261206-web-im-group-confirmation-focus.md) |
+| 2026-12-06 | BF-20261206-WEB-197 | 群资料编辑降级后保留旧表单或焦点丢失 | Web IM / 群资料 | 界面隐藏表单但保留编辑状态，迟到的保存结果仍更新旧表单 | 明确失权时终止编辑，保留已提交的权威回读 | [详情](docs/bugfix/BugFix-20261206-web-im-group-info-capability.md) |
+| 2026-12-06 | BF-20261206-WEB-198 | 远程退出结果不明确时手动刷新无法核对原目标 | Web IM / 设备管理 | 首次刷新失败后重试清除了待核对状态 | 保留设备引用和登记版本，按新名单报告结果 | [详情](docs/bugfix/BugFix-20261206-web-im-device-logout-reconcile.md) |
+| 2026-12-06 | BF-20261206-WEB-199 | 当前设备重新核验丢失已提交的远程退出状态 | Web IM / 设备管理 | 短暂隐藏名单时卸载组件，重新挂载后允许再次提交 | 暂停名单、保留本轮退出，授权恢复后核对 | [详情](docs/bugfix/BugFix-20261206-web-im-device-recheck-pending.md) |
+| 2026-12-06 | BF-20261206-WEB-200 | 关闭再打开设备面板可重复发起正在等待的退出 | Web IM / 设备管理 | 对话框卸载时销毁了本次退出状态 | 同工作区保留操作，重开先核验授权和当前名单 | [详情](docs/bugfix/BugFix-20261206-web-im-device-dialog-pending.md) |
+| 2026-12-06 | BF-20261206-WEB-201 | Docker Desktop 移动镜像后预检仍测量默认目录 | Web IM / 磁盘预检 | macOS 默认目录无法反映迁移后的宿主卷 | 按虚拟机打开的镜像测量，覆盖迁移、去重和低空间拦截 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-actual-volume.md) |
+| 2026-12-06 | BF-20261206-WEB-202 | 设备退出或名单请求无响应会一直等待 | Web IM / 设备管理 | 同源 HTTP 读取没有等待上限 | 结束挂起请求，退出转为名单核对，名单允许手动刷新 | [详情](docs/bugfix/BugFix-20261206-web-im-device-request-timeout.md) |
+| 2026-12-06 | BF-20261206-WEB-203 | JavaScript 绑定缺失挡住 WASM 二进制缺项报告 | Web IM / 矩阵预检 | JavaScript 检查提前返回，未读取实际 WASM | 分别核对两层并同时报告，损坏二进制明确失败 | [详情](docs/bugfix/BugFix-20261206-web-im-sdk-export-layers.md) |
+| 2026-12-06 | BF-20261206-WEB-204 | 通知点击在聊天页加载期间丢失定位 | Web IM / Web Push | Worker 发出定位消息后未等待页面接收 | 页面确认、超时同页导航、订阅变化拦截 | [详情](docs/bugfix/BugFix-20261206-web-im-push-click-delivery.md) |
+| 2026-12-06 | BF-20261206-WEB-205 | 群成员资料短暂读取失败后不再恢复 | Web IM / 群时间线 | 群视图将临时错误缓存为资料不可用，作者集合相同也不会再次查询 | 新历史到达后仅补查临时失败的作者 | [详情](docs/bugfix/BugFix-20261206-web-im-group-author-recovery.md) |
+| 2026-12-06 | BF-20261206-WEB-206 | Linux 设备验收漏掉远程退出回执丢失 | Web IM / Docker 验收 | 回执丢失只在宿主进程夹具登记 | 公开设备命令和双浏览器矩阵调度两个独立项目 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-device-receipts.md) |
+| 2026-12-06 | BF-20261206-WEB-207 | 输入法候选 Esc 会取消搜索弹窗 | Web IM / 搜索 | 组字结束后候选键仍带输入法标记，原弹窗仅检查组字状态 | 四种搜索弹窗保留查询、焦点和正常关闭路径 | [详情](docs/bugfix/BugFix-20261206-web-im-search-ime-escape.md) |
+| 2026-12-06 | BF-20261206-WEB-208 | 浏览器验收丢失 Docker 运行期磁盘报告 | Web IM / Docker 验收 | 浏览器夹具只消费启动记录，后续退出只核对退出码 | 就绪后空间下降时保留原报告及清理检查 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-runtime-disk-report.md) |
+| 2026-12-06 | BF-20261206-WEB-209 | 联系人资料回到前台时沿用旧在线观察 | Web IM / 联系人资料 | 后台切换未结束资料刷新代次 | 后台暂停，前台立即核验，忽略迟到回执 | [详情](docs/bugfix/BugFix-20261206-web-im-contact-presence-resume.md) |
+| 2026-12-06 | BF-20261206-WEB-210 | 已上传附件明确未入队时仍等待未知回执 | Web IM / 附件发送 | 上传成功后的入队异常统一记录为结果未知 | 入队前失败可移除或复用原提交，保留更早未知回执 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-submit-not-ready.md) |
+| 2026-12-06 | BF-20261206-WEB-211 | 不能在替换已安装 SDK 前检查通话和内容导出 | Web IM / SDK 验收 | 原矩阵只读取当前 `pkg-web` 的内容接口 | 从候选目录核验 26 个方法的绑定和二进制，复用内容矩阵检查 | [详情](docs/bugfix/BugFix-20261206-web-im-sdk-candidate-verifier.md) |
+| 2026-12-06 | BF-20261206-WEB-212 | 设备验证前就弹出来电 | Web IM / 通话 | 邀约密文延迟到接听时才验证 | 先验证，接听复用同一份邀约，终态可结束在途验证 | [详情](docs/bugfix/BugFix-20261206-web-im-incoming-offer-authentication.md) |
+| 2026-12-06 | BF-20261206-WEB-213 | 通话宿主实例绕过 Auth，通话核验异常会终止聊天 | Web IM / 通话启动 | 两种适配器的开通路径不一致，通话异常外溢到运行时 | 统一 Auth 绑定核验，保留聊天入场检查 | [详情](docs/bugfix/BugFix-20261206-web-im-call-authority-bootstrap.md) |
+| 2026-12-06 | BF-20261206-WEB-214 | WebKit 直接读取已存 X25519 密钥超时 | Web IM / 通话设备 | X25519 私钥直接写入 IndexedDB 后不能可靠恢复 | Web Crypto 包装存储、绑定设备范围、退出限制 | [详情](docs/bugfix/BugFix-20261206-web-im-call-device-key-storage.md) |
+| 2026-12-06 | BF-20261206-WEB-215 | 通话 X25519 公钥缺少可独立核验的设备证明 | Web IM / 通话设备 | 现有 Auth 证书仅证明设备签名身份 | 专用签名域、绑定设备及版本和期限、共享固定向量 | [详情](docs/bugfix/BugFix-20261206-web-im-call-device-key-proof.md) |
+| 2026-12-06 | BF-20261206-WEB-216 | 通话设备无法按版本取回已签名的离线公钥 | Web IM / 独立网关 | 原设备目录记录仅随在线租约存在 | 独立公钥目录、并发版本保护、精确历史读取与实时撤销检查 | [详情](docs/bugfix/BugFix-20261206-web-im-call-device-key-directory.md) |
+| 2026-12-06 | BF-20261206-WEB-217 | 通话宿主缺少 Wire2 公钥目录 | Web IM / SDK | 网关有公钥发布及读取，客户端只有端点和信令接口 | 接入 Auth 证书、验证公钥证明、丢弃退役连接结果 | [详情](docs/bugfix/BugFix-20261206-web-im-call-device-key-sdk.md) |
+| 2026-12-06 | BF-20261206-WEB-218 | 通话信令缺少基于已登记公钥的加密适配器 | Web IM / 通话 | 既有媒体验收依赖夹具加密 | Auth HPKE、设备版本和通话关联数据、真实 TURN 验证 | [详情](docs/bugfix/BugFix-20261206-web-im-call-signal-hpke.md) |
+| 2026-12-06 | BF-20261206-WEB-219 | 默认通话入口无法自动发布或续期设备公钥 | Web IM / 通话 | 证明过期后无法得知最近版本，端点可抢先登记 | 当前设备读取最近版本、受 Auth 约束续期和回执回读 | [详情](docs/bugfix/BugFix-20261206-web-im-call-key-renewal.md) |
+| 2026-12-06 | BF-20261206-WEB-220 | 浏览器不能用旧密钥打开轮换前的通话信令 | Web IM / 通话 | 本地只存一把密钥，密文处理始终读取当前密钥 | 跨标签页串行轮换、原证明期限保留和按精确公钥读取 | [详情](docs/bugfix/BugFix-20261206-web-im-call-key-rotation.md) |
+| 2026-12-06 | BF-20261206-WEB-221 | 完整 Docker 矩阵未调度真实网页 Wire2 通话 | Web IM / 验收 | 通话用例只跑媒体夹具和原生 SDK | 调度正式入口、通话双层导出预检和私有 TURN 配置 | [详情](docs/bugfix/BugFix-20261206-web-im-browser-wire2-matrix.md) |
+| 2026-12-06 | BF-20261206-WEB-222 | 重新生成清单后无法识别不同版本的 tweb 来源记录 | Web IM / 交付 | 矩阵只比对静态清单，未核对原归档来源或 Worker 运行配置 | 比对受检源码和发布归档，并扫描实际浏览器资产 | [详情](docs/bugfix/BugFix-20261206-web-im-tweb-release-boundary.md) |
+| 2026-12-06 | BF-20261206-WEB-223 | Web 身份宿主可从默认浏览器请求跟随跨源重定向 | Web IM / Auth | `credentials: same-origin` 只限制自动凭据，路径仅按前缀校验 | 同源请求模式和路径校验，保留同源 307 POST | [详情](docs/bugfix/BugFix-20261206-web-im-tweb-release-boundary.md) |
+| 2026-12-06 | BF-20261206-WEB-224 | 强制颜色下搜索和消息输入的焦点不可见 | Web IM / 可访问性 | 控件取消了原生轮廓，强制颜色移除了容器的焦点阴影 | 使用保留系统配色的实线轮廓，核对正常与强制颜色 | [详情](docs/bugfix/BugFix-20261206-web-im-keyboard-focus-indicators.md) |
+| 2026-12-06 | BF-20261206-WEB-225 | 输入和编辑框缺少辅助技术的快捷键说明 | Web IM / 可访问性 | 普通输入提示未关联控件，提交时提示被替换，编辑器缺少说明 | 关联固定说明，独立发送状态并限制到发起会话 | [详情](docs/bugfix/BugFix-20261206-web-im-composer-accessible-instructions.md) |
+| 2026-12-06 | BF-20261206-WEB-226 | 本地验收遗漏系统临时目录的磁盘空间 | Web IM / Docker 验收 | 浏览器及验收文件写入临时目录，旧预检只核对工作目录和 Docker 数据 | 预检和运行期监视纳入临时目录及其独立余量 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-scratch-storage.md) |
+| 2026-12-06 | BF-20261206-WEB-227 | 键盘加载会话时分页按钮丢失焦点 | Web IM / 会话列表 | 请求期间禁用按钮，末页后移除控件 | 保留焦点和防重复请求，按加载结果移动至新会话或列表 | [详情](docs/bugfix/BugFix-20261206-web-im-dialog-page-focus.md) |
+| 2026-12-06 | BF-20261206-WEB-228 | 窄屏重新打开同一会话会丢失旧消息阅读位置 | Web IM / 历史导航 | 点击原会话仍重置已分页的历史窗口 | 重新核验保留的历史窗口，再按完整序号恢复锚点 | [详情](docs/bugfix/BugFix-20261206-web-im-retained-history-resume.md) |
+| 2026-12-06 | BF-20261206-WEB-229 | 粘贴附件后最新消息落到可视区下方 | Web IM / 聊天输入区 | 输入区高度改变时消息快照和视觉视口保持原值 | 观察时间线尺寸并复用跟随状态，保留向上阅读位置 | [详情](docs/bugfix/BugFix-20261206-web-im-composer-resize-tail.md) |
+| 2026-12-06 | BF-20261206-WEB-230 | 附件 SDK 缺少按请求位置读取的 API | Web IM / 附件读取 | 文件通道已有分段协议，公开方法只能返回整个文件 | 支持包含式区间，复用受权读取和元数据校验 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-range-sdk.md) |
+| 2026-12-06 | BF-20261206-WEB-231 | 音视频预览在播放前读取整个附件 | Web IM / 播放器 | 查看器未把原生播放器的请求接到 SDK 范围读取 | 同源 Worker 提供授权的分段响应，释放窗口范围内的预览地址及待处理读取 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-range-player.md) |
+| 2026-12-06 | BF-20261206-WEB-232 | 音视频预览频繁建立认证文件连接 | Web IM / 播放器 | Worker 将每个 256 KiB 协议片段分别交给 SDK | 首段保持 256 KiB，后续按需合批，兼容旧标签页 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-range-batching.md) |
+| 2026-12-06 | BF-20261206-WEB-233 | 关闭消息通知在后台退订等待期间继续显示提醒 | Web IM / 消息通知 | 同源页面选择等确认后才变更，后台请求也没有完整回执时限 | 立即停用本机提醒，持久保留后台退订重试，保护后来开启的订阅 | [详情](docs/bugfix/BugFix-20261206-web-im-notification-disable-recovery.md) |
+| 2026-12-06 | BF-20261206-WEB-234 | 联系人资料等待阻塞当前私聊收件 | Web IM / 私聊和会话列表 | 列表与当前历史共用串行刷新 | 分开合并列表与历史更新，保留已读回执及群聊失权保护 | [详情](docs/bugfix/BugFix-20261206-web-im-directory-refresh.md) |
+| 2026-12-06 | BF-20261206-WEB-235 | 通知退订回执丢失后复登会保留旧浏览器订阅 | Web IM / Web Push | 新 Auth 会话查不到旧版本，重试直接返回 | 按应用、账号和设备保留退订版本，允许同设备新会话精确重放 | [详情](docs/bugfix/BugFix-20261206-web-im-notification-disable-relogin.md) |
+| 2026-12-06 | BF-20261206-WEB-236 | 浏览器录制的 WebM 被归为普通文件 | Web IM / 附件 | 共享识别器未读取 WebM 文档类型和轨道 | 协议层区分 WebM 音频与视频，双方复用字节识别 | [详情](docs/bugfix/BugFix-20261206-web-im-webm-attachments.md) |
+| 2026-12-06 | BF-20261206-WEB-237 | 同一会话的附件按钮和读取提示缺少文件名 | Web IM / 附件可访问性 | 通用操作文字未关联文件，读取状态随请求挂载 | 控件关联当前文件名，更新常驻的读取状态区 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-action-accessibility.md) |
+| 2026-12-06 | BF-20261206-WEB-238 | 旧网关的 WebM 上传回执导致消息类型冲突 | Web IM / 附件上传 | SDK 的字节分类早于网关，重放路径比较分类结果 | 完成回执返回已验证 MIME，旧回执可按普通附件发送 | [详情](docs/bugfix/BugFix-20261206-web-im-webm-upload-receipts.md) |
+| 2026-12-06 | BF-20261206-WEB-239 | 本地存储夹具可能在磁盘预检前访问 Docker | Web IM / 本地验收 | 外层对象存储和原生数据库合同独立于浏览器预检 | 分配前复测，运行期停止本轮并回收 | [详情](docs/bugfix/BugFix-20261206-web-im-storage-fixture-preflight.md) |
+| 2026-12-06 | BF-20261206-WEB-240 | 其他应用的根 Worker 使 IM 退回整文件播放 | Web IM / 附件预览 | 只更新已存在的 IM 作用域，未使用空闲的精确作用域 | 保留其他应用的 Worker，在空闲的 IM 作用域使用范围读取 | [详情](docs/bugfix/BugFix-20261206-web-im-media-scoped-worker.md) |
+| 2026-12-06 | BF-20261206-WEB-241 | 一次临时存储错误中断附件区间读取 | Web IM / 附件播放 | 503 直接反馈到原生播放器 | 同区间短暂等待后重试一次，取消时中止 | [详情](docs/bugfix/BugFix-20261206-web-im-media-range-retry.md) |
+| 2026-12-06 | BF-20261206-WEB-242 | 缺少基础 SDK 接口的候选包可以通过预检 | Web IM / 发布验收 | 全量矩阵的导出清单遗漏网页基础调用 | 共用清单覆盖平台连接、目录和基础消息操作两层 | [详情](docs/bugfix/BugFix-20261206-web-im-sdk-bootstrap-preflight.md) |
+| 2026-12-06 | BF-20261206-WEB-243 | 联系人资料显示新昵称后会话列表仍按旧昵称筛选 | Web IM / 联系人与会话列表 | 资料与会话列表分别更新，较早的列表请求可能晚到 | 合并当前已核验的资料，忽略已取消的读取，保留草稿和会话标识 | [详情](docs/bugfix/BugFix-20261206-web-im-contact-nickname-sync.md) |
+| 2026-12-06 | BF-20261206-WEB-244 | 同批附件含空文件或超限文件时无法辨认失败项 | Web IM / 附件选择 | 队列以布尔值汇报整批结果，页面只显示通用大小提示 | 在输入区按文件名提示，保留合规文件和草稿 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-selection-feedback.md) |
+| 2026-12-06 | BF-20261206-WEB-245 | 静态交付和源码归档缺少浏览器能力台账 | Web IM / 分发 | 台账只在工作区根目录，分发与矩阵均未列入 | 同源服务与源码归档使用同一台账，预检与受检源码比对 | [详情](docs/bugfix/BugFix-20261206-web-im-capability-delivery.md) |
+| 2026-12-06 | BF-20261206-WEB-246 | 私聊新消息尚未渲染时已提交已读 | Web IM / 已读回执 | 可见性检查使用现有时间线，服务却读取刚更新的消息快照 | 已读请求绑定到当前渲染的会话及历史，旧视图事件等待重查 | [详情](docs/bugfix/BugFix-20261206-web-im-rendered-read.md) |
+| 2026-12-06 | BF-20261206-WEB-247 | 私聊已读请求在重连后仍等待旧回执 | Web IM / 已读与重连 | 待确认位置仅等待原 SDK 连接 | 在同身份替换连接上重交相同序号，确认后再更新未读 | [详情](docs/bugfix/BugFix-20261206-web-im-reconnect-read.md) |
+| 2026-12-06 | BF-20261206-WEB-248 | Docker 浏览器验收在启动预检失败时丢失磁盘读数 | Web IM / 本地验收 | 就绪前收到结构化磁盘报告时抛出通用断言 | 沿用本地磁盘错误并保留卷、余量和门槛 | [详情](docs/bugfix/BugFix-20261206-web-im-docker-startup-report.md) |
+| 2026-12-06 | BF-20261206-WEB-249 | 导出名称齐全但初始化不兼容的 SDK 会通过预检 | Web IM / SDK 发布验收 | 候选工具和 Docker 矩阵只核对名称 | 用默认网页入口初始化受检二进制，检查实际导出并报告缺少的导入函数 | [详情](docs/bugfix/BugFix-20261206-web-im-sdk-link-preflight.md) |
+| 2026-12-06 | BF-20261206-WEB-250 | 另一个群的移除通知遮盖当前群失权或阻断成员名单 | Web IM / 群聊授权 | 历史拒绝、目录拒绝和名单均用全局群版本判断 | 依据受检群所属的会话引用结算，隔离不同群与重新入群后的状态 | [详情](docs/bugfix/BugFix-20261206-web-im-group-membership-race.md) |
+| 2026-12-06 | BF-20261206-WEB-251 | 在重试分片直传并等待本地文件时取消会保留旧会话 | Web IM / 附件直传 | 文件读取早于 SDK 安装取消处理 | 文件读取阶段复用已暂存分片的取消入口，核对原句柄与迟到结果 | [详情](docs/bugfix/BugFix-20261206-web-im-attachment-multipart-preparation.md) |
+| 2026-12-06 | BF-20261206-WEB-252 | 浏览器矩阵没有触发预签名分片直传 | Web IM / 附件验收 | 普通文件过小且预检遗漏分片取消方法 | 私聊和群聊验证中断续传，预检核对两层取消导出 | [详情](docs/bugfix/BugFix-20261206-web-im-browser-multipart-matrix.md) |
+| 2026-12-06 | BF-20261206-WEB-253 | 独立静态服务访问 Worker 作用域入口时返回 404 | Web IM / 静态部署 | 服务器的页面路由只接受无斜杠的 `/im` | 保留 `/im/` 并提供应用页面，用两个浏览器核对 Worker 控制 | [详情](docs/bugfix/BugFix-20261206-web-im-scope-entry.md) |
+| 2026-12-06 | BF-20261206-WEB-254 | 附件范围预览为 IM 文档登记不匹配的 Worker 作用域 | Web IM / 附件播放 | 将地址栏路径当成文档控制范围，且优先登记根作用域 | 用初次加载地址选择作用域并保留其他应用的登记 | [详情](docs/bugfix/BugFix-20261206-web-im-media-document-scope.md) |
+| 2026-12-06 | BF-20261206-WEB-255 | 当前群失权时取消了正在核验的其他联系人 | Web IM / 联系人搜索 | 旧群清理提高了新会话选择所用的全局版本 | 旧历史按当前会话丢弃，独立核验仍可打开 | [详情](docs/bugfix/BugFix-20261206-web-im-contact-group-loss.md) |
+| 2026-12-06 | BF-20261206-WEB-256 | 旧通话端点注销回执阻塞当前聊天重连 | Web IM / 通话重连 | 新连接被已退役的通话句柄清理阻塞 | 新连接立即生效，原端点注销等待最多 5 秒 | [详情](docs/bugfix/BugFix-20261206-web-im-call-retirement-reconnect.md) |
+| 2026-12-06 | BF-20261206-WEB-257 | 退群通知丢弃同批其他有权限的群 | Web IM / 群聊 | 打开会话和列表核验共用全局群失效版本 | 按群 ID 核对授权，支持全量失效 | [详情](docs/bugfix/BugFix-20261206-web-im-group-per-group-fence.md) |
+| 2026-12-06 | BF-20261206-WEB-258 | 通知点击可能替换同源站点首页 | Web IM / 通知 | 通用入口与明确 IM 路径按同一顺序选择与强制导航 | 优先 IM 标签页，通用入口先确认再复用 | [详情](docs/bugfix/BugFix-20261206-web-im-push-window-scope.md) |
+| 2026-12-06 | BF-20261206-WEB-259 | 订阅失效后迟到的通知地址仍可打开会话 | Web IM / 通知 | Worker 与页面之间的消息未携带订阅版本 | 页面核对本地绑定，Worker 收到拒绝后停止跳转 | [详情](docs/bugfix/BugFix-20261206-web-im-push-version-page.md) |
+| 2026-12-06 | BF-20261206-WEB-260 | Worker 无法提供媒体分段读取 | Web IM / 附件 | 路径拆分后媒体处理仍引用原路径变量 | 复用 IM 路径和同源入口，保留请求页面校验 | [详情](docs/bugfix/BugFix-20261206-web-im-worker-media-scope.md) |
+| 2026-12-06 | BF-20261206-WEB-261 | WebM 验收录得无法解码的音频 | Web IM / 附件验收 | 音频录制依赖宿主实时音频时钟 | 向 Chromium 录制器提供带时间戳的 PCM，并在播放前离线解码校验 | [详情](docs/bugfix/BugFix-20261206-web-im-webm-pcm-fixture.md) |
+| 2026-12-10 | BF-20261210-WEB-262 | Docker 镜像探测失败后仍尝试启动 | Web IM / 本地验收 | 探测异常被当作没有打开的镜像 | 返回存储不可读回执，支持明确指定镜像位置 | [详情](docs/bugfix/BugFix-20261210-web-im-docker-image-probe.md) |
+| 2026-12-10 | BF-20261210-WEB-263 | Docker 运行镜像不可用时缺少验收回执 | Web IM / 本地验收 | 镜像检查直接抛出通用启动错误 | 两种入口返回同一原因和镜像引用 | [详情](docs/bugfix/BugFix-20261210-web-im-docker-runtime-image.md) |
+| 2026-12-10 | BF-20261210-WEB-264 | Docker 验收退出后浏览器仍运行 | Web IM / 本地验收 | 浏览器夹具只等待用例回调 | 同时监控验收进程退出并回收浏览器 | [详情](docs/bugfix/BugFix-20261210-web-im-docker-browser-owner-exit.md) |
+| 2026-12-10 | BF-20261210-WEB-265 | 消息搜索到末页后丢失键盘焦点 | Web IM / 消息搜索 | 最后一个游标结算时直接移除聚焦按钮 | 先聚焦新结果或搜索框，再移除继续入口 | [详情](docs/bugfix/BugFix-20261210-web-im-message-search-pagination-focus.md) |
+| 2026-12-10 | BF-20261210-WEB-266 | 预览解码失败时下载取消按钮失焦 | Web IM / 附件预览 | 解码错误抢占进行中下载的取消焦点 | 保留取消焦点和原件重试入口 | [详情](docs/bugfix/BugFix-20261210-web-im-preview-download-cancel-focus.md) |
+| 2026-12-10 | BF-20261210-WEB-267 | 活动发布链接切换后仍返回旧静态包 | Web IM / 静态发布 | 静态服务在启动时固定了链接目标 | 每次静态请求解析活动目录，矩阵固定经预检的目录 | [详情](docs/bugfix/BugFix-20261210-web-im-static-release-pointer.md) |
+| 2026-12-10 | BF-20261210-WEB-268 | 通知回退使用已离开 IM 的旧客户端 | Web IM / Web Push | 超时后沿用确认之前的浏览器客户端 | 回退前复核客户端及订阅，原页离开时另开 IM | [详情](docs/bugfix/BugFix-20261210-web-im-push-window-changed.md) |
+| 2026-12-10 | BF-20261210-WEB-269 | 当前浏览器退出一直等待未完成的响应 | Web IM / Auth | 当前退出和原会话复核绕过设备请求时限 | 分别限制完整响应并按原凭据确认撤销 | [详情](docs/bugfix/BugFix-20261210-web-im-current-logout-timeout.md) |
+| 2026-12-10 | BF-20261210-WEB-270 | 会话复核收到 401 后仍等待错误正文 | Web IM / Auth | 先解析正文再读取撤销状态 | 直接确认撤销并取消未完成的正文 | [详情](docs/bugfix/BugFix-20261210-web-im-auth-inspection-status.md) |
+| 2026-12-10 | BF-20261210-WEB-271 | 登录后公开配置未完成会卡住连接 | Web IM / Auth 入场 | 配置绕过同源宿主适配器的前缀和时限 | 复用同一宿主读取配置，保留设备会话供重试 | [详情](docs/bugfix/BugFix-20261210-web-im-public-config-retry.md) |
+| 2026-12-13 | BF-20261213-WEB-272 | 登录响应中断导致设备租约无法释放 | Web IM / Auth | 设备证明、登录与验证码接口绕过请求时限 | 统一限制完整响应并沿用现有租约释放流程 | [详情](docs/bugfix/BugFix-20261213-web-im-initial-auth-timeout.md) |

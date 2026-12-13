@@ -1,0 +1,70 @@
+{
+  "checkedAt": "2026-12-05T20:45:29.471435+00:00",
+  "tasks": [
+    "5.1"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-contact-presence-resume-red.log",
+    "sha256": "a3aa5d949159491cfc594c937dc64396ead247cd020f3f8db241b135fb966052"
+  },
+  "profileVisibility": {
+    "controlledSdk": true,
+    "syntheticVisibilityChange": true,
+    "verifiedOfflineImmediatelyOnReturn": true,
+    "ignoredDelayedOnlineResponse": true,
+    "pausedScheduledReadsWhileHidden": true,
+    "draftAndOriginalFocusPreserved": true,
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-contact-presence-resume-chromium.log",
+      "sha256": "4ae23e56b50b167eb20a3051feace40ba731480ccd3d8fa79472b0b62c851fe0",
+      "passed": 3
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-contact-presence-resume-webkit.log",
+      "sha256": "63a63b9a3ee5f6cd82c35afc9b314a1aca7227df4393d3edcb5b1469243b3952",
+      "passed": 3
+    },
+    "livePresenceFieldVerified": false
+  },
+  "webUnit": {
+    "path": "/private/tmp/standalone-web-im-contact-presence-resume-unit.log",
+    "sha256": "2aee874f1dc07c2c5ea5dcf3fd7662407e41ef51bba41308294be4f12e595a01",
+    "passed": 280
+  },
+  "productionBuild": {
+    "path": "/private/tmp/standalone-web-im-contact-presence-resume-build.log",
+    "sha256": "eeef5d3369223276d6d4807b648043ac096ff8a52a4ce919e573cdb4d157d4fa"
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-contact-presence-resume-distribution.log",
+    "sha256": "b5e25f6d1016fc978c160c99b52563c87b98bfb9ef850246b59002b70bb6a213",
+    "passed": 4,
+    "staticSdkInventoryVerified": true,
+    "manifestSha256": "acddfb34071d2f3b2f7d4d4e1def3bf0c3784d2ef4116f8b339cf26796345a28",
+    "sourceArchiveSha256": "c4d1e4b1afbd6fae06489a8f27522917dc0eecb522e3cace65d4fff02ef2b9d3",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "11327873024",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "11327873024",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

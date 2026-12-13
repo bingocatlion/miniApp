@@ -1,0 +1,12 @@
+✔ should_keep_the_live_composer_visible_and_history_anchored_during_emulated_mobile_keyboard_changes (18515.112958ms)
+✔ should_deliver_chinese_text_in_both_directions_and_display_real_peer_read_receipts (16924.421333ms)
+✔ should_keep_a_registered_contact_discoverable_after_their_last_device_logs_out (17025.209ms)
+✔ should_page_real_history_without_moving_the_reading_anchor_and_keep_it_when_new_messages_arrive (19695.562709ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 72494.680458

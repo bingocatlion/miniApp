@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-06",
+  "task": "5.1",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "file": "/private/tmp/standalone-web-im-device-recheck-pending-red.log",
+    "sha256": "1ebb648ba39adfd090553f62df2022723fd76904b5f5c749f457303f83b97d03"
+  },
+  "browserWithControlledAuthHttp": {
+    "chromium": {
+      "file": "/private/tmp/standalone-web-im-device-recheck-pending-chromium.log",
+      "sha256": "3ca80a6b8be87feaf7e5593909c4ff1aa92fa7684dd697c284fc9c2646d1279c",
+      "passed": 3,
+      "pendingRequestSurvivedVerifiedRecheck": true,
+      "listSuspendedThroughTransientAuthFailure": true,
+      "lostResponseReconciledAfterAuthRecovery": true,
+      "logoutSubmittedOnce": true,
+      "expiredAuthorizationUnmountedDeviceList": true
+    },
+    "webkit": {
+      "file": "/private/tmp/standalone-web-im-device-recheck-pending-webkit.log",
+      "sha256": "aae3c9bcaa81f735b386ee43b227f1aed232e0a03ba9f6900ef76a2cd7f733d4",
+      "passed": 3,
+      "pendingRequestSurvivedVerifiedRecheck": true,
+      "listSuspendedThroughTransientAuthFailure": true,
+      "lostResponseReconciledAfterAuthRecovery": true,
+      "logoutSubmittedOnce": true,
+      "expiredAuthorizationUnmountedDeviceList": true
+    }
+  },
+  "webTests": {
+    "file": "/private/tmp/standalone-web-im-device-recheck-pending-unit.log",
+    "sha256": "a043bda51df4df6d23c664d306377a43a946cbdcf4516c6bf74a420d3bd9608e",
+    "passed": 279
+  },
+  "productionBuild": {
+    "file": "/private/tmp/standalone-web-im-device-recheck-pending-build.log",
+    "sha256": "c9f0e6d414b09ab7657d8bb0f749bf055ddb4978cb4b19898e5ab7fca8167985"
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-device-recheck-pending-static.log",
+    "sha256": "bc9a7cc874f152a99d1518b258beda8558d12b0c6506940ac9e978ec2611862c",
+    "passed": 4,
+    "manifestSha256": "04cc48d9840ab9141d9d0252fae9ccdf256a636ff008a04281edc21020e2844e",
+    "archiveSha256": "dd85f948c503798e459b9416323e7b4a9bf1c71a922731157704fa7e0d752dd6",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedInputsVerified": [
+      "web/apps/im/src/chat/ManagedDeviceList.tsx",
+      "web/apps/im/src/chat/AccountDeviceDialog.tsx",
+      "web/apps/im/scripts/browser-reply-jump.test.mjs",
+      "web/apps/im/README.md"
+    ]
+  },
+  "realAuthWire2Rerun": {
+    "ran": false,
+    "preflight": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "18048180224",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+          "availableBytes": "18048180224",
+          "ok": false
+        }
+      ],
+      "minimumBytes": "21474836480"
+    },
+    "preflightSha256": "f319d454232714b4ad686574de9ebcbd6d0c8b53309ecb21a95014dc1b8c7765"
+  },
+  "scope": {
+    "wasmRebuilt": false
+  }
+}

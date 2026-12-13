@@ -1,5 +1,7 @@
 //! OAuth authentication and inspection for SDK device sessions.
 
+mod managed_devices;
+
 use std::sync::Arc;
 
 use actix_web::{
@@ -136,6 +138,7 @@ pub fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
         Envelope,
         |resource| resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
     );
+    managed_devices::mount(cfg, prefix);
 }
 
 #[derive(Clone, Copy)]
@@ -177,7 +180,9 @@ impl Handle<OauthSessionLogout> for SessionEndpoint {
 }
 
 /// Uses the Auth process's configured device authority or a stable failure envelope.
-fn verifier(request: &HttpRequest) -> Result<web::Data<DeviceSessionVerifier>, JsonApiError> {
+pub(super) fn verifier(
+    request: &HttpRequest,
+) -> Result<web::Data<DeviceSessionVerifier>, JsonApiError> {
     request
         .app_data::<web::Data<DeviceSessionVerifier>>()
         .cloned()

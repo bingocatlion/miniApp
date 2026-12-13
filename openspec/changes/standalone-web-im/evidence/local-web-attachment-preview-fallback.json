@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-04",
+  "scope": "standalone Web IM attachment preview decoder fallback and frozen package capability disclosure",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "overall": {
+    "completed": 7,
+    "total": 19
+  },
+  "browser_fixture_scope": "real browser UI and native decoder, using a controlled SDK boundary for read and download",
+  "browser_runs": {
+    "chromium": {
+      "passed": 5,
+      "actual_decoder_failure_formats": [
+        "image/png",
+        "video/mp4"
+      ],
+      "downloaded_bytes_verified": 2,
+      "log_sha256": "6ef93579f5a8bc649eddc3beee0f2733f1a6aad7baddff845378b2744f0c2f89"
+    },
+    "webkit": {
+      "passed": 5,
+      "actual_decoder_failure_formats": [
+        "image/png",
+        "video/mp4"
+      ],
+      "downloaded_bytes_verified": 2,
+      "log_sha256": "5279b290fb57184cc1915e9d3137d5dbdeb6d1764bedb795e6af9e4441229139"
+    }
+  },
+  "real_frozen_history": {
+    "command": "node --test web/apps/im/scripts/browser-received-media.integration.test.mjs",
+    "chromium": {
+      "readExport": false,
+      "downloadActions": 0,
+      "unavailableMessages": 4
+    },
+    "actual_local_auth_wire2_and_minio": true,
+    "native": {
+      "nativeMedia": [
+        {
+          "bytes": 171,
+          "conversation": "private",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "private",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "dc92b4821299b85b368a0883f211813ecf34bc31db63fb60ce84bf07d194944b"
+        },
+        {
+          "bytes": 844,
+          "conversation": "private",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+        },
+        {
+          "bytes": 42,
+          "conversation": "private",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+        },
+        {
+          "bytes": 171,
+          "conversation": "group",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "group",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "dc92b4821299b85b368a0883f211813ecf34bc31db63fb60ce84bf07d194944b"
+        },
+        {
+          "bytes": 844,
+          "conversation": "group",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+        },
+        {
+          "bytes": 42,
+          "conversation": "group",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+        }
+      ],
+      "outsiderReadDenied": 8,
+      "synchronizedMessages": 8
+    },
+    "log_sha256": "518c4712fa2a1129338b727772bc91e434991e3eb228fb3ced3cdd132781fbc7"
+  },
+  "commands": [
+    "MP_BROWSER_ENGINE=chromium node --test --test-name-pattern='real browser decoder|play native audio|narrow image preview|save_active_content|abort a pending media preview' web/apps/im/scripts/browser-reply-jump.test.mjs",
+    "MP_BROWSER_ENGINE=webkit node --test --test-name-pattern='real browser decoder|play native audio|narrow image preview|save_active_content|abort a pending media preview' web/apps/im/scripts/browser-reply-jump.test.mjs"
+  ],
+  "unsuccessful_regression_before_implementation": {
+    "case_failures": 4,
+    "log_sha256": "0d4850030ed086689334aa91791b975ae4febc2a3814f3ccc621f27f5c8fab0a"
+  },
+  "frontend": {
+    "unit_tests_passed": 195,
+    "distribution_tests_passed": 1,
+    "typechecked": true,
+    "build_log_sha256": "269660aef1c6aa1f3b5583bd0a9225c62bfcb85f2b0335e2a47762d6dbb6697a",
+    "built_html_sha256": "cab04f68975fd452debb2437ec718776e93bc08a0c7c1bc195169381e264841b"
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "cleanup": {
+    "browser_databases_remaining": 0,
+    "test_roles_remaining": 0,
+    "attachment_test_buckets_remaining": 0
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "d078e5a199f3dd0cd06dd696806f4e2176a938a3f7fbbd91d792667bd4d1fa5e",
+    "web/apps/im/scripts/browser-received-media.integration.test.mjs": "cb77124ad92e9640ee84f9b194fd53a6b14a0f3645206fd97cd207f00603f511",
+    "web/apps/im/src/components/MessageAttachmentCard.tsx": "1044fa31aaa572c07c80a18dc7ec0cd9e1fb17e8a54183f1a58dca126d1eef89",
+    "web/apps/im/src/components/MessageAttachmentCard.test.tsx": "b8e6bc9cff0fc3219df3b88705b43bf64b7130737d37e8e215b136aed6c2b9de",
+    "web/apps/im/src/chat/workspace.css": "5d52316c2ee569e469239c9cc0c911446f8b56bd14742458342f1a8236b649ae"
+  },
+  "remaining_verification": [
+    "authorized browser downloads and media send using a newer WASM package",
+    "full clean Docker browser acceptance",
+    "Safari on physical devices"
+  ]
+}

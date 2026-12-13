@@ -1,0 +1,66 @@
+{
+  "checked_at": "2026-12-04T05:12:46.752859+00:00",
+  "scope": "Opt-in desktop notifications while the authenticated page remains connected",
+  "command": "pnpm --filter @mp/im-web test:acceptance:notifications",
+  "real_chromium_auth_wire2": {
+    "shown": true,
+    "pageVisibilityEmulated": true,
+    "clickEventDispatched": true,
+    "browserPermission": "granted",
+    "preOptInSuppressed": true,
+    "visiblePageSuppressed": true,
+    "privateContentExcluded": true,
+    "fullWidthSequence": "9007199254741003",
+    "newAccountOptInIsolated": true
+  },
+  "controlled_group_browser_contract": [
+    "Chromium",
+    "WebKit"
+  ],
+  "checks": {
+    "chromium_compatibility": 24,
+    "webkit_compatibility": 24,
+    "web_unit_tests": 186,
+    "typescript": "passed",
+    "build": "passed"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "remaining_fixture_databases": 0,
+  "remaining_fixture_roles": 0,
+  "pending": [
+    "push delivery after page closure",
+    "physical operating system notification click",
+    "live browser group delivery with regenerated WASM",
+    "P2P relay, mailbox and calling"
+  ],
+  "runtime_sha256": {
+    "auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "gateway": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "migrations": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0"
+  },
+  "source_sha256": {
+    "web/apps/im/src/chat/MessageNotificationControl.tsx": "33b462b5c39b187639d35dfd250a9784096eb6ff37d9b2192a8d2cb33e0d5a64",
+    "web/apps/im/src/chat/MessageNotificationControl.test.tsx": "5d47029b647d80e1de07d9786037724351e5d107484d66264d1cd113a268a712",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "55fac8e81dfce1ddfa3915314f204f4ac1a24e089de8391578f4d5f4a26b157d",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "ab00f62b3ed2c71fa04918b1965c4a5ba5bddd3fd67305a95d42c901cc292da9",
+    "web/apps/im/src/chat/contracts.ts": "88caa7ee6335a828d01bdd7c32777a62d41027cf540d89fea4f6428b3c812712",
+    "web/apps/im/src/sdk/privateMessaging.ts": "ec8a19a738d53922e1e6b5860785b8ab85591d2aa319dfe5727e74e930ac3882",
+    "web/apps/im/src/sdk/privateMessaging.test.ts": "f5caf1845b69178a9b4274c460a46f705c91da7898df8678b1af26eefbdb3ca4",
+    "web/apps/im/scripts/browser-notifications.integration.test.mjs": "bbf11e3ec9270ea2bdbfe4a0a943be4b9b4fafe73955e7618bbce51b6469b003",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "32115015555b1c47dfc175ad051320b95d5a032520a53d5e130aa4a1c5eb0537",
+    "web/apps/im/package.json": "554872e89208c68a606fbba0829b8cc4f40dba99333db09df2f1224546b963ed"
+  },
+  "test_logs_sha256": {
+    "ui-red": "4026738240ae73be488b3cb1418d5ad67b950f1d815a19ffdfd55c6fd5d9e422",
+    "sdk-red": "b11996fdff1282c3acec84d8042a223c37d293c0b91608c021f0ea50ac916715",
+    "types-verified": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+    "suite-verified": "e38d145e670a397f16540c640aa2125cc90da1d976d63ff9be14418ebdce0d54",
+    "dist-verified": "3a794f95a5853fafb521df1f953702e5098213249f7559872bf8121958534d43",
+    "chromium-compat": "570c5b53d017fe115cc7946d12183c4634e275accad044dc4c20f0f0ae733afe",
+    "webkit-compat": "45bec4967f376e93ad6ff6a34aa46d4f0f8220a5b72a5a59097a825b90007339",
+    "live-verified": "9cedb7590c762c4c87d499bfda19bcb7b84949b05178d53a97f20bc0f4ca09d4"
+  }
+}

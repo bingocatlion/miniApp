@@ -1,0 +1,86 @@
+{
+  "checkedAt": "2026-12-10T12:04:44+08:00",
+  "bug": "BF-20261210-WEB-266",
+  "openSpec": {
+    "task": "4.3",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Real browser decoding and keyboard input in the production attachment view, with a controlled authorized read boundary.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-red.log",
+    "sha256": "a35fd55539e63a068af8a793a2dc475f04a83850113486d2aa25b38d71fade07",
+    "assertion": "a preview decoding error must leave the pending download cancellable by keyboard"
+  },
+  "browserRegression": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-chromium.log",
+      "sha256": "c8a9827464a3929df37657afe63f6b07d4f2968b3f88230f8707135d897200d9",
+      "passed": 5
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-webkit.log",
+      "sha256": "e353264d1cf930ef37887d470cadccca6ff813263cea0d6630d4ee81b570844c",
+      "passed": 5
+    }
+  },
+  "covered": [
+    "Decode an intentionally corrupted preview in the actual browser",
+    "Release the original preview URL",
+    "Keep focus on Cancel while a download waits",
+    "Abort the download by keyboard and discard late bytes",
+    "Confirm the original bytes on retry",
+    "Restore focus to the preview opener when closing"
+  ],
+  "webTests": {
+    "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-unit.log",
+    "sha256": "62bb85f4dd780fcfa8b42927ab929bd26d76ff48d50be514ee323ea3cfa38e3c",
+    "passed": 313
+  },
+  "staticBuild": {
+    "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-build.log",
+    "sha256": "440a7b988d699a7243861df1854a2b928a7a01a112286835a8a59934245a24f2",
+    "passed": true,
+    "wasmRebuilt": false,
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "manifestFilesVerified": 20,
+    "manifestSha256": "eb519ae9f36e067e23efffb5e7ab2c41c79efa40732cda7a8c18bb67dd3560e5",
+    "archiveAttachmentCardMatches": true
+  },
+  "staticDistribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-distribution.log",
+    "sha256": "a62722ac2f667dc9796b08172fa325c7b3a6162e1de4e85309e2bf134bee7ddc",
+    "passed": 4
+  },
+  "realBrowserAttachmentGate": {
+    "path": "/private/tmp/standalone-web-im-dec10-preview-download-cancel-wire2-gate.log",
+    "sha256": "b3f40231abdd36cde43699de7ab52396abb82ad54bcc16b56c8d654bad6161fe",
+    "ranProductCases": false,
+    "missingJsExports": 7,
+    "missingWasmExports": 7
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "18187190272",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "18187190272",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "18187190272",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

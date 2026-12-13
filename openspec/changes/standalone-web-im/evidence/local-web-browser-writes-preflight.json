@@ -1,0 +1,63 @@
+{
+  "checked_at": "2026-12-05T04:00:29.112155+00:00",
+  "tasks": [
+    "2.2",
+    "4.4"
+  ],
+  "openspec": "7/19",
+  "scope": "Strict Web IM browser-write acceptance for private replies and private/group attachment exchanges",
+  "red": "Explicit unimplemented SDK export check failed the new contract test.",
+  "gate": {
+    "stopped_before_service_start": true,
+    "missing_exports": {
+      "reply-preflight": [
+        "queueWire2TextReply"
+      ],
+      "attachment-preflight": [
+        "uploadWire2Attachment",
+        "queueWire2Attachment",
+        "downloadWire2Attachment",
+        "createWire2BasicGroup",
+        "getCurrentBasicGroup"
+      ]
+    }
+  },
+  "browser_compatibility": {
+    "chromium": 4,
+    "webkit": 4,
+    "uses_controlled_sdk_ports": true
+  },
+  "checks": {
+    "preflight_passed": 7,
+    "distribution_passed": 3,
+    "static_build_passed": true,
+    "strict_openspec": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "remaining_fixture_buckets": 0,
+    "source_archive_inputs_match": true
+  },
+  "remaining": [
+    "Run both documented write commands in Chromium and Playwright WebKit using a generated WASM package with the listed exports.",
+    "Check the real private and group attachment hashes, access denial, and browser private reply receipts."
+  ],
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "static_manifest_sha256": "38884d5e7085765553fa4613fb0b98bf6ab76a6f8b5d0fbc36f7c1a54471033d",
+  "source_archive_sha256": "a2771dbde55e810958ca38573b4f5adbf365bcf4ca0bd377fa20a589dbf13cc1",
+  "log_sha256": {
+    "red": "079f99bf56aa7f7f8b641e0344f38e383a8f7bb2838a44003c0c4ea9c6d7cd84",
+    "green": "ebb15587946057694fc4ada2ae31e763df976f417007e8863c35ec4b79337b6a",
+    "reply-preflight": "1f546925b8bdd1b3e8b9541fccb1cf6d664bef4bbad1057b940eb922c3250594",
+    "attachment-preflight": "780da562010df658dee7a8c757e4d72b9de13103640a76c0e3c3f1e73ae2c248",
+    "full-preflight": "ce32425020ee59517593cb79eba2f3cbef6a9f6c944fd1a4ded1f7fd294fb932",
+    "chromium-ui": "6cfc41cf71c3a964ff5e48ab0a656014c2a64a97345ee7c2fd1d0720a55b6ee0",
+    "webkit-ui": "34265df52a032ec87d3e15498d445cd07ad33af03ea2337f5a1b0af67dd37cad",
+    "build": "71bf6133317e84af66d354b49eab467d69eb28378eee29b92a3c77e5386482a0",
+    "distribution": "78d507e3e44c3bdd56513f0e341b3d6abac81c49f5c38b8792078cf4379ac203"
+  }
+}

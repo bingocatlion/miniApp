@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-04",
+  "scope": "recover standalone Web IM text when the page loses the SDK enqueue result",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "overall": {
+    "completed": 7,
+    "total": 19
+  },
+  "browser_runs": {
+    "chromium": {
+      "verified": {
+        "browserEngine": "chromium",
+        "durableRows": 1,
+        "callsWithSameClientId": 2,
+        "originalRandomIdRetained": true,
+        "oneMessageOnEachSide": true,
+        "laterDraftRetained": true
+      },
+      "local_gateway_tests_passed": 2,
+      "log_sha256": "d37ed6ac00c55f434e72f0f274bf203d5ac8f11f7f960a6cb466ea5dc13cf89d"
+    },
+    "webkit": {
+      "verified": {
+        "browserEngine": "webkit",
+        "durableRows": 1,
+        "callsWithSameClientId": 2,
+        "originalRandomIdRetained": true,
+        "oneMessageOnEachSide": true,
+        "laterDraftRetained": true
+      },
+      "local_gateway_tests_passed": 1,
+      "log_sha256": "e63d947fb0d5041b0eb43118aae9867cb39e4af936aad97accff043768078a0d"
+    }
+  },
+  "browser_fault_injection": "throws after the original frozen WASM resolves durable enqueue; temporarily masks sender-side delivery lookup to exercise explicit same-ID retry",
+  "browser_fixture_scope": "real browser UI, actual frozen WASM and IndexedDB, existing local Auth/WSS and labeled loopback PostgreSQL and Redis",
+  "local_reply_verification": "controlled SDK service test with a full-width reply target and an authoritative sent result",
+  "commands": [
+    "MP_BROWSER_ENGINE=chromium node --test --test-name-pattern='reuse the original durable text intent|should_replay_the_same_durable_message' web/apps/im/scripts/browser-outbox.integration.test.mjs",
+    "MP_BROWSER_ENGINE=webkit node --test --test-name-pattern='reuse the original durable text intent' web/apps/im/scripts/browser-outbox.integration.test.mjs"
+  ],
+  "red_log_sha256": "dc736d1825a75fe44383e3b12f76be578e66e447aafdf5c8a5262d907bbcb431",
+  "targeted_unit_tests_passed": 2,
+  "frontend": {
+    "unit_tests_passed": 202,
+    "distribution_tests_passed": 1,
+    "built_html_sha256": "dfaad24f4911e7f78cf94004b83e127010193551c2d972752e0e4c7f1417f992",
+    "build_log_sha256": "aa2bfe6d41c21038ce31b1601f1b4fb127086f5cc4c22eaa72c4f7fc925733c0"
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "fixture_container_images": {
+    "standalone-web-im-pg": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+    "standalone-web-im-redis": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+  },
+  "cleanup": {
+    "browser_databases_remaining": 0,
+    "temporary_auth_and_gateway_roles_remaining": 0
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/browser-outbox.integration.test.mjs": "030e8bc67c54dbb2ff16a5f67dad7208fdae726f64007657e73d16d10fee5657",
+    "web/apps/im/src/chat/PrivateChatService.ts": "3573412548881ee7d4411ded7918e20bbe2267bc85f6cb870db37eae66171936",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "ef40abfae892268344aa68c7f56b6ac2b1dbaa9b64ceb9fd0766bfffe8fd6203",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "d0a22dfcb27d74c001721dec66aff2d51dbbf9c61cdb556b29fbbd442f70e83a",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "8b861b3f740e558aeb8cb60b7669a8b23f79c374f0408ae05665aa63a210d17c"
+  },
+  "remaining_verification": [
+    "browser-originated private and group replies with updated WASM",
+    "full local clean Docker feature verification",
+    "Safari on physical devices"
+  ]
+}

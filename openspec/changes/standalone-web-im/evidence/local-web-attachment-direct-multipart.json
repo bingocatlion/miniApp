@@ -1,0 +1,52 @@
+{
+  "verified_at": "2026-12-04T13:22:30Z",
+  "scope": "Web multipart PUT adapter and native SDK file RPCs through real Auth, independent WSS, PostgreSQL and MinIO",
+  "browser_results": [
+    { "engine": "chromium", "version": "158.0.8127.91", "test_passed": true },
+    { "engine": "playwright-webkit", "version": "27.2", "test_passed": true }
+  ],
+  "multipart": {
+    "bytes": 5242903,
+    "sha256": "5b0f054d4d090577ab2d77ee26978c157e40084dc0bb098c38979c3bef1d37d3",
+    "successful_put_part_numbers_per_browser": [1, 2],
+    "successful_put_statuses_per_browser": [200, 200],
+    "interrupted_puts_per_browser": 2,
+    "continued_through_a_replacement_file_link": true,
+    "same_file_reference": true,
+    "authorized_recipient_downloaded_exact_bytes": true,
+    "remaining_fixture_uploads": 0
+  },
+  "red": {
+    "native_sdk": "The resume contract reached the unimplemented direct multipart function.",
+    "web_put": "The original browser adapter did not implement a multipart slice PUT.",
+    "web_cancel": "Removing a failed attachment did not call its upload cancellation callback.",
+    "real_file_response": "Both browser fixtures reached receipt download, then the original sender emitted a compressed response beyond the existing Wire2 expansion budget and the receiver closed the file connection."
+  },
+  "checks": {
+    "native_sdk_unit_passed": 951,
+    "native_sdk_existing_ignored": 6,
+    "wire2_protocol_library_passed": 446,
+    "web_unit_passed": 226,
+    "web_static_build": "passed with existing chunk-size advisory",
+    "openspec_strict": "passed",
+    "migration_lock_files": 242,
+    "git_diff_check": "passed"
+  },
+  "cleanup": { "fixture_databases": 0, "fixture_roles": 0, "fixture_buckets": 0, "available_disk_gib": 15 },
+  "wasm": {
+    "rebuilt": false,
+    "package_and_static_copy_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "commands": {
+    "browser": "pnpm --filter @mp/im-web test:acceptance:multipart-direct",
+    "wire2": "cargo test --offline -p mp-im-protocol --features full --lib",
+    "sdk": "cargo test --offline -p mp-sdk-core --no-default-features --features im,updates,media --lib",
+    "web_unit": "pnpm --filter @mp/im-web test"
+  },
+  "pending": [
+    "Build the updated WASM package when the user resumes WASM builds.",
+    "Run the browser's new WASM entry point from the attachment composer through send and receive.",
+    "Run the complete clean Docker acceptance matrix."
+  ],
+  "log_prefix": "/private/tmp/standalone-web-im-direct-multipart-"
+}

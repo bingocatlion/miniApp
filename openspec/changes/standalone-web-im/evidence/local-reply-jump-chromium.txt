@@ -1,0 +1,10 @@
+4:51:58 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1215.750458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1491.36775

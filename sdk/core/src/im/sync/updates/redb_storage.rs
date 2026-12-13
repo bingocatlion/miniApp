@@ -823,6 +823,20 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
         &self,
         scope: &EnvelopeSyncScope,
     ) -> Result<Vec<StateEntry>> {
+        let mut entries = self.get_envelope_dialog_pin_entries(scope).await?;
+        entries.retain(|entry| {
+            entry
+                .entity_key
+                .starts_with(super::dialog_pin::DM_STATE_PREFIX)
+        });
+        Ok(entries)
+    }
+
+    /// Lists private and group pin entries from the authenticated device's state.
+    async fn get_envelope_dialog_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
         scope.validate(self.app_id)?;
         let prefix = Self::encode(scope)?;
         let txn = self
@@ -842,10 +856,7 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                 break;
             }
             let entry = decode_envelope_state_entry(value.value())?;
-            if entry
-                .entity_key
-                .starts_with(super::dialog_pin::DM_STATE_PREFIX)
-            {
+            if super::dialog_pin::is_pin_key(&entry.entity_key) {
                 entries.push(entry);
             }
         }
@@ -1084,6 +1095,93 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                 .map_err(|err| redb_err(err.to_string()))?;
         }
         txn.commit().map_err(|err| redb_err(err.to_string()))
+    }
+
+    /// Lists basic groups by decoding the scoped prefix of each history row.
+    async fn envelope_group_history_ids(&self, scope: &EnvelopeSyncScope) -> Result<Vec<i64>> {
+        scope.validate(self.app_id)?;
+        let prefix = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|error| redb_err(error.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_HISTORY)
+            .map_err(|error| redb_err(error.to_string()))?;
+        let mut groups = std::collections::BTreeSet::new();
+        for row in table
+            .range(prefix.as_slice()..)
+            .map_err(|error| redb_err(error.to_string()))?
+        {
+            let (key, _) = row.map_err(|error| redb_err(error.to_string()))?;
+            let key = key.value();
+            let Some(suffix) = key.strip_prefix(prefix.as_slice()) else {
+                break;
+            };
+            let (encoded_id, _) = suffix
+                .split_last_chunk::<8>()
+                .ok_or_else(|| redb_err("invalid canonical history coordinate".into()))?;
+            let peer_id: i64 = Self::decode(encoded_id)?;
+            if peer_id < 0 {
+                let group_id = peer_id
+                    .checked_neg()
+                    .ok_or_else(|| redb_err("invalid basic-group history coordinate".into()))?;
+                groups.insert(group_id);
+            }
+        }
+        Ok(groups.into_iter().collect())
+    }
+
+    /// Deletes only keys in the active scope's selected basic-group range.
+    async fn delete_envelope_group_history(
+        &self,
+        scope: &EnvelopeSyncScope,
+        group_id: i64,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        if group_id <= 0 {
+            return Err(crate::errors::SdkError::invalid_input(
+                "invalid basic-group history ID",
+            ));
+        }
+        let prefix = Self::encode(&(scope, -group_id))?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|error| redb_err(error.to_string()))?;
+        let keys = {
+            let read = self
+                .db_ref()
+                .begin_read()
+                .map_err(|error| redb_err(error.to_string()))?;
+            let table = read
+                .open_table(REDB_ENVELOPE_HISTORY)
+                .map_err(|error| redb_err(error.to_string()))?;
+            let mut keys = Vec::new();
+            for row in table
+                .range(prefix.as_slice()..)
+                .map_err(|error| redb_err(error.to_string()))?
+            {
+                let (key, _) = row.map_err(|error| redb_err(error.to_string()))?;
+                let key = key.value();
+                if !key.starts_with(&prefix) {
+                    break;
+                }
+                keys.push(key.to_vec());
+            }
+            keys
+        };
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_HISTORY)
+                .map_err(|error| redb_err(error.to_string()))?;
+            for key in keys {
+                table
+                    .remove(key.as_slice())
+                    .map_err(|error| redb_err(error.to_string()))?;
+            }
+        }
+        txn.commit().map_err(|error| redb_err(error.to_string()))
     }
 
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {

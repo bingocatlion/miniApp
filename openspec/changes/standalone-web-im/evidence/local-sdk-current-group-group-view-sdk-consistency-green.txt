@@ -1,0 +1,14 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 37.46s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 6 tests
+test im::group_view::tests::should_reject_nonpositive_group_ids_before_any_network_request ... ok
+test im::group_view::tests::should_refuse_unverified_group_scope_before_any_network_request ... ok
+test im::group_view::tests::should_select_the_requested_group_without_using_related_or_foreign_summary_fields ... ok
+test im::group_view::tests::should_fetch_current_group_with_exact_independent_versions_and_current_roles ... ok
+test im::group_view::tests::should_keep_explicit_zero_versions_and_reject_missing_or_negative_versions ... ok
+test im::group_view::tests::should_reject_inconsistent_or_unavailable_current_group_snapshots ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1124 filtered out; finished in 0.01s
+

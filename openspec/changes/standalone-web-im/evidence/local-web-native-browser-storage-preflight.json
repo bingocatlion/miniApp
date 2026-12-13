@@ -1,0 +1,54 @@
+{
+  "checked_at": "2026-12-05T10:26:13.509Z",
+  "task": "5.3",
+  "native_browser_startup_guard": {
+    "workspace_and_docker_data_path_reserve_bytes": "21474836480",
+    "local_daemon_required": true,
+    "reproduced": "Before the guard, the native fixture ran docker inspect with the controlled workspace and Docker data volume below reserve.",
+    "repaired": "Controlled 19 GiB path returns insufficient_disk_space before any Docker CLI invocation."
+  },
+  "disk_cleanup": {
+    "owned_or_reproducible_cache_paths_removed": 7,
+    "estimate_allocated_kib": 4119868,
+    "before_first_clean_available_bytes": "19794104320",
+    "immediately_after_second_clean_available_bytes": "21687394304",
+    "last_successful_storage_and_daemon_preflight_available_bytes": "21510070272",
+    "daemon_version": "29.7.2",
+    "live_simulators_kept": [
+      "iOS 27.2",
+      "Android emulator-5574"
+    ],
+    "latest_available_bytes": "20301967360",
+    "latest_preflight": "insufficient_disk_space"
+  },
+  "matrix": {
+    "docker_stack_started": false,
+    "state": "missing_wasm_exports",
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "regression": {
+    "docker_config_and_storage_checks": 17,
+    "public_preflight": 9,
+    "static_distribution": 3,
+    "openspec_strict": true
+  },
+  "build": {
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false,
+    "static_manifest_sha256": "ecc9d782f68bd13837fdf377d71e9421d8637095625fc4457427482a43aa93ef"
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

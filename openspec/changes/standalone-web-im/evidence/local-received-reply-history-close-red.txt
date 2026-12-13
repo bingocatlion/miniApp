@@ -1,0 +1,52 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+stdout | src/sdk/privateMessaging.test.ts > should_discard_history_that_completes_after_the_account_runtime_is_closed
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_discard_history_that_completes_after_the_account_runtime_is_closed
+im_history_received 0
+
+ ❯ src/sdk/privateMessaging.test.ts (18 tests | 1 failed) 10ms
+   × should_discard_history_that_completes_after_the_account_runtime_is_closed 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_discard_history_that_completes_after_the_account_runtime_is_closed
+AssertionError: promise resolved "{ messages: [], topSequence: '0' }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [],
++   "topSequence": "0",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:15:24
+     13|   finish({ messages: [], topConvSeq: '0' });
+     14|   // then
+     15|   await expect(pending).rejects.toThrow('IM runtime is closed');
+       |                        ^
+     16| });
+     17|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 16 passed (17)
+      Tests  1 failed | 129 passed (130)
+   Start at  16:03:03
+   Duration  5.28s (environment 45%, import 33%, setup 13%, tests 7%, transform 1%)
+
+Environment  jsdom was created 17 times · 4.18s total, 45% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+ ELIFECYCLE  Test failed. See above for more details.

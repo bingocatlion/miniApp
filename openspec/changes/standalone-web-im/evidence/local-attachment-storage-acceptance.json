@@ -1,0 +1,162 @@
+{
+  "checked_at": "2026-12-04T07:37:43.182695+00:00",
+  "open_spec_task": "4.2",
+  "status": "completed",
+  "overall": {
+    "completed": 7,
+    "total": 19
+  },
+  "scope": "Independent gateway S3 attachment storage, verified on labeled loopback PostgreSQL, Redis and MinIO",
+  "evidence": {
+    "restricted_database_tests": 67,
+    "opt_in_real_object_store_contract": 1,
+    "access": [
+      "uploader full read",
+      "authorized recipient range read",
+      "outsider and separate app and tenant access denied",
+      "expired presigned upload rejected",
+      "committed objects retained after cleanup"
+    ],
+    "live_browser_put_and_worker": {
+      "chromium": {
+        "upload": {
+          "engine": "chromium",
+          "browserPutStatuses": [
+            200,
+            412
+          ],
+          "directBytes": 320032,
+          "directSha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3"
+        },
+        "reclamation": {
+          "objectsBeforeSweep": 5,
+          "objectsAfterSweep": 3,
+          "anonymousObjectReadStatus": 403
+        }
+      },
+      "webkit": {
+        "upload": {
+          "engine": "webkit",
+          "browserPutStatuses": [
+            200,
+            412
+          ],
+          "directBytes": 320032,
+          "directSha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3"
+        },
+        "reclamation": {
+          "objectsBeforeSweep": 5,
+          "objectsAfterSweep": 3,
+          "anonymousObjectReadStatus": 403
+        }
+      }
+    },
+    "range_inclusive": [
+      5,
+      11
+    ],
+    "private_and_group_media": {
+      "nativeMedia": [
+        {
+          "bytes": 171,
+          "conversation": "private",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "private",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "1c6b96d6ca7efacb4b5da070f60e1809c40d9d4850cfc81c4ea6e6c8b3a9596c"
+        },
+        {
+          "bytes": 844,
+          "conversation": "private",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+        },
+        {
+          "bytes": 42,
+          "conversation": "private",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+        },
+        {
+          "bytes": 171,
+          "conversation": "group",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "group",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "1c6b96d6ca7efacb4b5da070f60e1809c40d9d4850cfc81c4ea6e6c8b3a9596c"
+        },
+        {
+          "bytes": 844,
+          "conversation": "group",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+        },
+        {
+          "bytes": 42,
+          "conversation": "group",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+        }
+      ],
+      "outsiderReadDenied": 8,
+      "synchronizedMessages": 8
+    },
+    "frozen_chromium_private_media_reopened_on_narrow_layout": true,
+    "private_link_regression": 1
+  },
+  "cleanup": {
+    "test_databases_remaining": 0,
+    "gateway_and_auth_test_roles_remaining": 0,
+    "test_buckets_remaining": 0
+  },
+  "scope_remaining": [
+    "deployment-specific bucket and CORS configuration",
+    "real browser attachment uploads and downloads using new WASM",
+    "full media matrix"
+  ],
+  "native_binaries_sha256": {
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "mp-im-postgres-contract-attachment-direct": "b6d145aadade2e80d05beaea8816472a1049d83d53033cd9f97bf3efcfce79fd",
+    "mp-sdk-core-native-direct-app": "9209dee6c11bfd1c394d2c59a9c0d897d21ae5a587ee5d42393215c7a7970367",
+    "mp-sdk-core-native-media-sync": "e0b2410879abfab031eee51ded875ef335ccc69c376da16effe1ad30ceb086d6"
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "50b99d0123389e7ea54c80da7f05ad65ab573b6d2ad457f1812da59baab5f738",
+    "web/apps/im/scripts/browser-dm-fixture.mjs": "063bff7af11b280e87fa1a655078a6446878c02599ae0cb2200eeacf96f772a1",
+    "web/apps/im/scripts/browser-received-media.integration.test.mjs": "9fe8d2686028af92c8c84f3e5983e8415ae2a038a6bba6ee7fd5c94784d8546d",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "dce77095480660484070a43d4259360d89c65471055996634ece49a63919527c",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "141b3e4a7f012857b8ee9b038693e625dc62cc32d53a1795680fbb23c99b44c5",
+    "crates/mp-im/src/protocol/attachment_file/reclaim.rs": "38ed0f42c258a57aaed7eaf148f0be241a4c8d7a6a4ed81b8e6dc377e0edd25b"
+  },
+  "logs_sha256": {
+    "chromium_transfer": "185937f63096a6b1ea8890848cfb953ad6f4fd4ac5eb1328422b5d2ee4174e92",
+    "webkit_transfer": "0f64cbbc2126c650cdc07f0bb9a04f726aede78fff6247b042fa8afd06da228f",
+    "restricted_postgres_minio": "97fafc8b4470e50e977d3718968779af8f1f2f361436ac0625084f878991d386",
+    "media_history": "bd7b8236e6aead05a98e12d39cf78a19ff09594205cc0a8a1f83aaa17981814e",
+    "media_fixture_red": "67d68732d669f6ca1c17943360cc9b5cdbcb740664768fe19868617017facaf2",
+    "private_link_regression": "ee3ce8b19f46496515f9966c6f875a0e6ea4cc35e27c654ba80a09b2c56331e1"
+  },
+  "frozen_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "storage_after_bytes": 25390710784
+}

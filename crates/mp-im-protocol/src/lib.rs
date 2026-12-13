@@ -174,6 +174,7 @@ pub const PROTOCOL_DESCRIPTOR_SET: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
 
 // 核心共享模块
+pub mod attachment_media;
 pub mod codec;
 pub mod constants;
 pub mod error;

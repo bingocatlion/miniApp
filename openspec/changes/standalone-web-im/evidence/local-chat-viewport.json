@@ -1,0 +1,64 @@
+{
+  "recorded_at": "2026-12-02T17:38:56.925893+00:00",
+  "branch": "codex/standalone-web-im",
+  "working_tree_dirty": true,
+  "implemented": "React chat frame follows valid unscaled VisualViewport changes; preserves focus/drafts, tail following and history reading anchor",
+  "passed": {
+    "frontend_files": 17,
+    "frontend_tests": 120,
+    "typescript_and_production_build": true,
+    "real_existing_dm_and_history_regressions": 2,
+    "browser_with_emulated_keyboard_signal": 1
+  },
+  "browser_scope": "Chromium real Auth/Wire2/SDK and committed messages; soft-keyboard height/offset/scale signals emulated on desktop, not a real phone keyboard",
+  "source_sha256": {
+    "web/apps/im/src/chat/useChatViewport.ts": "c474a2dceb6ba272f6a0db5219b7b24489cef6126e0d39df26a4390166e2a12d",
+    "web/apps/im/src/chat/useChatViewport.test.ts": "cc3eaebfdff4d5569de313dfd1456ec2761a78994b57d09777f39fce963cefbe",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "fabba873b44c0cd18240c87869d0185022ebea92b2b412327447818e175cb55e",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "31ba36a6e0d1ef6b3a24906d5ff79e8c816077c63404426eb6e93496373eeb30",
+    "web/apps/im/src/chat/workspace.css": "bd520ff589629cb2fcea6166530a38f5afb0e7b158108a92ab87f9bf88228aff",
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "c24f4a785ae969f9b906aa7ae8849184d9c22d64ddf7e2b1760ad0cac04991f0",
+    "web/apps/im/docs/chat-viewport.md": "200b63261a23af3aba449241ce99d8809c93969966ebdeae129f0a31adc78e0c",
+    "web/apps/im/third_party/tweb/SOURCES.md": "1e87512802db95e98ab7b2ee89ff1a8ec777254236a31b2ef05551305eb2969d"
+  },
+  "pinned_browser_runtime_sha256": {
+    "mp-server": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb",
+    "mp-im-gateway": "1cdd6fda337805821a560f21c9b3a66fbbb8b35398e58e2b8f322954957dce30",
+    "mp-migrate": "e725d7d18eb37fa3160392585e0b6c003d0e63e51f1a44d42f71a50cf875b5cb"
+  },
+  "browser_migration_checkpoint_files": 198,
+  "group_request_native_migration_checkpoint_files": 200,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "logs": [
+    "local-chat-viewport-initial-red.txt",
+    "local-chat-viewport-zoom-red.txt",
+    "local-chat-viewport-invalid-red.txt",
+    "local-chat-viewport-batch-red.txt",
+    "local-chat-viewport-unit.txt",
+    "local-chat-viewport-build.txt",
+    "local-chat-viewport-browser.txt",
+    "local-chat-viewport-regression.txt"
+  ],
+  "screenshot": {
+    "path": "output/standalone-web-im/mobile-keyboard-viewport.png",
+    "sha256": "e998918da6f82b8115253918a4ec491d8d79c35d5baafc4615ec98648673965b",
+    "visually_inspected": true
+  },
+  "available_gib": 7.47,
+  "remaining": [
+    "Real mobile keyboard and Safari/WebKit acceptance",
+    "Other original OpenSpec tasks, including group and attachment completion"
+  ],
+  "notes": [
+    "New viewport and zoom/invalid/coalescing cases each observed real failed assertions before the corresponding implementation",
+    "Full Docker startup gate remains 20 GiB; bounded browser regressions retain 4 GiB guard",
+    "No extra cache directories deleted; original WASM preservation/pause remains",
+    "Current code is local, uncommitted, unpushed and undeployed"
+  ],
+  "cleanup": {
+    "remaining_test_databases": 0,
+    "remaining_service_roles": 0,
+    "docker_version": "29.7.2"
+  }
+}

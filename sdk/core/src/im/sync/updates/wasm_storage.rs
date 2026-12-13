@@ -780,6 +780,20 @@ impl UpdatesStorage for WasmUpdatesStorage {
         &self,
         scope: &EnvelopeSyncScope,
     ) -> Result<Vec<StateEntry>> {
+        let mut entries = self.get_envelope_dialog_pin_entries(scope).await?;
+        entries.retain(|entry| {
+            entry
+                .entity_key
+                .starts_with(super::dialog_pin::DM_STATE_PREFIX)
+        });
+        Ok(entries)
+    }
+
+    /// Lists only the authenticated device's private and basic-group pins.
+    async fn get_envelope_dialog_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
         scope.validate(self.app_id)?;
         let state = self.state.lock();
         let Some(entries) = state.updates_state.state_entries.get(scope) else {
@@ -787,7 +801,7 @@ impl UpdatesStorage for WasmUpdatesStorage {
         };
         entries
             .iter()
-            .filter(|(key, _)| key.starts_with(super::dialog_pin::DM_STATE_PREFIX))
+            .filter(|(key, _)| super::dialog_pin::is_pin_key(key))
             .map(|(_, data)| decode_envelope_state_entry(data))
             .collect()
     }
@@ -996,6 +1010,38 @@ impl UpdatesStorage for WasmUpdatesStorage {
             return Err(error);
         }
         Ok(())
+    }
+
+    /// Uses this scope's negative keys to identify basic groups.
+    async fn envelope_group_history_ids(&self, scope: &EnvelopeSyncScope) -> Result<Vec<i64>> {
+        scope.validate(self.app_id)?;
+        Ok(self
+            .state
+            .lock()
+            .updates_state
+            .history_records
+            .keys()
+            .filter(|(owner, key)| owner == scope && *key < 0)
+            .map(|(_, key)| -key)
+            .collect())
+    }
+
+    /// Stages the removal of a group's exact payloads with other account effects.
+    async fn delete_envelope_group_history(
+        &self,
+        scope: &EnvelopeSyncScope,
+        group_id: i64,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        if group_id <= 0 {
+            return Err(SdkError::invalid_input("invalid basic-group history ID"));
+        }
+        let mut state = self.state.lock();
+        state
+            .updates_state
+            .history_records
+            .remove(&(scope.clone(), -group_id));
+        self.persist_locked(&state)
     }
 
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {

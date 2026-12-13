@@ -96,6 +96,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容 `messages.getFullChat` 调用同模块的 `read_full_chat`。共享入口复用历史查询的连接范围解析，核对绑定和成员资格后才读取群资料与成员列表。宿主通过 `FullChatReadHost` 接入仓储并复用共享分页归并。PostgreSQL 在映射租户事务中读取，回包保留群角色、邀请人和加入时间。 [宿主适配示例](../../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 
+独立 Wire2 网关将 `messages.deleteChatUser` 登记为认证写方法，复用群写入的同步基线、配额和提交后状态发布。持久操作 UUID 支持取回原移除结果，名册、成员区间、状态删除标记和稳定回执由 PostgreSQL 在同一事务提交。同位置重新入群保留两段成员历史。 [请求和回执示例](../../../web/apps/im/docs/group-storage-api.md#独立网关移除-api) [实库装配合同](../../../crates/mp-im/tests/group_creation_postgres_contract/rpc.rs)
+
 兼容群文本、媒体与相册发送以及批量撤回共用应用范围内的成员读取。授权、分页和 Updates 都沿用该次消息操作的生效应用。群发送排除调用方的接收者重复项，撤回使用授权后的名单投递实际删除的消息 ID。 [发送接入](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [撤回接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
 兼容 `messages.deleteMessages` 由 `mp_im::routing::message_deletion::rpc::delete_messages(&host, context, params, now)` 执行。嵌入方通过 `DeleteMessagesHost` 提供应用内记录、当前群成员、会话快照、删除回执和 Updates。共享处理器先授权全部选中记录，再删除存储 UUID，按实际删除的记录选择账号和会话更新。例如两条私聊分别撤回给两个对端，各对端的补差只包含自己会话的一条。调用者的回执以本账号实际收到的消息 ID 数为 PTS 步长，跨账号事件不携带调用设备。 [独立调用示例](../../../crates/mp-im/src/routing/message_deletion/rpc/tests.rs) [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
@@ -152,11 +154,11 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `Wire2WebSocketGateway` 接收已注册业务处理器的 `MessageServer`、`Wire2SessionAuth`、网关运行时句柄及传输设置。Actix 应用以 `web::Data` 提供实例，并调用 `Wire2WebSocketGateway::<S>::configure` 挂载 `/ws/integrated` 和 `GET /v2/wire/keyset`。HTTP 监听停止后调用 `drain`，等待断连注销和恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::gateway::tests` 在真实回环监听器上验证签名密钥发现、加密 RPC 和断连清理。
 
-启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表、指定会话查询、私聊历史和私聊已读。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
+启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表、指定会话查询、私聊和群历史、私聊已读及稳定群创建。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调接收已提交的 PTS 或账户状态；群创建的 `UpdateState` 只使用内嵌 `StateEntry.seq`，不推进消息位置。投递端调用既有 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。稳定群请求、取消与重放合同见 [群存储 API](../../../web/apps/im/docs/group-storage-api.md)。独立进程需要提供发布与消费通道。
 
 独立和兼容网关通过 `mp-im::envelope::activity` 每小时维护一次在线 v2 授权。节点仅刷新本机已完成同步且可推送的连接，按授权去重，活动时间超过一天时才写入。每批最多 500 个授权。任务随后清理已过期的 Wire2 恢复快照。自定义独立宿主可在启动时调用 `start_online_envelope_activity().await` 并在关闭时等待返回的任务句柄。
 
-再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
+再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 或账户状态交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。状态使用既有 Realtime 通知外形，外层 PTS/QTS/SEQ 为零，状态位置保留在实体条目中；接收端校验广播作用域和 IM 0101 的状态结构约束。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS/账户 SEQ 补齐停机期间遗漏的更新。发送格式单元合同与真实 Redis/多节点验收必须分别记录。
 
 Redis 通道同时承载设备在线查询。兼容与独立网关复用 `mp-im::push::device_presence`，两者都按应用与账号读取本机可接收更新的连接。发起节点用共享注册表确定应答节点，并在一秒内收齐回复。注册表读取失败或缺少回复时返回错误，调用方可以推迟设备外推。旧发布连接失败时，在线查询和回包可在新连接重发一次，按查询 ID 和节点去重。
 
@@ -468,7 +470,9 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 迁移 0125 将全局平台用户计数器保存在 `ab_im.protocol_id_allocators`，分配时跳过已用的旧版账号、机器人和平台 ID。认证服务在租户事务内调用 `ProtocolIdAllocator::allocate_platform_user_id_in_tx`。指定有效租户与有效平台主体后，返回同一映射的 IM 用户 ID。主体不存在、停用或属于其他租户时无分配结果。
 
-例如，宿主 701 的平台用户修改昵称后，认证连接用原 IM 用户 ID 调用 `users.getFullUser` 即可读取新昵称。独立与兼容入口共用 `protocol::user_profile::postgres::find_platform_im_profile`，以已验证的平台会话范围执行限界查询。宿主型账号必须属于该宿主。原生账号必须有该宿主内的活跃设备。两种网关均对平台会话范围外或不可见的资料返回 404，成功时返回协议用户 ID 和展示姓名。兼容宿主按当前应用读取平台会话的本地在线状态，并对旧账号身份保留原资料回源。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs) [兼容入口实库合同](../../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs)
+例如，宿主 701 的平台用户修改昵称后，认证连接用原 IM 用户 ID 调用 `users.getFullUser` 即可读取新昵称。独立与兼容入口按已验证的平台会话范围执行资料限界查询。宿主型账号须属于该宿主，原生账号须满足宿主资料可见性规则。两种网关均对平台会话范围外或不可见的资料返回 404，成功时返回协议用户 ID 和展示姓名。兼容宿主按当前应用读取平台会话的本地在线状态，并对旧账号身份保留原资料回源。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs) [兼容入口实库合同](../../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs)
+
+独立网关在资料授权后查询当前应用下可接收更新的在线设备。完整跨节点视图有设备时返回 `UserStatusOnline`，`expires` 为服务器观测时间加 30 秒。完整视图为空时返回 `UserStatusOffline`，`was_online = 0` 表示没有最后上线时间。节点缺答、注册表降级或查询超时时仍返回资料，省略 `User.status`。查询最多等待一秒。SDK 仅在精确资料查询公开状态，在线到期字段转换成 epoch 毫秒。 [网关实现](../../../crates/mp-im/src/protocol/user_profile/postgres.rs)
 
 兼容宿主通过 `mp_im::protocol::legacy_account::LegacyAccountHost` 装配 `account.updateProfile`、`account.checkUsername`、`account.updateUsername` 和 `account.deleteAccount`。旧账号更新姓名后，以仓储保存的展示字段和原协议账号生成响应。软删除成功后才清理本地连接和映射。平台会话调用这四个兼容入口时返回 501，平台资料修改和账号生命周期通过各自的平台服务办理。 [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/account.rs) [调用示例与范围合同](../../../crates/mp-server/src/messaging/message_ops_handlers/tests/account.rs)
 
@@ -695,6 +699,8 @@ Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `
 
 发送规范 PLAIN 私聊回复时，在 `messages.send` 的 `MessageEnvelope.relation` 设置 `REPLY` 和原消息的正值 `target.conv_seq`。例如，回复序号 `9007199254741003` 的位置消息时，可只填写 `MessageKey.conv_seq = 9007199254741003`。服务端按当前租户、宿主和私聊补齐目标作者及 `random_id`，并与新回复、原消息计数、回执及双方 PTS 同批提交。相同关系和载荷的重试返回原回执。改变目标触发 `REQUEST_CONFLICT`，当前会话缺少目标时返回 `MESSAGE_NOT_FOUND`。可选 `reply_quote` 随回复信封保存。
 
+对规范私聊或普通群消息回应时，用 `messages.send` 提交一条 `REACTION`，包含原消息完整 `MessageKey` 和 `ReactionContent { emoji, remove }`。网关按当前账号和原消息位置验证权限，提交后通过 `getHistory` 和各账号的补差事件返回 `MessageAnnotations.reaction_revision`。回应分配独立的关系位置，原消息仍在原历史位置。应用使用 `as_of_conv_seq` 防止较早的历史覆盖最后一次移除。 [受限数据库及 Wire2 示例](../../../crates/mp-im/tests/group_creation_postgres_contract/reaction.rs)
+
 Rust 调用方在当前 Wire2 账号完成基线后，通过 `AccountSession::messages_send` 提交 1 至 30 个规范信封。请求使用当前 `AccountSession` 的已认证传输，成功返回包含完整 64 位消息位置及 PTS 的 `MessagesSendResponse`。该入口要求当前连接协商了 `im.envelope.v2`。
 
 ```rust
@@ -763,6 +769,46 @@ Web 监听到 `dialog_updated` 后，可从解析过的 `payloadJson` 的 `posit
 带 `MessageContent.noforwards` 的 PLAIN 文本沿用普通文本的实时和差量落库。规范原始信封保留该标记，应用读取 `SdkApi::get_envelope_history` 或 Web `getHistory` 时可据此显示转发状态。规范转发 RPC 与源消息鉴权由后续发送能力任务跟踪。
 
 `messages.send` 也接收静态位置的 PLAIN 私聊信封。`MessageContent.kind` 使用 `Media`，媒体类型为 `LOCATION`，`geo` 使用带经纬度的 `GeoPoint`。经度范围为 −180 至 180，纬度范围为 −90 至 90，说明最多 1,024 个字符。客户端可在说明中使用现有消息实体。无坐标、无效坐标和不匹配的媒体字段返回 `ENVELOPE_INVALID`。位置消息沿用发送幂等、双方 PTS 与推送提交顺序。SDK 本地消息将其投影为 `MessageMediaGeo`，规范历史保留原始 `MediaContent`。
+
+#### 独立 Web IM 附件绑定
+
+文件宿主完成对象校验后，`messages.send` 可在 PLAIN 私聊或普通群的 `MediaContent` 引用该对象。例如，发送图片时设置 `type = PHOTO` 和 `file.file_id = <已确认对象的 UUID>`，沿用相同的 `random_id` 重试。服务端从存储确认记录填充大小、MIME 类型和文件名。对象必须在租户、宿主、发送者和目标会话内有效，未确认或已过暂存期限返回 404 `ATTACHMENT_NOT_AVAILABLE`。同一请求的重放继续返回已提交的原回执。
+
+文件服务在签发访问凭据或返回字节前用 `envelope::attachment::read_attachment(conn, scope, id)` 查找已提交且可见的引用。它核对私聊参与资格，或普通群的当前名册权限与消息所在成员区间。暂存期限经过后，已提交引用仍按其消息授权读取。迁移 0146 约束对象的归属及消息关联。
+
+独立网关配置私有 S3 后，在已认证的 without-updates 文件连接上提供 `file.upload` 和 `file.download`。代理上传目前上限为 256 KiB，使用 `bucket = "private"`，提供 `conversation`、逻辑上传键 `client_file_id`、文件名和字节。逻辑键应由调用方随机生成并在重试时保持不变。上传结果返回文件 UUID，客户端随后通过普通消息连接提交 `MediaContent.file.file_id`。同一逻辑键换用其他文件内容、名称或会话时返回 409。
+
+例如，收件账号收到文件消息后，可发出 `FileDownloadRequest { file_id, bucket: Some("private"), range_start: Some(5), range_end: Some(11) }`。范围两端均包含，结果带实际范围、完整长度和由服务端识别的类型。两项同时省略时读取小文件全文。下载前会重新查询当前消息授权。上传响应提供 UUID，文件的私有 S3 路径与访问凭据留在服务端。 [共享 RPC 与对象存储示例](../../../crates/mp-im/tests/group_creation_postgres_contract/attachment.rs)
+
+代理通道先登记上传意图，随后持同一暂存行的独占锁写入对象，核对实际长度和 SHA-256 后提交确认。对象已写入且确认事务未提交时，重试继续使用已有对象。上传重试键与对象 UUID 独立。回收后复用客户端上传键会生成新的对象 UUID，旧回执不能引用新对象。
+
+启用文件存储的独立网关每 15 秒扫描已配置宿主。代理暂存 15 分钟后过期，后台等待 30 秒再尝试删除，留出时间让中断上传前已发出的请求完成。每个宿主一轮最多检查 16 个候选。回收持行锁重新检查消息引用，删除私有 S3 对象后才删除目录记录。S3 删除失败时目录保留供重试。已由消息引用的附件由会话保留策略管理。
+
+部署使用预先创建的私有、未启用版本控制的桶，服务身份需要 `s3:DeleteObject`。从启用了附件的旧版本升级时，先排空旧网关，再应用尚未安装的附件迁移并启动新版本。 [上传确认迁移](../../../db/migrations/im/2026-12-03-000147_0147_im_attachment_upload_intent/up.sql) [附件回收迁移](../../../db/migrations/im/2026-12-03-000148_0148_im_attachment_expiry/up.sql)
+
+### 独立文件分片
+
+文件专用连接使用原有的 `file.multipartInit`、`file.multipartUploadPart`、`file.multipartComplete` 和 `file.multipartAbort`。独立宿主在初始化时要求目标会话、总长度和 SHA-256，返回 256 KiB 分片计划。单个代理对象最大 32 MiB。Wire2 的单消息上限低于 S3 的普通分片下限，代理分片暂存在 PostgreSQL，正式对象保存在私有 S3。
+
+客户端保存 `file_id`、`upload_id` 和各片回执。断线后继续原上传句柄，重复提交相同字节取得同一回执。完成时校验全部分片回执和整文件摘要，在 S3 实际回读确认后返回正式引用。确认释放暂存字节并保留可重放的分片回执。取消释放暂存字节并锁定该上传句柄。过期目录删除时同时移除分片记录。
+
+示例用两个 Auth 账号上传三个分片，替换上传连接后重试首片，再确认和发送附件。接收方经授权按范围下载并核对拼接后的 SHA-256。 [原生文件验收示例](../../../sdk/core/examples/group_operations_native.rs)
+
+### 单对象预签名上传
+
+显式设置 `IM_ATTACHMENT_S3_DIRECT_UPLOAD=true` 后，文件专用连接挂载 `file.presignedUpload` 和 `file.confirmUpload`。初始化提供目标会话、稳定客户端键、名称、长度和 SHA-256，单对象最大 32 MiB。签名默认有效 120 秒，最长 300 秒，且早于目录记录到期。客户端将原文件作为 PUT 请求体，遵循回执中的签名请求头。浏览器使用 Blob 或 File，由浏览器生成 Content-Length。
+
+签名仅允许向作用域内的 `im-attachment-staging/` 键执行条件 PUT，绑定长度、类型、SHA-256 和禁止覆盖。提供 MD5 时一并绑定。提交确认时，网关核对调用者、暂存对象的实际字节和可选 ETag，再保存并回读正式对象，最后提交确认时间与内容类型。客户端凭正式文件 ID 发消息，收件人通过现有消息授权接口按范围读取。
+
+启用直传的私有桶需要允许该 Web 应用源执行跨源 PUT，允许 Content-Type、If-None-Match、x-amz-checksum-sha256 及可选 Content-MD5，通过 ETag 确认时还需要暴露 ETag。网关按暂存到期回收直传对象，已引用的正式对象继续由消息保留策略管理。桶的生命周期规则仅匹配 `im-attachment-staging/` 前缀，用来清理极慢传输在网关回收后才完成的暂存对象。 [附件直传迁移](../../../db/migrations/im/2026-12-04-000150_0150_im_attachment_direct_upload/up.sql) [S3 条件写入](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) [S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html) [S3 生命周期](https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-configuration-examples.html)
+
+### 分片预签名上传
+
+同一直传开关也挂载 `file.presignedMultipartInit`、`file.presignedMultipartRefresh` 和 `file.confirmMultipart`。初始化提供目标会话、稳定客户端键、名称、长度和整文件 SHA-256。每片计划为 5 MiB，最后一片可更短，文件上限为 32 MiB。网关返回目录文件 ID、上传句柄和带签名的 PUT 地址。分片签名绑定暂存键、S3 上传 ID、分片编号和 Content-Length。浏览器可从 PUT 响应读取 ETag，通过 `file.presignedMultipartRefresh` 只续签剩余分片。 [S3 UploadPart](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html)
+
+完成请求提供各片编号和 ETag。网关合并 S3 分片后回读暂存对象，校验整文件摘要，并将验证后的字节写入正式对象。重试沿用原目录句柄。取消复用 `file.multipartAbort`。网关可按暂存键恢复初始化响应丢失的上传，并在到期后取消未完成的 S3 分片，清理暂存对象。启用此功能的存储身份需要按暂存前缀列出和取消分片上传。 [分片直传迁移](../../../db/migrations/im/2026-12-04-000158_0158_im_attachment_direct_multipart/up.sql) [S3 完成分片](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) [S3 取消分片](https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html)
+
+本地示例由受限 PostgreSQL 和 MinIO 合同驱动。测试先 PUT 第一片，再用同一上传 ID 续签第二片，校验错误 ETag 和越权拒绝，确认并发送附件后从收件侧跨分片边界读取。网页 SDK 源码复用这套合同，按工作区保留已确认分片。跨浏览器验收使用真实浏览器进行 PUT，文件 RPC 由原生 SDK 探针负责。打入新 WASM 后的应用内全链路验收继续在 Web IM 4.1 跟踪。 [分片直传验收入口](../../../web/apps/im/scripts/group-storage.integration.test.mjs) [浏览器 PUT 验收入口](../../../web/apps/im/scripts/native-attachment-transfer.integration.test.mjs)
 
 F5 的客户端 `MessageObject` 校验只接受 `encryption_mode=0`。例如模式 1 返回 `VALIDATION_FAILED`。在规范 `messages.send` 中，只要批次含 `sealed` 信封或请求附带 `e2ee` 上下文，整个批次返回 `400 E2EE_CONVERSATION_NOT_ENCRYPTED`。客户端可用原 `random_id` 重新提交符合规则的明文批次。
 
@@ -916,6 +962,27 @@ IM 的退出处理器撤销当前会话时，先提交授权撤销与会话 outb
 兼容和独立网关共用 `mp-im::push::endpoint_outbox` 的租约处理、授权复查和确认逻辑。独立网关按 `MP_WIRE2_ENVELOPE_V2_HOSTS` 中的租户和应用领取事件。默认模式在本地完成确认，每秒扫描一次，可通过 `DEVICE_TOKEN_ENDPOINT_OUTBOX_POLL_INTERVAL_MS` 配置。使用共享 broker 的环境由 broker 派发器发布事件并等待回执。
 
 独立网关为本机提交的消息开启首次离线推送和已配置的重试。端点 outbox 改由共享 broker 结算时，Redis 投递与本机首次外推仍处理这些消息。 [本机合同](../../bugfix/BugFix-20261202-standalone-im-offline-broker.md)
+
+#### Web Push 传输和设备订阅
+
+`mp_im::push::web_push` 接受符合 `PushSubscription` 的 HTTPS 端点、P-256 接收公钥和认证密钥。`WebPushTransport` 使用配置的精确 HTTPS 来源、VAPID ES256 和 `aes128gcm` 记录发送，消息 TTL 为 60 秒。供应商回复 404 或 410 时可按该次订阅版本停用，429、408、网络错误及 5xx 可重试。重定向不跟随。 [传输实现](../../../crates/mp-im/src/push/web_push.rs)
+
+`WebPushSubscriptionCipher` 使用应用服务器持有的 256 位存储密钥。AES-GCM 的关联数据包含租户、应用、账号、设备、Auth 会话和版本。`ab_im.bind_web_push_subscription` 用精确设备会话验证登记，以前一版本控制并发修改。发生浏览器复登时，较新的 Auth 会话可以凭准确的前一版本，在同一租户、应用、账号和 Web 设备内转移订阅。转移后的密文使用新会话和版本，供应商迟到响应按旧版本结算。`ab_im.active_web_push_subscriptions` 只返回授权仍有效的已启用订阅。`ab_im.retire_web_push_subscription` 可按原版本将密文置空。网关应为每次投递尝试重新读取授权订阅。 [订阅仓储迁移](../../../db/migrations/im/2026-12-04-000155_0155_im_web_push_subscriptions/up.sql) [复登迁移](../../../db/migrations/im/2026-12-04-000157_0157_im_web_push_reopen/up.sql)
+
+独立网关的 `POST /api/v1/web-push/subscription` 通过同源身份宿主接受查询、启用和停用。它按现有 `Device` 凭据查找当前会话，限定已在网关配置的宿主和 Web 设备，使用网关配置的 HTTPS 推送服务来源，并把应用引用与账号等授权作用域分开处理。 [接口与配置](../../../web/apps/im/docs/auth-host-api.md#web-push-订阅)
+
+显式退订原子核对订阅版本和会话所有者。浏览器复登后，较新的 Auth 会话可凭原版本停用同一租户、应用、账号和 Web 设备的订阅，并可重放同一版本的退订。更新将订阅密文置空，保留原版本，并把停用记录归入当前会话。先前会话无法凭原版本重新登记。浏览器按应用、账号和设备密钥保存待退订版本，收到回执后释放原 PushManager 订阅。 [网关实现](../../../crates/mp-im/src/push/web_push/http.rs)
+
+网关从已提交的账号 PTS 读取最近五分钟内未读且未撤回的私聊消息，通过跨节点的完整在线视图筛选离线设备。密文负载只包含 `sessionRef`、网页会话地址 `conversationLink`、十进制 `sequence` 和订阅 `version`。暂时失败以 PTS 与订阅版本写入已有外推重试表，具备浏览器推送配置的独立网关按租约接管。重试重新核对未读状态、在线状态、Auth 会话和订阅版本。404 或 410 只清除该次投递的旧版本。
+
+在已应用 `core,im` 迁移的空验收数据库运行订阅合同。脚本会切换到 `ab_im_app` 并在结束时回滚测试数据。
+
+```sh
+psql -X "$TEST_DATABASE_URL" -f scripts/migrate/fixtures/web-push-subscription-scope.sql
+cargo test -p mp-im --features gateway-bin --lib push::web_push
+```
+
+#### 原生供应商与端点事件
 
 PostgreSQL 端点登记及重新加密以微秒精度写入时间戳。仓储提交的端点、关联 outbox 和返回的时钟值使用同一精度。重新加密保留原始创建时间。 [仓储回读合同](../../../crates/mp-server/tests/device_token_endpoint_repository_postgres_contract_test.rs)
 
@@ -1280,11 +1347,17 @@ scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features i
 
 ### 通话信令授权
 
-独立与兼容网关共用 `mp-im` 的 PostgreSQL 通话状态、证书授权、设备级转发和 Redis 回执。独立入口注册七个通话方法，并在原有 Redis 频道使用 `call_relay` 消息。远端匹配已认证的宿主、账号和设备后将密文交给 Wire2 连接，再回送投递确认。
+独立与兼容网关共用 `mp-im` 的 PostgreSQL 通话状态、证书授权、设备级转发和 Redis 回执。独立入口注册七个通话状态及信令方法，并在原有 Redis 频道使用 `call_relay` 消息。远端匹配已认证的宿主、账号和设备后将密文交给 Wire2 连接，再回送投递确认。
 
 例如设备 A 在网关 1 邀请网关 2 的设备 B，B 收到原始加密 offer，可原路返回 answer。B 断线时，新邀请按 60 秒信令有效期进入它的邮箱。对方离线后的挂断仍在同一 PostgreSQL 事务提交终态及该设备的邮箱条目。重连时，支持终态的客户端使用 `include_call_state=true` 拉取并确认。通话状态保留期默认 24 小时，独立网关仅清理配置中的租户和宿主。
 
 平台设备以 `p2p.peerRegister` 登记证明。迁移 `0130` 为每个租户、宿主、账号和设备保存对应的签名证书。证书与对等端注册在同一事务写入。对等端发现 TTL 到期或设备注销发现，不改变证书自身有效期。
+
+独立入口另提供 `p2p.callPublishDeviceKey`（800022）和 `p2p.callGetDeviceKey`（800023）。发布必须使用拥有该签名证明的 Wire2 设备。网关以 Auth 证书核验身份、签名和有效期，迁移 `0160` 按设备顺序写入版本。初次发布用版本 1，完全相同的当前版本重传可获原版本收据，同版本的其他内容与跨版本重放返回 `CALL_DEVICE_KEY_REVISION_CONFLICT`。
+
+查询必须指定同一应用中的账号和设备。省略版本时查询最新记录，最新版本已过期时返回空结果。指定版本可以读取仍有效的历史公钥，用于核对离线信令。网关每次读取都重新核验目标证书，并将核验得到的设备引用和签名公钥随证明返回。目录不要求发现租约存续。受限角色可复验版本查询与撤销。 [SQL 合同](../../../scripts/test/p2p-call-device-keys.sql) [验收回执](../../../openspec/changes/standalone-web-im/evidence/local-web-call-device-key-directory.json)
+
+`p2p.callGetDeviceKey` 在活跃设备查询自己且省略版本时返回 `owner_last_revision`。迁移 `0161` 提供这个版本查询。首次登记为 0，最新证明过期后仍返回其版本，设备撤销、查询其他设备或指定历史版本时不提供此字段。发布者以该值加一为下一版。 [续期回执](../../../openspec/changes/standalone-web-im/evidence/local-web-call-key-renewal.json)
 
 `p2p.callRequest`、`p2p.callAccept`、`p2p.callSendSignal`、`p2p.callReject` 和 `p2p.callHangup` 在产生投递前，从 PostgreSQL 主库验证发送设备和所有目标设备的当前证书状态。任一证书缺失、到期、吊销或与映射不符，返回 `PERMISSION_DENIED`（2）。证书依赖出错返回 `UNAVAILABLE`（8）。旧的对等端记录通过再次调用 `p2p.peerRegister` 获得信令所需证书。
 
@@ -1293,6 +1366,8 @@ scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features i
 配置 Redis 集群推送时，本地没有目标连接的节点通过同一部署命名空间按宿主、账号和设备查找在线连接。节点仅在目标的 Wire2 推送已入队后确认本次投递。发送端在 700 毫秒内等待确认，同时受信令原始 60 秒有效期限制。超时时将加密信令写入邮箱。接收端按原信令标识去重，可处理在线入队成功但网关回执丢失后的邮箱重投。
 
 例如 A 通过 `p2p.callSendSignal` 向离线的 B 发送 ICE 候选。A 与 B 都须已登记有效证书。服务器把 `P2pCallSignal` 的协议编码写入 B 的邮箱 `encrypted_payload`，内部 `encrypted_signal` 保持设备提交的密文。服务器按接收时间设置 60 秒有效期。平台 `p2p.mailboxPutBatch` 拒绝通话保留类型。
+
+同一设备对和通话的不同 ICE 密文有独立的邮箱条目。网关对长度分隔的信令坐标和密文字节计算 SHA-256，生成固定长度的条目标识。重试同一候选时复用原密文字节，邮箱按同一标识更新该条目。收件设备可用拉取结果中的 `item_id` 分别确认候选。
 
 拒绝、挂断在同一个租户事务中更新通话状态并写入每个其他参与设备的邮箱。事务提交后，在线设备也收到 `UpdateP2pCallState`。单个邮箱通知保留 60 秒，通话状态可由 `p2p.callGetState` 查询 24 小时。配额不足时终态和邮箱批次一并回滚。
 

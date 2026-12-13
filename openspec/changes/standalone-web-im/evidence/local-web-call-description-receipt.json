@@ -1,0 +1,60 @@
+{
+  "checked_at": "2026-12-05T11:09:26.393Z",
+  "task": "5.2",
+  "regression_before_fix": {
+    "submitted_offer_hangup_requests": 0,
+    "submitted_answer_hangup_requests": 0,
+    "expected_hangup_requests_per_submission_failure": 1
+  },
+  "unit_regression": {
+    "targeted_call_controller_tests_passed": 7,
+    "description_types_covered": [
+      "offer",
+      "answer"
+    ],
+    "original_error_preserved": true,
+    "local_media_closed_before_hangup_receipt": true,
+    "handle_retained_until_hangup_settles": true,
+    "caller_hangup_while_description_pending_remains_single_request": true,
+    "candidates_suppressed": true
+  },
+  "browser": {
+    "chromium": {
+      "version": "158.0.8127.108",
+      "relay_suite_passed": 5
+    },
+    "playwright_webkit": {
+      "version": "27.2",
+      "relay_suite_passed": 5,
+      "cases_executed_in_webkit": 4
+    },
+    "real_turn_media": true,
+    "signaling": "Controlled device cipher and signaling transport. The offer is delivered before injecting a lost response.",
+    "observed_remote_ringing_before_response_loss": true,
+    "outbound_call_events": [
+      "offer",
+      "terminal"
+    ],
+    "remote_ringing_ended": true,
+    "remote_capture_not_started": true,
+    "media_and_handles_released": true,
+    "production_device_cipher_verified": false
+  },
+  "gates": {
+    "web_unit_passed": 259,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "distribution": {
+    "manifest_sha256": "64df110db49d3f2ef335f18a07cf9bb37f1af19cb57c876f4652f655ee9a169e",
+    "source_archive_sha256": "7940dd659b8d62ffb4ff9a7d10c9a7895203e09e8df67f3daaae7cf3ca2ffa32",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "scope": "Standalone Web IM private-dialog pagination and scoped continuation errors",
+  "red": [
+    "missing continuation control in filtered empty page",
+    "missing visible retry error in the mobile conversation list"
+  ],
+  "green": {
+    "web_unit": 129,
+    "chromium": 11,
+    "webkit": 11,
+    "typescript_and_production_build": true
+  },
+  "browser_boundary": "Actual browsers and production React view with authenticated SDK port fixtures, no live Auth/WSS in pagination case",
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "red": "/private/tmp/standalone-im-dialog-pages-red.log",
+    "retry-red": "/private/tmp/standalone-im-dialog-pages-retry-red.log",
+    "final": "/private/tmp/standalone-im-dialog-pages-final.log",
+    "build": "/private/tmp/standalone-im-dialog-pages-build.log",
+    "chromium": "/private/tmp/standalone-im-dialog-pages-chromium.log",
+    "webkit": "/private/tmp/standalone-im-dialog-pages-webkit.log"
+  },
+  "source_sha256": {
+    "src/chat/contracts.ts": "c3942ae060fdcf1a96ed9ca272d6ddf857b54d77a630cf1bed58d7e53bd274ee",
+    "src/chat/PrivateChatService.ts": "5d3311fa439f8a3006bff66acecd0386b766bc00cdb43e2b3e3576bfa8fae783",
+    "src/chat/PrivateChatWorkspace.tsx": "b2508e6dc230468b15edb48213a52f88958ac60f08a699a6763c402f6620afb2",
+    "src/chat/workspace.css": "ae44421136e9a54071151bedc464371c0df0ab4a341d38b6f80530a788914795",
+    "src/sdk/privateMessaging.ts": "7086810cf0e9d5831264382620143ce9f6f75c380054aba1da272228e27e2962",
+    "src/chat/PrivateChatService.test.ts": "908623d12c0d9bb643885a07da8a81b81352816559b0a4bdaaef78280069e529",
+    "src/chat/PrivateChatWorkspace.test.tsx": "bfcae7f8e946d41f0ff1fc77f57ad60d359f2778c9529ea87baa2327f62f12b0",
+    "src/sdk/privateMessaging.test.ts": "c9ddefb5313dc1b293f82af2921498a5e0c050caa33b1356220d874f1be04724",
+    "scripts/browser-reply-jump.test.mjs": "839647305491bdfaabd09bbc62fcd636a81cb270d194e7953e5166629ebd5a54"
+  }
+}

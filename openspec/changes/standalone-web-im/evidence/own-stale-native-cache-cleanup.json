@@ -1,0 +1,67 @@
+{
+  "recorded_at": "2026-12-02T12:13:07.563101+00:00",
+  "scope": "stale native artifacts whose dependency records identify only this task worktree; pinned runtime binaries preserved",
+  "deleted": [
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libmp_server-20f9c4b9e9887d93.rlib",
+      "bytes": 258778560
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libmp_server-20f9c4b9e9887d93.rmeta",
+      "bytes": 115767178
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libmp_server-6650e5f30268f5d6.rmeta",
+      "bytes": 101229972
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/native_login_postgres_contract_test-d490b5abc6cd3fca",
+      "bytes": 41351456
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/seed_web_im_cli_test-51e3261a2b75d375",
+      "bytes": 13464176
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/mp_server-edba9b219273bc57",
+      "bytes": 97930864
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libnative_login_postgres_contract_test-abaa0a0968ef500a.rmeta",
+      "bytes": 0
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libseed_web_im_cli_test-a601e583b6922b55.rmeta",
+      "bytes": 0
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/mp_server-fd5c8d8154cef37a",
+      "bytes": 180382624
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/native_login_postgres_contract_test-ed58a6111325623f",
+      "bytes": 32816848
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libmp_server-6bd96208856331a3.rmeta",
+      "bytes": 49627870
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libnative_login_postgres_contract_test-9558f29ce0b847be.rmeta",
+      "bytes": 0
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libmp_server-be76680801d0db69.rlib",
+      "bytes": 131383312
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/libmp_server-be76680801d0db69.rmeta",
+      "bytes": 59552006
+    },
+    {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/seed_sample_app_cli_test-1c86cb4c9f528e3d",
+      "bytes": 13578688
+    }
+  ],
+  "free_gib": 5.5
+}

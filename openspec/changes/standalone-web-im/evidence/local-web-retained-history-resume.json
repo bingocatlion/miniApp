@@ -1,0 +1,119 @@
+{
+  "checkedAt": "2026-12-06T08:12:55+08:00",
+  "openSpec": {
+    "task": "2.2",
+    "completed": 7,
+    "total": 19
+  },
+  "bug": "BF-20261206-WEB-228",
+  "scope": "Production 390px Web IM interface, real browser history, keyboard and geometry, with a controlled SDK transport.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-history-resume-red.log",
+    "sha256": "502451385556431a83adf50f5080d5d9eb1b5361ef66b1f107bb4cbc4c04a5d7"
+  },
+  "isolatedChromiumRetry": {
+    "initialTimeout": {
+      "path": "/private/tmp/standalone-web-im-history-resume-target-initial-timeout.log",
+      "sha256": "a66c0e521bf40d41bfc1c5cf1f65135f3b894088b0da6dac197164765c976640"
+    },
+    "diagnosticReplay": {
+      "passed": 1,
+      "path": "/private/tmp/standalone-web-im-history-resume-diagnostic-chromium.log",
+      "sha256": "fb480347ff641954403c8a0f0091977e52952d3d59725824489c2c5b74b58f60"
+    }
+  },
+  "observedBeforeFix": {
+    "originalSequence": "9007199254741093",
+    "reopenedFirstVisibleSequence": "9007199254741139"
+  },
+  "browserContracts": [
+    "Browser Back closes the detail and retains the full-width older message anchor.",
+    "Reopening the same retained conversation waits for a fresh history check, then returns to the same message within two CSS pixels.",
+    "Messages arriving with the list open remain unread at the older position. Returning to the end advances the receipt.",
+    "A late response from the old conversation cannot reopen it after the user switches conversations.",
+    "A simulated group authorization denial clears retained group history and returns keyboard focus to the list."
+  ],
+  "browser": {
+    "chromium": {
+      "targeted": {
+        "passed": 3,
+        "path": "/private/tmp/standalone-web-im-history-resume-target-chromium.log",
+        "sha256": "105f42215e01f67047f51f40e5baa9b3301872126c22a0f98ace5637eef22bf3"
+      },
+      "compatibility": {
+        "passed": 112,
+        "path": "/private/tmp/standalone-web-im-history-resume-compat-chromium.log",
+        "sha256": "181f30b55002e9ff5918a90afc60dedf7ed517f46d80071379024a27f31bf540"
+      }
+    },
+    "playwrightWebKit": {
+      "targeted": {
+        "passed": 3,
+        "path": "/private/tmp/standalone-web-im-history-resume-target-webkit.log",
+        "sha256": "02a1e72b2a6453275ed5fc6bdb3ebdea336bef3dabf6b9d234678a23d811d753"
+      },
+      "compatibility": {
+        "passed": 112,
+        "path": "/private/tmp/standalone-web-im-history-resume-compat-webkit.log",
+        "sha256": "7d4382befc76dd7e4abff56e7de2281439f003da3b1ee614bd88eaa3320c015a"
+      }
+    }
+  },
+  "checks": {
+    "unit": {
+      "passed": 289,
+      "path": "/private/tmp/standalone-web-im-history-resume-unit.log",
+      "sha256": "681ca946719a61cff29b863383dbf16ee13820754e2a597842722280abfdc5f6"
+    },
+    "typecheck": {
+      "path": "/private/tmp/standalone-web-im-history-resume-types.log",
+      "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500"
+    },
+    "build": {
+      "path": "/private/tmp/standalone-web-im-history-resume-build.log",
+      "sha256": "ed0d1afa43d549f53c7c122715ca059990541ab4ef5b30c7011df77bc40d18bb"
+    },
+    "distribution": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-history-resume-distribution.log",
+      "sha256": "df25382b118551dbe197df43017abc5177f03ccdcc7e196059fc5282d2dba65d"
+    },
+    "offlineRebuild": {
+      "identicalManifest": true,
+      "matchingFiles": 19,
+      "path": "/private/tmp/standalone-web-im-history-resume-offline.log",
+      "sha256": "8e44c975ea50f4c94d66d2c43a57eafee86e33a0da71887bfa84db677dda1203"
+    },
+    "openSpecStrict": true,
+    "migrationLockFiles": 248
+  },
+  "manifestSha256": "9f311eb9789f2b54741071aad9ffe6cabb2ed71932796d2074f4828f94228f94",
+  "sourceArchiveSha256": "c61243bd613619be04dd10909b178cdc043afcc42d67f2447f92b4ca00bd78e9",
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "liveDockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8914468864",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "8914468864",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "8914468864",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

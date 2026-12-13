@@ -1,0 +1,69 @@
+{
+  "checkedAt": "2026-12-06T17:30:35+08:00",
+  "bug": "BF-20261206-WEB-253",
+  "openSpec": {
+    "task": "5.4",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "The independent static server returns index and the same Content-Security-Policy at /im/. Actual Chromium and Playwright WebKit load the static package and the production Worker controls that path without a redirect. Ungranted media URLs return 404 from the static server.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-im-scope-entry-red.log",
+    "sha256": "bebe456884698aaba8fc1c1ea592aa817f8ddebd21d6413389ed9ec12f7df3c8",
+    "statusObserved": 404,
+    "expected": 200
+  },
+  "configuration": {
+    "path": "/private/tmp/standalone-web-im-im-scope-entry-config.log",
+    "sha256": "e7b4d19ac0e9b96ef980b447b9363641a58e09dbe8088973aa5a126894dbfaca",
+    "passed": 39
+  },
+  "browsers": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-im-scope-entry-chromium.log",
+      "sha256": "6c04203b62e21569778cc1d2680d8b62206421c591b78d39f2ff6efdcb55b455",
+      "passed": 2
+    },
+    "playwrightWebKit": {
+      "path": "/private/tmp/standalone-web-im-im-scope-entry-webkit.log",
+      "sha256": "92eed2924bf055049cad79c1e84abca26c5b3175f511dfd313043b1c2c5385c2",
+      "passed": 2
+    }
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-im-scope-entry-static.log",
+    "sha256": "c7ea5abf4c8859d6533ef8bfef506ace0e8688c8357ec1919632d484eacf4b7a",
+    "passed": 4
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-im-scope-entry-build.log",
+    "sha256": "48e6d8c1dd0d638fbe91309f54a5ae8dbb98f085c8abc755410bb2ec2053b482",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "validatedStaticSdk": true
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8645337088",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "8645337088",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "8645337088",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

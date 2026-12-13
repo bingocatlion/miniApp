@@ -147,6 +147,23 @@ Builds iOS bindings with XCFramework and Swift bindings.
 #### `build-wasm.sh` - WASM Build System
 Builds WASM bindings for web and Node.js environments.
 
+`npm run build:all` in `bindings-wasm` uses the complete SDK build. Before
+starting the toolchain, the wrapper checks the SDK's scoped history declarations,
+the raw history diagnostic default, and the Web IM history adapter. After
+packaging, it checks the generated declarations, the copied public
+declarations and README, and the existing WASM size limits.
+
+The full build stages all five package outputs on the same filesystem and
+keeps the installed packages available during compilation and validation.
+Once the checks pass, the wrapper moves the validated outputs into place.
+A move failure or handled interruption restores the previous set of packages.
+Only one full build can run at a time. If the filesystem prevents restoration,
+the wrapper reports the staging directory and retains the previous packages there.
+
+Each target ships the public declaration files from `bindings-wasm/types/`.
+Run `node --test sdk/scripts/build-wasm-packaging.test.mjs` from the repository
+root to check package layout, failed checks and restoration without compiling WASM.
+
 **Features:**
 - 🌐 Multiple target formats (web, nodejs, bundler, no-modules)
 - 📏 Size optimization (< 2MB gzipped)

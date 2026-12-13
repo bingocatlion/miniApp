@@ -1,0 +1,160 @@
+{
+  "checked_at": "2026-12-04T04:59:28.172261+00:00",
+  "scope": "Public local group acceptance entry and disposable loopback certificate",
+  "command": "pnpm --filter @mp/im-web start:acceptance --group",
+  "headless_verification": "pnpm --filter @mp/im-web test:acceptance:group",
+  "browser_verification_scope": "three real Chromium logins with negotiated Wire2 per run",
+  "group_verification_scope": "native probe over real Auth, Noise, WSS and restricted PostgreSQL",
+  "regression": {
+    "missing_group_mode": "runtime receipt assertion observed undefined",
+    "legacy_homebrew_default_ca": true,
+    "required_certificate": "127.0.0.1 SAN, critical CA:FALSE, verified TLS"
+  },
+  "runs": {
+    "LibreSSL 3.3.6": [
+      {
+        "webPort": 53968,
+        "wire2Port": 53932,
+        "browserLogins": 3,
+        "groupId": "1",
+        "title": "原生稳定建群验收",
+        "history": {
+          "onlinePush": "1",
+          "disconnectedReplay": [
+            "3",
+            "2",
+            "1"
+          ],
+          "removedStatus": 404,
+          "rejoined": [
+            "3",
+            "1"
+          ],
+          "freshDeviceDiscoveredGroup": true,
+          "legacyDeviceDiscoveredGroup": true
+        },
+        "cleaned": true
+      },
+      {
+        "webPort": 54188,
+        "wire2Port": 54158,
+        "browserLogins": 3,
+        "groupId": "1",
+        "title": "原生稳定建群验收",
+        "history": {
+          "onlinePush": "1",
+          "disconnectedReplay": [
+            "3",
+            "2",
+            "1"
+          ],
+          "removedStatus": 404,
+          "rejoined": [
+            "3",
+            "1"
+          ],
+          "freshDeviceDiscoveredGroup": true,
+          "legacyDeviceDiscoveredGroup": true
+        },
+        "cleaned": true
+      }
+    ],
+    "OpenSSL 4.1.0": [
+      {
+        "webPort": 53004,
+        "wire2Port": 52944,
+        "browserLogins": 3,
+        "groupId": "1",
+        "title": "原生稳定建群验收",
+        "history": {
+          "onlinePush": "1",
+          "disconnectedReplay": [
+            "3",
+            "2",
+            "1"
+          ],
+          "removedStatus": 404,
+          "rejoined": [
+            "3",
+            "1"
+          ],
+          "freshDeviceDiscoveredGroup": true,
+          "legacyDeviceDiscoveredGroup": true
+        },
+        "cleaned": true
+      },
+      {
+        "webPort": 53653,
+        "wire2Port": 53609,
+        "browserLogins": 3,
+        "groupId": "1",
+        "title": "原生稳定建群验收",
+        "history": {
+          "onlinePush": "1",
+          "disconnectedReplay": [
+            "3",
+            "2",
+            "1"
+          ],
+          "removedStatus": 404,
+          "rejoined": [
+            "3",
+            "1"
+          ],
+          "freshDeviceDiscoveredGroup": true,
+          "legacyDeviceDiscoveredGroup": true
+        },
+        "cleaned": true
+      }
+    ]
+  },
+  "other_checks": {
+    "runtime_unit_tests": 10,
+    "web_unit_tests": 182,
+    "typescript": "compiled",
+    "chromium_compatibility": 23,
+    "attachment_entry": {
+      "first_run": "stopped by startup preflight",
+      "isolated_retry": "passed two cycles with isolated buckets and cleanup",
+      "private_browser_history_per_cycle": 4,
+      "native_sha256_verified_files_per_cycle": 8
+    }
+  },
+  "runtime_sha256": {
+    "auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "gateway": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "migrations": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "native_probe": "d5079b716dbdd2848c35fa5b9329b16ef2e261fb63f87959711f046b0efa54c0"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "missing_group_exports": [
+      "getCurrentBasicGroup",
+      "createWire2BasicGroup",
+      "getWire2BasicGroupRoster",
+      "changeWire2BasicGroupMembership"
+    ],
+    "live_browser_group_operations": "pending regenerated package"
+  },
+  "remaining_fixture_databases": 0,
+  "remaining_fixture_roles": 0,
+  "source_sha256": {
+    "web/apps/im/package.json": "8359ad6d53c538664b74102dcf9ce85a622446bea5a66d52b6171c5e8539865e",
+    "web/apps/im/scripts/local-acceptance.mjs": "1e57c986bc31329aace2086655c2780cd02b27d3e7415269bb2cb3eb808c80c7",
+    "web/apps/im/scripts/local-gateway-runtime.mjs": "5587b863782e317ce49ef5d0022eb0b62d9b30793679605bda7b779c44353367",
+    "web/apps/im/scripts/local-acceptance.integration.test.mjs": "78e7f929650bd472e21def72bae1277bb048a14723e9ce2f0ef75544f894d624"
+  },
+  "test_logs_sha256": {
+    "red": "1fbacf4810603a5f4436a1f1d5c1fed413db1dcc619647953c372663cde1e088",
+    "final-libressl": "df8f925025aa7ac4b807c10fe18be1f5da863cfe58ca20b15b7fa66764fb383e",
+    "final-openssl": "bdb4cbf55c72399bf9387b74d16d33aa86e7e69aa50f2e2888157a934cf31171",
+    "runtime": "e804aa14b16b3bf68ad2d1c7db03a92db1c4a7723d6ece99cfe89e2cfd4151cd",
+    "web": "a19161c2bfd336aff65a4ec8a15c54610c1ae6016ebf315db2f54f0a3f436efe",
+    "typecheck": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+    "chromium": "8908f665c53baf54ab253834afdb170724478df3e8d0ef795390487724628eb8",
+    "attachment-regression": "b44adf400847f3841c02db0f55cab2e1066bc3c019ad5257f250c074a754c0c1",
+    "attachment-retry": "979c58a7518a968dfbe75dd10f6e3186b09553cc5fd802f024eca88d20723507"
+  },
+  "homebrew_before_certificate_fix_log_sha256": "2b7e1f4bb0974d4da09ec06f44d8aa8344d60ea3057e4c92bf32af03dbffcf2a"
+}

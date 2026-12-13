@@ -102,6 +102,7 @@ impl FileManager {
                         client_file_id,
                         media_metadata: media.media_metadata.clone(),
                         media_relation: media.media_relation.clone(),
+                        ..Default::default()
                     })
                     .await
                     .map_err(|e| {
@@ -282,6 +283,7 @@ impl FileManager {
                     client_file_id,
                     media_metadata: media.media_metadata.clone(),
                     media_relation: media.media_relation.clone(),
+                    ..Default::default()
                 })
                 .await
                 .map_err(|e| {

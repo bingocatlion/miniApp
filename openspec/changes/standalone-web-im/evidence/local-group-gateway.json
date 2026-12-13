@@ -1,0 +1,155 @@
+{
+  "recorded_at": "2026-12-03T03:30:59.925010+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "implemented": [
+    "Stable group creation registered in independent gateway and authenticated mutation policy",
+    "Committed account state sender/receiver with structural validation and actual Redis relay",
+    "Native current authorized group metadata/roster read from one SQL statement snapshot"
+  ],
+  "passed": {
+    "restricted_postgres_contracts": 38,
+    "postgres_failed": 0,
+    "postgres_ignored": 0,
+    "im_library": 922,
+    "im_library_failed": 0,
+    "im_library_existing_ignored": 5,
+    "gateway_catalog_tests": 1,
+    "browser_dm_regressions": 4,
+    "migration_lock_files": 200,
+    "HEAD_migrations_unchanged": 190,
+    "rustfmt": true,
+    "git_diff_check": true,
+    "openspec_strict": true
+  },
+  "native_network_scope": "Two in-process production gateway instances, real isolated Redis keyspace and real Noise sealed links; trusted fixture host binds identity. No TCP/TLS or real Auth JWT in this native group case.",
+  "browser_scope": "Actual Chrome/Auth/Dist/native restricted host/WSS and fixed current group gateway binary; existing WASM reused. Chinese DM/read receipts, offline contact discovery, 55-message pagination and emulated keyboard. No browser group UI or full browser suite.",
+  "group_rpc_registered": true,
+  "redis_network_acceptance": true,
+  "current_group_read_rpc_registered": false,
+  "clippy": {
+    "passed": false,
+    "errors": 9,
+    "new_module_diagnostics": 0,
+    "baseline": [
+      {
+        "path": "crates/mp-im/src/p2p/call/redis.rs",
+        "sha256": "5f6d371fe0229134159da304189f216991821928c44641da8d3926588ecaa79e",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+        "sha256": "4a99a72de3d2e3cf95ffc07083b8d4182082bb8c06996fec92361022a8871fa3",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/protocol/legacy_upload.rs",
+        "sha256": "f5bd18f1fbfe506803ca5c1c2b4e1dcbe285d47c4903eddaeb8eb554a90da323",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/push/token_registration.rs",
+        "sha256": "48568091520d4d21f061edc30e0d41fdb32d95207aa0410dcaacba576d295a5a",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/offline.rs",
+        "sha256": "cd70ca73f1036dda86e13deee093d5b275ea1f750035342fc20e1e766cca96c6",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/ordering.rs",
+        "sha256": "7085b9578805ebe11180db382fea9ab61527c5eb07526a1dc95dc22aa1bf8884",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/updates/event_bus/authorization_policy.rs",
+        "sha256": "3a69150285882a08554edad4d1341117d69946abe458ad39e7fe46aa86e5e4bf",
+        "identical_to_HEAD": true
+      }
+    ],
+    "command": "cargo clippy --offline --locked -p mp-im --features gateway-bin --lib --no-deps -- -D warnings"
+  },
+  "source_sha256": {
+    "crates/mp-im/src/groups.rs": "a1935829bf4b58b6a588964ce54b69f384756ea290548240d346028ab43cd574",
+    "crates/mp-im/src/groups/read.rs": "393b044371d1f6e46f1c5050c5f8c00b5452230d2cf25124dbbef20a62c8c8ef",
+    "crates/mp-im/src/groups/state.rs": "c25ad2169d61d0e8f734cd73cea3ef37cffda707bafa5e848adcbe78b49ae518",
+    "crates/mp-im/src/groups/requests.rs": "c661cd6eb8efeb1a45b2a3798516e9c6b77bd0cc06e9f12990b2a95b3e317706",
+    "crates/mp-im/src/protocol/group_create.rs": "25c2a2091fabace7e5d25519522ea2f229dafd6aaba606bca41a3770085a69d8",
+    "crates/mp-im/src/protocol/websocket/gateway/envelope.rs": "1686bbf7871351d315ebbf82bb36cd001b1489d58bf761a5b53ff17f90627b69",
+    "crates/mp-im/src/protocol/websocket/gateway/redis_envelope.rs": "9073de323580e417d3e0abe9a55dd9b63651a09c667042ea9948972fc123f813",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "7a16528d8b4a29c6117f9c59c04d407ace2f1179b8d4effa3c7ff66984db80f3",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "d462b2d8803b5bd7e771acac88a4a80523305a5ddf4c91f31ba3461e69951dfd",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "861367ce03c294dad81102085b023fb8f81da69ac82e5895abb4f1953c0867b8",
+    "crates/mp-im-protocol/proto/api.proto": "1a8c265de6637a8ee0d0fc0214ba6d948a1810849ba90232793698c5e5678a04",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "f0a23e0d154c1d87dfa03430ef812941104663c6379faab636c69da600b9c728",
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "c24f4a785ae969f9b906aa7ae8849184d9c22d64ddf7e2b1760ad0cac04991f0",
+    "web/apps/im/docs/group-storage-api.md": "4687d0e25e57df72161f1efb03386ab8c4c9e455562b0294d5faba4cc886a3fc"
+  },
+  "binaries": {
+    "native_contract": {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089",
+      "sha256": "2e5480ce8bf58018a4084a12fe7c61723ca0e6a19c88d33e8b4778e7a70e4f5c"
+    },
+    "gateway": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-group-state",
+      "sha256": "40108e533b8395ba4b4b3c140c40c09526804fd7f7c75837592002de5f9b6f22"
+    },
+    "migrator": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-group-requests",
+      "sha256": "5baa51902ac13904ac5bf4c40cb9f7c553f3c5fb4dea9a8f7884d6c8da5011a5"
+    },
+    "auth_server": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server",
+      "sha256": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb"
+    }
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "cleanup": {
+    "group_databases": 0,
+    "browser_databases": 0,
+    "auth_roles": 0,
+    "docker_version": "29.7.2",
+    "available_gib": 5.02,
+    "additional_cache_deletion": false
+  },
+  "logs": [
+    "local-group-gateway-native.txt",
+    "local-group-gateway-library.txt",
+    "local-group-gateway-clippy.txt",
+    "local-group-gateway-policy.txt",
+    "local-group-gateway-browser.txt",
+    "local-group-current-read-initial-red.txt",
+    "local-group-assembly-red.txt",
+    "local-group-policy-red.txt",
+    "local-group-policy-green.txt",
+    "local-group-publisher-green.txt",
+    "local-group-state-peer-red.txt",
+    "local-group-state-validation-red.txt",
+    "local-group-state-publisher-red.txt"
+  ],
+  "tdd_notes": [
+    "Sender, receiver, validation, assembly and catalog observed runtime RED before implementation; resource stops and compile fixture corrections were not RED.",
+    "Current group view observed explicit runtime stub RED; later scope/error/baseline/Redis cases characterize implemented behavior.",
+    "Current view no-write assertions use a separate owner observation connection; restricted role alone without tenant scope would expose an empty view."
+  ],
+  "remaining": [
+    "Expose current group query and correct metadata/member version projection",
+    "Durable SDK stable operation submission, result and current group view",
+    "Invite/remove/role transactions and propagation",
+    "Canonical v2 group messages/history/sync",
+    "WASM exports when user resumes new builds, and three-account group browser acceptance",
+    "Original remaining attachment, browser compatibility and delivery tasks"
+  ],
+  "openspec_complete": false,
+  "openspec_checked_tasks": 2,
+  "openspec_total_tasks": 19,
+  "notes": [
+    "All changes local, uncommitted, unpushed and undeployed.",
+    "Full headed/Docker acceptance retains 20 GiB preflight; bounded runs retain 4 GiB stop guard.",
+    "No extra cleanup permission inferred; previously pending Android/Dart cleanup questions remain unanswered.",
+    "Prior controller/protocol/SDK evidence remains a separate historical checkpoint."
+  ]
+}

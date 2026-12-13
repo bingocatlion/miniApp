@@ -1,0 +1,20 @@
+    Blocking waiting for file lock on build directory
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 25.57s
+     Running tests/group_operations_storage.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_operations_storage-766322ffaf60b1f9)
+
+running 11 tests
+test should_not_send_an_old_accounts_group_if_identity_changes_while_waiting_for_storage ... ok
+test should_keep_a_late_group_ack_unknown_after_identity_changes_until_the_original_account_returns ... ok
+test should_validate_group_input_before_persisting_and_accept_exact_limits ... ok
+test should_reuse_identical_group_operations_and_reject_changed_content_without_overwriting ... ok
+test should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening ... ok
+test should_retry_the_same_group_after_local_outcome_persistence_fails ... ok
+test should_replay_original_group_bytes_after_a_lost_ack_and_reopen_without_creating_another_operation ... ok
+test should_isolate_group_records_and_refuse_dispatch_after_the_verified_transport_scope_changes ... ok
+test should_keep_group_outcomes_unknown_without_a_valid_canonical_receipt ... ok
+test should_keep_transient_group_failures_queued_and_retry_the_same_operation_after_reopening ... ok
+test should_retain_a_terminal_group_denial_and_advance_other_operations ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

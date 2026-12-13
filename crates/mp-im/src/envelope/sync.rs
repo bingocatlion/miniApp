@@ -1,9 +1,9 @@
 //! PostgreSQL synchronization state for message envelope v2.
 
-use diesel::sql_types::{BigInt, Binary, Bool, Integer, Nullable, Text, Uuid};
+use diesel::sql_types::{Array, BigInt, Binary, Bool, Integer, Nullable, Text, Uuid};
 use diesel::Connection;
 use diesel::{PgConnection, QueryableByName, RunQueryDsl};
-use im_protocol::protocol::{StateEntry, UkUpdate};
+use im_protocol::protocol::{uk_update, ConversationKind, StateEntry, UkUpdate};
 use prost::Message;
 
 use super::EnvelopeStorageError;
@@ -11,6 +11,8 @@ use crate::protocol::auth_scope::AuthSessionScope;
 use crate::tenancy;
 use crate::updates::config::UpdatesConfig;
 use crate::updates::types::UpdatePartitionKey;
+
+mod retraction;
 
 const DEFAULT_SEQ_PAGE_SIZE: i32 = 500;
 const MAX_SEQ_PAGE_SIZE: i32 = 1000;
@@ -168,6 +170,11 @@ pub(super) fn read_account_pts_in_scope(
             covered_pts = pts;
         }
     }
+    if !group_updates_are_visible(tx, scope, &updates)? {
+        // A difference page must cover consecutive account PTS. Rebuild without exposing a removed group's message.
+        return Ok(needs_snapshot());
+    }
+    retraction::redact_retained_updates(tx, scope, &mut updates)?;
     tracing::debug!(
         app_id = scope.app_id,
         head_pts,
@@ -182,6 +189,55 @@ pub(super) fn read_account_pts_in_scope(
         head_pts,
         has_more,
     })
+}
+
+/// Rechecks the current membership and original message ranges for all canonical group updates in a page.
+fn group_updates_are_visible(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+    updates: &[UkUpdate],
+) -> Result<bool, EnvelopeStorageError> {
+    let mut groups = Vec::new();
+    let mut sequences = Vec::new();
+    for update in updates {
+        let Some(uk_update::Kind::UpdateMessage(update)) = update.kind.as_ref() else {
+            continue;
+        };
+        let Some(message) = update.message.as_ref() else {
+            continue;
+        };
+        let Some(conversation) = message
+            .envelope
+            .as_ref()
+            .and_then(|envelope| envelope.conversation.as_ref())
+        else {
+            continue;
+        };
+        if conversation.kind == ConversationKind::Chat as i32 {
+            let Some(key) = message.key.as_ref() else {
+                return Ok(false);
+            };
+            groups.push(conversation.id);
+            sequences.push(key.conv_seq);
+        }
+    }
+    if groups.is_empty() {
+        return Ok(true);
+    }
+    let result = diesel::sql_query(include_str!("sync/group_updates_visible.sql"))
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<Array<BigInt>, _>(groups)
+        .bind::<Array<BigInt>, _>(sequences)
+        .get_result::<VisibleGroupUpdates>(tx)?;
+    Ok(result.visible)
+}
+
+#[derive(QueryableByName)]
+struct VisibleGroupUpdates {
+    #[diesel(sql_type = Bool)]
+    visible: bool,
 }
 
 #[derive(QueryableByName)]

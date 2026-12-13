@@ -12,13 +12,15 @@ use diesel::{
 use im_protocol::{rpc_context::RpcContext, ProtocolResult};
 use mp_kernel::{
     clock::Clock,
-    device_certificate::{signing_key_id, SignedDeviceCertificate},
+    device_certificate::{signing_key_id, SignedDeviceCertificate, VerifiedDeviceCertificate},
     ids::PublicIdKind,
 };
 use uuid::Uuid;
 
 use super::{denied, unavailable, P2pCallCertificateAuthority, PeerRegistrationAuthority};
 use crate::{envelope::rpc::PgPool, p2p::peer::P2pPeerRecord, tenancy};
+
+mod call_device_keys;
 
 /// Storage failures are separate from denied or revoked certificates.
 #[derive(Debug, thiserror::Error)]
@@ -115,7 +117,7 @@ pub fn registered_certificate_is_active(
     raw: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, PeerCertificateStoreError> {
-    validate_certificate(connection, scope, raw, None, now)
+    validate_certificate(connection, scope, raw, now, |_| true)
 }
 
 /// Checks the exact app binding, issuer, optional endpoint possession and live certificate status.
@@ -123,8 +125,8 @@ fn validate_certificate(
     connection: &mut PgConnection,
     scope: PeerCertificateScope,
     raw: &str,
-    endpoint_proof: Option<(&str, &[u8; 64])>,
     now: DateTime<Utc>,
+    verify_proof: impl FnOnce(&VerifiedDeviceCertificate<'_>) -> bool,
 ) -> Result<bool, PeerCertificateStoreError> {
     let Ok(certificate) = SignedDeviceCertificate::decode(raw) else {
         return Ok(false);
@@ -163,11 +165,7 @@ fn validate_certificate(
         if claims.user_ref != PublicIdKind::EndUser.encode(binding.user_id.as_u128())
             || claims.device_key_ref
                 != PublicIdKind::DeviceKey.encode(binding.device_key_id.as_u128())
-            || endpoint_proof.is_some_and(|(endpoint, signature)| {
-                verified
-                    .verify_possession(endpoint.as_bytes(), signature)
-                    .is_err()
-            })
+            || !verify_proof(&verified)
         {
             return Ok(false);
         }
@@ -247,13 +245,11 @@ impl PeerRegistrationAuthority for PostgresPeerRegistrationAuthority {
         let now = self.clock.now();
         let allowed = self
             .read(move |connection| {
-                validate_certificate(
-                    connection,
-                    scope,
-                    &certificate,
-                    Some((&endpoint, &signature)),
-                    now,
-                )
+                validate_certificate(connection, scope, &certificate, now, |verified| {
+                    verified
+                        .verify_possession(endpoint.as_bytes(), &signature)
+                        .is_ok()
+                })
             })
             .await?;
         tracing::debug!(

@@ -1,0 +1,22 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 34.04s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 1 test
+test im::group_view::tests::should_reject_nonpositive_group_ids_before_any_network_request ... FAILED
+
+failures:
+
+---- im::group_view::tests::should_reject_nonpositive_group_ids_before_any_network_request stdout ----
+
+thread 'im::group_view::tests::should_reject_nonpositive_group_ids_before_any_network_request' (72216433) panicked at sdk/core/src/im/group_view/tests.rs:239:9:
+case 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    im::group_view::tests::should_reject_nonpositive_group_ids_before_any_network_request
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1126 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-sdk-core --lib`

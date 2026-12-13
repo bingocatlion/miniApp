@@ -1,0 +1,33 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run --maxWorkers=1 src/chat/useChatViewport.test.ts
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/chat/useChatViewport.test.ts (2 tests | 1 failed) 30ms
+   × should_coalesce_viewport_events_per_frame_and_cancel_pending_work_and_listeners_on_unmount 12ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/chat/useChatViewport.test.ts > should_coalesce_viewport_events_per_frame_and_cancel_pending_work_and_listeners_on_unmount
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/chat/useChatViewport.test.ts:22:19
+     20|     viewport.dispatchEvent(new Event('resize'));
+     21|   });
+     22|   expect(request).toHaveBeenCalledTimes(1);
+       |                   ^
+     23|   act(()=>callbacks.get(1)!(0));
+     24|   expect(result.current).toEqual({height:400,top:24});
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  01:30:30
+   Duration  655ms (environment 66%, setup 23%, tests 5%, transform 5%, import 1%)
+
+/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mp/im-web@0.1.0 test: `vitest run --maxWorkers=1 src/chat/useChatViewport.test.ts`
+Exit status 1

@@ -1,0 +1,61 @@
+{
+  "checked_at": "2026-12-04T07:24:19.748787+00:00",
+  "scope": "Real Chromium deep link on built Web IM, real Auth, and loopback independent Wire2 gateway",
+  "command": "node --test web/apps/im/scripts/browser-conversation-link.integration.test.mjs",
+  "observed": {
+    "static_shell_http_status": 200,
+    "participants_reopened": 2,
+    "outsiders_signed_in_and_denied": 1,
+    "original_message_sequence": "9007199254741001",
+    "persisted_message_visible": true,
+    "confirmed_read_receipt": true
+  },
+  "auth_host_rate_limit": {
+    "period_seconds": 60,
+    "admission": 30,
+    "connection": 30,
+    "inspection": 120,
+    "red": "Third account received HTTP 429 when obtaining a device session; local regression isolated the impact of periodic inspection"
+  },
+  "verification": {
+    "host": 12,
+    "runtime": 10,
+    "docker_configuration": 5,
+    "live_chromium": 1,
+    "temp_databases_remaining": 0,
+    "temp_roles_remaining": 0,
+    "openspec_strict": "passed"
+  },
+  "frozen_wasm": {
+    "rebuilt": false,
+    "source_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "static_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "static_index_sha256": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6",
+  "native_test_binary_sha256": {
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15"
+  },
+  "source_sha256": {
+    "web/apps/im/host/server.mjs": "1d0a8f4e03180bcec69a701ed0ab65f568f89a85a2c45cb97a670858d1ee75bf",
+    "web/apps/im/host/server.test.mjs": "fe4f33f5400098890b818485fd765895095014bc389acbbdba52e80bdf2fc9b3",
+    "web/apps/im/scripts/browser-conversation-link.integration.test.mjs": "ca2e85215a6f9ca3bccaf11f04b84d29bee9b49616278e153be92c6ec385e50e",
+    "web/apps/im/scripts/local-browser-fixture.mjs": "7d106507fb0afb883dc705d9a27f11c6f97508e8a2b8c200cb7b83ee068d3922",
+    "web/apps/im/scripts/docker-acceptance-web.mjs": "0a0c445436ee424e945e5e99784a4b54e8d889673393d3bd84a4937565dabad5",
+    "web/apps/im/src/chat/conversationLocation.ts": "be132db38b0fa41a3404cc30eeb5bde8f65221b2bd7016525968fb620165c74b",
+    "web/apps/im/src/chat/PrivateChatService.ts": "265d8b0445e572a6b23b3f71dbaaa8f7427f99c44c7bf025b8f51f29cac35bf2"
+  },
+  "logs_sha256": {
+    "live_red": "d9a373338f67e6447fcce8918929c803ec5a99f177f208540a218a6918bc0619",
+    "host_red": "37e9dafc6cdfa0f584e696cab826f086c8aa668c424f9b4b230cd7e9d7075ed5",
+    "host_green": "40817a35b3b4939d18da6846d7ffde5534e899b480c6218a001bde6acafa36e9",
+    "live_green": "afda8e36920bd9fbaa51992d2c2a322e61f6a905c03369cf8fa2ba7d04282061"
+  },
+  "remaining": [
+    "sending a Wire2 reply from the browser using updated WASM",
+    "real WebKit deep-link case",
+    "full clean-Docker matrix"
+  ],
+  "storage_after_bytes": 9977319424
+}

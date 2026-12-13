@@ -1,0 +1,4 @@
+
+> @mp/im-web@0.1.0 typecheck /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> tsc -b --pretty false
+

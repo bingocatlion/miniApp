@@ -1,0 +1,1 @@
+DROP INDEX mp_auth.ix_mfa_native_otp_subject_recent;

@@ -1,0 +1,90 @@
+{
+  "scope": "OpenSpec 2.4 independently startable private chat acceptance",
+  "recorded_at": "2026-12-03T12:15:47.767255+00:00",
+  "branch": "codex/standalone-web-im",
+  "command": "pnpm --filter @mp/im-web start:acceptance",
+  "verification_command": "pnpm --filter @mp/im-web test:acceptance:entry",
+  "binary_pins": {
+    "IM_LOCAL_SERVER_BIN": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server",
+      "sha256": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb"
+    },
+    "IM_LOCAL_GATEWAY_BIN": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-private-acceptance-47fa3f2d6b62aaaa",
+      "sha256": "47fa3f2d6b62aaaa384975a18f5dc327c6c4bb5a8ee544eab8120dfc77e9b1ab"
+    },
+    "IM_LOCAL_MIGRATE_BIN": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-private-acceptance-e0ab9e570cbba8a7",
+      "sha256": "e0ab9e570cbba8a768c5547e4a440e96b361040da82a82f01a143f5916486a6c"
+    }
+  },
+  "docker_server_version": "29.7.2",
+  "dependencies": {
+    "standalone-web-im-pg": {
+      "image": "pgvector/pgvector:pg17",
+      "image_id": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+      "loopback_port": 65405
+    },
+    "standalone-web-im-redis": {
+      "image": "redis:7",
+      "image_id": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+      "loopback_port": 65407
+    }
+  },
+  "entry": {
+    "command": "pnpm --filter @mp/im-web start:acceptance",
+    "checked_at": "2026-12-03T12:15:14.622Z",
+    "attempts": [
+      {
+        "web_port": 60755,
+        "wire2_port": 60696,
+        "generated_accounts": 3,
+        "authenticated_accounts": 3,
+        "cleaned": true
+      },
+      {
+        "web_port": 61057,
+        "wire2_port": 61021,
+        "generated_accounts": 3,
+        "authenticated_accounts": 1,
+        "cleaned": true
+      }
+    ],
+    "two_way_chinese_text": true,
+    "real_read_receipts": true,
+    "existing_wasm_reused": true
+  },
+  "entry_receipt": "output/standalone-web-im/private-acceptance-entry-receipt.json",
+  "entry_receipt_sha256": "4056c325e4580a2c4313277850d535ee7351bbda0c4927906a382de785a866a5",
+  "verified_cleanup": {
+    "run_database_roles_and_private_directory": true,
+    "runtime_redis_namespace": true,
+    "unrelated_redis_key_retained": true,
+    "remaining_browser_or_group_databases": 0,
+    "remaining_browser_fixture_roles": 0
+  },
+  "tests": {
+    "public_entry_integration": 1,
+    "runtime_contracts_passed": 10,
+    "preflight_contracts_passed": 5,
+    "browser_and_outbox_passed": 6,
+    "typescript": true,
+    "static_frontend_build": true
+  },
+  "existing_wasm_rebuilt": false,
+  "existing_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "signal_red": "/private/tmp/standalone-im-private-entry-first.log",
+    "redis_red": "/private/tmp/standalone-im-private-entry-redis-red.log",
+    "direct_integration": "/private/tmp/standalone-im-private-entry-green.log",
+    "package_integration": "/private/tmp/standalone-im-private-entry-package.log",
+    "browser_dm_and_outbox": "/private/tmp/standalone-im-private-entry-pinned-browser.log",
+    "static_build": "/private/tmp/standalone-im-private-entry-web-build.log"
+  },
+  "pending_project_scope": [
+    "complete disposable Docker stack",
+    "private reply sending and remaining private delivery cases",
+    "new WASM and browser groups",
+    "attachment delivery"
+  ]
+}

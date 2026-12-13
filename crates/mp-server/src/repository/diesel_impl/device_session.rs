@@ -1,5 +1,8 @@
 //! Issuance and authority checks for platform device sessions.
 
+mod managed_devices;
+pub(crate) use managed_devices::ManagedDeviceLogout;
+
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
     sql_types::{Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
@@ -271,25 +274,35 @@ impl DeviceSessionRepository {
             if device.is_none() {
                 return Ok(DeviceLogout::NotNative);
             }
-            diesel::sql_query(
-                "UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
-                 WHERE tenant_id = $1 AND host_app_id = $2 AND id = $3 AND user_id = $4",
-            )
-            .bind::<SqlUuid, _>(binding.tenant_id)
-            .bind::<SqlUuid, _>(binding.host_app_id)
-            .bind::<SqlUuid, _>(binding.device_key_id)
-            .bind::<SqlUuid, _>(user_id)
-            .execute(conn)?;
-            RevocationChain::execute(
-                conn,
-                binding.tenant_id,
-                RevocationCause::DeviceLoggedOut {
-                    device_key_id: binding.device_key_id,
-                },
-                now,
-            )?;
+            Self::retire_native_device(conn, binding, user_id, binding.device_key_id, now)?;
             Ok(DeviceLogout::Revoked)
         })
+    }
+
+    /// Unbinds the locked native device and retires its credential family in the same transaction.
+    fn retire_native_device(
+        conn: &mut PgConnection,
+        binding: DeviceSessionBinding,
+        user_id: Uuid,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(), RepositoryError> {
+        diesel::sql_query(
+            "UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
+             WHERE tenant_id = $1 AND host_app_id = $2 AND id = $3 AND user_id = $4",
+        )
+        .bind::<SqlUuid, _>(binding.tenant_id)
+        .bind::<SqlUuid, _>(binding.host_app_id)
+        .bind::<SqlUuid, _>(device_key_id)
+        .bind::<SqlUuid, _>(user_id)
+        .execute(conn)?;
+        RevocationChain::execute(
+            conn,
+            binding.tenant_id,
+            RevocationCause::DeviceLoggedOut { device_key_id },
+            now,
+        )?;
+        Ok(())
     }
 
     /// Rechecks the device session and reserves the credentials inside the caller's transaction.

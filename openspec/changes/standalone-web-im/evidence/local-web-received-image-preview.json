@@ -1,0 +1,244 @@
+{
+  "checkedAt": "2026-12-10T11:31:18+08:00",
+  "openSpec": {
+    "task": "4.4/5.3",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "imageAssertions": {
+    "scope": "The same preview assertions run in the browser-writes fixture for both conversation types and in the local compatibility test with controlled SDK bytes.",
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-dec10-image-preview-chromium.log",
+      "sha256": "39c40943a78a2c9940eb58d1609a5f4810f0cbf61f7e8beb4726f1e48ce03f24",
+      "passed": 2
+    },
+    "playwrightWebKit": {
+      "path": "/private/tmp/standalone-web-im-dec10-image-preview-webkit.log",
+      "sha256": "96cecd921ed80165505b7a9b65e5c7611831e9905d5819093bae80f71a6e6a90",
+      "passed": 2
+    },
+    "steps": [
+      "decode PNG and check natural dimensions",
+      "close dialog",
+      "restore trigger focus",
+      "local image URL inaccessible after close",
+      "download original bytes and hash in real fixture"
+    ]
+  },
+  "fullBrowserAttachmentWrites": {
+    "path": "/private/tmp/standalone-web-im-dec10-image-preview-real.log",
+    "sha256": "7062a39b96234cec65d2c9cddc40d42dcf970099ef227ed0c7971bcf7187934b",
+    "started": false,
+    "missingJavaScriptAndWasm": [
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "downloadWire2AttachmentRange",
+      "createWire2BasicGroup",
+      "getCurrentBasicGroup",
+      "abortWire2MultipartAttachment"
+    ]
+  },
+  "actualWebKitWebmHistory": {
+    "path": "/private/tmp/standalone-web-im-dec10-webkit-retry-webkit.log",
+    "sha256": "b56193d33ff5c044a6887bc215a7ca0f509b201125eca6d1e54d3f15a92e94b1",
+    "passed": 1,
+    "firstAttempt": {
+      "path": "/private/tmp/standalone-web-im-dec10-real-webkit-webkit.log",
+      "sha256": "660cf1bc0da0d8c3e2632780022d8117476e54903a317aa02e8bc0361d450ab1"
+    },
+    "firstAttemptMissingRole": "mp_migrator",
+    "repair": "Initialize the standard NOLOGIN migrator role in the isolated local fixture",
+    "nativeMedia": [
+      {
+        "bytes": 171,
+        "conversation": "private",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 938,
+        "conversation": "private",
+        "kind": "video",
+        "mime_type": "video/webm",
+        "sha256": "438ff78c5161efcebffe337d05071ec8e6a076bdd8ea5c9cf2fc12a2a474ed64"
+      },
+      {
+        "bytes": 1412,
+        "conversation": "private",
+        "kind": "audio",
+        "mime_type": "audio/webm",
+        "sha256": "06233c752071c87a969b31c3876f1f3c7d8fa7ae1afb7e63568e166dadb8e693"
+      },
+      {
+        "bytes": 42,
+        "conversation": "private",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      },
+      {
+        "bytes": 171,
+        "conversation": "group",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 938,
+        "conversation": "group",
+        "kind": "video",
+        "mime_type": "video/webm",
+        "sha256": "438ff78c5161efcebffe337d05071ec8e6a076bdd8ea5c9cf2fc12a2a474ed64"
+      },
+      {
+        "bytes": 1412,
+        "conversation": "group",
+        "kind": "audio",
+        "mime_type": "audio/webm",
+        "sha256": "06233c752071c87a969b31c3876f1f3c7d8fa7ae1afb7e63568e166dadb8e693"
+      },
+      {
+        "bytes": 42,
+        "conversation": "group",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "outsiderReadDenied": 8,
+    "synchronizedMessages": 8,
+    "browserHistory": [
+      {
+        "browserEngine": "webkit",
+        "phase": "first-open",
+        "readExport": false,
+        "downloadActions": 0,
+        "unavailableMessages": 4,
+        "downloadedSha256": {}
+      },
+      {
+        "browserEngine": "webkit",
+        "phase": "reopen",
+        "readExport": false,
+        "downloadActions": 0,
+        "unavailableMessages": 4,
+        "downloadedSha256": {}
+      }
+    ],
+    "inventoryRestored": true,
+    "scratchPostgres": {
+      "before": {
+        "databases": [],
+        "roles": []
+      },
+      "after": {
+        "databases": [],
+        "roles": []
+      }
+    },
+    "fixtureContainers": {
+      "started": [
+        "standalone-web-im-pg",
+        "standalone-web-im-redis",
+        "standalone-web-im-minio"
+      ],
+      "restoredRunningState": {
+        "standalone-web-im-pg": false,
+        "standalone-web-im-redis": false,
+        "standalone-web-im-minio": false
+      }
+    },
+    "preflight": {
+      "ok": true,
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "22975074304",
+          "ok": true
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "22975074304",
+          "ok": true
+        },
+        {
+          "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+          "minimumBytes": "1073741824",
+          "availableBytes": "22975074304",
+          "ok": true
+        }
+      ],
+      "docker": {
+        "ok": true,
+        "serverVersion": "29.7.2"
+      },
+      "minimumBytes": "21474836480"
+    }
+  },
+  "buildKitCleanup": {
+    "operations": [
+      {
+        "id": "oab4ynzmcc6hjmtm73mlwzx17",
+        "reportedSizeBefore": "329.3MB",
+        "pruneOutput": "ID\t\t\t\t\t\tRECLAIMABLE\tSIZE\t\tLAST ACCESSED\noab4ynzmcc6hjmtm73mlwzx17               \ttrue \t\t329.3MB   \tAbout a minute ago\nTotal:\t329.3MB\n",
+        "removed": true
+      },
+      {
+        "id": "hrzcsy5csjcbz3hhwtout5zsw",
+        "reportedSizeBefore": "237.1MB",
+        "pruneOutput": "ID\t\t\t\t\t\tRECLAIMABLE\tSIZE\t\tLAST ACCESSED\nhrzcsy5csjcbz3hhwtout5zsw               \ttrue \t\t237.1MB   \tLess than a second ago\nTotal:\t237.1MB\n",
+        "removed": true
+      },
+      {
+        "id": "xcddkj8r0oqjlih8am3hg9zv5",
+        "reportedSizeBefore": "2.799GB",
+        "pruneOutput": "ID\t\t\t\t\t\tRECLAIMABLE\tSIZE\t\tLAST ACCESSED\nxcddkj8r0oqjlih8am3hg9zv5               \ttrue \t\t2.799GB   \tLess than a second ago\nTotal:\t2.799GB\n",
+        "removed": true
+      }
+    ],
+    "hostAvailableBeforeBytes": 19376758784,
+    "hostAvailableAfterBytes": 19376623616,
+    "measuredDeltaBytes": -135168,
+    "imagesContainersVolumesUnchanged": true
+  },
+  "finalPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "22970642432",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "22970642432",
+        "ok": true
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "22970642432",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "staticBuild": {
+    "path": "/private/tmp/standalone-web-im-dec10-image-preview-build.log",
+    "sha256": "44ba88293752d6cac5198055dae94011b57081cf93d563078751bdf57ffbc97b"
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-image-preview-distribution.log",
+    "sha256": "6571c834254956a267cb1a125f5d59ed8d748c144924f5377346400a4b282f31",
+    "passed": 4
+  },
+  "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "wasmRebuilt": false
+}

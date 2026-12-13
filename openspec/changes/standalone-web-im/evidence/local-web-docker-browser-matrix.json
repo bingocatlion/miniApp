@@ -1,0 +1,71 @@
+{
+  "checked_at": "2026-12-05T09:18:29.819Z",
+  "task": "5.3",
+  "command": "pnpm --filter @mp/im-web test:acceptance:docker:matrix",
+  "selected_browser_engines": [
+    "chromium",
+    "webkit"
+  ],
+  "scenarios": [
+    "private chat and restoration",
+    "managed device logout",
+    "offline encrypted Web Push",
+    "group lifecycle with authorized history recovery",
+    "four attachment kinds in private and group chats"
+  ],
+  "preflight": {
+    "state": "missing_wasm_exports",
+    "docker_started": false,
+    "frozen_artifact_missing": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ],
+    "stale_static_rejected_by_fixture": true,
+    "all_suites_dispatched_by_fixture_with_matching_package": true
+  },
+  "clean_compose_fixture_smoke": {
+    "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+    "testedStaticManifestSha256": "c5e3689f794bcdca145e863542dc97f2b8c072e2f23a0572b9906e2970e9fbf2",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rounds": [
+      {
+        "engine": "chromium",
+        "browserVersion": "158.0.8127.108",
+        "project": "standalone-web-im-82ba973796a1426d",
+        "isolatedAccounts": 3,
+        "emptyGroupTable": true,
+        "emptyCommittedStorage": true,
+        "resourcesAndTemporaryFilesRemoved": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "27.2",
+        "project": "standalone-web-im-735e17f424ac4b16",
+        "isolatedAccounts": 3,
+        "emptyGroupTable": true,
+        "emptyCommittedStorage": true,
+        "privateMessageDelivered": true,
+        "resourcesAndTemporaryFilesRemoved": true
+      }
+    ],
+    "complete_group_or_attachment_scenario_run": false
+  },
+  "regression": {
+    "docker_config_and_sdk_contracts": 10,
+    "web_preflight": 9,
+    "distribution": 3
+  },
+  "final_static_manifest_sha256": "4312142734d1e7633cff24ad8e2b220385126d9299fbbb55664ffd22caf22516",
+  "wasm_rebuilt": false,
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

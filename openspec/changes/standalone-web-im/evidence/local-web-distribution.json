@@ -1,0 +1,150 @@
+{
+  "checked_at": "2026-12-04T06:11:43.521153+00:00",
+  "scope": "Standalone static client distribution, npm license inventory, frozen SDK package notice and tweb boundaries",
+  "license_inventory": {
+    "total": 11,
+    "packages": [
+      {
+        "name": "@astryxdesign/core",
+        "version": "0.7.16",
+        "identifier": "MIT"
+      },
+      {
+        "name": "@astryxdesign/theme-neutral",
+        "version": "0.7.16",
+        "identifier": "MIT"
+      },
+      {
+        "name": "@formatjs/fast-memoize",
+        "version": "3.1.7",
+        "identifier": "MIT"
+      },
+      {
+        "name": "@formatjs/icu-messageformat-parser",
+        "version": "3.5.18",
+        "identifier": "MIT"
+      },
+      {
+        "name": "@formatjs/icu-skeleton-parser",
+        "version": "2.1.11",
+        "identifier": "MIT"
+      },
+      {
+        "name": "@stylexjs/stylex",
+        "version": "0.19.2",
+        "identifier": "MIT"
+      },
+      {
+        "name": "intl-messageformat",
+        "version": "11.2.15",
+        "identifier": "BSD-3-Clause"
+      },
+      {
+        "name": "react-dom",
+        "version": "19.3.1",
+        "identifier": "MIT"
+      },
+      {
+        "name": "react",
+        "version": "19.3.1",
+        "identifier": "MIT"
+      },
+      {
+        "name": "scheduler",
+        "version": "0.28.0",
+        "identifier": "MIT"
+      },
+      {
+        "name": "uuid",
+        "version": "11.1.0",
+        "identifier": "MIT"
+      }
+    ],
+    "vendored_fallbacks": {
+      "@astryxdesign/core@0.7.16": "https://github.com/meta/astryx/blob/v0.7.16/LICENSE",
+      "@stylexjs/stylex@0.19.2": "https://github.com/meta/stylex/blob/d7e6174c5384c64b87bc5fde1f57eedd7c11c5aa/LICENSE"
+    }
+  },
+  "tweb_snapshot_matches": {
+    "src/components/chat/inputEditor/selectionVisibility.ts": "8f00ddc21718e9e25985adb4550d3a14bc55697e37eb78ee364d60b46f8a598e",
+    "src/helpers/clipboard.ts": "559c8e954b0e10ee1737e8ce3bcc6a9aa2a5496c939922d00dd7a837c5c70c61",
+    "src/components/chat/inputEditor/mediaPaste.ts": "217d62b9f466b84db06eb28a00a8afb458a4c66e267628013dd10e5f317b2835",
+    "src/components/chat/dragAndDrop.ts": "eb0f864dab50226207385ce5c27d6777034208b6a47c578564aa858b17343dda",
+    "src/components/mediaViewer/viewerFocusTrap.ts": "81d322385d45f38e30370e3ba843899431cd7b037580132806cb4c9eaaa4dbb6",
+    "e2e/sendFlightApp.spec.ts": "e8c6c0311b47d61ca589cfd5413cb3dafbe73198ada2de237e2001a309ef60eb",
+    "src/scss/variables.scss": "5aab6564952d3a32ef7032756e7acba54c9fef5aa42ed6a1fdff894029eddc8c",
+    "src/scss/partials/pages/_chats.scss": "f1e74747080e697a04934572ebc21ad2b9858ab323aef37800510d694bf1ede3",
+    "src/scss/partials/_chatTopbar.scss": "edc904857e1a7cf11606ea9051bca92b4568ae9465fe9af25896c1990f64646a",
+    "src/scss/partials/_chatVariables.scss": "e9d0bf4eeba452cadc1b9a0c5c8105e250eea9507b1d8cf5b7eb370eab9d0f99",
+    "src/scss/partials/_chat.scss": "6ce688f6c536626a1a04e599460b2d13e906d51e7af2c032bd5ae7354c6b5591",
+    "src/scss/partials/_chatlist.scss": "0d3b33e29a44f952d6c9401fd8d4a124cea5e4ff4226d81ec88bc4b08bc3294c",
+    "src/scss/partials/_sidebar.scss": "2348f8ac8335f984c793bd56e5ccad635da234992a1a23f5fe07881fe53092bd",
+    "src/components/chat/input.ts": "92cfabb343b3e5e5ce983b955d2efcbf66f7c4d57758fb380577f45d685f28ea"
+  },
+  "runtime_boundary": {
+    "scanned": [
+      "HTML",
+      "JavaScript",
+      "CSS",
+      "frozen WASM"
+    ],
+    "known_telegram_runtime_indicators_found": 0,
+    "external_requests_on_login_shell": {
+      "Chromium": 0,
+      "WebKit": 0
+    }
+  },
+  "checks": {
+    "distribution_test": 1,
+    "web_unit": 188,
+    "static_service_and_docker_config": 5,
+    "chromium_static_shell": 1,
+    "webkit_static_shell": 1,
+    "controlled_chromium_attachment_cases": 2,
+    "typecheck_and_static_build": "passed",
+    "openspec_strict": "passed"
+  },
+  "wasm": {
+    "package": "mp-sdk-wasm@0.1.0",
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "packaged_notice_matches": true
+  },
+  "pending": [
+    "matching frozen SDK corresponding source and Rust dependencies",
+    "complete authenticated browser attachment send/receive and clean Docker matrix"
+  ],
+  "dist_sha256": {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "SDK-WASM-LICENSE": "222000311e12f1e2c1bd8cbf3e8d0237bb9409622658f07465baf15ba31dc314",
+    "THIRD_PARTY_LICENSES.json": "44693012bb608824e0b4e0438c42dd5a5e02bcf56b0bbb2b07bbd48cbaf2a1ee",
+    "THIRD_PARTY_NOTICES.md": "8a3295f3d27f37147c531b666cd63c9388c5f96e3861720da5788191a516678e",
+    "UUID-LICENSE": "beaa6b04fb82e41dd2ad679e19e27953afb5999b1abbb455b6564e78ebfeb332",
+    "assets/Tooltip-DSnwALQE.js": "942347a7e57b0c7ea3d33e4d311406961af8cc6de151c58b6319ba04d8e54a15",
+    "assets/index-B4UEBSya.js": "e576dfe87fba623b727956e5c12d6440405bcad6ad412358155e0b058bf6c50e",
+    "assets/index-DfgEHSkg.css": "487245b02fe9a8e37da558eab2aa0d62a77dfac9205ec8b2a8100448e91592d1",
+    "assets/mp_sdk_wasm-WyUC3pbI.js": "55358193787648ccacd29d73f9ba28e65409e2da3d61caede8516ce81ee0bfeb",
+    "assets/mp_sdk_wasm_bg-CllhYsbW.wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "index.html": "f89843367a5bb5dfb942465316688afeb8740112f531f81f40f9fb9e03e6113b"
+  },
+  "source_sha256": {
+    "web/apps/im/vite.config.ts": "56d62fc4ff6967095fcffeb6a78e63e820c4915ee02b27ba1828df8ecdff8609",
+    "web/apps/im/package.json": "b0387c33fc2e463ff39200dff254ad1ede811eec4e2dc4458fa89ee1a9a41a78",
+    "web/apps/im/scripts/distribution.test.mjs": "c03c1033e368649357ab6cf53783609ecde1e248e83c722d0436bc4c9dcd404b",
+    "web/apps/im/scripts/docker-acceptance-web.mjs": "b094b812da8e94dafcbb9a029591a2b29953e53370a8645ba5d64d4e6f87f832",
+    "web/apps/im/THIRD_PARTY_NOTICES.md": "e4d814a13c5f6efb7cec01f20b3f1a98a6435dcdc163fd97488951a02776bf66",
+    "web/apps/im/public/THIRD_PARTY_NOTICES.md": "8a3295f3d27f37147c531b666cd63c9388c5f96e3861720da5788191a516678e",
+    "web/apps/im/third_party/stylex/LICENSE": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+  },
+  "test_logs_sha256": {
+    "inventory_red": "bcbd57903bf3cb9b4899c18f59f71839eec6a5c6be3dea7c93bbb2af4a0e1d44",
+    "sdk_license_red": "bb04988ac509c7e92cb0e78fd1a8e9f2d93a49ceca50b46e07c66051a61d1afd",
+    "distribution": "eec1cb3593d1605707a40fb16933deeac9737d767927018d95a410d9d0ab6e54",
+    "build": "5f6b983f3d76966923aa1d07267cf0386c0a31909eb1d1fc427da253e50181a7",
+    "unit": "42ab276121ce7e5b9305fdc0b7d09e881b765bb82fb2403dcbf4526af078e1ff",
+    "static_service": "523abb2325e6bd852e2abf20a99d9bcf9da2a063eb298f875c129445efed7a4b",
+    "chromium": "c1d0885662d12a5acc3ca7173b255643751230925bcbee687f3361386803d2d7",
+    "webkit": "e79bed5e6166a9389037a69b5a057d9e5e154ec4c0c9bf521ee074ed7a29166c",
+    "attachment_fixture": "b5c5c5e9ba4ee0b7c1b6a180782cc48d1429e705e8b3a8d7d9d6313cc33f2a13"
+  }
+}

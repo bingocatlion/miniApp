@@ -1,0 +1,91 @@
+{
+  "checked_at": "2026-12-05T04:58:14.849382+00:00",
+  "tasks": [
+    "2.2",
+    "3.1"
+  ],
+  "openspec": "7/19",
+  "group_browser": {
+    "scope": "Production dialogs with a controlled SDK at a 390px viewport",
+    "engines": [
+      "chromium",
+      "webkit"
+    ],
+    "over_limit_rejected": 65,
+    "accepted_supplementary_code_points": 64,
+    "outer_whitespace_trimmed": true,
+    "ime_submission_waited": true,
+    "keyboard_skipped_already_selected": true,
+    "same_name_selection_uses_public_username": true,
+    "created_group_member_and_invitation_target_are_exact": true
+  },
+  "private_chat_real_auth_and_wire2": {
+    "chromium": {
+      "browserEngine": "chromium",
+      "viewport": 390,
+      "sameNameResults": 2,
+      "nicknameCodePoints": 64,
+      "surroundingWhitespaceTrimmed": true,
+      "arrowNavigation": true,
+      "cancelPreservedFilter": true,
+      "openClearedFilter": true,
+      "exactRecipientDelivered": true,
+      "readReceipt": true,
+      "otherAccountDenied": true
+    },
+    "webkit": {
+      "browserEngine": "webkit",
+      "viewport": 390,
+      "sameNameResults": 2,
+      "nicknameCodePoints": 64,
+      "surroundingWhitespaceTrimmed": true,
+      "arrowNavigation": true,
+      "cancelPreservedFilter": true,
+      "openClearedFilter": true,
+      "exactRecipientDelivered": true,
+      "readReceipt": true,
+      "otherAccountDenied": true
+    }
+  },
+  "checks": {
+    "web_unit_passed": 247,
+    "static_distribution_passed": 3,
+    "compatibility_passed": {
+      "chromium": 50,
+      "webkit": 50
+    },
+    "migration_lock_files": 244,
+    "strict_openspec": true,
+    "rerun": "Initial Chromium run timed out in an existing private-pagination case. Full Chromium rerun passed."
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "sources_sha256": {
+    "src/chat/contactSearch.ts": "f300fc56d64e073a921748b6a106f143ef71cf530968d751a42ac37da8703a4e",
+    "src/chat/useContactSearchKeyboard.ts": "ec4b8fdb107d1073d15934cfe70cabcde038a106125724ef0d7aa44d2002ea89",
+    "src/chat/ContactDialog.tsx": "52f0984871a29625757771729b76947a6c5f9230c7ddca09f22d2928e40eb20e",
+    "src/chat/GroupCreationDialog.tsx": "f171afbd4a0d5d20f740e14933ad7353d04e825fd7503a17bef553b0e2ebe661",
+    "src/chat/GroupMembersDialog.tsx": "9aa9692c6bce310e281dd4ae74cbda05b5a48b1aa20107c1f831bffa6346b4b9",
+    "scripts/browser-reply-jump.test.mjs": "75921ae48074515673184a00441f0071be5c7c385aa9a66b9f991178e562c357",
+    "scripts/browser-conversation-link.integration.test.mjs": "e1916977dc89d1a717226c891554a461e39895761334b899e542f192835eaae7"
+  },
+  "log_sha256": {
+    "create-red": "b20bc7c11fef3f4cbb525ca49371a87c2734861b3a3b316c475bca9b15d6ef23",
+    "invite-red": "0df0302dc375063c2b81043a306691b2e1202b40d33d93ac1bdf5d313a908d6c",
+    "paste-red": "62c3478d16538318dfa4d6e3cb842aaf1864c1af476fb85caae278190bfbe6ce",
+    "unit": "32ad0c10b6ff9831dbb1e32aa517e0c78dd9d5fcd7a5339e7615ad2f854e942a",
+    "build": "12d67038e40557f8f71a0e4fd30edf0aa5fbcf2d358ff7bbbe5b9c08f41fc6ed",
+    "distribution": "49f72983e418320830e788207393762d19e04c1dd96c03a1e617acf835c2925f",
+    "chromium-initial": "df15498bb7a69773d4931104a736cc3a5ad140047d481468158ca3f481ecc48a",
+    "chromium": "7091996e42dacca463b74141a48033cc2340b6acdb3124e220e80efd41da6e9d",
+    "webkit": "db59e9b4960daec7887ccaefecad9333fb1bed7f3768b64d562f20c55ea92157",
+    "live-chromium": "61b5473b757103d9ff4d7077cad40aede2bbe7a65ca2a530a3ebdfc7e15b2215",
+    "live-webkit": "80e4bb2eb7d7b093c9054c011028cab09c0e3e0a2ee5382c6d22ed6f2fa48bec"
+  },
+  "remaining": [
+    "Group creation and invitations issued from browser through the real SDK",
+    "Direct browser private reply"
+  ]
+}

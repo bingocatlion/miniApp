@@ -1,13 +1,24 @@
 //! P2P WASM bindings.
 //!
-//! Browser targets expose transport capability metadata only at this stage.
-//! Real P2P data transport remains relay-only for Web/WASM.
+//! Browser targets support relay transport. Call media uses a TURN grant
+//! from the authenticated MessagingClient instance.
 
 use mp_sdk_core::p2p::{
     record_p2p_call_media_commands_json as record_core_p2p_call_media_commands_json,
     P2pTransportCapability, P2pTransportEnvelope,
 };
 use wasm_bindgen::prelude::*;
+
+/// Declares the scoped TURN grant returned by the instance API in P2P builds.
+#[wasm_bindgen(typescript_custom_section)]
+const IM_TURN_GRANT_TYPE: &str = r#"
+export interface ImTurnGrant {
+  turnUrls: readonly string[];
+  turnUsername: string;
+  turnCredential: string;
+  expiresAt: number;
+}
+"#;
 
 /// JavaScript-visible P2P transport capability snapshot.
 #[wasm_bindgen]

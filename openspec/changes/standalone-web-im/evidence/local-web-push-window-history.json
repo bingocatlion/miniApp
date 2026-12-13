@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-12-05T11:03:16.771Z",
+  "openspec_task": "5.2",
+  "chromium_version": "158.0.8127.108",
+  "before_fix": {
+    "expected_history_length_after_repeated_destination": 3,
+    "actual_history_length": 4
+  },
+  "browser_regression": {
+    "native_fcm_tests_passed": 1,
+    "local_https_gateway_and_cdp_delivery_tests_passed": 1,
+    "native_fcm_observations": {
+      "engine": "chromium",
+      "nativeWorker": true,
+      "pushTransport": "fcm",
+      "noRecipientChatPage": true,
+      "enrollment": "native-push-manager",
+      "nativeUnsubscribeConfirmed": true,
+      "renewedAfterReopen": true,
+      "originalVersionDisarmed": true,
+      "noticeBodyOmitted": true,
+      "reopenedMessageFocused": true,
+      "unrelatedAccountDenied": true,
+      "existingWindowWorkerMessage": true,
+      "duplicateClickHistoryPreserved": true
+    },
+    "original_focused_after_worker_message": true,
+    "browser_back_once_returns_to_conversation_list": true,
+    "click_route_test_driver": "The native Chromium Service Worker delivered the destination using WindowClient.postMessage. The fixture did not activate the macOS notification center."
+  },
+  "production_bundle": {
+    "browser_tested_entry": "assets/index-BS-2G84j.js",
+    "entry_sha256": "a21bf862eb3fe50b213dd1a3d948b7b7080a7604347127683b2f07875e6f91d3",
+    "manifest_sha256": "388ca3639f533437ef5a045b7a292deac3787d20819ec4fb08da631d0032ee27",
+    "app_source_archive_sha256": "952847c102d7eb6b8a873636b494b394dda9f68d059240e0a1b881da8cc6d86b",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "gates": {
+    "web_unit_passed": 257,
+    "worker_unit_passed": 5,
+    "distribution_passed": 3,
+    "static_sdk_verification": "passed",
+    "openspec_strict": "passed",
+    "diff_whitespace": "passed"
+  },
+  "storage_and_cleanup": {
+    "preflight_available_bytes": "30735859712",
+    "minimum_bytes": "21474836480",
+    "fixture_databases_remaining": 0,
+    "fixture_service_roles_remaining": 0
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

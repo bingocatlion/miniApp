@@ -1,0 +1,177 @@
+{
+  "checkedAt": "2026-12-05T20:34:38.842988+00:00",
+  "tasks": [
+    "5.1",
+    "5.3"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "cleanup": {
+    "goBuildCache": {
+      "path": "/Users/mac/Library/Caches/go-build",
+      "openFileHandlesBefore": 0,
+      "payloadBytesBefore": 4885798912,
+      "payloadBytesAfter": 8192,
+      "diskBeforeBytes": 12930973696,
+      "diskAfterBytes": 17828651008
+    },
+    "nativeLinkedObjects": {
+      "path": "/Users/mac/Documents/miniApp/target/debug/deps",
+      "removedFiles": 6237,
+      "allocatedBytes": 5288988672,
+      "diskBeforeBytes": 17868632064,
+      "diskAfterBytes": 23176622080
+    },
+    "totalImmediateDiskDeltaBytes": 10205667328,
+    "bothRunningSimulatorsRetained": true,
+    "existingWasmCachesRetained": true
+  },
+  "localRuntime": {
+    "image": "standalone-web-im:devices-auth-20261205",
+    "usedFrozenWasm": true,
+    "wasmRebuilt": false,
+    "browserSdkMissingExports": 17,
+    "nativeSafariVerified": false
+  },
+  "runs": [
+    {
+      "engine": "chromium",
+      "lostResponse": true,
+      "log": "/private/tmp/standalone-web-im-post-cleanup-device-chromium.log",
+      "logSha256": "843c2e559633e02036958ffca5d28145078a27f77cc27c14c1578968065b2602",
+      "phases": [
+        "devices_authenticated",
+        "target_selected",
+        "auth_committed",
+        "list_reconciled",
+        "target_wire_closed"
+      ],
+      "completed": true,
+      "receipt": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "75642de05e536cb28feb9579ff49ff708ce2362a1290783bcb7492f9242da93d",
+        "project": "standalone-web-im-e2031128ae654486",
+        "browserVersion": "158.0.8127.108",
+        "deviceRoutes": [
+          "oauth.session.devices",
+          "oauth.session.devices.logout"
+        ],
+        "engine": "chromium",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true,
+        "logoutRequests": 1,
+        "lostLogoutResponseReconciled": true
+      },
+      "ownedComposeResourcesRemaining": 0
+    },
+    {
+      "engine": "webkit",
+      "lostResponse": true,
+      "log": "/private/tmp/standalone-web-im-post-cleanup-device-webkit.log",
+      "logSha256": "6cef944ce9ced9ba86be3729afa6b40cf793aca7a2ea3a5aa4a9471a4b341987",
+      "phases": [
+        "devices_authenticated",
+        "target_selected",
+        "auth_committed",
+        "list_reconciled",
+        "target_wire_closed"
+      ],
+      "completed": true,
+      "receipt": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "75642de05e536cb28feb9579ff49ff708ce2362a1290783bcb7492f9242da93d",
+        "project": "standalone-web-im-94d692b49e84451f",
+        "browserVersion": "27.2",
+        "deviceRoutes": [
+          "oauth.session.devices",
+          "oauth.session.devices.logout"
+        ],
+        "engine": "webkit",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true,
+        "logoutRequests": 1,
+        "lostLogoutResponseReconciled": true
+      },
+      "ownedComposeResourcesRemaining": 0
+    },
+    {
+      "engine": "chromium",
+      "lostResponse": false,
+      "log": "/private/tmp/standalone-web-im-post-cleanup-device-normal-chromium.log",
+      "logSha256": "d6bd22e927eb241e485e8390e6bc4f45a39926f226caf43da2739ee02be51232",
+      "phases": [
+        "devices_authenticated",
+        "target_selected",
+        "auth_committed",
+        "target_wire_closed"
+      ],
+      "completed": true,
+      "receipt": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "75642de05e536cb28feb9579ff49ff708ce2362a1290783bcb7492f9242da93d",
+        "project": "standalone-web-im-caed63f1e6d04992",
+        "browserVersion": "158.0.8127.108",
+        "deviceRoutes": [
+          "oauth.session.devices",
+          "oauth.session.devices.logout"
+        ],
+        "engine": "chromium",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true,
+        "logoutRequests": 1,
+        "lostLogoutResponseReconciled": false
+      },
+      "ownedComposeResourcesRemaining": 0
+    },
+    {
+      "engine": "webkit",
+      "lostResponse": false,
+      "log": "/private/tmp/standalone-web-im-post-cleanup-device-normal-webkit.log",
+      "logSha256": "91ad1ae491a59f005f95b5a72a87d6fa7218a619ec5c8ea70813f2d64a2168a2",
+      "phases": [
+        "devices_authenticated"
+      ],
+      "completed": false,
+      "reason": "compose_runtime_exited_with_code_1",
+      "causeConfirmed": false
+    }
+  ],
+  "diskPreflightAtEnd": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "18750058496",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "18750046208",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

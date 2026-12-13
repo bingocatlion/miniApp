@@ -1,0 +1,152 @@
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling zstd-safe v7.3.0
+    Checking zstd v0.13.3
+    Checking mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+    Checking mp-im v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im)
+error: redundant field names in struct initialization
+   --> crates/mp-im/src/routing/offline.rs:306:13
+    |
+306 |             cleanup_handle: cleanup_handle,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: replace it with: `cleanup_handle`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#redundant_field_names
+    = note: `-D clippy::redundant-field-names` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::redundant_field_names)]`
+
+error: redundant field names in struct initialization
+   --> crates/mp-im/src/routing/offline.rs:307:13
+    |
+307 |             retry_handle: retry_handle,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ help: replace it with: `retry_handle`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#redundant_field_names
+
+error: redundant field names in struct initialization
+   --> crates/mp-im/src/routing/ordering.rs:278:13
+    |
+278 |             cleanup_handle: cleanup_handle,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: replace it with: `cleanup_handle`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#redundant_field_names
+
+error: this `if` statement can be collapsed
+   --> crates/mp-im/src/p2p/call/redis.rs:102:17
+    |
+102 | /                 if matches!(response, Ok(true)) {
+103 | |                     if (self.publish)(CallRelayEvent::Received { id, origin }).is_err() {
+104 | |                         tracing::debug!(node_id, "IM call relay reply queue unavailable");
+105 | |                     }
+106 | |                 }
+    | |_________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#collapsible_if
+    = note: `-D clippy::collapsible-if` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+help: collapse nested if block
+    |
+102 ~                 if matches!(response, Ok(true))
+103 ~                     && (self.publish)(CallRelayEvent::Received { id, origin }).is_err() {
+104 |                         tracing::debug!(node_id, "IM call relay reply queue unavailable");
+105 ~                     }
+    |
+
+error: unneeded `return` statement
+   --> crates/mp-im/src/p2p/peer/postgres.rs:315:5
+    |
+315 | /     return format!(
+316 | |         "SELECT {} FROM ab_im.p2p_peers \
+317 | |          WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND expires_at > $4 AND tenant_id = $5",
+318 | |         select_columns_sql()
+319 | |     );
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_return
+    = note: `-D clippy::needless-return` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+help: remove `return`
+    |
+315 ~     format!(
+316 +         "SELECT {} FROM ab_im.p2p_peers \
+317 +          WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND expires_at > $4 AND tenant_id = $5",
+318 +         select_columns_sql()
+319 ~     )
+    |
+
+error: unneeded `return` statement
+   --> crates/mp-im/src/p2p/peer/postgres.rs:324:5
+    |
+324 | /     return format!(
+325 | |         "SELECT {} FROM ab_im.p2p_peers \
+326 | |          WHERE app_id = $1 AND ($2 = 0 OR account_id = $2) AND expires_at > $3 AND tenant_id = $4 \
+327 | |          ORDER BY device_id ASC, endpoint_id ASC",
+328 | |         select_columns_sql()
+329 | |     );
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_return
+help: remove `return`
+    |
+324 ~     format!(
+325 +         "SELECT {} FROM ab_im.p2p_peers \
+326 +          WHERE app_id = $1 AND ($2 = 0 OR account_id = $2) AND expires_at > $3 AND tenant_id = $4 \
+327 +          ORDER BY device_id ASC, endpoint_id ASC",
+328 +         select_columns_sql()
+329 ~     )
+    |
+
+error: this boolean expression can be simplified
+   --> crates/mp-im/src/protocol/legacy_upload.rs:205:12
+    |
+205 |           if !active
+    |  ____________^
+206 | |             .parts
+207 | |             .get(&part_number)
+208 | |             .is_some_and(|part| part.digest == digest)
+    | |______________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#nonminimal_bool
+    = note: `-D clippy::nonminimal-bool` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::nonminimal_bool)]`
+help: try
+    |
+205 ~         if active
+206 +             .parts
+207 +             .get(&part_number).is_none_or(|part| part.digest != digest)
+    |
+
+error: enclosing `Ok` and `?` operator are unneeded
+   --> crates/mp-im/src/push/token_registration.rs:462:28
+    |
+462 |                       return Ok(repository
+    |  ____________________________^
+463 | |                         .register_for_device(RegisterDeviceTokenEndpoint {
+464 | |                             key: existing.key,
+465 | |                             encrypted_token: existing.encrypted_token,
+...   |
+474 | |                         .await
+475 | |                         .map_err(DevicePushRegistrationPersistenceError::Repository)?);
+    | |______________________________________________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_question_mark
+    = note: `-D clippy::needless-question-mark` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_question_mark)]`
+help: remove the enclosing `Ok` and `?` operator
+    |
+462 ~                     return repository
+463 |                         .register_for_device(RegisterDeviceTokenEndpoint {
+...
+474 |                         .await
+475 ~                         .map_err(DevicePushRegistrationPersistenceError::Repository);
+    |
+
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/mp-im/src/updates/event_bus/authorization_policy.rs:26:15
+   |
+26 |     versions: Arc<RwLock<HashMap<(Uuid, i64, i64), i64>>>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+   = note: `-D clippy::type-complexity` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: could not compile `mp-im` (lib) due to 9 previous errors

@@ -1399,9 +1399,9 @@ impl SdkApi {
             .await
     }
 
-    /// Reads canonical PLAIN private history after the account's first Wire2 sync.
-    /// Verified local coverage remains readable during a temporary loss of the session bearer.
-    /// Uncovered pages require a live authenticated connection.
+    /// Reads canonical PLAIN history after the account's first Wire2 sync.
+    /// Verified private coverage supports temporary bearer loss. Every group page
+    /// requires a live authenticated gateway to check the current membership intervals.
     pub async fn get_envelope_history(
         &self,
         request: MessagesGetHistoryRequest,
@@ -1827,6 +1827,7 @@ impl SdkApi {
             users: user_ids.iter().copied().map(input_user_from_id).collect(),
             title: title.to_string(),
             ttl_period: None,
+            operation_id: None,
         };
 
         let response: MessagesCreateChatResponse = self
@@ -1993,6 +1994,7 @@ impl SdkApi {
             chat_id,
             user_id: Some(input_user_from_id(user_id)),
             fwd_limit: 0,
+            operation_id: None,
         };
         let response: MessagesAddChatUserResponse = self
             .call_rpc_with_response(
@@ -2030,6 +2032,7 @@ impl SdkApi {
             revoke_history: None,
             chat_id,
             user_id: Some(input_user_from_id(user_id)),
+            operation_id: None,
         };
         let response: MessagesDeleteChatUserResponse = self
             .call_rpc_with_response(
@@ -2062,6 +2065,7 @@ impl SdkApi {
             user_id: Some(InputUser {
                 kind: Some(input_user::Kind::InputUserSelf(InputUserSelfCtor {})),
             }),
+            operation_id: None,
         };
         let response: MessagesDeleteChatUserResponse = self
             .call_rpc_with_response(

@@ -1,0 +1,70 @@
+{
+  "scope": "Authorized application group history and live group push and reconnect through the independent gateway",
+  "recorded_at": "2026-12-03T11:18:02.817823+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "native_sdk_library": {
+    "passed": 1136,
+    "failed": 0,
+    "existing_ignored": 7,
+    "log": "/private/tmp/standalone-im-app-group-history-final.log"
+  },
+  "regression_red": {
+    "group_query": "/private/tmp/standalone-im-app-group-history-red.log",
+    "group_reference": "/private/tmp/standalone-im-app-group-history-ref-red.log"
+  },
+  "live_native_auth_wss": {
+    "fixture_accounts": 3,
+    "passed": 1,
+    "failed": 0,
+    "actual_member_remove_and_reinvite_rpcs": true,
+    "no_fixture_database_edits_to_group_or_messages": true,
+    "result": {
+      "group_id": "1",
+      "history": {
+        "around": [
+          "3",
+          "1"
+        ],
+        "disconnected_replay": [
+          "3",
+          "2",
+          "1"
+        ],
+        "hidden": "2",
+        "initial": [
+          "1"
+        ],
+        "online_push": "1",
+        "rejoined": [
+          "3",
+          "1"
+        ],
+        "removed_status": 404
+      },
+      "transport": "Actual Auth, Noise, WSS and PostgreSQL with three fixture accounts",
+      "checked_at": "2026-12-03T11:13:04.547Z"
+    },
+    "receipt_path": "output/standalone-web-im/native-group-history-receipt.json",
+    "receipt_sha256": "b447e30b62066209d246ab43fdfa5a6617616a6ca4174437feb61160120e8aff",
+    "log": "/private/tmp/standalone-im-app-group-history-real.log"
+  },
+  "source": [
+    "sdk/core/src/im/sync/updates/sync_manager.rs",
+    "sdk/core/src/im/sync/updates/envelope_history.rs",
+    "sdk/core/src/im/session.rs",
+    "sdk/core/src/im/mod.rs",
+    "sdk/bindings-wasm/src/host/im.rs",
+    "sdk/bindings-wasm/src/messaging_impl/envelope_history.rs",
+    "sdk/core/examples/group_operations_native.rs",
+    "web/apps/im/scripts/native-group-history.integration.test.mjs"
+  ],
+  "current_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "Browser-generated package, browser conversation entry and live message event integration",
+    "Full standalone Web IM acceptance"
+  ]
+}

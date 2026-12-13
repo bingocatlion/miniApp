@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-04",
+  "scope": "standalone Web IM attachment upload retry and recovery from a lost submission result",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "overall": {
+    "completed": 7,
+    "total": 19
+  },
+  "targeted_unit_before": {
+    "failures": 3,
+    "log_sha256": "fccb50284593c6cdcfe42442942c948f17028031acdae25ef256f3dcd01b3eab"
+  },
+  "targeted_unit_after": {
+    "passed": 3,
+    "log_sha256": "08b0c9edf77d2c426205dc833c0c777669d4decf7a5b536a22e1bbc59630028d"
+  },
+  "browser_runs": {
+    "chromium": {
+      "passed": 4,
+      "log_sha256": "cd703097f3aaae6122be81ea371cf9a7b9e29eefa85d4fb15d34de7f3e1d3135"
+    },
+    "webkit": {
+      "passed": 4,
+      "log_sha256": "8b307c59ab91bbbfed85eb2e8b3abca0dbf3c6b18feeb7e56d061cc91699e4de"
+    }
+  },
+  "browser_test_cases": [
+    "should_select_and_drop_files_then_show_each_committed_mobile_attachment",
+    "should recover a pasted attachment after upload interruption and an uncertain submission in mobile chat",
+    "should cancel a retried upload without submitting a message even if the upload resolves late",
+    "should accept a file dropped onto the conversation history and preserve the draft"
+  ],
+  "browser_fixture_scope": "real mobile browser UI using a controlled SDK boundary for upload, submit and read receipts",
+  "commands": [
+    "MP_BROWSER_ENGINE=chromium node --test --test-name-pattern='recover a pasted attachment|select_and_drop_files|file dropped onto|cancel a retried upload' web/apps/im/scripts/browser-reply-jump.test.mjs",
+    "MP_BROWSER_ENGINE=webkit node --test --test-name-pattern='recover a pasted attachment|select_and_drop_files|file dropped onto|cancel a retried upload' web/apps/im/scripts/browser-reply-jump.test.mjs"
+  ],
+  "frontend": {
+    "unit_tests_passed": 197,
+    "distribution_tests_passed": 1,
+    "built_html_sha256": "dfe5d7dc4275227c5b71fc41529bdd29ba41cfc5ff08591dbf2b6da8b8b1e3ca",
+    "build_log_sha256": "ec89add2f41b1caa7efb6cd848ebc30419630389f2583e4f793852e3b505310a"
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "source_sha256": {
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "b54e1cf162c372a0ff003dc84ac0e42688c0c577b8cae4885a48288137d15297",
+    "web/apps/im/src/chat/PrivateChatService.ts": "eb62da25c4120ad88004a5324e593bbe9e30d217a5f708cff4f8507c4466ab96",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "98bc2cba1f79efb17984dd65ff128dc1898ba483a21a0ddbdce46aa8c56c540a",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "0e073f6b4c6d5cf821e49ec877676fc5989a44616a1038370d22d256c5e7ea6a",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "8ed739792e216b9f4d801d015b0c65e6280d68696e7c0b2cf2c9e04a04f8ec57"
+  },
+  "remaining_verification": [
+    "full browser media upload and download over the standalone gateway with the updated WASM",
+    "direct multipart upload and clean Docker matrix"
+  ]
+}

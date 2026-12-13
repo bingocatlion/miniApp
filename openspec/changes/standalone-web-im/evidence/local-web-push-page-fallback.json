@@ -1,0 +1,61 @@
+{
+  "checked_at": "2026-12-05T07:43:29.968414+00:00",
+  "task": "5.2",
+  "scope": "Static Web IM with full Auth, Wire2 and isolated loopback PostgreSQL; replayed browser PushManager denial, page visibility and Notification API",
+  "regression": {
+    "before": "Granted page permission did not allow a page notice after PushManager rejected subscription.",
+    "log_sha256": "b1465a17e8e5ff1eea4346c1dbc021566391dd314686d18693e2a33808d7d740"
+  },
+  "browsers": {
+    "chromium": {
+      "browserEngine": "chromium",
+      "openPageNotice": true,
+      "contentHidden": true,
+      "pagePreferenceRestored": true,
+      "localOptOut": true,
+      "gatewaySubscriptionWrites": 0,
+      "previous_subscription_transfer_passed": true,
+      "tests_passed": 3,
+      "log_sha256": "245625932a2c9e019176f65ae7bda5ec9da7669345363a56121a29d9f719ace8",
+      "closed_page_worker": {
+        "engine": "chromium",
+        "nativeWorker": true,
+        "pushTransport": "chromium-devtools",
+        "noRecipientChatPage": true,
+        "enrollment": "controlled-push-manager",
+        "nativeUnsubscribeConfirmed": false,
+        "renewedAfterReopen": true,
+        "originalVersionDisarmed": true,
+        "noticeBodyOmitted": true,
+        "reopenedMessageFocused": true,
+        "unrelatedAccountDenied": true
+      }
+    },
+    "webkit": {
+      "browserEngine": "webkit",
+      "openPageNotice": true,
+      "contentHidden": true,
+      "pagePreferenceRestored": true,
+      "localOptOut": true,
+      "gatewaySubscriptionWrites": 0,
+      "previous_subscription_transfer_passed": true,
+      "tests_passed": 2,
+      "log_sha256": "d4d24ccfd191ad0bd2911427ba8a5738708484decfb4d3acd3060de87a3b4ee6",
+      "closed_page_worker": "skipped: Chromium DevTools required for PushEvent injection"
+    }
+  },
+  "tests": {
+    "web_unit_passed": 249,
+    "host_passed": 14,
+    "distribution_passed": 3,
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0
+  },
+  "browser_entry_sha256": "73fb0460ebf963d0fd22bca9b62fa604b788a796f67e82115c038b49c7ee2595",
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "standard": "https://www.w3.org/TR/push-api/#dom-pushmanager-subscribe",
+  "remaining": "Native Safari, browser-vendor push acceptance and real production calling are outside this fixture."
+}

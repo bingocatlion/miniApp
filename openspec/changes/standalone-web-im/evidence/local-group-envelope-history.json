@@ -1,0 +1,50 @@
+{
+  "scope": "Authenticated PLAIN basic-group canonical history and membership-window authorization",
+  "sql_history": {
+    "red": "SQLSTATE P0001, rejoined membership expectation failed against missing implementation",
+    "green": true,
+    "scope": "Real PostgreSQL as restricted ab_im_app, synthetic roster with an inactive account and two membership intervals"
+  },
+  "noise_gateway": {
+    "red_passed": 59,
+    "red_failed": 2,
+    "red_failures": [
+      "400 CONVERSATION_INVALID for the requested group",
+      "0140 downgrade fixture still held the newer 0145 foreign key"
+    ],
+    "green_passed": 61,
+    "green_failed": 0,
+    "migration_binary_includes_0145": true
+  },
+  "read_router": {
+    "passed": 1,
+    "failed": 0
+  },
+  "logs": {
+    "sql_red": "/private/tmp/standalone-im-group-envelope-history-red.log",
+    "sql_green": "/private/tmp/standalone-im-group-envelope-history-green.log",
+    "rpc_red": "/private/tmp/standalone-im-group-history-rpc-red-test.log",
+    "rpc_green": "/private/tmp/standalone-im-group-history-rpc-green-test.log",
+    "router": "/private/tmp/standalone-im-group-history-router.log"
+  },
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "Actual group message submission",
+    "Actual online fanout and offline catch-up",
+    "Browser group conversation flows"
+  ],
+  "source_sha256": {
+    "crates/mp-im/src/envelope/history.rs": "cf78bbba238840a24f4def6c146da6bd1cdd7d4db1e1876f284b72749cbfc71b",
+    "crates/mp-im/src/envelope/history/group_page.sql": "edd2aaf7d32be531213fd9fb58566dca4418873f681dc899c0b278c96e36ab30",
+    "crates/mp-im/src/envelope/rpc/read.rs": "9a3af799809d838862db4fb1e793c92d2955705eb5770575e0594ea10c0bead7",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "8b8588ee3463f4247728613d43a35d4348801a7ec97208adff28e52de78d729a",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "83e45ee094dc396b816b746e6dba56eb1afc6c4757d8c19b1955d65b577e1293",
+    "scripts/migrate/fixtures/group-envelope-history.sql": "b06deb47327e3feab3228e6da45a0cbdf83ca7f1099565ff207d2151139f7af8"
+  },
+  "compatible_host_check": {
+    "passed": true,
+    "command": "cargo check --offline --locked -p mp-server --features im --lib",
+    "log": "/private/tmp/standalone-im-group-history-compat.log"
+  }
+}

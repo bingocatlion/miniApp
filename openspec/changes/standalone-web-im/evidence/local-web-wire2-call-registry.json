@@ -1,0 +1,90 @@
+{
+  "checked_at": "2026-12-04T16:32:43.876316+00:00",
+  "scope": "Auth-certified relay-only device registration and scoped call discovery, with Web binding source",
+  "openspec": "7/19",
+  "task": "5.2",
+  "red": "Real Auth/WSS fixture reached the unimplemented relay registration entry point.",
+  "results": [
+    {
+      "engine": "chromium",
+      "fixtures_passed_before_refactor": 4,
+      "final_native_registry": {
+        "chosenPeerReceivedOffer": true,
+        "deviceChoice": true,
+        "obsoleteWithdrawalSafe": true,
+        "probe": "wire2-p2p-call-registry",
+        "relayRegistration": true,
+        "withdrawalVisible": true,
+        "wrongDeviceProofDenied": true
+      }
+    },
+    {
+      "engine": "webkit",
+      "fixtures_passed_before_refactor": 4,
+      "final_native_registry": {
+        "chosenPeerReceivedOffer": true,
+        "deviceChoice": true,
+        "obsoleteWithdrawalSafe": true,
+        "probe": "wire2-p2p-call-registry",
+        "relayRegistration": true,
+        "withdrawalVisible": true,
+        "wrongDeviceProofDenied": true
+      }
+    }
+  ],
+  "registered_endpoint_ttl_seconds": 60,
+  "fixture": {
+    "auth": "real local Auth",
+    "transport": "standalone Wire2 WSS",
+    "store": "restricted PostgreSQL",
+    "registration_and_offer_verified_by": "native probe",
+    "signal_payload": "fixed test bytes"
+  },
+  "checks": {
+    "sdk_library_passed": 955,
+    "sdk_library_ignored": 6,
+    "sdk_call_signal_passed": 15,
+    "sdk_mailbox_passed": 3,
+    "sdk_turn_passed": 5,
+    "parallel_dialog_p95_us": 14632,
+    "dialog_p95_threshold_us": 10000,
+    "serial_dialog_p95_regression_passed": true,
+    "wasm_binding_checked_on_native_target": true,
+    "both_typescript_declarations_passed": true,
+    "web_unit_passed": 233,
+    "distribution_passed": 3,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "real_browser_registration_pending": true
+  },
+  "remaining": [
+    "Browser signaling submission, reviewed device encryption and media integration",
+    "Actual browser call acceptance through the generated SDK"
+  ],
+  "static_manifest_sha256": "eff863a534d5f8855dfea93e7b14feb62ac2f2c8b5e53a168f6cd46e240c1457",
+  "native_probe_sha256": "23837fc1e474891a149b9ab5b187bee385d8596f78f9dea92f9b0f44a06ea8eb",
+  "log_sha256": {
+    "red": "685e424abcd698f9c164c27d4a4ee9ff53ae79a8a5433676c4911015386676d5",
+    "green": "377d81858ee272f35ef374aae1f1042c266365b19846880b3ba7ad8040faaad7",
+    "webkit": "2d374d767e68580a6a1cb979e36b58ef8e100b9f16544d2ae15639c0ec58440e",
+    "final-build": "c692d36b87ecc5a9d11f89c4bf944d899f665ac1e15d47317beff08e8c57ac85",
+    "final-chromium": "8fa236d023fc8bc748e3050b248ebc9a32cd7d863ad38340938b13d6ce58ad7f",
+    "final-webkit": "85fcc955dbcdf5897a7505b8575167813d5859c5f1172f3c15a7b8a4ae0d3734",
+    "sdk-tests": "9228fae27efc9fb8115ce8ccf313a143a512a63f4496d37ead193460fdabb0f9",
+    "sdk-serial": "390c4a37b89c9f03821eba2ce13b2563f056df8df3b81c35984ed209a9da4e4c",
+    "wasm-native": "679756c3fbf4df927f16a7487905ab2749d46247696a4d5abd0f30143868bf80",
+    "dts": "bc8a6682d54a046163278885aa6e49ba88c27b5ed4c97b72f0f863871f235032",
+    "web-build": "36b96c9d1fd7408cbcd8a7ca139d6bc7519a489d66b7ac3c44d571905b51991e",
+    "web-unit": "52059c511efff2e257f89f6ef7967be2850175230227d69035e2422ce1f20b54",
+    "distribution": "c6c991d23b1430ac36b517ed543f1ea0bf4ccb60a92789115af6a693e057608e"
+  }
+}

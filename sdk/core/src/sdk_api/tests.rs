@@ -2019,6 +2019,8 @@ async fn ensure_dialog_holes_initialized_records_open_metric_once() {
 async fn create_chat_serializes_request_and_maps_response_chat() {
     let rpc_impl = Arc::new(MockRpcTransport::success());
     let response = MessagesCreateChatResponse {
+        conversation: None,
+        replayed: None,
         result: Some(MessagesInvitedUsers {
             kind: Some(messages_invited_users::Kind::MessagesInvitedUsers(
                 MessagesInvitedUsersCtor {
@@ -2187,6 +2189,7 @@ async fn group_management_methods_serialize_requests_and_parse_members() {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec(),
     );
@@ -2194,6 +2197,7 @@ async fn group_management_methods_serialize_requests_and_parse_members() {
         ApiMethodId::ApiMessagesDeletechatuser as i32,
         MessagesDeleteChatUserResponse {
             result: Some(updates_payload.clone()),
+            ..Default::default()
         }
         .encode_to_vec(),
     );
@@ -2201,11 +2205,14 @@ async fn group_management_methods_serialize_requests_and_parse_members() {
         ApiMethodId::ApiMessagesDeletechatuser as i32,
         MessagesDeleteChatUserResponse {
             result: Some(updates_payload.clone()),
+            ..Default::default()
         }
         .encode_to_vec(),
     );
 
     let full_chat_response = MessagesGetFullChatResponse {
+        revision: None,
+        member_revision: None,
         result: Some(MessagesChatFull {
             kind: Some(messages_chat_full::Kind::MessagesChatFull(
                 MessagesChatFullCtor {

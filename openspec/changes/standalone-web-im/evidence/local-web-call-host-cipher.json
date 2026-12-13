@@ -1,0 +1,276 @@
+{
+  "date": "2026-12-06",
+  "task": "5.2",
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-call-host-cipher-red.log",
+    "sha256": "14f0c6515bb1e29388c24143983a16611fe03dc4817779116b0d9be0736b275e",
+    "failure": "The runtime read public configuration without checking the native session before providing the host adapter."
+  },
+  "hostFactoryCoverage": {
+    "sdkAndAuthBoundary": "fixtures",
+    "tests": 5,
+    "confirmedScopeOnly": [
+      "appId",
+      "userId",
+      "deviceRef"
+    ],
+    "onCloseAbort": true,
+    "requiresOriginalAuthBinding": true,
+    "requiresAllCallExports": true,
+    "privateTextOutboxWorksOnFactoryError": true,
+    "existingCipherObjectAccepted": true
+  },
+  "relay": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-call-host-cipher-relay-chromium.log",
+      "sha256": "39938ce744a25a2041e8f9508025b75f50505cd995a2a130c2975453da30276f",
+      "passed": 5,
+      "observations": {
+        "browser": "158.0.8127.108",
+        "received": [
+          {
+            "audio": 17667,
+            "video": 2484,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 17671,
+            "video": 2487,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "freed": 4,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "freed": 2,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true,
+        "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+        "remoteTracksStoppedWhileIceDecryptionHeld": true,
+        "mediaStoppedBeforeDelayedOffer": true,
+        "delayedOfferThenTerminal": [
+          "offer",
+          "terminal"
+        ],
+        "lostReceiptCallEvents": [
+          "offer",
+          "terminal"
+        ],
+        "deniedCameraRetriedOnSameController": true,
+        "didNotDecryptOfferAgain": true,
+        "retriedMedia": [
+          "audio"
+        ],
+        "retryAudioReceivedOverTurn": true
+      }
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-call-host-cipher-relay-webkit.log",
+      "sha256": "c0a36b0f480edcf596cf0dde7e7d00391c5f50a066f27299a54ef917acb4e01d",
+      "passed": 5,
+      "observations": {
+        "browser": "27.2",
+        "received": [
+          {
+            "audio": 18608,
+            "video": 5082,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 18615,
+            "video": 5328,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "freed": 4,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "freed": 2,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true,
+        "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+        "remoteTracksStoppedWhileIceDecryptionHeld": true,
+        "mediaStoppedBeforeDelayedOffer": true,
+        "delayedOfferThenTerminal": [
+          "offer",
+          "terminal"
+        ],
+        "lostReceiptCallEvents": [
+          "offer",
+          "terminal"
+        ],
+        "deniedCameraRetriedOnSameController": true,
+        "didNotDecryptOfferAgain": true,
+        "retriedMedia": [
+          "audio"
+        ],
+        "retryAudioReceivedOverTurn": true
+      }
+    }
+  },
+  "dockerPrivateMessagesWithoutAnInstalledHostCipher": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-call-host-cipher-live-chromium.log",
+      "sha256": "2a8c411b3f101c4617d0ac2d733ce9ef2ea8e8d2c41df8e16b1c8abdbb0869d2",
+      "passed": 1,
+      "observations": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "a572ffea77f3c8a354f00a805c8dd248510b4e11adb75a78ad0da20ebb3195d9",
+        "project": "standalone-web-im-2cc1ad2be1b14701",
+        "browserVersion": "158.0.8127.108",
+        "browserEngine": "chromium",
+        "fullWidthSequence": "9007199254741101",
+        "loginLocatorPreserved": true,
+        "selectedMessageFocused": true,
+        "desktopListFocus": true,
+        "composerFocus": true,
+        "returnTextReceived": true
+      },
+      "remainingComposeResources": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      }
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-call-host-cipher-live-webkit.log",
+      "sha256": "107e1cfe045b220270b15b8b548943fcb16116992e073f1c7f9de4a7c842429d",
+      "passed": 1,
+      "observations": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "a572ffea77f3c8a354f00a805c8dd248510b4e11adb75a78ad0da20ebb3195d9",
+        "project": "standalone-web-im-f5e5983fc682443f",
+        "browserVersion": "27.2",
+        "browserEngine": "webkit",
+        "fullWidthSequence": "9007199254741101",
+        "loginLocatorPreserved": true,
+        "selectedMessageFocused": true,
+        "desktopListFocus": true,
+        "composerFocus": true,
+        "returnTextReceived": true
+      },
+      "remainingComposeResources": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      }
+    }
+  },
+  "scope": {
+    "productionDeviceCipherInstalled": false,
+    "browserWire2CallValidated": false,
+    "relayMediaUsedActualCoturn": true,
+    "relaySignalingWasControlled": true,
+    "wasmRebuilt": false
+  },
+  "frozenCallSdk": {
+    "path": "/private/tmp/standalone-web-im-call-host-cipher-frozen.json",
+    "sha256": "5923ffce3d93de4417ba5805f0258328b2b875eba8c9693d47142e155813b2d3",
+    "missingJavaScript": [
+      "registerWire2RelayCallEndpoint",
+      "subscribeWire2P2pCalls",
+      "pullWire2P2pMailbox",
+      "openWire2P2pCall",
+      "listWire2CallDevices",
+      "getWire2TurnGrant"
+    ],
+    "missingWasm": [
+      "registerWire2RelayCallEndpoint",
+      "subscribeWire2P2pCalls",
+      "pullWire2P2pMailbox",
+      "openWire2P2pCall",
+      "listWire2CallDevices",
+      "getWire2TurnGrant"
+    ]
+  },
+  "typecheckAndUnitTests": {
+    "path": "/private/tmp/standalone-web-im-call-host-cipher-units.log",
+    "sha256": "aa324e15a2c8a3da6340734cf810dd2a484bbf752c713f1fa27601fca3858216",
+    "passed": 277,
+    "typecheckPassed": true
+  },
+  "distributionTests": {
+    "path": "/private/tmp/standalone-web-im-call-host-cipher-static-final.log",
+    "sha256": "6ade7862c01105ac79bed76ba14358b560001ba3e009543ca7b0938f01af374c",
+    "passed": 4,
+    "manifestSha256": "a572ffea77f3c8a354f00a805c8dd248510b4e11adb75a78ad0da20ebb3195d9",
+    "indexSha256": "ab5eacaee0c6709cefe602e63d424ad578d43bd3f1684a12180f22106fed49fa",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archiveSha256": "fa5e38c8607eb22032d797b72632ccc18716ab51e34818101ba4f4832268a6d1",
+    "archivedChangesVerified": [
+      "web/apps/im/src/App.tsx",
+      "web/apps/im/src/sdk/browserImRuntime.ts",
+      "web/apps/im/src/sdk/browserImRuntime.test.ts",
+      "web/apps/im/src/sdk/browserRelayCall.ts",
+      "web/apps/im/docs/relay-call-media.md"
+    ]
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "29614866432",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "29614866432",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "recordedAt": "2026-12-02T09:17:21.372934+00:00",
+  "baseCommit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktreeDirty": true,
+  "sourceSha256": {
+    "crates/mp-server/src/repository/diesel_impl/native_login.rs": "b81ed53fe8280caf6dff3ae581faa6a562b7b12b9d5403e00d1d27648eb16f4f",
+    "crates/mp-server/src/surfaces/native_login.rs": "90241f79747c92bd5dda40963e826ed6d0290f813ccb0a927d8de9b28f97d910",
+    "crates/mp-server/tests/native_login_postgres_contract_test.rs": "686c9a0516188060e785e1bf9a474e488ed3019f84678d15284eb379158d8e9d"
+  },
+  "features": [
+    "diesel-backend"
+  ],
+  "databaseRole": {
+    "memberOf": "mp_auth_app",
+    "superuser": false,
+    "bypassRls": false
+  },
+  "result": {
+    "passed": 14,
+    "failed": 0,
+    "ignored": 0,
+    "nativeLoginCases": 9
+  },
+  "targets": [
+    "native_login_postgres_contract_test",
+    "device_session_repository_postgres_contract_test",
+    "device_binding_postgres_contract_test",
+    "terminal_user_postgres_contract_test"
+  ],
+  "nativeScenarios": [
+    "password binds current session",
+    "five failures require OTP",
+    "ten failures lock for fifteen minutes",
+    "tenth device and repeat login",
+    "eleventh device rejected",
+    "tenant plan overrides fallback quota",
+    "two concurrent devices compete for last slot",
+    "switch account requires logout",
+    "logout retires old credential and allows new session for another account"
+  ],
+  "notProven": [
+    "OTP issue/verify",
+    "native login revocation race",
+    "cross-tenant native login",
+    "browser three-account Wire2 acceptance",
+    "full requirement 2.1"
+  ],
+  "checks": {
+    "targetedStrictClippy": {
+      "result": "passed",
+      "scope": "mp-server lib and native_login_postgres_contract_test",
+      "dependencyLinting": false,
+      "denyWarnings": true
+    },
+    "fullDependencyStrictClippy": {
+      "result": "failed",
+      "knownSdkCoreErrors": 119,
+      "note": "Previous full-dependency run; no new claim of completion"
+    }
+  }
+}

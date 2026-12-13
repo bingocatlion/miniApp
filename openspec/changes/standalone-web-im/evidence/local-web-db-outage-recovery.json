@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-05T14:12:50.545626+00:00",
+  "tasks": [
+    "2.3"
+  ],
+  "scope": {
+    "isolated_gateway_postgres_tcp_link": true,
+    "auth_and_verification_sql_use_direct_fixture_connections": true,
+    "confirmed_history_already_loaded": true,
+    "browser_indexeddb_inspection_readonly": true,
+    "existing_loopback_postgres_and_redis": true
+  },
+  "browser_results": [
+    {
+      "browserEngine": "chromium",
+      "closedDatabaseConnections": 7,
+      "realAuthAndWire2": true,
+      "historySequenceRetained": true,
+      "databaseRowsDuringOutage": 0,
+      "committedRowsAfterRecovery": 1,
+      "durableIdReused": true,
+      "readReceiptAfterRecovery": true,
+      "draftRetained": true,
+      "logSha256": "5910c0753be7935fd455f49282e5c6e64316bb3adfe15a895cb34d2b9b52b31d"
+    },
+    {
+      "browserEngine": "webkit",
+      "closedDatabaseConnections": 8,
+      "realAuthAndWire2": true,
+      "historySequenceRetained": true,
+      "databaseRowsDuringOutage": 0,
+      "committedRowsAfterRecovery": 1,
+      "durableIdReused": true,
+      "readReceiptAfterRecovery": true,
+      "draftRetained": true,
+      "logSha256": "c01a67aceb7bcf59139f8f4d54b90ccd2902b94c70b32bef9989975150d0a8ee"
+    }
+  ],
+  "checks": {
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0
+  },
+  "disk_preflight": {
+    "available_bytes": 22047993856,
+    "minimum_bytes": 21474836480,
+    "passed": true,
+    "docker_server": "29.7.2"
+  },
+  "authorized_cache_cleanup": {
+    "path": "/Users/mac/Documents/miniApp/target/debug/incremental",
+    "no_open_handles_or_rust_build_at_removal": true,
+    "available_bytes_before": 21024124928,
+    "available_bytes_immediately_after": 23900987392
+  },
+  "static_distribution": {
+    "entry_sha256": "c2b10fe34b2e2d9805e4e67c5acb6267f18cbc2d7bec78f13ddc84748aba614b",
+    "manifest_sha256": "662ae8a6374d84881e2944c53aedf02c1fe59daec3515a09d6de3245a5f2dbd6",
+    "source_archive_sha256": "3ed99a4858cd42b6e16710b4e8c0319ef04b82473a2d2cc37764167a0bffce8b",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "test_source_sha256": "5eb8557aca595384fa9a0e04bab8a88a6366402cfd050736ab04ce1e48ef689f",
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

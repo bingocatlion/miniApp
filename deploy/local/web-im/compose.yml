@@ -1,0 +1,55 @@
+name: standalone-web-im
+
+services:
+  runtime:
+    image: ${IM_DOCKER_RUNTIME_IMAGE:-standalone-web-im:local}
+    init: true
+    user: "${IM_DOCKER_UID:-1000}:${IM_DOCKER_GID:-1000}"
+    environment:
+      IM_DOCKER_WEB_PORT: ${IM_DOCKER_WEB_PORT}
+      IM_DOCKER_GATEWAY_PORT: ${IM_DOCKER_GATEWAY_PORT}
+      IM_DOCKER_S3_PORT: ${IM_DOCKER_S3_PORT}
+      IM_DOCKER_WEB_PUSH: ${IM_DOCKER_WEB_PUSH:-0}
+      IM_DOCKER_PRIVATE_FIRST_SEQUENCE: "${IM_DOCKER_PRIVATE_FIRST_SEQUENCE:-}"
+      IM_DOCKER_POSTGRES_PASSWORD: ${IM_DOCKER_POSTGRES_PASSWORD:-local-test-pg}
+      IM_DOCKER_S3_SECRET: ${IM_DOCKER_S3_SECRET:-local-test-object-storage}
+      HOME: /tmp
+    ports:
+      - "127.0.0.1:${IM_DOCKER_WEB_PORT}:${IM_DOCKER_WEB_PORT}"
+      - "127.0.0.1:${IM_DOCKER_GATEWAY_PORT}:${IM_DOCKER_GATEWAY_PORT}"
+      - "127.0.0.1:${IM_DOCKER_S3_PORT}:${IM_DOCKER_S3_PORT}"
+    tmpfs:
+      - /tmp
+    volumes:
+      - ${IM_DOCKER_RECEIPT_DIR}:/acceptance
+      - ${IM_DOCKER_WEB_DIST}:/workspace/web/apps/im/dist:ro
+      - ../../../web/apps/im/scripts:/workspace/web/apps/im/scripts:ro
+      - ../../../web/apps/im/host:/workspace/web/apps/im/host:ro
+
+  # The three data services share the runtime namespace so their private ports
+  # need no host bindings, and the signed object endpoint is the same on either side.
+  postgres:
+    image: pgvector/pgvector:pg17
+    network_mode: service:runtime
+    environment:
+      POSTGRES_PASSWORD: ${IM_DOCKER_POSTGRES_PASSWORD:-local-test-pg}
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    tmpfs:
+      - /var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    network_mode: service:runtime
+    command: ["redis-server", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no"]
+    tmpfs:
+      - /data
+
+  minio:
+    image: chainguard/minio:latest
+    network_mode: service:runtime
+    environment:
+      MINIO_ROOT_USER: local-web-im
+      MINIO_ROOT_PASSWORD: ${IM_DOCKER_S3_SECRET:-local-test-object-storage}
+    command: ["server", "--address", ":${IM_DOCKER_S3_PORT}", "/data"]
+    tmpfs:
+      - /data

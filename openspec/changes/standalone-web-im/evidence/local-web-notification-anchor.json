@@ -1,0 +1,69 @@
+{
+  "checked_at": "2026-12-04T09:18:02.877398+00:00",
+  "scope": "authorized navigation to the original desktop notification message in standalone Web IM",
+  "tdd": {
+    "initial_notification_anchor_failures": 2,
+    "unit_cases": [
+      "exact history focus with no read advancement",
+      "withdrawn message falls back to the latest authorized page"
+    ]
+  },
+  "real_chromium": {
+    "passed": 1,
+    "notification": {
+      "shown": true,
+      "pageVisibilityEmulated": true,
+      "clickEventDispatched": true,
+      "browserPermission": "granted",
+      "preOptInSuppressed": true,
+      "visiblePageSuppressed": true,
+      "privateContentExcluded": true,
+      "fullWidthSequence": "9007199254741003",
+      "newerMessages": 51,
+      "exactFocus": true,
+      "unreadPreserved": true,
+      "pendingNoticeDisarmed": true,
+      "newAccountOptInIsolated": true
+    },
+    "unread_count_after_historical_navigation": 54,
+    "auth_and_wire2": "live loopback",
+    "prepare": "static build with existing WASM",
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0
+  },
+  "group_message_navigation": {
+    "controlled_sdk": true,
+    "chromium": true,
+    "webkit": true,
+    "focused_sequence": "9007199254741107",
+    "duplicate_notifications_suppressed": true,
+    "return_to_latest": true
+  },
+  "browser_compatibility_passed": {
+    "chromium": 40,
+    "webkit": 40
+  },
+  "web_unit_passed": 210,
+  "static_build_passed": true,
+  "distribution_passed": 1,
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "openspec": {
+    "strict_validation_passed": true,
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "task_5_2": "open"
+  },
+  "log_sha256": {
+    "red": "0d6e740ab780ae631a6a93ef8f47886b84309444b84e18eda615dde6185e2a8b",
+    "unit": "2b323b78a37ca18446b2bac88912d6785b759731db5fe94de73c1b6dbb786a2d",
+    "build": "8dbf14d509d947fba16a29d9e79ccd73e81327f033ebeda8a2a5299fb3e9a21b",
+    "dist": "185d8cd4e32056a3efc12b9a125eb47379b0bf10088240505f4c1e2b5151c36f",
+    "real-chromium": "966243fc6db8d7e63cdd4cffb24075389191f05dbdc218b722f9cb267bf3242a",
+    "compat-chromium": "689eb86b6313e8bf1ec9c0f059aed75d23d646006b057fd648187e080de3129e",
+    "compat-webkit": "cfd7d93985756ddcd31c1155f07a39854c34890fcf75adf0e7e971f71fcccfb8",
+    "group-chromium": "dfbe97320e0f403bb76fe040864af08a0029c514c479cce937bc6eea2cfdd21d"
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "checked_at": "2026-12-04T11:50:23.837717+00:00",
+  "scope": "Closed-chat-page Web Push with native Chromium PushManager, actual FCM and active Service Worker",
+  "chromium_real_fcm": {
+    "engine": "chromium",
+    "nativeWorker": true,
+    "pushTransport": "fcm",
+    "noRecipientChatPage": true,
+    "enrollment": "native-push-manager",
+    "nativeUnsubscribeConfirmed": true,
+    "noticeBodyOmitted": true,
+    "reopenedMessageFocused": true,
+    "unrelatedAccountDenied": true
+  },
+  "chromium_local_event": {
+    "engine": "chromium",
+    "nativeWorker": true,
+    "chromiumDeliveredPushEvent": true,
+    "noRecipientChatPage": true,
+    "optInUsedPushManagerPort": true,
+    "noticeBodyOmitted": true,
+    "reopenedMessageFocused": true,
+    "unrelatedAccountDenied": true
+  },
+  "click_coverage": "Worker contract checks its new-window and active-window paths. Browser verifies the exact notice address and authorized history focus.",
+  "webkit": {
+    "status": "timeout",
+    "step": "Wire2 connection readiness on current build",
+    "safari_real_vendor_delivery_verified": false
+  },
+  "regressions": {
+    "web_unit_passed": 221,
+    "native_passed": 938,
+    "native_ignored": 5,
+    "worker_contract_passed": 2,
+    "distribution_passed": 2
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19,
+    "task_5_2_complete": false
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "worker_sha256": "d6bbbd18f10faa64462cb6f73b9c236553f25e91c06e9b9df5d609b36574b124",
+  "fixtures_remaining": {
+    "databases": 0,
+    "roles": 0
+  },
+  "log_sha256": {
+    "real_fcm": "8133050e898523846538a9d81c1b425148e84f956f2738e7980167b6aa553068",
+    "local_chromium_event": "3cd0733198c22066bb655574ab11b94e1901601eba47444d30a578ce92b35906",
+    "chromium_gateway": "e61e430c1de0b1be7fb882c602434472e5f21e5854fc20cd5cf686681a4d2e41",
+    "webkit_readiness": "040e1da28535bbec1b6c0197dfa4a964774680db7d997a611978f1796dd78829",
+    "webkit_repeat": "430225198a556fd5fe5cc3838f7a835d720fb152f459eb43febd54537eca0531",
+    "worker_contract": "15dccdcccef69f9398aef2b040833023fcd007cdfd7cf624f37a4146ba971b95",
+    "worker_red": "8041d54f5649bfc649dc0fb12c97297770cf595beff9f60e1647115c3cd0882b",
+    "web_unit": "ea7242f8997bcf7eaa8f740d5d97d77b9d93e5564912f73a54dbc11c6b7f21db",
+    "native_unit": "28ff84ebf17b8ff57f37b971079e63f8edd70131e9ddcd4a1a027cc95d86aa3a",
+    "distribution": "eb9691cec167c420c1c72314e08b9fdb5b7be64191e85cc765f4931f3be09ea2",
+    "static_build": "dbc01d7e258cf2aaeace7ae51a9802329ffc942a16daa6dabba88cfd1df1fea7"
+  }
+}

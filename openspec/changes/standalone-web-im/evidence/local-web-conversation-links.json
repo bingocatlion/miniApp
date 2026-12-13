@@ -1,0 +1,71 @@
+{
+  "checked_at": "2026-12-04T06:33:43.599708+00:00",
+  "scope": "Authenticated Web IM conversation links, scoped resolution and static route admission",
+  "supported_shell_paths": [
+    "/",
+    "/login",
+    "/im",
+    "/im/c/conv_<64 lowercase hexadecimal digits>"
+  ],
+  "reference": "SHA-256 of the versioned application and canonical conversation coordinates",
+  "browser_scope": "Actual Chromium and WebKit with controlled Auth responses and SDK transport",
+  "browser_checks": [
+    "no history request before Auth",
+    "open from a direct URL",
+    "refresh and sign in again",
+    "narrow back to list",
+    "browser back and forward",
+    "list click restores stable URL",
+    "logout clears active URL",
+    "unrelated account denied without reading history",
+    "same origin despite a supplied next query"
+  ],
+  "sdk_contract": [
+    "resolve through an authorized later page using exact raw offset",
+    "both DM participants resolve same scoped address",
+    "unrelated account rejected",
+    "group membership checked on each resolve",
+    "group history arriving after route cancellation cannot become active"
+  ],
+  "checks": {
+    "browser_compatibility": {
+      "Chromium": 33,
+      "WebKit": 33
+    },
+    "web_unit": 190,
+    "docker_static_config": 5,
+    "typescript_and_static_build": "passed",
+    "distribution": "passed",
+    "openspec_strict": "passed",
+    "whitespace": "passed"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "pending": [
+    "authenticated Auth and Wire2 browser acceptance of links in a clean Docker stack",
+    "complete private and group feature acceptance"
+  ],
+  "source_sha256": {
+    "web/apps/im/src/chat/conversationLocation.ts": "be132db38b0fa41a3404cc30eeb5bde8f65221b2bd7016525968fb620165c74b",
+    "web/apps/im/src/chat/PrivateChatService.ts": "429d1f4ad7a30072d103c23bcbac271ecea7b82f43fa0caae9054bc787ac14f5",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "44cbd3c101f97db0729ec6ee1d3a1647f3f97411309dcb0208c8a10cff82daa5",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "de1c18f58583c63cac1d12afbc81b27545ca36c3092ae66eddf633e03c77f95e",
+    "web/apps/im/src/App.tsx": "da79d2a0a51179aa50197cd76ba54177bdb48cbc674e904db91e82bbe1d391f5",
+    "web/apps/im/scripts/browser-initial-auth.test.mjs": "f36fa3d8dd54d6fdf396a2e72372e8ee8baab9d9b6349ae1e956507c6e69a4c6",
+    "web/apps/im/scripts/docker-acceptance-web.mjs": "0a0c445436ee424e945e5e99784a4b54e8d889673393d3bd84a4937565dabad5",
+    "web/apps/im/scripts/docker-acceptance-config.test.mjs": "6e65b35edb4d3a4d358fe8d2458c737e884ccf81f6aa61061609951874381f86"
+  },
+  "test_logs_sha256": {
+    "service_red": "c0de13c365e07301197a500cca6217c96b5be3f6c72a9c4de28255095bd48dea",
+    "browser_red": "99eec8396f07e5832c70151d3a1f2383c94a42b7ad69f3ee86c42f6f2cea09fb",
+    "static_red": "a37a910c17b5990d2a1c2754ea9ad809c744832e963e2797989279b7636f0e53",
+    "chromium": "e331f90eddcee119ba63ec88d6db32ef43f4eb5f717d24d14660979eba64001f",
+    "webkit": "904eb7110f94e0848e87ddbcb22c892938cef28f159f0e02b26d3bcf2ba2ddb5",
+    "web_unit": "dfb0c89f99a6fb4599526dc14950289d1374958c40120d9c4b1049e4040ab241",
+    "build": "7afca607beadeb49430f9e7a768f5f7ac700e3900399eb6af7101798170a5c73",
+    "distribution": "8b6d701c798e91cf6f391d9bca9d6cce6fc0446fa108b5085f7d1b50a0f50a16",
+    "static_service": "b29b3326ca3dc79924599370b840a536b2cfb00c5928a93cd974b958320e229e"
+  }
+}

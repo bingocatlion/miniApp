@@ -1,0 +1,695 @@
+{
+  "new_example": [],
+  "diagnostics": [
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file.rs",
+      "line": 544,
+      "message": "this function has too many arguments (9/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file.rs",
+      "line": 1368,
+      "message": "field assignment outside of initializer for an instance created with Default::default()"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file.rs",
+      "line": 1573,
+      "message": "using `clone` on type `NativeCacheIndexBackend` which implements the `Copy` trait"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file.rs",
+      "line": 2007,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file.rs",
+      "line": 2182,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file.rs",
+      "line": 2237,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1251,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1418,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1421,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1424,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_disk_cache.rs",
+      "line": 497,
+      "message": "redundant closure"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_init.rs",
+      "line": 150,
+      "message": "this function has too many arguments (13/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_init.rs",
+      "line": 437,
+      "message": "using `clone` on type `NativeCacheIndexBackend` which implements the `Copy` trait"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_media_tasks.rs",
+      "line": 157,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "line": 49,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "line": 52,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "line": 55,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "line": 210,
+      "message": "`format!` in `format!` args"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "line": 301,
+      "message": "`format!` in `format!` args"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "line": 357,
+      "message": "`format!` in `format!` args"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_transfers.rs",
+      "line": 112,
+      "message": "field assignment outside of initializer for an instance created with Default::default()"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file/manager_upload_video.rs",
+      "line": 436,
+      "message": "manually reimplementing `div_ceil`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client.rs",
+      "line": 886,
+      "message": "this function has too many arguments (8/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client.rs",
+      "line": 911,
+      "message": "this function has too many arguments (9/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client.rs",
+      "line": 980,
+      "message": "this function has too many arguments (9/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client.rs",
+      "line": 1006,
+      "message": "this function has too many arguments (10/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client.rs",
+      "line": 1464,
+      "message": "this function has too many arguments (8/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client.rs",
+      "line": 1489,
+      "message": "this function has too many arguments (9/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "line": 66,
+      "message": "length comparison to zero"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "line": 232,
+      "message": "manual implementation of `.is_multiple_of()`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "line": 330,
+      "message": "manual implementation of `.is_multiple_of()`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1030,
+      "message": "manually reimplementing `div_ceil`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1282,
+      "message": "unneeded `return` statement"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1414,
+      "message": "redundant pattern matching, consider using `is_ok()`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1475,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1477,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_models.rs",
+      "line": 29,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_models.rs",
+      "line": 86,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_models.rs",
+      "line": 418,
+      "message": "this function has too many arguments (10/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_models.rs",
+      "line": 843,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_models.rs",
+      "line": 850,
+      "message": "method `from_str` can be confused for the standard trait method `std::str::FromStr::from_str`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1625,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1626,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1662,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1907,
+      "message": "this `map_or` can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/client.rs",
+      "line": 464,
+      "message": "very complex type used. Consider factoring parts into `type` definitions"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/client.rs",
+      "line": 467,
+      "message": "very complex type used. Consider factoring parts into `type` definitions"
+    },
+    {
+      "level": "error",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 850,
+      "message": "this loop never actually loops"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1102,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1129,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1355,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1379,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1475,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1578,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1793,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 2145,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/group/account_session.rs",
+      "line": 9748,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/sync_manager.rs",
+      "line": 225,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/migration.rs",
+      "line": 19,
+      "message": "you should consider adding a `Default` implementation for `MigrationManager`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/native_storage.rs",
+      "line": 1258,
+      "message": "this `repeat().take()` can be written more concisely"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/pending_queue.rs",
+      "line": 18,
+      "message": "you should consider adding a `Default` implementation for `PendingUpdateQueue`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "line": 1608,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "line": 1652,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "line": 3214,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/sync_manager.rs",
+      "line": 3731,
+      "message": "this `if` can be collapsed into the outer `match`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/types.rs",
+      "line": 513,
+      "message": "this `impl` can be derived"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 984,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 3728,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 4466,
+      "message": "using `contains()` instead of `iter().any()` is more efficient"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 4875,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 4930,
+      "message": "this function has too many arguments (10/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/manager.rs",
+      "line": 1066,
+      "message": "you should consider adding a `Default` implementation for `TcpTransport`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/manager.rs",
+      "line": 1121,
+      "message": "you should consider adding a `Default` implementation for `WebSocketTransport`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 28,
+      "message": "name `TCP` contains a capitalized acronym"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 79,
+      "message": "this can be `std::io::Error::other(_)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 109,
+      "message": "this can be `std::io::Error::other(_)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 112,
+      "message": "this can be `std::io::Error::other(_)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 114,
+      "message": "this can be `std::io::Error::other(_)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 122,
+      "message": "this can be `std::io::Error::other(_)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 128,
+      "message": "this can be `std::io::Error::other(_)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 137,
+      "message": "deref which would be done by auto-deref"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 147,
+      "message": "deref which would be done by auto-deref"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 151,
+      "message": "deref which would be done by auto-deref"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 155,
+      "message": "deref which would be done by auto-deref"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/media/composition.rs",
+      "line": 1054,
+      "message": "the following explicit lifetimes could be elided: 'a"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/mini_updates/events/send.rs",
+      "line": 132,
+      "message": "this boolean expression can be simplified"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/mini_updates/launch_cache.rs",
+      "line": 34,
+      "message": "large size difference between variants"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 390,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 1004,
+      "message": "writing `&mut Vec` instead of `&mut [_]` involves a new object where a slice will do"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 1208,
+      "message": "manual implementation of `Option::map`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 1652,
+      "message": "you should consider adding a `Default` implementation for `NativePlatformAdapter`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 3898,
+      "message": "you should consider adding a `Default` implementation for `InMemoryStorage`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 3983,
+      "message": "you should consider adding a `Default` implementation for `NativeTcpTransport`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 4041,
+      "message": "you should consider adding a `Default` implementation for `NativeWebSocketTransport`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 464,
+      "message": "you should consider adding a `Default` implementation for `SdkApi`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 1757,
+      "message": "this function has too many arguments (8/7)"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 3312,
+      "message": "manual implementation of `Option::map`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 4450,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5064,
+      "message": "very complex type used. Consider factoring parts into `type` definitions"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5293,
+      "message": "very complex type used. Consider factoring parts into `type` definitions"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5345,
+      "message": "manual implementation of `Option::map`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5508,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 6124,
+      "message": "manual implementation of `Option::map`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 6149,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "line": 17,
+      "message": "very complex type used. Consider factoring parts into `type` definitions"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "line": 21,
+      "message": "you should consider adding a `Default` implementation for `MemorySdkStorage`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "line": 97,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage/redb_impl.rs",
+      "line": 302,
+      "message": "consider using `sort_by_key`"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage_legacy.rs",
+      "line": 960,
+      "message": "this `repeat().take()` can be written more concisely"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage_legacy.rs",
+      "line": 1058,
+      "message": "this `repeat().take()` can be written more concisely"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/storage_manager.rs",
+      "line": 513,
+      "message": "use of `or_insert_with` to construct default value"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/utils.rs",
+      "line": 231,
+      "message": "unneeded `return` statement"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/utils.rs",
+      "line": 249,
+      "message": "unneeded `return` statement"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_client.rs",
+      "line": 367,
+      "message": "field assignment outside of initializer for an instance created with Default::default()"
+    },
+    {
+      "level": "warning",
+      "path": "sdk/core/src/sdk_client.rs",
+      "line": 429,
+      "message": "use of `default` to create a unit struct"
+    }
+  ]
+}

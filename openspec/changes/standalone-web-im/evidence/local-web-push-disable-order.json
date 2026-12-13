@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-05T12:32:45.452+00:00",
+  "task": "5.2",
+  "before_fix": {
+    "late_disable_unsubscribe_calls": 1,
+    "regression_failed": true
+  },
+  "browser": {
+    "scope": "Two tabs with genuine shared Cache Storage and Web Locks. HTTP responses and PushManager controlled.",
+    "chromium_auth_fixture_passed": 6,
+    "playwright_webkit_auth_fixture_passed": 6,
+    "new_version_remained_armed": true,
+    "late_disable_conflict": 409,
+    "late_disable_unsubscribe_calls": 0,
+    "closing_current_version_unsubscribe_calls": 1,
+    "closing_current_version_cleared_local_binding": true
+  },
+  "local_integration": {
+    "chromium_passed": 2,
+    "playwright_webkit_passed": 1,
+    "authorized_current_disable": true,
+    "old_version_conflict": 409,
+    "account_isolation": true,
+    "chromium_closed_page_worker": {
+      "passed": true,
+      "push_event_transport": "Chromium DevTools",
+      "enrollment": "controlled PushManager",
+      "native_service_worker": true,
+      "reopened_message_focused": true
+    },
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0
+  },
+  "gates": {
+    "web_unit_passed": 263,
+    "worker_passed": 5,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "disk_preflight": {
+    "passed": true,
+    "available_bytes": 22722699264,
+    "minimum_bytes": 21474836480,
+    "docker_server_version": "29.7.2"
+  },
+  "existing_wasm_packages": {
+    "checked": 4,
+    "reusable_for_complete_browser_matrix": 0,
+    "missing_from_all": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "static_distribution": {
+    "manifest_sha256": "a3d261a17a970f8211d8a3e5a5d4a9f373d6573adbefcb448c8c59b9e9ea9ae5",
+    "source_archive_sha256": "af1bd426a685a51f4673897f49b5e6c6d0579078acc753dbacd0145ff7a1bab2",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

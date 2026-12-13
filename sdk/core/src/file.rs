@@ -882,6 +882,7 @@ impl FileClient {
                         client_file_id: client_file_id.clone(),
                         media_metadata: media.media_metadata.clone(),
                         media_relation: media.media_relation.clone(),
+                        ..Default::default()
                     })
                     .await
                     .map_err(|e| {
@@ -942,6 +943,7 @@ impl FileClient {
                         client_file_id: client_file_id.clone(),
                         media_metadata: media.media_metadata.clone(),
                         media_relation: media.media_relation.clone(),
+                        conversation: None,
                     })
                     .await
                     .map_err(|e| {
@@ -2556,6 +2558,7 @@ impl CoreFileTransferExecutor {
                     client_file_id,
                     media_metadata: None,
                     media_relation: None,
+                    ..Default::default()
                 })
                 .await
                 .map_err(|e| {
@@ -2760,6 +2763,7 @@ impl CoreFileTransferExecutor {
                 client_file_id,
                 media_metadata: None,
                 media_relation: None,
+                ..Default::default()
             })
             .await
             .map_err(|e| {

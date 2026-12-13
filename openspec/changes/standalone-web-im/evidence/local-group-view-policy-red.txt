@@ -1,0 +1,25 @@
+   Compiling mp-im v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im)
+    Finished `test` profile [unoptimized] target(s) in 4.37s
+     Running unittests src/bin/mp-im-gateway.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_im_gateway-b9649c7cbe8b7b62)
+
+running 2 tests
+test rpc_policy::tests::should_admit_stable_group_creation_as_an_authenticated_mutation_in_the_serving_catalog ... ok
+test rpc_policy::tests::should_admit_current_group_details_as_a_unique_authenticated_read ... FAILED
+
+failures:
+
+---- rpc_policy::tests::should_admit_current_group_details_as_a_unique_authenticated_read stdout ----
+
+thread 'rpc_policy::tests::should_admit_current_group_details_as_a_unique_authenticated_read' (71503544) panicked at crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs:201:9:
+assertion `left == right` failed: current group details require one serving descriptor
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    rpc_policy::tests::should_admit_current_group_details_as_a_unique_authenticated_read
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-im --bin mp-im-gateway`

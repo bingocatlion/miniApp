@@ -1,0 +1,49 @@
+{
+  "scope": "Basic group administrator storage and IM 0144 migration in the independent Web IM worktree",
+  "command": "cargo test --offline --locked -p mp-im --features gateway-bin --test group_creation_postgres_contract --no-run --message-format=json",
+  "runner": "node --test web/apps/im/scripts/group-storage.integration.test.mjs with separately compiled mp-migrate and contract binaries",
+  "red": {
+    "passed": 58,
+    "failed": 1,
+    "failure": "not yet implemented: atomic basic-group administrator change",
+    "log": "/private/tmp/standalone-im-role-red-test.log"
+  },
+  "green": {
+    "passed": 59,
+    "failed": 0,
+    "ignored": 0,
+    "log": "/private/tmp/standalone-im-role-green-test.log"
+  },
+  "migration": {
+    "baseline": "0143",
+    "baseline_sqlstate": "23514",
+    "baseline_log": "/private/tmp/standalone-im-role-migration-red.log",
+    "current": "0144",
+    "applies": true,
+    "strict_operation_kind": true,
+    "refuses_lossy_downgrade": true,
+    "preserves_committed_receipts": true,
+    "log": "/private/tmp/standalone-im-role-migration-green.log"
+  },
+  "native_build": {
+    "free_space_floor_gib": 12,
+    "maximum_concurrent_drop_mib": 256,
+    "cargo_jobs": 1,
+    "external_target_lock_checked": true
+  },
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "serving role RPC",
+    "actual Auth/WSS role propagation",
+    "native SDK role API",
+    "browser group management"
+  ],
+  "source_sha256": {
+    "crates/mp-im/src/groups/member_roles.rs": "4bade06f2134884cf4c3dfa96d7ce1fdf605129b64f07f1e21cfc864d9bddbde",
+    "crates/mp-im/src/groups/member_requests.rs": "fae25f8c3d16cd85d82577c2998f1cddab987dfb754f95f6c793ff8c449f3245",
+    "crates/mp-im/tests/group_creation_postgres_contract/membership.rs": "7e1c33e85634ff7ca605d50b04af15bdc4cbb36f452502d6fda0796138a17fe8",
+    "db/migrations/im/2026-12-03-000144_0144_im_group_admin_requests/down.sql": "bacd18a91fd40a0d6a6c727cf682466d6168a8661441ea840921b8cb05b980f6",
+    "db/migrations/im/2026-12-03-000144_0144_im_group_admin_requests/up.sql": "4e013991360e77ad35de2c88a5dd15623c25852cd13e1534564b98fecda6f0b8"
+  }
+}

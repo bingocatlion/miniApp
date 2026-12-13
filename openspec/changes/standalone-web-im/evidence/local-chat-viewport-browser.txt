@@ -1,0 +1,9 @@
+✔ should_keep_the_live_composer_visible_and_history_anchored_during_emulated_mobile_keyboard_changes (18467.190542ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18742.32975

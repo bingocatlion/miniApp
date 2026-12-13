@@ -1,0 +1,123 @@
+{
+  "checked_at": "2026-12-05T05:27:58.129540+00:00",
+  "tasks": [
+    "4.1",
+    "4.4"
+  ],
+  "openspec": "7/19",
+  "scope": "Real Auth, Wire2, restricted PostgreSQL, and a private local MinIO bucket using a freshly built native SDK probe",
+  "regression": {
+    "previous": "The confirmed group file was denied after removal but the durable queue never settled.",
+    "final_rule": "Explicit 403 or 404 is terminal for a file reference in the PLAIN media envelope.",
+    "follow_up_private_messages_persisted": 1,
+    "verified_staged_object_has_no_message_reference": true
+  },
+  "gateway": {
+    "groupId": "9007199254740993",
+    "nativeMedia": [
+      {
+        "bytes": 171,
+        "conversation": "private",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "private",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "381e7803ee3b75b397a4ed96d32e063273f28ace38af9b357cfc59d55025c008"
+      },
+      {
+        "bytes": 844,
+        "conversation": "private",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "private",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      },
+      {
+        "bytes": 171,
+        "conversation": "group",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "group",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "381e7803ee3b75b397a4ed96d32e063273f28ace38af9b357cfc59d55025c008"
+      },
+      {
+        "bytes": 844,
+        "conversation": "group",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "group",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "outsiderReadDenied": 8,
+    "after_rejoin_bytes": 262181,
+    "after_rejoin_sha256": "7c3802d20e6c52781d832c75edba896a2f3744eeb52bcdd543743c106fc132ac",
+    "allowed_after_rejoin": 4,
+    "denied_after_removal": 4,
+    "membership_gap_denied": true,
+    "original_denial_retained_after_rejoin": true,
+    "private_retained_access": 4,
+    "private_send_after_denial": true,
+    "same_file_link": true,
+    "sender_retained_access": 4,
+    "staged_attachment_rejected": true,
+    "staged_file_id": "2cb7cc04-c6d3-4bfc-8cbf-f0ae7492a468",
+    "unavailable_private_attachment_rejected": true,
+    "committedObjects": 10,
+    "stagedObjects": 1
+  },
+  "checks": {
+    "native_group_attachment_lifecycle_passed": 1,
+    "frozen_webkit_private_history_passed": 1,
+    "native_group_reply_passed": 1,
+    "sdk_library_passed": 951,
+    "sdk_library_ignored": 6,
+    "migration_lock_files": 244,
+    "strict_openspec": true,
+    "remaining_test_databases": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_attachment_end_to_end": "awaiting required WASM exports"
+  },
+  "sources_sha256": {
+    "sdk/core/src/im/outbox/mod.rs": "4d33f9a555ffb9818216f4f83a6146bd00b2ee6f075d303d39f301695e44eab3",
+    "sdk/core/examples/group_operations_native.rs": "0218590dc02ee6458fe5b35a4b35cce089bf09b3fe33be6529898ebeb8a69749",
+    "web/apps/im/scripts/browser-received-media.integration.test.mjs": "842830c41c2b979265982db34b5403f1f2c9b2253325b93dd345a72246ab5806"
+  },
+  "log_sha256": {
+    "red": "afcc563ef9d22fc80e262c78c5d9f30e38a3c9e6ff9f1301d85e2ece2de7f07f",
+    "wire2-format-red": "496f7a8455c0743bb31f70a2771bc5ecb3dd0acd9620c037316ffd4fcf4ac1da",
+    "wire2-format-red2": "ad49ec9c1083a4f8a3dd5875e6e8596a1f4b27d13001cc6acefc44ab8c08c11c",
+    "build-green": "a4713f99996f2f746cbabf11acc0b7fd7e96b7eb195235731ba0e6bf8e4eb145",
+    "green": "cf7a2d90b29938ca2e67a698d9de544eba159736d80a02e843f99819832ce5f8",
+    "sdk-tests": "36c0ce63368e6e7912180822f0bc163d14733ca9493696a09f6a2e1e43f0ea40",
+    "private-webkit": "d68b6c6c2b3283cb71fe9484f6be8702f93327a158fe10d0633d0bb4493ebb40",
+    "reply-regression": "dbca1f2c488d9e1e0f4c339580e0e050c0592ee9c3485bcec672466c2879007c",
+    "preflight": "1ca2ab2bec99ef3d87c00544a32856ad1669f0eb41cd43359ef87375a762ea17"
+  }
+}

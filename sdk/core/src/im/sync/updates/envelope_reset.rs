@@ -1,6 +1,7 @@
 //! Durable recovery checkpoints for Wire2 account and device synchronization.
 
 use super::dialog_snapshot::PROGRESS_KEY;
+use super::group_timeline;
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::{EnvelopeDialogRecord, EnvelopeSnapshotPhase, LocalUpdatesState};
 use crate::errors::SdkError;
@@ -47,6 +48,9 @@ impl UpdatesWriteBatch for InvalidateCache {
             .map_or(0, |progress| progress.generation)
             .checked_add(1)
             .ok_or_else(|| SdkError::StorageError("Wire2 cache generation exhausted".into()))?;
+        for group_id in storage.envelope_group_history_ids(&self.scope).await? {
+            group_timeline::clear_projection(storage, group_id).await?;
+        }
         storage.invalidate_envelope_plain_cache(&self.scope).await?;
         storage
             .save_envelope_sync_state(

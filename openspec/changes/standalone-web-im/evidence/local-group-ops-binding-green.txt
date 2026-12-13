@@ -1,0 +1,38 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+warning: associated function `open_app` is never used
+  --> sdk/core/src/im/group_operations/native.rs:87:26
+   |
+35 | impl NativeGroupOperations {
+   | -------------------------- associated function in this implementation
+...
+87 |     pub(in crate::im) fn open_app(
+   |                          ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated function `new` is never used
+  --> sdk/core/src/im/group_operations/native/binding.rs:15:19
+   |
+13 | impl NativeAppBinding {
+   | --------------------- associated function in this implementation
+14 |     /// Retains the exact launch lease instead of borrowing a later account's authorization.
+15 |     pub(super) fn new(app_files: Arc<Mutex<()>>, lease: ImLease) -> Self {
+   |                   ^^^
+
+warning: `mp-sdk-core` (lib) generated 2 warnings
+warning: `mp-sdk-core` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized] target(s) in 55.71s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 2 tests
+test im::group_operations::native::binding::tests::should_recheck_a_live_launch_after_its_binding_is_revoked ... ok
+test im::group_operations::native::binding::tests::should_refuse_storage_after_the_waiting_launch_ticket_is_closed ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1117 filtered out; finished in 0.00s
+
+     Running tests/group_operations_storage.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_operations_storage-766322ffaf60b1f9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+

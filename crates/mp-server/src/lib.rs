@@ -58,6 +58,8 @@ pub mod audit_archive;
 pub mod host_key_expirer;
 pub mod idempotency;
 #[cfg(feature = "diesel-backend")]
+pub mod mail_sender;
+#[cfg(feature = "diesel-backend")]
 pub mod oauth_revocation;
 /// Tenant-scoped transactional outbox writing (f2 task 11.1).
 #[cfg(feature = "diesel-backend")]

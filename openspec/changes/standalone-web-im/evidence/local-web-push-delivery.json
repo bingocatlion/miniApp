@@ -1,0 +1,72 @@
+{
+  "checked_at": "2026-12-04T11:30:47.111220+00:00",
+  "scope": "Real browser private text commit via Auth/Wire2 and delivery to a local HTTPS push provider",
+  "command": "pnpm --filter @mp/im-web test:acceptance:push-subscription",
+  "browser": [
+    {
+      "engine": "chromium",
+      "onlineSuppressed": true,
+      "httpsRequests": 3,
+      "encryptedCoordinatesOnly": true,
+      "durableRetry": true,
+      "retired410": true,
+      "retiredSuppressed": true,
+      "revokedSuppressed": true
+    },
+    {
+      "engine": "webkit",
+      "onlineSuppressed": true,
+      "httpsRequests": 3,
+      "encryptedCoordinatesOnly": true,
+      "durableRetry": true,
+      "retired410": true,
+      "retiredSuppressed": true,
+      "revokedSuppressed": true
+    }
+  ],
+  "provider_response_sequence": [
+    503,
+    201,
+    410
+  ],
+  "plaintext_after_receiver_decryption": [
+    "sessionRef",
+    "sequence",
+    "version"
+  ],
+  "retry": "Persisted PostgreSQL job reached succeeded after the second HTTPS request",
+  "native_regression": {
+    "passed": 938,
+    "failed": 0,
+    "ignored": 5
+  },
+  "cleanup": {
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "log_sha256": {
+    "red": "2b50d72be66e155f78ac0bd7dd8f34e9ca0b5ae94c7657b30aaeb759977ec7a4",
+    "native_regression": "912f9a28ab41d9ed2dc5b7bcd6f39d81dc096a671de0c17471d711e2f293cd65",
+    "chromium": "f889f7f36053777ac0ca8dabdfd1ba1b57bfbd2520b161cc518469489faff05d",
+    "webkit": "754e16552ac3c70ea97ae7d2720750e07d3653213a42191057624e533aecb01c"
+  },
+  "binaries_sha256": {
+    "gateway": "2bbd577aecc5b7a9c15bf1f6c3cfc6c3152f069070ad65745780bdc15dad9d96",
+    "auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "migrate": "c88c315a72fc0f5774eb37d4605b6c78f76f9c0ddb126c50e9290fbafba36e88"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19,
+    "task_5_2_complete": false
+  },
+  "pending": [
+    "PushManager enrollment",
+    "Service Worker display and authorized click",
+    "actual closed-page browser notification"
+  ]
+}

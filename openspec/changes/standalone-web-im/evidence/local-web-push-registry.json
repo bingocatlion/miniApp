@@ -1,0 +1,61 @@
+{
+  "checked_at": "2026-12-04T11:08:37.256098+00:00",
+  "scope": "Web Push exact device session persistence, at-rest encryption, and native regression",
+  "postgresql": {
+    "role_under_test": "ab_im_app",
+    "provisioned_by": "current mp-migrate up --set core,im",
+    "fixture": "scripts/migrate/fixtures/web-push-subscription-scope.sql",
+    "migration_0155_up_down_up": "passed",
+    "assertions": [
+      "live device session can bind a subscription",
+      "a replay retains the original sealed data",
+      "only the verified account receives its exact subscription",
+      "user, host and device identity must all match",
+      "gateway role cannot read a different tenant",
+      "gateway role cannot bind a different tenant",
+      "a different live session cannot displace the current binding",
+      "a renewed device login does not revive its prior session subscription",
+      "renewed session can bind after the old session is revoked",
+      "a late provider response cannot retire the newer subscription",
+      "current version can be disabled",
+      "a replay cannot resurrect a disabled version",
+      "a deliberate enable uses the new version and the previous fence",
+      "a retried enable accepts its already active replacement version",
+      "only the latest version is eligible"
+    ],
+    "fixture_databases_remaining": 0
+  },
+  "native": {
+    "command": "cargo test --locked --offline -p mp-im --features gateway-bin --lib",
+    "passed": 937,
+    "failed": 0,
+    "ignored": 5,
+    "observed": [
+      "scope-bound authenticated encryption at rest",
+      "RFC 8291 encryption vector",
+      "real HTTPS loopback POST and response handling"
+    ]
+  },
+  "log_sha256": {
+    "database_red": "d4d4e0a8db9372d50f33d7412d56d88e1c6527d8dbf5d9899ccf0b58f319b6b2",
+    "native_cipher_red": "19bbe445752383fda7861a25dd3e529c632a8582b7eea05f2b13e6b0c1d264ce",
+    "migration_rollback_green": "f8689fa00690c8e4849afab81704aae49ef47fb0426872cb9ccec4d90196eb7e",
+    "shipped_migration_green": "3ebfac4dd7b8523c50d8154b3de9549632b2940bbef90ad87eb96bf1d8e70772",
+    "native_green": "e7aa5189728db56963efa70cbc7069c145658e44812a7dd90b1209a77fc3b707"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19,
+    "task_5_2_complete": false
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "browser subscription endpoint and enrollment",
+    "committed message dispatch and retry",
+    "Service Worker notification and authorized navigation",
+    "delivery after closing the browser page"
+  ]
+}

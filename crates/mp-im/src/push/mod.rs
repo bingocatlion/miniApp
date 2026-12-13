@@ -53,3 +53,5 @@ pub mod token_registration;
 pub mod token_rpc;
 #[cfg(feature = "external-push")]
 pub mod token_targets;
+#[cfg(feature = "external-push")]
+pub mod web_push;

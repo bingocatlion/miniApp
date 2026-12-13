@@ -1,0 +1,2 @@
+    Checking mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `dev` profile [unoptimized] target(s) in 10.21s

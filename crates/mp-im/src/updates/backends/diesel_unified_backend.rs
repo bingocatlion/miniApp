@@ -725,8 +725,9 @@ impl DieselUpdatesBackend {
         now: i64,
         limit: usize,
         hosts: &[(Uuid, i64)],
+        allow_browser: bool,
     ) -> Result<Vec<ExternalPushFailureRecord>, UpdatesStorageError> {
-        self.list_due_push_retries(now, limit, Some(hosts))
+        self.list_due_push_retries(now, limit, Some(hosts), allow_browser)
     }
 
     /// Shares ordering and lease eligibility across the compatible and standalone consumers.
@@ -735,6 +736,7 @@ impl DieselUpdatesBackend {
         now: i64,
         limit: usize,
         hosts: Option<&[(Uuid, i64)]>,
+        allow_browser: bool,
     ) -> Result<Vec<ExternalPushFailureRecord>, UpdatesStorageError> {
         let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
         let mut sql = sql_query(
@@ -760,6 +762,9 @@ impl DieselUpdatesBackend {
                 .bind::<Array<SqlUuid>, _>(tenants)
                 .bind::<Array<BigInt>, _>(apps)
                 .bind::<Text, _>(CANONICAL_DM_RETRY_PREFIX);
+        }
+        if !allow_browser {
+            sql = sql.sql(" AND provider <> 'web-push'");
         }
         let rows = self.with_push_retry_conn("list_due_external_push_failures", |conn| {
             sql.sql(" ORDER BY COALESCE(next_retry_at, first_failed_at), failure_id LIMIT $2")
@@ -2517,7 +2522,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
         now_unix_seconds: i64,
         limit: usize,
     ) -> Result<Vec<ExternalPushFailureRecord>, UpdatesStorageError> {
-        self.list_due_push_retries(now_unix_seconds, limit, None)
+        self.list_due_push_retries(now_unix_seconds, limit, None, false)
     }
 
     fn mark_retrying(

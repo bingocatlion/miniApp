@@ -1,0 +1,206 @@
+{
+  "date": "2026-12-06",
+  "task": "5.4",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-red.log",
+    "sha256": "f4179932caa362dff5d5dd60e5bf87addb0b3b67b3758e5d5b92c205fc3a010c"
+  },
+  "configuration": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-config.log",
+    "sha256": "663ec4c72bc1fe57492cabb46b9046d0e3bfe5bed1468781c8c40cb7386b32eb",
+    "passed": 24,
+    "wrongTwebRecordRejectedBeforeDispatch": true
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-static-final.log",
+    "sha256": "1f429a61663e0af24a434a0210d1cda61664afe33418ec9e50dc60ca287c73fc",
+    "passed": 4,
+    "missingRustNoticeManifestEntryRejected": true,
+    "duplicateRustNoticeManifestEntryRejected": true,
+    "httpVerifiedNoticeFileDigests": {
+      "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "THIRD_PARTY_NOTICES.md": "51e1fef704cba427dc2f255477d99a808b6f0736e56558e557860ef29ef2d3dd",
+      "THIRD_PARTY_LICENSES.json": "44693012bb608824e0b4e0438c42dd5a5e02bcf56b0bbb2b07bbd48cbaf2a1ee",
+      "SDK-WASM-LICENSE": "222000311e12f1e2c1bd8cbf3e8d0237bb9409622658f07465baf15ba31dc314",
+      "UUID-LICENSE": "beaa6b04fb82e41dd2ad679e19e27953afb5999b1abbb455b6564e78ebfeb332",
+      "DEPLOYMENT.md": "47d5c9e32c6d14e93e7ad50b48f3b2c0965aaaf0556453bd137827976775ae4f",
+      "TWEB_SOURCES.md": "855ff850ba5f864bf777b95ce9e7fa6ede6f292b7da6977319eaebd1c04586b2",
+      "SDK-WASM-RUST-LICENSES.json": "f5505d09454291d2f754102aa7abab62ba10cf425645ee05b7afb545fcdd1b14",
+      "SDK-WASM-RUST-COPYRIGHT.html.gz": "0a870d45df0234a971a0bb9fa7604969d1a4b53b77605d5faf2df3a7f7d40d06"
+    },
+    "archiveSourcesVerified": [
+      "web/apps/im/scripts/docker-acceptance-matrix.mjs",
+      "web/apps/im/scripts/docker-acceptance-web.mjs",
+      "web/apps/im/scripts/docker-acceptance-config.test.mjs",
+      "web/apps/im/scripts/distribution.test.mjs",
+      "web/apps/im/docs/static-delivery.md"
+    ],
+    "manifestSha256": "1f9d7a5aede32355d1a0b3330f94280c94767a5568f639594fe8653a37ed0cb6",
+    "sourceArchiveSha256": "db62b160761be72de853019f857e9851ee921cdf6242318e42e0b807b4440bdd",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "webUnits": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-units.log",
+    "sha256": "6e0436a0f8d27cbd02750224bf3662142dd1b2c2c7da9bcfcbc77e6a3aaa3e89",
+    "passed": 277,
+    "typecheckPassed": true
+  },
+  "productionBuild": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-build.log",
+    "sha256": "ade18b22d826b48845dabbb9232055d6a5e6afcacf0d0c3b1a04d2313323f391"
+  },
+  "offlineRebuild": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-rebuild.log",
+    "sha256": "df64d626bbfe26be53188788d78d3845b8130d1495ce53f6eb074c0e20e81d1f",
+    "matchingFiles": 18,
+    "temporaryCheckoutCleaned": true
+  },
+  "privateDockerRegression": {
+    "chromium": {
+      "log": {
+        "path": "/private/tmp/standalone-web-im-distribution-notices-chromium.log",
+        "sha256": "299b1a3e1f3f1b48e8bd8adcea9deb17bc9db7a906e34fbb78369d5f7dfab4e1"
+      },
+      "attempts": [
+        {
+          "project": "standalone-web-im-777388ccaa7846f8",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "1f9d7a5aede32355d1a0b3330f94280c94767a5568f639594fe8653a37ed0cb6",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingResources": 0
+        },
+        {
+          "project": "standalone-web-im-0bf52054853d4083",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "1f9d7a5aede32355d1a0b3330f94280c94767a5568f639594fe8653a37ed0cb6",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingResources": 0
+        }
+      ]
+    },
+    "webkit": {
+      "log": {
+        "path": "/private/tmp/standalone-web-im-distribution-notices-webkit.log",
+        "sha256": "efedb85ce1cbe582f22796b2a0d081d27fbe19e1f7d575311bf0f4aabcca9f24"
+      },
+      "attempts": [
+        {
+          "project": "standalone-web-im-c98912be8ad340ef",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "1f9d7a5aede32355d1a0b3330f94280c94767a5568f639594fe8653a37ed0cb6",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingResources": 0
+        },
+        {
+          "project": "standalone-web-im-91b04a28bec2444a",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "1f9d7a5aede32355d1a0b3330f94280c94767a5568f639594fe8653a37ed0cb6",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingResources": 0
+        }
+      ]
+    }
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "25332166656",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "25332166656",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "fullBrowserMatrix": {
+    "path": "/private/tmp/standalone-web-im-distribution-notices-full-matrix.log",
+    "sha256": "c6dfe3db732b59a1db245b361035f9b25c2d1ad123e13a4f82935bd9882a5551",
+    "ran": false,
+    "missingWasmExports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ]
+  },
+  "scope": {
+    "wasmRebuilt": false,
+    "completeWasmCorrespondingSourceVerified": false,
+    "rightsConfirmation": "AB-P0-13"
+  }
+}

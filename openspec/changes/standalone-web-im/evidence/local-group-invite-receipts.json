@@ -1,0 +1,57 @@
+{
+  "recorded_at": "2026-12-03T08:42:22.831247+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Restricted PostgreSQL persistent invitation receipt, stable retry after test-only member removal, no new invitation gateway registered yet.",
+  "passed": {
+    "postgres_contract": 48,
+    "failed": 0,
+    "ignored": 0,
+    "migration_lock_entries": 202,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "migration_pin": {
+    "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-group-member-7f19f52a323f3530",
+    "sha256": "7f19f52a323f353018711fcbd07138b4ac8bc438d4d1d9e370a1d46c618ed612"
+  },
+  "fixture_cleanup": {
+    "temporary_group_databases": 0,
+    "temporary_web_im_roles": 0
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 18119094272,
+  "source_hashes": {
+    "crates/mp-im/src/groups/membership.rs": "a734759c22ebdd785999a880decf9e3c8c820e3be779c887d35d66054622d50f",
+    "crates/mp-im/src/groups/member_requests.rs": "42271a946f451a0edab2c4a76289f112b9d577c6a063ea07c030f7de38c0f361",
+    "crates/mp-im/tests/group_creation_postgres_contract/membership.rs": "dead53a5e782829c124ade6cc4956354bcd4cd0924559bc0a6a7ffea3f5ec7b1",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "3eb3d8004a307895dd6b640674d627e1678c2d3c38772ced5a931cb9897aaf1e",
+    "db/migrations/im/2026-12-03-000141_0141_im_group_member_requests/up.sql": "5f45616dd1eca46701740fd0cca9043ff50bbf9b75fd8a592e4b6c9c7c3ea975",
+    "db/migrations/im/2026-12-03-000141_0141_im_group_member_requests/down.sql": "63e1712ed64b64b89b0977fceec6ddf28f50c0373157351bb8c277603ce9435a",
+    "db/migrations.lock.json": "d75aa605d9fdc6f0c5e705aa6d17767a125bcf5b683f1531a4eddd458b00de23"
+  },
+  "pending_wire_and_gateway_test_sources": [
+    "crates/mp-im-protocol/proto/api.proto",
+    "crates/mp-im-protocol/tests/group_invitation_contract_test.rs",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs"
+  ],
+  "current_validation_limit": "Wire descriptor runtime RED observed, additive proto and compatibility edits pending GREEN due native build space guard. Serving gateway test prepared but not compiled/run.",
+  "logs": {
+    "first_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-receipts-first_red.txt",
+      "sha256": "b29352132ecf40f2ee91595174d8fd1f7ea89882dd52b0110b14da0706e83185"
+    },
+    "store_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-receipts-store_green.txt",
+      "sha256": "8e050b475bf8c8f96148c98b63491977f1c6989828faa6b2e0fc10176773501b"
+    },
+    "wire_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-receipts-wire_red.txt",
+      "sha256": "8ed672067603882d62ce1036e9002cc064e7d6e873cb1efdcc812951e20e329d"
+    },
+    "space_stop": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-receipts-space_stop.txt",
+      "sha256": "ed889f8e9366878717fd26252f40b9611ca56fe9002077c3ab55114d7585151b"
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "checked_at": "2026-12-05T03:08:30.699223+00:00",
+  "scope": "Account runtime for device-scoped relay calls and real browser TURN media with controlled signaling",
+  "task": "5.2",
+  "openspec": "7/19",
+  "red": "Error: Browser call registration is unimplemented",
+  "results": [
+    {
+      "engine": "chromium",
+      "suite_passed": 3,
+      "controller_media": {
+        "kinds": [
+          "offer",
+          "answer",
+          "ice",
+          "ice"
+        ],
+        "selected": [
+          [
+            "relay",
+            "relay"
+          ],
+          [
+            "relay",
+            "relay"
+          ]
+        ],
+        "freed": 2,
+        "tracksEnded": true,
+        "socketsClosed": true,
+        "received": {
+          "audio": 178,
+          "video": 63
+        },
+        "browser": "158.0.8127.108"
+      }
+    },
+    {
+      "engine": "webkit",
+      "suite_passed": 3,
+      "controller_media": {
+        "kinds": [
+          "offer",
+          "answer",
+          "ice",
+          "ice"
+        ],
+        "selected": [
+          [
+            "relay",
+            "relay"
+          ],
+          [
+            "relay",
+            "relay"
+          ]
+        ],
+        "freed": 2,
+        "tracksEnded": true,
+        "socketsClosed": true,
+        "received": {
+          "audio": 553,
+          "video": 3316
+        },
+        "browser": "27.2"
+      }
+    }
+  ],
+  "signal_transport": "Controlled browser SDK port with test-only Web Crypto encryption",
+  "media": "Native browser RTC and loopback Coturn with synthetic audio and video",
+  "unit_checks": [
+    "Registration renewal and close withdraw the correct lease",
+    "Mailbox acknowledges only handled entries from the original batch",
+    "Pending registration and mailbox handling are retired on close",
+    "Reconnecting the same device releases old handles and rejects a different scope"
+  ],
+  "checks": {
+    "web_unit_passed": 239,
+    "static_build_passed": true,
+    "static_distribution_passed": 3,
+    "real_auth_three_account_test_passed": 1,
+    "remaining_auth_fixture_databases": 0,
+    "remaining_auth_fixture_roles": 0,
+    "source_archive_inputs_match": true,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Reviewed production device cipher",
+    "Production chat-page call controls",
+    "Generated WASM and browser Wire2 call acceptance"
+  ],
+  "static_manifest_sha256": "c018d00657055cbbbb3c10f7952cbac36ff5e4fe62ae4a051c39329e76d60d58",
+  "source_archive_sha256": "0b1baedb9fa0a19449bb92ae400401c925ed9835bbe47b8c340ee1f7cc29397a",
+  "log_sha256": {
+    "red": "f81df39dc817512ff6f508cb921dd80b8758b4b957c9a43a34918e102e4d2460",
+    "chromium": "c419b25530698488f262d8a820a4bbd508e01eda8e6bffd433249c37e105df73",
+    "webkit": "64fe072afd6e2f84dc44be4682608c137a87b964c842c991fe36eaa454eb0119",
+    "auth-regression": "e0a7933c6606de85dc131ae5a8e32a124c68337d9db64dcb88813858d29e4abc",
+    "delivery-build": "f3be8873eba2bec88b00c7f349070ecd657e03c6c154a30bf4ffe1fc04d24397",
+    "delivery-unit": "bdad7fb01ae1ba1c8c1bf333b89fe8ff63a134aef10b0e459db57f5fae062d0a",
+    "delivery-distribution": "288b3973474fe4ca3d64a87b9f8c256203060f46ebfc0ee0f165137233bf5b39"
+  }
+}

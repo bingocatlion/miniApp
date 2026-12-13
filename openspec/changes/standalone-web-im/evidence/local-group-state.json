@@ -1,0 +1,106 @@
+{
+  "recorded_at": "2026-12-02T17:17:41.976873+00:00",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "implemented": "atomic basic-group metadata plus recipient-specific durable SEQ snapshots; no registered group RPC or browser UI",
+  "parent_metadata_checkpoint": "local-group-storage.json",
+  "native_scope": "fresh migrated loopback PostgreSQL; ab_im_app restricted role; real account-state reader",
+  "passed": {
+    "group_postgres_contracts": 15,
+    "group_postgres_ignored": 0,
+    "im_library": 919,
+    "im_library_failed": 0,
+    "im_library_existing_ignored": 5,
+    "migration_lock_files": 198,
+    "openspec_strict": true,
+    "rustfmt": true,
+    "git_diff_check": true
+  },
+  "clippy": {
+    "passed": false,
+    "strict_errors": 9,
+    "new_groups_module_diagnostics": 0,
+    "source_baseline": [
+      {
+        "path": "crates/mp-im/src/p2p/call/redis.rs",
+        "sha256": "5f6d371fe0229134159da304189f216991821928c44641da8d3926588ecaa79e",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/p2p/peer/postgres.rs",
+        "sha256": "4a99a72de3d2e3cf95ffc07083b8d4182082bb8c06996fec92361022a8871fa3",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/protocol/legacy_upload.rs",
+        "sha256": "f5bd18f1fbfe506803ca5c1c2b4e1dcbe285d47c4903eddaeb8eb554a90da323",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/push/token_registration.rs",
+        "sha256": "48568091520d4d21f061edc30e0d41fdb32d95207aa0410dcaacba576d295a5a",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/offline.rs",
+        "sha256": "cd70ca73f1036dda86e13deee093d5b275ea1f750035342fc20e1e766cca96c6",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/routing/ordering.rs",
+        "sha256": "7085b9578805ebe11180db382fea9ab61527c5eb07526a1dc95dc22aa1bf8884",
+        "identical_to_HEAD": true
+      },
+      {
+        "path": "crates/mp-im/src/updates/event_bus/authorization_policy.rs",
+        "sha256": "3a69150285882a08554edad4d1341117d69946abe458ad39e7fe46aa86e5e4bf",
+        "identical_to_HEAD": true
+      }
+    ],
+    "command": "cargo clippy --offline --locked -p mp-im --features gateway-bin --lib --no-deps -- -D warnings"
+  },
+  "source_sha256": {
+    "crates/mp-im/src/groups.rs": "2efaab325f64d774261c963ab6e8e50523f613689db5518109c517a6e49e7598",
+    "crates/mp-im/src/groups/state.rs": "c25ad2169d61d0e8f734cd73cea3ef37cffda707bafa5e848adcbe78b49ae518",
+    "crates/mp-im/src/lib.rs": "4f0ffafd9372bf67b4c7e1f4c9be1bd462fe1bd13df744a273c59986dc4aa27d",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "5d3575772abb6c1f72a6af98ac17b2b22f21d8daea5bca62134d4040cc02dc36",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "246fac20a137074285bde80b7dc71883d96590efa150f647f48cde685ff2de3f",
+    "web/apps/im/docs/group-storage-api.md": "429a237487755f68503042cbbeb2d7e96572c1aeefdf169daccc9c019e1d06b4"
+  },
+  "native_contract_binary": {
+    "path": "/Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089",
+    "sha256": "da9b570125f153be131539f29251660b1c0f3a5735b8005cd825a48280455f06"
+  },
+  "migrator_binary_sha256": "e725d7d18eb37fa3160392585e0b6c003d0e63e51f1a44d42f71a50cf875b5cb",
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "logs": [
+    "local-group-state-initial-red.txt",
+    "local-group-state-native.txt",
+    "local-group-state-library.txt",
+    "local-group-state-clippy.txt"
+  ],
+  "cleanup": {
+    "remaining_group_databases": 0,
+    "docker_version": "29.7.2",
+    "available_gib": 4.89,
+    "unapproved_cache_deleted": false
+  },
+  "remaining": [
+    "Group request idempotency and live gateway registration",
+    "Post-commit online state publication and SDK group projection",
+    "Member invite/remove/roles with resource revisions and tombstones",
+    "Canonical v2 chat send/history/sync storage and migrations",
+    "WASM exports and three-account browser group acceptance",
+    "Other incomplete original OpenSpec tasks"
+  ],
+  "notes": [
+    "First recovery test executed an explicit unimplemented runtime stub before implementation",
+    "Post-implementation rollback, scope, full-width and concurrency cases are characterization regression tests, not claimed individual RED cycles",
+    "No existing compatibility 501/retired-method protection was removed",
+    "Outer transactions retain final commit responsibility before publication",
+    "No complete group feature or full Docker gate pass is claimed",
+    "All changes remain local, uncommitted, unpushed and undeployed"
+  ]
+}

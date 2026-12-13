@@ -1,0 +1,9 @@
+✔ should_recover_a_native_group_after_a_committed_ack_is_lost_and_the_real_wire2_bearer_is_replaced (19555.083416ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19832.983542

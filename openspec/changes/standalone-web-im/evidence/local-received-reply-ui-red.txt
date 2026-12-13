@@ -1,0 +1,145 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/chat/PrivateChatWorkspace.test.tsx (10 tests | 1 failed) 1314ms
+   × should_show_received_reply_quotes_as_text_and_keep_missing_original_messages_explicit 1061ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/chat/PrivateChatWorkspace.test.tsx > should_show_received_reply_quotes_as_text_and_keep_missing_original_messages_explicit
+TestingLibraryElementError: Unable to find an element with the text: <img src=x onerror=alert(1)> 原始片段. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<div[39m
+  [33maria-busy[39m=[32m"false"[39m
+  [33maria-label[39m=[32m"聊天记录"[39m
+  [33maria-live[39m=[32m"polite"[39m
+  [33mclass[39m=[32m"message-list"[39m
+  [33mrole[39m=[32m"log"[39m
+  [33mtabindex[39m=[32m"-1"[39m
+[36m>[39m
+  [36m<div[39m
+    [33mclass[39m=[32m"history-control"[39m
+  [36m>[39m
+    [36m<span>[39m
+      [0m已到会话开头[0m
+    [36m</span>[39m
+  [36m</div>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"1"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m带引用的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.000Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"2"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m没有片段的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.001Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+[36m</div>[39m
+
+Ignored nodes: comments, script, style
+[36m<div[39m
+  [33maria-busy[39m=[32m"false"[39m
+  [33maria-label[39m=[32m"聊天记录"[39m
+  [33maria-live[39m=[32m"polite"[39m
+  [33mclass[39m=[32m"message-list"[39m
+  [33mrole[39m=[32m"log"[39m
+  [33mtabindex[39m=[32m"-1"[39m
+[36m>[39m
+  [36m<div[39m
+    [33mclass[39m=[32m"history-control"[39m
+  [36m>[39m
+    [36m<span>[39m
+      [0m已到会话开头[0m
+    [36m</span>[39m
+  [36m</div>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"1"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m带引用的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.000Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"2"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m没有片段的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.001Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+[36m</div>[39m
+ ❯ waitForWrapper ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/chat/PrivateChatWorkspace.test.tsx:34:33
+     32|   const timeline = screen.getByRole('log', { name: '聊天记录' });
+     33|   // then
+     34|   expect(await within(timeline).findByText(quote)).toBeVisible();
+       |                                 ^
+     35|   expect(within(timeline).getByText('原消息内容暂不可用')).toBeVisible();
+     36|   expect(within(timeline).getAllByLabelText('引用消息')).toHaveLength(2);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 16 passed (17)
+      Tests  1 failed | 130 passed (131)
+   Start at  16:03:51
+   Duration  5.44s (environment 38%, import 32%, tests 17%, setup 12%, transform 1%)
+
+Environment  jsdom was created 17 times · 3.57s total, 38% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+ ELIFECYCLE  Test failed. See above for more details.

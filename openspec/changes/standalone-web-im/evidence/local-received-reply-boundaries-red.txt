@@ -1,0 +1,294 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: foreign conversation
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: foreign conversation
+im_history_received 1
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: orphan quote
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: orphan quote
+im_history_received 1
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: negative offset
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: negative offset
+im_history_received 1
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: fractional offset
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: fractional offset
+im_history_received 1
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: unsafe offset
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: unsafe offset
+im_history_received 1
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: non-text quote
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: non-text quote
+im_history_received 1
+
+ ❯ src/sdk/privateMessaging.test.ts (17 tests | 6 failed) 12ms
+   × should_reject_an_invalid_external_reply_projection: foreign conversation 6ms
+   × should_reject_an_invalid_external_reply_projection: orphan quote 1ms
+   × should_reject_an_invalid_external_reply_projection: negative offset 1ms
+   × should_reject_an_invalid_external_reply_projection: fractional offset 0ms
+   × should_reject_an_invalid_external_reply_projection: unsafe offset 0ms
+   × should_reject_an_invalid_external_reply_projection: non-text quote 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: foreign conversation
+AssertionError: promise resolved "{ messages: [ { …(7) } ], …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [
++     {
++       "authorId": "42",
++       "outgoing": false,
++       "randomId": "8",
++       "reply": {
++         "authorId": "42",
++         "randomId": "7",
++       },
++       "sequence": "1",
++       "text": "回复正文",
++       "timestampMs": 1000,
++     },
++   ],
++   "topSequence": "1",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:21:59
+     19|   const { port } = createPrivateMessagingPort({} as Parameters<typeof …
+     20|   // when / then
+     21|   await expect(port.getHistory('dm:41:42', { limit: 50 })).rejects.toT…
+       |                                                           ^
+     22| });
+     23|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: orphan quote
+AssertionError: promise resolved "{ messages: [ { …(6) } ], …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [
++     {
++       "authorId": "42",
++       "outgoing": false,
++       "randomId": "8",
++       "sequence": "1",
++       "text": "回复正文",
++       "timestampMs": 1000,
++     },
++   ],
++   "topSequence": "1",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:21:59
+     19|   const { port } = createPrivateMessagingPort({} as Parameters<typeof …
+     20|   // when / then
+     21|   await expect(port.getHistory('dm:41:42', { limit: 50 })).rejects.toT…
+       |                                                           ^
+     22| });
+     23|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: negative offset
+AssertionError: promise resolved "{ messages: [ { …(7) } ], …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [
++     {
++       "authorId": "42",
++       "outgoing": false,
++       "randomId": "8",
++       "reply": {
++         "authorId": "42",
++         "quote": {
++           "offset": -1,
++           "text": "片段",
++         },
++         "randomId": "7",
++       },
++       "sequence": "1",
++       "text": "回复正文",
++       "timestampMs": 1000,
++     },
++   ],
++   "topSequence": "1",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:21:59
+     19|   const { port } = createPrivateMessagingPort({} as Parameters<typeof …
+     20|   // when / then
+     21|   await expect(port.getHistory('dm:41:42', { limit: 50 })).rejects.toT…
+       |                                                           ^
+     22| });
+     23|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: fractional offset
+AssertionError: promise resolved "{ messages: [ { …(7) } ], …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [
++     {
++       "authorId": "42",
++       "outgoing": false,
++       "randomId": "8",
++       "reply": {
++         "authorId": "42",
++         "quote": {
++           "offset": 0.5,
++           "text": "片段",
++         },
++         "randomId": "7",
++       },
++       "sequence": "1",
++       "text": "回复正文",
++       "timestampMs": 1000,
++     },
++   ],
++   "topSequence": "1",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:21:59
+     19|   const { port } = createPrivateMessagingPort({} as Parameters<typeof …
+     20|   // when / then
+     21|   await expect(port.getHistory('dm:41:42', { limit: 50 })).rejects.toT…
+       |                                                           ^
+     22| });
+     23|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: unsafe offset
+AssertionError: promise resolved "{ messages: [ { …(7) } ], …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [
++     {
++       "authorId": "42",
++       "outgoing": false,
++       "randomId": "8",
++       "reply": {
++         "authorId": "42",
++         "quote": {
++           "offset": 9007199254740992,
++           "text": "片段",
++         },
++         "randomId": "7",
++       },
++       "sequence": "1",
++       "text": "回复正文",
++       "timestampMs": 1000,
++     },
++   ],
++   "topSequence": "1",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:21:59
+     19|   const { port } = createPrivateMessagingPort({} as Parameters<typeof …
+     20|   // when / then
+     21|   await expect(port.getHistory('dm:41:42', { limit: 50 })).rejects.toT…
+       |                                                           ^
+     22| });
+     23|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_reject_an_invalid_external_reply_projection: non-text quote
+AssertionError: promise resolved "{ messages: [ { …(7) } ], …(1) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "messages": [
++     {
++       "authorId": "42",
++       "outgoing": false,
++       "randomId": "8",
++       "reply": {
++         "authorId": "42",
++         "quote": {
++           "offset": 0,
++           "text": {
++             "html": "片段",
++           },
++         },
++         "randomId": "7",
++       },
++       "sequence": "1",
++       "text": "回复正文",
++       "timestampMs": 1000,
++     },
++   ],
++   "topSequence": "1",
+  }
+
+ ❯ src/sdk/privateMessaging.test.ts:21:59
+     19|   const { port } = createPrivateMessagingPort({} as Parameters<typeof …
+     20|   // when / then
+     21|   await expect(port.getHistory('dm:41:42', { limit: 50 })).rejects.toT…
+       |                                                           ^
+     22| });
+     23|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  1 failed | 16 passed (17)
+      Tests  6 failed | 123 passed (129)
+   Start at  16:02:04
+   Duration  5.14s (environment 46%, import 32%, setup 14%, tests 7%, transform 1%)
+
+Environment  jsdom was created 17 times · 4.18s total, 46% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+ ELIFECYCLE  Test failed. See above for more details.

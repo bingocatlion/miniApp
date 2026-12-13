@@ -1,0 +1,10 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 25.05s
+     Running tests/group_operations_storage.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_operations_storage-766322ffaf60b1f9)
+
+running 2 tests
+test should_reuse_identical_group_operations_and_reject_changed_content_without_overwriting ... ok
+test should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -17,7 +17,9 @@ use im_protocol::protocol::{
     FilePresignedUploadResponse, FileStorageModeValue, FileUploadRequest,
 };
 use im_protocol::rpc_context::RpcContext;
-use mp_im::protocol::file_access::{ConfirmedFile, FileAccessHost, FileCapabilities, MatchingFile};
+use mp_im::protocol::file_access::{
+    ConfirmedFile, FileAccessHost, FileCapabilities, FileDirectUploadHost, MatchingFile,
+};
 pub use mp_im::protocol::file_access::{
     FileCheckMd5Handler, FileConfirmMultipartHandler, FileConfirmUploadHandler,
     FileGetFsConfigHandler, FilePresignedDownloadHandler, FilePresignedMultipartInitHandler,
@@ -419,6 +421,7 @@ impl FileTransferHost for FileGatewayDeps {
     /// Adapts an in-band upload to the platform file service and its storage policy.
     fn upload(
         &self,
+        _context: &RpcContext,
         actor: FileTransferActor,
         request: FileUploadRequest,
     ) -> ProtocolResult<UploadedFile> {
@@ -452,8 +455,9 @@ impl FileTransferHost for FileGatewayDeps {
                 storage_path: uploaded.storage_path,
                 file_size: uploaded.file_size,
                 md5: uploaded.md5,
-                download_url: uploaded.download_url,
+                download_url: Some(uploaded.download_url),
                 storage_mode,
+                verified_mime_type: None,
                 media: FileTransferMedia {
                     metadata: to_proto_media_metadata(media.media_metadata),
                     relation: to_proto_media_relation(media.media_relation),
@@ -465,6 +469,7 @@ impl FileTransferHost for FileGatewayDeps {
     /// Reads files through the existing platform service and reports the actual range.
     fn download(
         &self,
+        _context: &RpcContext,
         actor: FileTransferActor,
         file_id: &str,
         bucket: &str,
@@ -508,6 +513,7 @@ impl FileTransferHost for FileGatewayDeps {
             Ok(DownloadedFile {
                 data,
                 range,
+                content_type: None,
                 media: FileTransferMedia {
                     metadata: to_proto_media_metadata(media.media_metadata),
                     relation: to_proto_media_relation(media.media_relation),
@@ -590,6 +596,7 @@ impl MultipartUploadHost for FileGatewayDeps {
                 file_id: result.file_id,
                 storage_path: result.storage_path,
                 storage_mode: to_proto_storage_mode(&service.get_fs_config().storage_mode),
+                verified_mime_type: None,
             })
         })
     }
@@ -609,12 +616,72 @@ impl MultipartUploadHost for FileGatewayDeps {
     }
 }
 
-impl FileAccessHost for FileGatewayDeps {
+impl FileDirectUploadHost for FileGatewayDeps {
     /// Selects whether the platform supports stored file metadata.
     fn supports_persisted_files(&self) -> bool {
         cfg!(feature = "database")
     }
 
+    /// Reserves a single object and asks the configured storage for a signed PUT.
+    fn presign_upload(
+        &self,
+        context: &RpcContext,
+        request: FilePresignedUploadRequest,
+    ) -> ProtocolResult<FilePresignedUploadResponse> {
+        let (tenant_id, user_id) = resolve_user_identity(self, context)?;
+        let upload = PresignedUploadRequest {
+            bucket: request.bucket,
+            filename: request.filename,
+            client_file_id: request.client_file_id,
+            size: request.size,
+            md5: request.md5,
+            encrypt_type: from_proto_encrypt_type(request.encrypt_type),
+            encryption_key: request.encryption_key,
+            expires_in: request.expires_in,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service
+                .get_presigned_upload_url(user_id, tenant_id, upload)
+                .await?;
+            Ok(FilePresignedUploadResponse {
+                file_id: result.file_id,
+                upload_url: result.upload_url,
+                expires_at: result.expires_at,
+                method: result.method,
+                ..Default::default()
+            })
+        })
+    }
+
+    /// Confirms that the object reached platform storage and returns its path.
+    fn confirm_upload(
+        &self,
+        _context: &RpcContext,
+        request: FileConfirmUploadRequest,
+    ) -> ProtocolResult<ConfirmedFile> {
+        let confirm = ConfirmUploadRequest {
+            bucket: request.bucket,
+            file_id: request.file_id,
+            etag: request.etag,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service.confirm_upload(confirm).await?;
+            Ok(ConfirmedFile {
+                file_id: result.file_id,
+                storage_path: result.storage_path,
+                verified_mime_type: None,
+            })
+        })
+    }
+}
+
+impl FileAccessHost for FileGatewayDeps {
     /// Adapts the platform's configured storage and visible bucket policies.
     fn file_capabilities(&self, _context: &RpcContext) -> ProtocolResult<FileCapabilities> {
         block_on_app(async {
@@ -656,39 +723,6 @@ impl FileAccessHost for FileGatewayDeps {
         })
     }
 
-    /// Reserves a single object and asks the configured storage for a signed PUT.
-    fn presign_upload(
-        &self,
-        context: &RpcContext,
-        request: FilePresignedUploadRequest,
-    ) -> ProtocolResult<FilePresignedUploadResponse> {
-        let (tenant_id, user_id) = resolve_user_identity(self, context)?;
-        let upload = PresignedUploadRequest {
-            bucket: request.bucket,
-            filename: request.filename,
-            client_file_id: request.client_file_id,
-            size: request.size,
-            md5: request.md5,
-            encrypt_type: from_proto_encrypt_type(request.encrypt_type),
-            encryption_key: request.encryption_key,
-            expires_in: request.expires_in,
-            media_metadata: from_proto_media_metadata(request.media_metadata),
-            media_relation: from_proto_media_relation(request.media_relation),
-        };
-        block_on_app(async {
-            let service = self.file_service.read().await;
-            let result = service
-                .get_presigned_upload_url(user_id, tenant_id, upload)
-                .await?;
-            Ok(FilePresignedUploadResponse {
-                file_id: result.file_id,
-                upload_url: result.upload_url,
-                expires_at: result.expires_at,
-                method: result.method,
-            })
-        })
-    }
-
     /// Signs an existing object's download through the platform file policy.
     fn presign_download(
         &self,
@@ -712,7 +746,9 @@ impl FileAccessHost for FileGatewayDeps {
             })
         })
     }
+}
 
+impl mp_im::protocol::file_access::FileDirectMultipartUploadHost for FileGatewayDeps {
     /// Initializes a signed multipart upload for the authenticated tenant and user.
     fn presign_multipart_init(
         &self,
@@ -771,29 +807,6 @@ impl FileAccessHost for FileGatewayDeps {
         })
     }
 
-    /// Confirms that the object reached platform storage and returns its path.
-    fn confirm_upload(
-        &self,
-        _context: &RpcContext,
-        request: FileConfirmUploadRequest,
-    ) -> ProtocolResult<ConfirmedFile> {
-        let confirm = ConfirmUploadRequest {
-            bucket: request.bucket,
-            file_id: request.file_id,
-            etag: request.etag,
-            media_metadata: from_proto_media_metadata(request.media_metadata),
-            media_relation: from_proto_media_relation(request.media_relation),
-        };
-        block_on_app(async {
-            let service = self.file_service.read().await;
-            let result = service.confirm_upload(confirm).await?;
-            Ok(ConfirmedFile {
-                file_id: result.file_id,
-                storage_path: result.storage_path,
-            })
-        })
-    }
-
     /// Commits directly uploaded parts through the platform file service.
     fn confirm_multipart(
         &self,
@@ -814,6 +827,7 @@ impl FileAccessHost for FileGatewayDeps {
             Ok(ConfirmedFile {
                 file_id: result.file_id,
                 storage_path: result.storage_path,
+                verified_mime_type: None,
             })
         })
     }

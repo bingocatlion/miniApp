@@ -1,0 +1,74 @@
+{
+  "recorded_at": "2026-12-03T09:22:42.216212+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Wire2 protocol shape, independent RPC registration and admission, bound Noise dispatch, restricted PostgreSQL and post-commit account state publication.",
+  "passed": {
+    "additive_wire_descriptor": 1,
+    "restricted_postgres_and_gateway_contracts": 58,
+    "gateway_binary_policy": 4,
+    "native_im_library": 923,
+    "native_im_library_ignored": 5,
+    "failed": 0,
+    "remaining_owned_group_fixture_databases": 0,
+    "sdk_library": 1131,
+    "sdk_library_ignored": 7,
+    "sdk_sqlite_and_transport": 17
+  },
+  "pending": [
+    "durable native client removal and real Auth/WSS removal, browser entry points",
+    "role writes and group messages"
+  ],
+  "source_hashes": {
+    "crates/mp-im-protocol/proto/api.proto": "a82c1ca60643802a5e45f42ae34c5e163c0863a89ac6b58789ea892866d9f65a",
+    "crates/mp-im-protocol/tests/group_invitation_contract_test.rs": "ff5af2791e234097f50c2d2edcaeb25a63690c0508f71ce7b7e05012fd6197a9",
+    "crates/mp-im/src/protocol.rs": "522e39511d8a732e845d46bd6da98450e3b3572ec8067015c8652c97a37774ac",
+    "crates/mp-im/src/protocol/group_create.rs": "2335050eef4f0f764beea7a86a49c5dca057def4fee90b7b855c788e66e619e3",
+    "crates/mp-im/src/protocol/group_invite.rs": "b07156c1267bfcc98e580acee0d3a488a05c41982f86de0c8c3417a33870cb2b",
+    "crates/mp-im/src/protocol/group_remove.rs": "1569b20b4de217a993bd71387a535669ba00dca5ed1429cab351360231a1bdda",
+    "crates/mp-im/src/protocol/group_write.rs": "0ae8d46e1ee8ee4c6356e266f8c4ed5d8f7f259ab7ce637aa10c9f5a16144e00",
+    "crates/mp-im/src/protocol/websocket/gateway/envelope.rs": "34160510bb5a9e0508129f0204512e5ecddc1ae5a70d33c8c7b9a62cdbc56201",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "290d49e3b62982b99914a4656be01c72bc4951a4a173a95b438fa94746469215",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "52f42604d4a3111556516e8117590262edbb4084010b8dfdda7647d23bc5a77f"
+  },
+  "logs": {
+    "wire_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-wire-red.txt",
+      "sha256": "b1327769039d7e1e58c132aced7b46397911201964e0aadfe52a6113097c9732"
+    },
+    "wire_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-wire-green.txt",
+      "sha256": "63bc0618781e360ed3f51068d079cf2c3c593cdbfad5bcf6053fa7b3a1d7f49c"
+    },
+    "gateway_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-gateway-red.txt",
+      "sha256": "b4b4b899badf69679d1b06cf5be4c3b70916f141820aa5ecbcf99bce325df908"
+    },
+    "gateway_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-gateway-green.txt",
+      "sha256": "33e426708e4cd25216467dd83ea3f9f2c750de66768e2bc5e1b4c87666adb379"
+    },
+    "policy_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-policy-red.txt",
+      "sha256": "fbb43564c90940123154c62804f3b4f68c07e250fe8107be75cd86afbd418fcc"
+    },
+    "policy_and_lib": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-policy-and-lib.txt",
+      "sha256": "b35a49843494493248c569f38d8e46ad5d3c7a4347a20108d3db644086a14d6b"
+    },
+    "sdk_resource_stop": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-sdk-resource-stop.txt",
+      "sha256": "3c1493e97f977fd48f206beb1d45aeee81ff6c6145cdf3779eead230e8c8f43b"
+    },
+    "sdk_compatibility": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-gateway-sdk-compatibility.txt",
+      "sha256": "ac531b95ea1cc4619cfe76eef0a3f77e40f4d7bcdd5c0db0d67e0fa640309736"
+    }
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 19663884288,
+  "rechecked_at": "2026-12-03T09:27:18.338869+00:00",
+  "resource_history": [
+    "post-protocol SDK library regression stopped during compilation below 18 GiB"
+  ]
+}

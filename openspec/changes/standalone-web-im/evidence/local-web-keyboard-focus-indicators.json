@@ -1,0 +1,233 @@
+{
+  "checkedAt": "2026-12-06T07:34:15+08:00",
+  "openSpec": {
+    "task": "5.4",
+    "completed": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "bug": "BF-20261206-WEB-224",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-focus-indicators-red.log",
+    "sha256": "efb5bb6d32cc431f59cdf3076e793fdb6b6cb35a993705ad27df3ce23b43f545"
+  },
+  "scope": "Production React workspace and CSS served locally with a controlled SDK. Browser keyboard events, computed outline and contrast against the field surface.",
+  "chromium": {
+    "suite": {
+      "passed": 105,
+      "path": "/private/tmp/standalone-web-im-focus-indicators-compat-chromium.log",
+      "sha256": "4d19d66dc06f5c6fddff21bf42be97465fb6697c326ac4fcd0727d9c16acd501"
+    },
+    "focusSamples": [
+      {
+        "mode": "forced colors",
+        "viewportCssPx": 1280,
+        "control": "搜索会话",
+        "contrastToFieldSurface": 21.0,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(0, 0, 0)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      },
+      {
+        "mode": "forced colors",
+        "viewportCssPx": 1280,
+        "control": "消息",
+        "contrastToFieldSurface": 21.0,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(0, 0, 0)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      },
+      {
+        "mode": "forced colors",
+        "viewportCssPx": 390,
+        "control": "搜索会话",
+        "contrastToFieldSurface": 21.0,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(0, 0, 0)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      },
+      {
+        "mode": "forced colors",
+        "viewportCssPx": 390,
+        "control": "消息",
+        "contrastToFieldSurface": 21.0,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(0, 0, 0)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 1280,
+        "control": "搜索会话",
+        "contrastToFieldSurface": 5.082252680883559,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(241, 243, 245)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 1280,
+        "control": "消息",
+        "contrastToFieldSurface": 5.653257021744047,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 390,
+        "control": "搜索会话",
+        "contrastToFieldSurface": 5.082252680883559,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(241, 243, 245)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 390,
+        "control": "消息",
+        "contrastToFieldSurface": 5.653257021744047,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      }
+    ]
+  },
+  "playwrightWebKit": {
+    "suite": {
+      "passed": 105,
+      "path": "/private/tmp/standalone-web-im-focus-indicators-compat-webkit.log",
+      "sha256": "5210ccc71b30adfe65886491385068e544f1f03cd82995cbdd8201cdce255527"
+    },
+    "focusSamples": [
+      {
+        "mode": "default",
+        "viewportCssPx": 1280,
+        "control": "搜索会话",
+        "contrastToFieldSurface": 5.082252680883559,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(241, 243, 245)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 1280,
+        "control": "消息",
+        "contrastToFieldSurface": 5.653257021744047,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 390,
+        "control": "搜索会话",
+        "contrastToFieldSurface": 5.082252680883559,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(241, 243, 245)"
+      },
+      {
+        "mode": "default",
+        "viewportCssPx": 390,
+        "control": "消息",
+        "contrastToFieldSurface": 5.653257021744047,
+        "active": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(36, 105, 175)",
+        "surfaceColor": "rgb(255, 255, 255)"
+      }
+    ]
+  },
+  "checks": {
+    "unit": {
+      "passed": 289,
+      "path": "/private/tmp/standalone-web-im-focus-indicators-unit.log",
+      "sha256": "14f6665433f7639156c453ff0646f5a2300cddb8a0fbe930108f3cc6b5ce0662"
+    },
+    "typecheck": {
+      "path": "/private/tmp/standalone-web-im-focus-indicators-types.log",
+      "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500"
+    },
+    "build": {
+      "path": "/private/tmp/standalone-web-im-focus-indicators-final-build.log",
+      "sha256": "15c031e54a23e619060db1b8c8881d5aee010ff2b64264c47d9ab56d210efc0c"
+    },
+    "staticDistribution": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-focus-indicators-final-distribution.log",
+      "sha256": "0c625db41cd45928377cb0e90f8e0fa2bf47ba6b33eac606365cd8efbbbaec63"
+    },
+    "dockerMatrixConfiguration": {
+      "passed": 34,
+      "path": "/private/tmp/standalone-web-im-focus-indicators-config.log",
+      "sha256": "89e6ddb55888a1545bf11c01637d3993e4f1805b7f2872157a5cbf111d57af6c"
+    },
+    "preflight": {
+      "passed": 14,
+      "path": "/private/tmp/standalone-web-im-focus-indicators-preflight.log",
+      "sha256": "954982b60d7160d1d1dd4c563426429f2111687b56f1cba3c3b2d2a2ba545682"
+    },
+    "migrationLockFiles": 248
+  },
+  "documentationIncludedInSourceArchive": "web/apps/im/docs/chat-viewport.md",
+  "staticManifestSha256": "b6e1e0128614eed99f727e59460b0a068482756a4d7d37bdd6729a2a848d0257",
+  "sdkWasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "dockerMatrix": {
+    "launched": false,
+    "missingPerLayer": {
+      "messagingAndConversations": 17,
+      "calls": 9
+    },
+    "path": "/private/tmp/standalone-web-im-focus-indicators-matrix.log",
+    "sha256": "8664d6e7b5345ff05c5a2109b212b90b534b67b10a2799014dd599afbe6b90a7"
+  },
+  "storagePreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "13086789632",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "13086789632",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pendingHumanAcceptance": [
+    "Native Safari",
+    "screen-reader spoken output",
+    "physical mobile keyboard"
+  ]
+}

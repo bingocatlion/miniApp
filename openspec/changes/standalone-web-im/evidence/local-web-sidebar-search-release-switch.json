@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-04",
+  "scope": "sidebar contact search and real static private-chat upgrade and rollback with a shared frozen WASM package",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "completed_open_spec_items": 7,
+  "total_open_spec_items": 19,
+  "previous_runtime_artifact": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/web-static-baselines/87861262e1f1a8ce",
+  "commands": [
+    "IM_PREVIOUS_WEB_DIST=/Users/mac/.codex/worktrees/standalone-web-im/runtime/web-static-baselines/87861262e1f1a8ce MP_BROWSER_ENGINE=chromium node --test web/apps/im/scripts/browser-release-switch.integration.test.mjs",
+    "IM_PREVIOUS_WEB_DIST=/Users/mac/.codex/worktrees/standalone-web-im/runtime/web-static-baselines/87861262e1f1a8ce MP_BROWSER_ENGINE=webkit node --test web/apps/im/scripts/browser-release-switch.integration.test.mjs"
+  ],
+  "runs": {
+    "chromium": {
+      "verified": {
+        "browserEngine": "chromium",
+        "previous": {
+          "html": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6",
+          "wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+        },
+        "current": {
+          "html": "854a3b5d418c15949438b85600ebcd9970197e7a057c9a0ab22c86f3a4e6b7eb",
+          "wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+        },
+        "desktopUsernameSearch": true,
+        "narrowNicknameSearch": true,
+        "sameOriginAndDevices": true,
+        "bothMessagesRetained": true,
+        "realReadReceipts": 2
+      },
+      "log_sha256": "704e600b17b858d82d2c7fcf4d4bf3cd9dc4ea0a4d6ee3741aacad6068742f47"
+    },
+    "webkit": {
+      "verified": {
+        "browserEngine": "webkit",
+        "previous": {
+          "html": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6",
+          "wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+        },
+        "current": {
+          "html": "854a3b5d418c15949438b85600ebcd9970197e7a057c9a0ab22c86f3a4e6b7eb",
+          "wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+        },
+        "desktopUsernameSearch": true,
+        "narrowNicknameSearch": true,
+        "sameOriginAndDevices": true,
+        "bothMessagesRetained": true,
+        "realReadReceipts": 2
+      },
+      "log_sha256": "2dccefed76f67bcc240b2711a1863309ab222c67783a43f5c35b120369ed2126"
+    }
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build_paused": true,
+  "asset_manifest": {
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/web-static-baselines/87861262e1f1a8ce": {
+      "index.html": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6",
+      "assets/Tooltip-DTlXxKnl.js": "c5df9817b633f7e41c02fd2579869ff7e10d5f4698a6cca8ea6e0ea12c38ce09",
+      "assets/index-4x96HmZp.js": "d2de300f4331862db6c8e7ecc04c31650c56719fc8bb9543081be9e093719875",
+      "assets/index-Cmo1xoTs.css": "c30d784cff9cb403f9206ff5b89d6368b426efd72d9a97ee832b06e7e6c4b959",
+      "assets/mp_sdk_wasm-WyUC3pbI.js": "55358193787648ccacd29d73f9ba28e65409e2da3d61caede8516ce81ee0bfeb",
+      "assets/mp_sdk_wasm_bg-CllhYsbW.wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+    },
+    "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im/dist": {
+      "index.html": "854a3b5d418c15949438b85600ebcd9970197e7a057c9a0ab22c86f3a4e6b7eb",
+      "assets/Tooltip-BZJeorzY.js": "ae7b3fade8b257d09a94b26606d1302841e0c208d044e18649697ce197c37413",
+      "assets/index-C8kycSID.css": "d5a6e1ca7e52233a3fe5a9f7236e9d101e456b78644452c16a120a6c522fd6ba",
+      "assets/index-DL78kKGi.js": "249bf2d39a77e7a5ba25958e1cc615dd523821c077c47d658058f59950a78c21",
+      "assets/mp_sdk_wasm-WyUC3pbI.js": "55358193787648ccacd29d73f9ba28e65409e2da3d61caede8516ce81ee0bfeb",
+      "assets/mp_sdk_wasm_bg-CllhYsbW.wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+    }
+  },
+  "integration_native_sha256": {
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "fixture_container_images": {
+    "standalone-web-im-pg": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+    "standalone-web-im-redis": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+  },
+  "cleanup": {
+    "browser_databases_remaining": 0,
+    "temporary_auth_and_gateway_roles_remaining": 0
+  },
+  "frontend_tests_passed": 193,
+  "distribution_tests_passed": 1,
+  "build_log_sha256": "aaf84e4425fcdeb6fbd94d379ce2ab1bcfb546fec440b902ef4f27f2e163a29c",
+  "red_log_sha256": "e64f5a60172cebb2aba8b8c21e4c57de97a4c45e2901d6db315a3d9507b9afab",
+  "frontend_test_log_sha256": "62ebb494f20b0e7de8a47d867bff0b1a9e5e9b4c7eb6aa10e6d082f10c385432",
+  "changed_source_sha256": {
+    "web/apps/im/scripts/browser-release-switch.integration.test.mjs": "debcd9493f51e8009910d9ce52c944a2805eafee1c537fdf53c83326dc7716ba",
+    "web/apps/im/src/chat/ContactDialog.tsx": "49fcee16b3c07284f5e6f1e6978b6efea3724d94a3a1ce3fe362d4add3a17f74",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "3e95f44dd25084ec47c2ce91e458314d07c2bbb39f8185bf6f8550dc6069036d",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "c738fcbe61582dfcb9f484cf2b96daae3147c24d57b2d14dd741800e00923ff7",
+    "web/apps/im/src/chat/workspace.css": "e1be861359e72008da69fae79bc26c69965698a07ecb8bdff1b47ce182e25ed9",
+    "web/apps/im/docs/user-discovery-api.md": "d69061fd05f0975e42686125bf39680e655f855c36cf18cd227e847c7f6ac002"
+  },
+  "remaining_verification": [
+    "distinct WASM versions",
+    "browser attachment byte transfer",
+    "full clean local Docker feature matrix",
+    "Safari on physical devices"
+  ]
+}

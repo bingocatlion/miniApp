@@ -347,7 +347,10 @@ impl GroupMembershipRepository for DieselGroupMembershipRepository {
                     .filter(group_member_period::peer_type.eq(peer.peer_type()))
                     .filter(group_member_period::peer_id.eq(peer.peer_id()))
                     .filter(group_member_period::user_id.eq(user_id))
-                    .order(group_member_period::joined_pts.asc())
+                    .order((
+                        group_member_period::joined_pts.asc(),
+                        group_member_period::interval_ordinal.asc(),
+                    ))
                     .select((
                         group_member_period::peer_type,
                         group_member_period::peer_id,

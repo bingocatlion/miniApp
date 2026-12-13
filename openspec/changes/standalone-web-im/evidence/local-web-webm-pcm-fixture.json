@@ -1,0 +1,186 @@
+{
+  "checkedAt": "2026-12-06T19:18:51+08:00",
+  "bug": "BF-20261206-WEB-261",
+  "openSpec": {
+    "task": "4.3/4.4",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Browser test fixture only. Chrome natively records timestamped PCM as WebM/Opus. The player test first verifies that the clip decodes to a nonzero tone, then checks preview playback and byte-exact original download.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-red.log",
+    "sha256": "f42e76b66d87dc331d433c1d77c66c64705124878f8b0685fd3409f0ed00918e",
+    "error": "EncodingError"
+  },
+  "recordingProbe": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-probe.log",
+    "sha256": "61ccd0b2717029d9f6d4e09c1fa13f9d84f01def8c24c7420bcd1ffd1b0bd9ba",
+    "old": {
+      "size": 110,
+      "decoded": {
+        "error": "EncodingError",
+        "message": "Unable to decode audio data"
+      }
+    },
+    "generator": {
+      "size": 1412,
+      "decoded": {
+        "samples": 17280,
+        "duration": 0.36,
+        "amplitude": 0.26373758912086487
+      }
+    }
+  },
+  "focusedBrowsersAfterRepair": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-webm-pcm-chromium.log",
+      "sha256": "43d14cab98381a3469dab62b82cef2de97427082a81c4ecdfd770c711c8e3002",
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "played": [
+        "video/webm",
+        "audio/webm"
+      ],
+      "downloadedOriginalBytesVerified": true
+    },
+    "playwrightWebKit": {
+      "path": "/private/tmp/standalone-web-im-webm-pcm-webkit.log",
+      "sha256": "293dccaa2cbb35e14771e914514a9f72cd33ec0bb5197621ee924556adca15da",
+      "tests": 4,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 2,
+      "skipped": 0,
+      "rangePlaybackAndOriginalDecoderFailureDownloadPassed": true,
+      "audioPlaybackCasesTimedOut": true
+    }
+  },
+  "standaloneWebKitControl": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-webkit-control.log",
+    "sha256": "398119d3df65eeef162b88698d4b26cb250439b18d214afab71b5ac1ece7ef25",
+    "samples": [
+      {
+        "mime": "video/webm",
+        "play": "resolved",
+        "readyState": 4,
+        "time": 0.455,
+        "paused": true,
+        "ended": true,
+        "error": null,
+        "worker": false
+      },
+      {
+        "mime": "audio/webm",
+        "play": "resolved",
+        "readyState": 4,
+        "time": 0,
+        "paused": false,
+        "ended": false,
+        "error": null,
+        "worker": false
+      },
+      {
+        "mime": "audio/wav",
+        "play": "pending",
+        "readyState": 1,
+        "time": 0,
+        "paused": false,
+        "ended": false,
+        "error": null,
+        "worker": false
+      }
+    ]
+  },
+  "webUnit": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-unit.log",
+    "sha256": "f34b4aaec90044d799baada078c2cf1422f5eb034c2e34b9512bfff0b8e8be0c",
+    "pass": 313
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-distribution.log",
+    "sha256": "69a82fe0408e64fe806b2f656f6a763bd6fcc4cebfdecce0cdd1fece3dcad5d0",
+    "tests": 4,
+    "pass": 4,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-build.log",
+    "sha256": "32658d5628a63c6f0b1a39d8cbf01a7b467c17ec8adf0974ddcbc82fd4bccfb8",
+    "assetVerification": {
+      "path": "/private/tmp/standalone-web-im-webm-pcm-static.log",
+      "sha256": "3ecac3afae94dc99744fa7d429ce8f882755da1a288476e9b409c25c06234041"
+    },
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "fixtureAndDocsMatchedSourceArchive": true
+  },
+  "realWebmEntry": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-real-entry.log",
+    "sha256": "17236d2e4c16d252a259d280eff1073ea0acd438681c7213bec19b0c8b80e1b9",
+    "reason": "insufficient_disk_space",
+    "gatewayAndMinioNotStarted": true,
+    "testName": "should receive Chromium-recorded WebM audio and video in browser history after reopening"
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "5051277312",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "5051277312",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "5051277312",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "chromiumLocalCompatibility": {
+    "path": "/private/tmp/standalone-web-im-webm-pcm-chromium-compat.log",
+    "sha256": "439fd7275d1d40a8da1c6e1cd990abfe9993ba991b84302fd237a83d46513771",
+    "tests": 130,
+    "pass": 130,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "scope": "Serial local browser suite with controlled SDK scenarios, a real frozen SDK initialization, and static smoke tests."
+  },
+  "dockerPreflightAfterTests": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "6974144512",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "6974144512",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "6974144512",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

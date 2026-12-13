@@ -1,0 +1,103 @@
+{
+  "checkedAt": "2026-12-10T12:00:34+08:00",
+  "bug": "BF-20261210-WEB-265",
+  "openSpec": {
+    "task": "3.3",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Real browser navigation and production React view with a controlled SDK search contract",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-red.log",
+    "sha256": "92ffad3f1d8453d4a4acc52b4f96758189f6c09fa79fb6d6c52afde4fd2fd0f4",
+    "assertion": "Rendered first match did not have focus (false !== true)"
+  },
+  "searchRegression": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-chromium.log",
+      "sha256": "1081fbe48ab53fba8befd650efecb79e5e41de8c620d5976bd23620f9bb5716f",
+      "passed": 5
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-webkit.log",
+      "sha256": "e1161199e4d20864ab36bf26b50a544bf997b9953040e4f0f37af1a4020ad11f",
+      "passed": 5
+    }
+  },
+  "covered": [
+    "Empty authorized page",
+    "No duplicate request during pending continuation",
+    "Retry the same cursor",
+    "Continue from the next cursor",
+    "Keyboard focus moves to the first match on the last page",
+    "Reveal by exact sequence",
+    "Draft and read cursor preserved"
+  ],
+  "webTests": {
+    "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-vitest.log",
+    "sha256": "1a0fa9155c2d59c890029831076a63d264dcc52320c4f59d8c9ae7b78d3f50a3",
+    "passed": 313
+  },
+  "typecheck": {
+    "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-typecheck.log",
+    "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+    "passed": true
+  },
+  "staticBuild": {
+    "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-build.log",
+    "sha256": "69d38b7571816f9d60eaf74f37f6fe2a5137c2764c2386980a38ae7919081cd4",
+    "passed": true,
+    "wasmRebuilt": false,
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "manifestFilesVerified": 20,
+    "manifestSha256": "a0fedfdd77515c707317bd3edb391916580ea7f8d4df8aa804bf14607aec908b",
+    "archiveSearchDialogMatches": true
+  },
+  "staticDistribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-distribution.log",
+    "sha256": "b63bed76533212e41da402582a6e99ecf53f016a30198364f05f9dcfeb823988",
+    "passed": 4
+  },
+  "realBrowserWire2Gate": {
+    "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-wire2-gate.log",
+    "sha256": "fbd86703710ef820d7ba39a81d888e6c8f573a38ddd834d14de7015a766552f7",
+    "ranProductCases": false,
+    "searchExportMissingFromJsAndWasm": true
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "20801069056",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "20801069056",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "20801069056",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "browserCompatibility": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-full-chromium.log",
+      "sha256": "5126e32fccf34cd4341ac4c3debe802b0a71bbad8b01ca06dc60c1a50653ec2e",
+      "passed": 131
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-dec10-search-page-focus-full-webkit.log",
+      "sha256": "1e308882b9e868bf18b3af13c9e1e6e0188bcc1e9e415659d96178487f8d953a",
+      "passed": 131
+    }
+  }
+}

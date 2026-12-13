@@ -1,0 +1,108 @@
+{
+  "checkedAt": "2026-12-06T07:44:08+08:00",
+  "openSpec": {
+    "task": "5.4",
+    "completed": 7,
+    "total": 19
+  },
+  "bug": "BF-20261206-WEB-225",
+  "red": {
+    "composerMissingDescription": {
+      "path": "/private/tmp/standalone-web-im-composer-a11y-send-red.log",
+      "sha256": "876fdd9e01238f8d5ce1b07b348878549425895d2d5cbf70f3e23d10867f13bd"
+    },
+    "editorMissingDescription": {
+      "path": "/private/tmp/standalone-web-im-composer-a11y-edit-red.log",
+      "sha256": "d6914fc3825900764c66cc4217c003d3136732e339f6d7d9fc4a61f7f703ef6e"
+    }
+  },
+  "scope": "Production workspace with a controlled SDK, real browser keyboard events and accessibility semantics.",
+  "verified": {
+    "composerDescription": "Enter 发送 · Shift + Enter 换行",
+    "composerDescriptionConfirmedInChromiumNativeAXTree": true,
+    "editorDescription": "Enter 保存 · Shift + Enter 换行 · Esc 取消",
+    "sendStatus": "A persistent polite status element reports pending sends only for the originating conversation and clears at settlement.",
+    "keyboard": "Shift+Enter adds a newline. Enter sends or saves exactly once. Escape cancels an edit. Editing leaves the normal draft intact."
+  },
+  "browser": {
+    "chromium": {
+      "targeted": {
+        "passed": 2,
+        "path": "/private/tmp/standalone-web-im-composer-a11y-target-chromium.log",
+        "sha256": "15236e7e181527f861c38283fd9fd9a3273bcdafdfd8965c3fe57bf00c52f7cc"
+      },
+      "compatibility": {
+        "passed": 107,
+        "path": "/private/tmp/standalone-web-im-composer-a11y-compat-chromium.log",
+        "sha256": "8b99269f4cfae0345d000b1cc5e9926c3f4b561275f1e3ef91a2aab6b6bda975"
+      }
+    },
+    "playwrightWebKit": {
+      "targeted": {
+        "passed": 2,
+        "path": "/private/tmp/standalone-web-im-composer-a11y-target-webkit.log",
+        "sha256": "8ba0032b091687511df220efded16f0c926c9d01042eaeef021a72e990328a14"
+      },
+      "compatibility": {
+        "passed": 107,
+        "path": "/private/tmp/standalone-web-im-composer-a11y-compat-webkit.log",
+        "sha256": "980d4538bd2243f9670d66c096fa6468368eb25fe9c7053b35b48122e568063e"
+      }
+    }
+  },
+  "checks": {
+    "webUnit": {
+      "passed": 289,
+      "path": "/private/tmp/standalone-web-im-composer-a11y-unit.log",
+      "sha256": "31020c9039a7cbedc15574e8984c64cdfc8e27390a470bc14b7ac807cdf2d0fb"
+    },
+    "typecheck": {
+      "path": "/private/tmp/standalone-web-im-composer-a11y-types.log",
+      "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500"
+    },
+    "build": {
+      "path": "/private/tmp/standalone-web-im-composer-a11y-build.log",
+      "sha256": "b17229cec632c818b793a1827c0abb9c36ffaeb0337e714f9dfcad4baf3310c2"
+    },
+    "distribution": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-composer-a11y-distribution.log",
+      "sha256": "acffddc18dbeeb14756bea9b4a3311f25b1236ceba8239a5131576a460e428a5"
+    },
+    "offlineStaticRebuild": {
+      "identicalManifest": true,
+      "matchingFiles": 19,
+      "path": "/private/tmp/standalone-web-im-composer-a11y-offline.log",
+      "sha256": "033abfd63938b94848c9ec4a4af6189b1b564b0bd274f178d02f276fa31a258a"
+    },
+    "openSpecStrict": true,
+    "migrationLockFiles": 248
+  },
+  "sdkWasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "staticSourceArchiveSha256": "a2e83c062ffe7bb48a1a88c892db6f540a6dbe6b50ec4de420f42a9ba7172108",
+  "storagePreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "9577754624",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "9577754624",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "remainingAcceptance": [
+    "Actual VoiceOver spoken output",
+    "Native Safari",
+    "Real browser edit writes using the current SDK"
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "generated_at": "2026-12-05T15:00:25+08:00",
+  "feature": "Source archive rebuilder produces the same static release when checkout file timestamps differ.",
+  "toolchain": {
+    "host": "Darwin/arm64",
+    "node": "v26.7.0",
+    "pnpm": "10.22.0",
+    "tar": "bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 "
+  },
+  "red": "After extraction, an archived source entry retained the workspace timestamp rather than the normalised epoch.",
+  "source_archive_entries": 204,
+  "offline_rebuilds": [
+    {
+      "checkout": "pristine",
+      "source_mtime_unix_seconds": 0,
+      "matching_files": 18,
+      "manifest_sha256": "718f086c99ed3ce8335f0f71fe89de217eca2b81a7d60eb4f797deaf9a878c97",
+      "archive_sha256": "5dc55f8628a028b151d6a6c0af4e2a37214a0f6a4800c4c6537de229b025728d"
+    },
+    {
+      "checkout": "different_checkout_time",
+      "source_mtime_unix_seconds": 1748649600,
+      "matching_files": 18,
+      "manifest_sha256": "718f086c99ed3ce8335f0f71fe89de217eca2b81a7d60eb4f797deaf9a878c97",
+      "archive_sha256": "5dc55f8628a028b151d6a6c0af4e2a37214a0f6a4800c4c6537de229b025728d"
+    }
+  ],
+  "files_sha256": {
+    "DEPLOYMENT.md": "c644fc9f9846dc3e7052b66a85d6e47729b7b42df1859c2f2a0d3acf535c3902",
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "SDK-WASM-LICENSE": "222000311e12f1e2c1bd8cbf3e8d0237bb9409622658f07465baf15ba31dc314",
+    "SDK-WASM-RUST-COPYRIGHT.html.gz": "0a870d45df0234a971a0bb9fa7604969d1a4b53b77605d5faf2df3a7f7d40d06",
+    "SDK-WASM-RUST-LICENSES.json": "f5505d09454291d2f754102aa7abab62ba10cf425645ee05b7afb545fcdd1b14",
+    "SHA256SUMS": "718f086c99ed3ce8335f0f71fe89de217eca2b81a7d60eb4f797deaf9a878c97",
+    "THIRD_PARTY_LICENSES.json": "44693012bb608824e0b4e0438c42dd5a5e02bcf56b0bbb2b07bbd48cbaf2a1ee",
+    "THIRD_PARTY_NOTICES.md": "51e1fef704cba427dc2f255477d99a808b6f0736e56558e557860ef29ef2d3dd",
+    "TWEB_SOURCES.md": "f32cc6d4c58b2c788f197c789ec56a02ba8afe7ba00aeba75117f285991ba261",
+    "UUID-LICENSE": "beaa6b04fb82e41dd2ad679e19e27953afb5999b1abbb455b6564e78ebfeb332",
+    "WEB-IM-SOURCES.tar.gz": "5dc55f8628a028b151d6a6c0af4e2a37214a0f6a4800c4c6537de229b025728d",
+    "assets/Tooltip-DV2N0uFK.js": "3cd1d0efa4f79ec01480d116f2c81f931089c949f8b053e46d1cad64217d15d9",
+    "assets/index-9twFDcc5.css": "75289be50b8a1ac44ed78cc964e572dc2a590a69fd7ba5301d791f39d7eae705",
+    "assets/index-BWyetcC2.js": "4d03ec59a983a1aa17fd24f6ca2641d514c0908539e2b58fafa46b99b91b4ed8",
+    "assets/mp_sdk_wasm-WyUC3pbI.js": "55358193787648ccacd29d73f9ba28e65409e2da3d61caede8516ce81ee0bfeb",
+    "assets/mp_sdk_wasm_bg-CllhYsbW.wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "im-push-worker.js": "d6bbbd18f10faa64462cb6f73b9c236553f25e91c06e9b9df5d609b36574b124",
+    "index.html": "8076d20751178bef67462ff80b338e236516291f9ea444b1d408d7c9579d0f70"
+  },
+  "checks": {
+    "distribution_passed": 3,
+    "unit_passed": 248,
+    "offline_install_from_frozen_lockfile": true,
+    "owned_rebuild_directories_removed": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Rebuild and match the corresponding Rust WASM source",
+    "AB-P0-13 rights confirmation",
+    "Full browser matrix"
+  ],
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  },
+  "source_sha256": {
+    "web/apps/im/vite.config.ts": "805595431bb981ec0726d569d23827758620975d89684cd23bc68bd808780cfd",
+    "web/apps/im/scripts/distribution.test.mjs": "a53427db81274b8cc5131923796593cbd07ad38a8c6b72bc5ec924f6a68780a4",
+    "web/apps/im/docs/static-delivery.md": "c644fc9f9846dc3e7052b66a85d6e47729b7b42df1859c2f2a0d3acf535c3902"
+  },
+  "log_sha256": {
+    "distribution_red": "cda0f917956b567f432142307a0f5af5435c73cf46b34b3739cea0598067df52",
+    "distribution_green": "d77e98480d6e6a80c85fccc81495c25aeb7eb01802617cb6018ba2191b4cd97d",
+    "checkout_build": "3c41a0ae5e670b65926746b94320635b68b16a115d4655870acf4622a4328b1c",
+    "offline_pristine": "8c41dd2478e5efbcb0186838cf3b8b598f9280b56700adbe437bfb8782d551eb",
+    "offline_retimed": "5dfdec74e4411ac79f8aae256bca211f57bccdf3cb745791376da50598b82529",
+    "web_units": "57ef5f73b6274f1de1a9889d0273f665cedf28b5cb3e5600abe7357654909003",
+    "full_comparison": "43abba981f1dffa5b1ce76d218e124d0d3d4fc4f90e211f5c4bacd6cf7ef8005"
+  }
+}

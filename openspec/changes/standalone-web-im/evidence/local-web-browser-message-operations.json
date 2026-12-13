@@ -1,0 +1,209 @@
+{
+  "date": "2026-12-06",
+  "tasks": [
+    "3.3",
+    "5.3"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "scope": {
+    "realBrowserWritesAndMutations": false,
+    "newMessageManagementScenario": "Blocked before startup on the frozen WASM",
+    "nativeServices": "Real Auth, Wire2 gateway, PostgreSQL, and MinIO for attachment forwarding and withdrawal",
+    "controlledBrowserUi": true,
+    "wasmRebuilt": false
+  },
+  "red": [
+    {
+      "path": "/private/tmp/standalone-web-im-browser-message-operations-preflight-red.log",
+      "sha256": "f2eeb4c6193e14606b681ddc7589b266954a1f8b639e5a860ed606820e160390",
+      "outcome": "Previous matrix accepted a fixture missing all eight message management methods"
+    },
+    {
+      "path": "/private/tmp/standalone-web-im-browser-message-operations-dispatch-red.log",
+      "sha256": "1f574166adb25fab72f57c7bd00eb8e9252551fedae4f258f3921ff8802b931c",
+      "outcome": "Previous matrix did not dispatch the message management suite"
+    }
+  ],
+  "configAndDispatchTests": {
+    "path": "/private/tmp/standalone-web-im-browser-message-operations-config.log",
+    "sha256": "0bb60ab00bccb0ce475bb0aefa8cfa0c666fc7068d7fa2b2ea4009a9c53ac55b",
+    "passed": 28,
+    "tests": [
+      "should report each missing browser export before a full acceptance scenario starts",
+      "should reject generated JavaScript entry points when their actual WASM functions are missing",
+      "should accept private-message entry points exported by the current generated WASM",
+      "should require the group lifecycle exports before preparing the real browser fixture",
+      "should reject a Docker matrix SDK with read and reply support but no message management exports",
+      "should report SDK gaps before the Docker content matrix probes or starts Docker",
+      "should reject stale static WASM before the Docker matrix starts",
+      "should reject stale archived JavaScript bindings even when the Docker matrix WASM matches",
+      "should reject a replaced browser script alongside an otherwise matching matrix SDK",
+      "should reject a loadable browser asset that is absent from the matrix manifest",
+      "should dispatch private Docker, browser group and browser attachment tests for the checked static package",
+      "should run all checked Docker matrix suites on Chromium and WebKit in order by default",
+      "should allow an explicit WebKit-only matrix run",
+      "should fail the matrix when the second browser suite fails",
+      "should reject an unsupported matrix browser before starting acceptance",
+      "should expose only browser, Wire2 and object storage on loopback in the standalone Docker project",
+      "should pass the exact private history seed only to the disposable Docker runtime",
+      "should reject an imprecise or invalid private history position before any SQL writes",
+      "should serve built WASM and forward only the existing Auth routes while containing file reads within dist",
+      "should reject both Docker build and launch before running either when storage cannot be measured",
+      "should recheck the disk reserve after the frontend build before starting Docker image construction",
+      "should interrupt a pending Compose up when storage drops and wait for it before cleanup",
+      "should recheck storage after inspecting the runtime image and before starting Compose",
+      "should refuse to initialize the native browser fixture before using Docker when local storage is low",
+      "should stop an in-flight native fixture migration when storage drops and drop only its own database",
+      "should close the active native browser and clean its SQL resources when local storage drops below reserve",
+      "should reject nonlocal Docker endpoints before building or starting containers",
+      "should stop and clean only the active Compose project when free storage drops after readiness"
+    ]
+  },
+  "nativeContracts": [
+    {
+      "path": "/private/tmp/standalone-web-im-browser-message-operations-native-live.log",
+      "sha256": "d189c18c9b099e2c8bdaf1f01727fa0169fbd82a1ef736518259325eb09c2c3d",
+      "passed": 7,
+      "tests": [
+        "should synchronize a manual unread mark between the owner devices and preserve the browser read count",
+        "should forward authorized messages once and deliver the body and attachment to the destination account",
+        "should persist a private dialog pin and project the confirmed order in a real browser",
+        "should keep the ordinary group pin within the current account membership",
+        "should replay a private reaction through real Auth and WSS and preserve frozen browser history",
+        "withdraws exact messages without disclosing their retained content or granting stale file access",
+        "commits an author-owned text revision while the frozen browser keeps receiving later messages"
+      ]
+    },
+    {
+      "path": "/private/tmp/standalone-web-im-browser-message-operations-native-search-typing.log",
+      "sha256": "6817eab75e1c2fa43bf2a66db4425c9703668c6465897b770c5a0dd1a25b1202",
+      "passed": 3,
+      "tests": [
+        "should relay start and cancel to only the native recipient without changing durable positions",
+        "should relay ordinary group typing only to current members with no durable position",
+        "should search only visible private and basic-group history through real Auth and Wire2"
+      ]
+    }
+  ],
+  "browserUiWithControlledSdk": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-browser-message-operations-ui-chromium.log",
+      "sha256": "9a55b7dcaeb2bdd926b686e22624683cfd8072c834e4f7f20df5b81d8f58ad83",
+      "passed": 8,
+      "tests": [
+        "should keep message search inside Chinese composition and navigate results with arrow keys",
+        "should show live typing in narrow chat and cancel local typing when returning to the list",
+        "should show the confirmed pin order after returning to the mobile conversation list",
+        "should preserve the manual unread mark in the mobile list after revisiting the conversation",
+        "should let a mobile user choose a forward target by username and submit both privacy options",
+        "should edit by keyboard, retain rejected edits and wait for authoritative readback in mobile chat",
+        "should withdraw a group message with keyboard confirmation and retry only the original intent",
+        "should use the mobile group reaction picker by keyboard and keep counts authoritative"
+      ]
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-browser-message-operations-ui-webkit.log",
+      "sha256": "ee2d14ec8342cb1aa0ec78e5fbcd5e0d8a09a69426a78fa5c8acf60b734e6c1f",
+      "passed": 8,
+      "tests": [
+        "should keep message search inside Chinese composition and navigate results with arrow keys",
+        "should show live typing in narrow chat and cancel local typing when returning to the list",
+        "should show the confirmed pin order after returning to the mobile conversation list",
+        "should preserve the manual unread mark in the mobile list after revisiting the conversation",
+        "should let a mobile user choose a forward target by username and submit both privacy options",
+        "should edit by keyboard, retain rejected edits and wait for authoritative readback in mobile chat",
+        "should withdraw a group message with keyboard confirmation and retry only the original intent",
+        "should use the mobile group reaction picker by keyboard and keep counts authoritative"
+      ]
+    }
+  },
+  "messageManagementPreflight": {
+    "path": "/private/tmp/standalone-web-im-browser-message-operations-frozen.log",
+    "sha256": "46922b35fd2e1b8f48eb08c57a6ca7c18b446df673e1fb0bc7610e1a4dbdb3df",
+    "missingExports": [
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ]
+  },
+  "fullMatrixPreflight": {
+    "path": "/private/tmp/standalone-web-im-browser-message-operations-matrix.log",
+    "sha256": "c6dfe3db732b59a1db245b361035f9b25c2d1ad123e13a4f82935bd9882a5551",
+    "missingExports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ]
+  },
+  "cleanup": {
+    "nativeAcceptanceDatabases": 0,
+    "nativeAcceptanceServiceRoles": 0,
+    "acceptanceMinioBuckets": 0
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-browser-message-operations-static.log",
+    "sha256": "f9b3cda94201df81968ac3d0456299c0277087ee06328ef499588490f7a91e87",
+    "passed": 4,
+    "tests": [
+      "should deliver the licenses of bundled packages with the independently built Web IM client",
+      "should reject an emitted WASM with stale Rust notices",
+      "should expose deployment instructions, source attribution and hashes for the actual static files",
+      "should reject a rehashed source archive with the right SDK glue and a different WASM binary"
+    ],
+    "manifestSha256": "f8be88e42f7881e430035ddc4d8e24105efc60f926944cab7be9482d25f20c66",
+    "indexSha256": "ab5eacaee0c6709cefe602e63d424ad578d43bd3f1684a12180f22106fed49fa",
+    "archiveSha256": "d0f49d2734b429549f8a9642e1e8c16f63eae0b9f79b6ba7068a9400a90076be",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedChangesVerified": [
+      "web/apps/im/package.json",
+      "web/apps/im/README.md",
+      "web/apps/im/scripts/browser-message-operations.integration.test.mjs",
+      "web/apps/im/scripts/browser-sdk-requirements.mjs",
+      "web/apps/im/scripts/browser-sdk-requirements.test.mjs",
+      "web/apps/im/scripts/docker-acceptance-matrix.mjs",
+      "web/apps/im/scripts/docker-acceptance-config.test.mjs"
+    ]
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "26133049344",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "26133118976",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  }
+}

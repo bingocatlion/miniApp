@@ -1,0 +1,9 @@
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+    Finished `test` profile [unoptimized] target(s) in 19.47s
+     Running tests/group_invitation_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_invitation_contract_test-9d8a702f4e5c0ca8)
+
+running 1 test
+test should_keep_stable_group_invitation_fields_additive_and_explicit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

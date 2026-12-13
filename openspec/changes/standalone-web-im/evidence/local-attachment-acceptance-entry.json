@@ -1,0 +1,204 @@
+{
+  "target": "Public standalone attachment acceptance entry",
+  "command": "pnpm --filter @mp/im-web start:acceptance --attachments",
+  "headless_test": "pnpm --filter @mp/im-web test:acceptance:attachments",
+  "verified_at_utc": "2026-12-03T16:59:35.360108+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "sources_sha256": {
+    "web/apps/im/package.json": "3316de83a08206e92294a45eb3a2e672916c7c408a94c395dd8970232cb6f8e9",
+    "web/apps/im/scripts/local-acceptance.mjs": "14a46ecf6db6027f48834946ab2a8ae6356498bbaf9d2121c175d33900641585",
+    "web/apps/im/scripts/local-acceptance.integration.test.mjs": "8681d980a2f3712037f53926d7cdaddf325e948f9db52e23e3d5cbc79770b093",
+    "web/apps/im/scripts/local-minio-fixture.mjs": "301b435b04c78fe139b1d6619b6306d7c555fef19b0fabc7c2648ff4bb9bf767",
+    "web/apps/im/scripts/received-media-fixture.mjs": "97fb49acb0afd92a7dc137d3c12e218947047558967a4a2447236ff2da32f6eb",
+    "web/apps/im/scripts/browser-received-media.integration.test.mjs": "844da572acf60c8edb1e37f00b5cdde28c6d898fe50b7c64a206987a97c75588"
+  },
+  "runtime_sha256": {
+    "mp-sdk-core-native-direct-app": "9209dee6c11bfd1c394d2c59a9c0d897d21ae5a587ee5d42393215c7a7970367",
+    "mp-im-gateway-attachment-send": "c868620a0864624ed14743fed83021835b54ddcb62204d4153c2ed8cd53d66ad",
+    "mp-migrate-attachment-direct": "60b3bad91e3bf1f700cf0dc0e67bc386123720b380ac55e9d55547f58a0c385c",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "runs": [
+    {
+      "webPort": 63968,
+      "bucket": "web-im-attach-c8880d0957154f70b15ebd24c27c4846",
+      "files": [
+        {
+          "bytes": 171,
+          "conversation": "private",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911",
+          "filename": "照片.png"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "private",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "4e12eba9d7c116d065cb72d1f4675708dbe0e1e23e09aa6f2b42994aa2b607c2",
+          "filename": "短片.mp4"
+        },
+        {
+          "bytes": 844,
+          "conversation": "private",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18",
+          "filename": "声音.wav"
+        },
+        {
+          "bytes": 42,
+          "conversation": "private",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380",
+          "filename": "<img data-fixture=1>.html"
+        },
+        {
+          "bytes": 171,
+          "conversation": "group",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911",
+          "filename": "照片.png"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "group",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "4e12eba9d7c116d065cb72d1f4675708dbe0e1e23e09aa6f2b42994aa2b607c2",
+          "filename": "短片.mp4"
+        },
+        {
+          "bytes": 844,
+          "conversation": "group",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18",
+          "filename": "声音.wav"
+        },
+        {
+          "bytes": 42,
+          "conversation": "group",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380",
+          "filename": "<img data-fixture=1>.html"
+        }
+      ],
+      "outsiderReadDenied": 8,
+      "synchronizedMessages": 8,
+      "accounts": 3,
+      "privateBrowserHistory": 4,
+      "cleaned": true
+    },
+    {
+      "webPort": 64260,
+      "bucket": "web-im-attach-633d65f93be7400db3e60a16620209f3",
+      "files": [
+        {
+          "bytes": 171,
+          "conversation": "private",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911",
+          "filename": "照片.png"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "private",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "0fb9bc96e6528c0421954d70754670af0333eaaf5dabbe16a29e3776286eeb67",
+          "filename": "短片.mp4"
+        },
+        {
+          "bytes": 844,
+          "conversation": "private",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18",
+          "filename": "声音.wav"
+        },
+        {
+          "bytes": 42,
+          "conversation": "private",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380",
+          "filename": "<img data-fixture=1>.html"
+        },
+        {
+          "bytes": 171,
+          "conversation": "group",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911",
+          "filename": "照片.png"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "group",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "0fb9bc96e6528c0421954d70754670af0333eaaf5dabbe16a29e3776286eeb67",
+          "filename": "短片.mp4"
+        },
+        {
+          "bytes": 844,
+          "conversation": "group",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18",
+          "filename": "声音.wav"
+        },
+        {
+          "bytes": 42,
+          "conversation": "group",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380",
+          "filename": "<img data-fixture=1>.html"
+        }
+      ],
+      "outsiderReadDenied": 8,
+      "synchronizedMessages": 8,
+      "accounts": 3,
+      "privateBrowserHistory": 4,
+      "cleaned": true
+    }
+  ],
+  "resource_checks": {
+    "owned_minio_bucket_removed": true,
+    "temp_account_file_removed": true,
+    "postgres_database_and_roles_removed": true,
+    "owned_redis_namespace_removed": true
+  },
+  "red": "existing public command returned readiness without attachment mode",
+  "regression": {
+    "real_integration_passed": 4,
+    "runtime_contract_passed": 10,
+    "preflight_passed": 5,
+    "openspec_strict": true
+  },
+  "retained_wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false,
+    "chromium_private_history_only": true
+  },
+  "pending": [
+    "real browser group attachment history on new WASM",
+    "real browser attachment send and download on new WASM"
+  ],
+  "disk_available_bytes": 70335410176,
+  "logs_sha256": {
+    "red": "22c5a0f6acb4ab4b0b568993885180534e81b0194f3b4e9c7d1a310072b1e890",
+    "green": "795983f5233fd9cc2d8c9ea2c32542763891e85614893d8d3509fc2c06d50689",
+    "regression": "7b27c08291d530fcbeee8284b6f58be59837fb90733edbf15f76b46863c7945a",
+    "repeat": "d9975c284a985442110e88a6b101b0652971d4f8132675ea8b442a985da34762",
+    "runtime": "c58a7a45b8a65204cb5ef19a46177b47da3ae4e29d4300fe0ce575dca608090a",
+    "preflight": "397c5368bf422d672adcd99c6cdbcba0a2368bcd69d5e0f42015068c47b8bac1"
+  }
+}

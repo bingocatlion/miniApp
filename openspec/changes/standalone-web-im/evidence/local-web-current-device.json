@@ -1,0 +1,63 @@
+{
+  "checked_at": "2026-12-04T05:28:37.435614+00:00",
+  "scope": "Current browser device authorization and verified account details",
+  "auth": {
+    "host_route": "POST /api/im-auth/sessions/inspect",
+    "upstream": "GET /oauth2/session",
+    "checked_bindings": [
+      "userRef",
+      "deviceKeyRef"
+    ],
+    "device_metadata_displayed": [
+      "expiresAt"
+    ]
+  },
+  "checks": {
+    "unit": 188,
+    "host_contracts": 11,
+    "typescript": "passed",
+    "static_build": "passed",
+    "controlled_browser_auth_lifecycle": {
+      "Chromium": 2,
+      "WebKit": 2
+    }
+  },
+  "live_auth_device_panel": {
+    "status": "pending",
+    "reason": "insufficient_disk_space",
+    "available_bytes_at_preflight": 18768162816,
+    "minimum_bytes": 21474836480,
+    "test": "node --test web/apps/im/scripts/browser-revocation.integration.test.mjs"
+  },
+  "pending": [
+    "end-user listing and revocation of other devices",
+    "real Auth and Wire2 acceptance of the new device panel"
+  ],
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "source_sha256": {
+    "web/apps/im/src/App.tsx": "2df71d830fc6f895b9c239529b1e3d9fa0cfed11c6ce087145dabc8e86fe2c72",
+    "web/apps/im/src/auth/identityHost.ts": "b5a282832da32463034190fb24b1295c661e78cc129b50876399733d52ca18df",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "81aa4501d7b1f4f36fa83e569b4db8b25e96713d4129f99719d9f77ddad88ac8",
+    "web/apps/im/src/session/ImSessionService.ts": "10644571833f5cd56afe198c67979fc552fa33f3264cd54bd426776a590d85ec",
+    "web/apps/im/src/session/scope.ts": "2ac548c30238e547cb5c0c9d6e3a3c9a757cd8475e3916003a9c70d05ae1ea36",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "9888a3e9c6f48228e3b976487671f6b85b2755fa61de3ebddfc922d6fd3e54a8",
+    "web/apps/im/src/chat/AccountDeviceDialog.tsx": "c1a9d0590c5da16157a38d85182d9a12ee58dbe4c7c5f2a9a528931b3b7a821a",
+    "web/apps/im/src/chat/workspace.css": "329058be2503b7ab0ce6fc6684f53d4854082b9aae61366bf90a40715a1a5e5b",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "13305c7a82ce7f1f36cb2dcb56a2d83e48c3da48efea2d2e277d583434c2ea22",
+    "web/apps/im/scripts/browser-initial-auth.test.mjs": "261a1b3bdc96ff3b25eeb4528fcb39fdba7657e15a4d782190c8ef18169d87dd",
+    "web/apps/im/scripts/browser-revocation.integration.test.mjs": "ae1eaabfe3a1c7d878af49b20095ac6dda427168617a567fd75df848d70a1a94"
+  },
+  "test_logs_sha256": {
+    "red": "70fdda264ef5f7e244a8d7a37d6c81e90ced194414c0e2fac1058f83bda49758",
+    "types-final": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+    "web-final": "a1903cab0945034e19ba98d9726a50ceb526a1a6e5c82b1894a9d638b866d58b",
+    "host": "dc6b9ba98559223185e61303ce42622590a09593d7711cc8c8a6c15a6844c5b1",
+    "chromium": "f2519d1f257c61361ffea0fabcba8ecbec4bb50a12c0fdec3a8da24b9ce556f6",
+    "webkit": "aa778d8600ecdf3562ff9026080d975294373a8701c6c75c90a0eb0b4daa506a",
+    "build": "cf76c7ab439bc74aa6a158219a2d68c06ea5fb455919937a3eae964d3f48b10d",
+    "preflight": "7915486b5326f9f59e203bb8902d8c4ed75932a73aeb8104233a6f47c7e3e309"
+  }
+}

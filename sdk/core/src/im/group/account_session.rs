@@ -3,6 +3,21 @@ pub struct AccountSession {
     rpc_transport: Arc<dyn SessionRpcTransport>,
 }
 
+/// TURN configuration issued to the confirmed Wire2 device for a relay-only call.
+#[cfg(feature = "p2p")]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImTurnGrant {
+    /// Relay endpoints from the authenticated gateway.
+    pub turn_urls: Vec<String>,
+    /// Username presented to the relay.
+    pub turn_username: String,
+    /// Credential presented to the relay. Keep it out of logs and persistent storage.
+    pub turn_credential: String,
+    /// Absolute expiration in Unix milliseconds.
+    pub expires_at: i64,
+}
+
 const MAX_AUTHORIZATION_TTL_DAYS: i32 = 3650;
 const MAX_DH_CONFIG_RANDOM_LENGTH: i32 = 256;
 
@@ -27,6 +42,85 @@ impl AccountSession {
 
     pub fn user_id(&self) -> i64 {
         self.user_id
+    }
+
+    /// Reads the TURN grant on this account's confirmed Wire2 connection.
+    #[cfg(feature = "p2p")]
+    pub async fn get_wire2_turn_grant(&self) -> Result<ImTurnGrant> {
+        let scope = self
+            .rpc_transport
+            .envelope_sync_scope()
+            .filter(|scope| {
+                scope.app_id > 0
+                    && !scope.device_ref.is_empty()
+                    && scope.account_user_id() == Some(self.user_id)
+            })
+            .ok_or_else(|| SdkError::Auth("TURN requires a confirmed Wire2 device".into()))?;
+        tracing::debug!("requesting a TURN grant on the confirmed Wire2 connection");
+        let response: protocol::P2pCallGetIceServersResponse = self
+            .send_uk_request_with_response(
+                ApiMethodId::ApiP2pCallgeticeservers as i32,
+                protocol::P2pCallGetIceServersRequest {
+                    app_id: scope.app_id,
+                    account_id: self.user_id,
+                },
+            )
+            .await?;
+        if self.rpc_transport.envelope_sync_scope().as_ref() != Some(&scope) {
+            return Err(SdkError::Auth(
+                "confirmed Wire2 device changed during TURN grant request".into(),
+            ));
+        }
+        if response.turn_urls.is_empty()
+            || response.turn_urls.iter().any(|value| {
+                !value.split_once(':').is_some_and(|(scheme, endpoint)| {
+                    (scheme.eq_ignore_ascii_case("turn") || scheme.eq_ignore_ascii_case("turns"))
+                        && !endpoint.trim().is_empty()
+                })
+            })
+            || response.turn_username.trim().is_empty()
+            || response.turn_credential.trim().is_empty()
+        {
+            return Err(SdkError::Config("a TURN relay is not configured".into()));
+        }
+        if response.expires_at <= crate::time::utc_now().timestamp_millis()
+            || response.expires_at > 9_007_199_254_740_991
+        {
+            return Err(SdkError::Serialization(
+                "TURN grant has an invalid expiration".into(),
+            ));
+        }
+        tracing::debug!(turn_servers = response.turn_urls.len(), "received a TURN grant");
+        Ok(ImTurnGrant {
+            turn_urls: response.turn_urls,
+            turn_username: response.turn_username,
+            turn_credential: response.turn_credential,
+            expires_at: response.expires_at,
+        })
+    }
+
+    /// Pulls pending ciphertext and call state for the confirmed Wire2 device.
+    #[cfg(feature = "p2p")]
+    pub async fn pull_wire2_p2p_mailbox(
+        &self,
+        limit: u16,
+    ) -> Result<crate::p2p::Wire2P2pMailboxBatch> {
+        crate::p2p::Wire2P2pMailboxBatch::pull(self.rpc_transport.clone(), self.user_id, limit)
+            .await
+    }
+
+    /// Opens device discovery for the currently authenticated Wire2 account.
+    #[cfg(feature = "p2p")]
+    pub fn wire2_call_directory(&self) -> Result<crate::p2p::Wire2CallDirectory> {
+        crate::p2p::Wire2CallDirectory::new(self.rpc_transport.clone(), self.user_id)
+    }
+
+    /// Opens a call handle for one remote device using the current authenticated link.
+    #[cfg(feature = "p2p")]
+    pub fn wire2_p2p_call(
+        &self, call_id: &str, remote: crate::p2p::P2pDeviceTarget,
+    ) -> Result<crate::p2p::Wire2P2pCall> {
+        crate::p2p::Wire2P2pCall::new(self.rpc_transport.clone(), self.user_id, call_id, remote)
     }
 
     async fn send_uk_request_with_response<T: Message, R: Message + Default>(
@@ -2131,6 +2225,41 @@ impl AccountSession {
         Ok(response.result)
     }
 
+    /// Sets the private dialog's pin on this account transport using an exact peer ID.
+    pub async fn set_private_dialog_pin(&self, peer_id: i64, pinned: bool) -> Result<bool> {
+        if peer_id <= 0 {
+            return Err(SdkError::invalid_input("a positive private peer ID is required"));
+        }
+        self.set_dialog_pin(protocol::input_peer::Kind::InputPeerUser(protocol::InputPeerUserCtor {
+            user_id: peer_id, access_hash: 0, app_id: None,
+        }), pinned).await
+    }
+
+    /// Sets the current account's pin for an ordinary group in its authenticated application.
+    pub async fn set_basic_group_dialog_pin(&self, group_id: i64, pinned: bool) -> Result<bool> {
+        if group_id <= 0 {
+            return Err(SdkError::invalid_input("a positive basic group ID is required"));
+        }
+        self.set_dialog_pin(protocol::input_peer::Kind::InputPeerChat(protocol::InputPeerChatCtor {
+            chat_id: group_id, app_id: None,
+        }), pinned).await
+    }
+
+    /// Wraps the exact peer selector in the existing pin RPC contract.
+    async fn set_dialog_pin(&self, kind: protocol::input_peer::Kind, pinned: bool) -> Result<bool> {
+        self.messages_toggle_dialog_pin(protocol::MessagesToggleDialogPinRequest {
+            pinned: Some(pinned),
+            peer: Some(protocol::InputDialogPeer {
+                kind: Some(protocol::input_dialog_peer::Kind::InputDialogPeer(
+                    protocol::InputDialogPeerCtor {
+                        peer: Some(protocol::InputPeer { kind: Some(kind) }),
+                    },
+                )),
+            }),
+        })
+        .await
+    }
+
     /// Reports whether the authenticated connection supports clearing default-folder pins.
     pub fn supports_clearing_pinned_dialogs(&self) -> bool {
         self.rpc_transport
@@ -3992,6 +4121,23 @@ impl AccountSession {
         }
         self.send_uk_request_with_response(API_METHOD_MESSAGES_SEARCH, request)
             .await
+    }
+
+    /// Searches one exact Wire2 PLAIN conversation using the session's authenticated transport.
+    pub async fn search_wire2_messages(
+        &self,
+        conversation: protocol::ConversationRef,
+        query: String,
+        before_conv_seq: i64,
+        limit: i32,
+    ) -> Result<protocol::MessagesSearchResponse> {
+        self.send_uk_request_with_response(API_METHOD_MESSAGES_SEARCH, protocol::MessagesSearchRequest {
+            conversation: Some(conversation),
+            q: query,
+            before_conv_seq,
+            limit,
+            ..Default::default()
+        }).await
     }
 
     pub async fn messages_search_emoji_sticker_sets(

@@ -1,0 +1,10 @@
+✔ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1449.601292ms)
+✔ should_support_keyboard_navigation_and_narrow_mobile_layout (980.744833ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2869.628125

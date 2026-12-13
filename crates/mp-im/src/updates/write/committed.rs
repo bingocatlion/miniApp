@@ -75,21 +75,28 @@ pub fn publish_account_pts(
     Ok(())
 }
 
-/// Builds an online-only notice for the SEQ entry committed by an account mutation.
-pub fn committed_account_state_event(app_id: i64, user_id: i64, entry: StateEntry) -> UpdatesEvent {
+/// Wraps a committed account SEQ entry for the shared online delivery pipeline.
+pub fn committed_account_state_message(
+    app_id: i64,
+    user_id: i64,
+    entry: StateEntry,
+) -> UpdateMessage {
     let update = UkUpdate {
         kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
             entry: Some(entry),
         })),
     };
+    UpdateMessage::with_legacy_defaults(app_id, None, user_id, 0, 0, 0, 0, update)
+}
+
+/// Builds an online-only notice for the SEQ entry committed by an account mutation.
+pub fn committed_account_state_event(app_id: i64, user_id: i64, entry: StateEntry) -> UpdatesEvent {
     UpdatesEvent::PushNotification(PushNotification {
         app_id,
         user_id,
         device_ids: Vec::new(),
         push_type: PushType::Realtime,
-        update_message: Some(UpdateMessage::with_legacy_defaults(
-            app_id, None, user_id, 0, 0, 0, 0, update,
-        )),
+        update_message: Some(committed_account_state_message(app_id, user_id, entry)),
         seq: None,
     })
 }

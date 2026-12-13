@@ -1,0 +1,54 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run --maxWorkers=1 src/chat/useChatViewport.test.ts
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/chat/useChatViewport.test.ts (1 test | 1 failed) 1014ms
+   × should_fall_back_to_css_for_empty_nonfinite_or_negative_visual_viewport_measurements 1014ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/chat/useChatViewport.test.ts > should_fall_back_to_css_for_empty_nonfinite_or_negative_visual_viewport_measurements
+AssertionError: expected { height: +0, top: +0 } to be undefined
+
+Ignored nodes: comments, script, style
+[36m<html>[39m
+  [36m<head />[39m
+  [36m<body>[39m
+    [36m<div />[39m
+  [36m</body>[39m
+[36m</html>[39m
+
+- Expected:
+undefined
+
++ Received:
+{
+  "height": 0,
+  "top": 0,
+}
+
+ ❯ src/chat/useChatViewport.test.ts:19:48
+     17|   ]) {
+     18|     act(() => { Object.assign(viewport, measurement); viewport.dispatc…
+     19|     await waitFor(() => expect(result.current).toBeUndefined());
+       |                                                ^
+     20|   }
+     21|   act(() => { viewport.height=420; viewport.offsetTop=24; viewport.dis…
+ ❯ runWithExpensiveErrorDiagnosticsDisabled ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/wait-for.js:118:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  01:29:14
+   Duration  1.37s (tests 79%, environment 15%, setup 5%, transform 1%)
+
+/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mp/im-web@0.1.0 test: `vitest run --maxWorkers=1 src/chat/useChatViewport.test.ts`
+Exit status 1

@@ -1788,7 +1788,7 @@ fn contacts_get_contacts_promise(hash: i64) -> Promise {
     })
 }
 
-fn contacts_search_promise(q: String, limit: i32) -> Promise {
+fn contacts_search_promise(instance: Arc<Mutex<Option<ProtocolRuntimeState>>>, q: String, limit: i32) -> Promise {
     wasm_bindgen_futures::future_to_promise(async move {
         init_panic_hook();
         log_contacts_search_step("contacts.search: start");
@@ -1801,7 +1801,7 @@ fn contacts_search_promise(q: String, limit: i32) -> Promise {
                 return Err(to_js_sdk_error("InvalidInput", "limit must be positive"));
             }
 
-            let state = protocol_runtime_state();
+            let state = instance;
             let (runtime, protocol_user_id) = {
                 let guard = state.lock().await;
                 let runtime_state = guard.as_ref().ok_or_else(|| {
@@ -1911,7 +1911,9 @@ fn contacts_search_promise(q: String, limit: i32) -> Promise {
             }
 
             log_contacts_search_step("contacts.search: serialize");
-            to_js_value(&payload).map_err(|error| {
+            // Keep nullable directory fields explicit while preserving the legacy BigInt ID contract.
+            payload.serialize(&serde_wasm_bindgen::Serializer::json_compatible()
+                .serialize_large_number_types_as_bigints(true)).map_err(|error| {
                 to_js_sdk_error(
                     "SerializationError",
                     format!("failed to serialize contacts search response: {}", error),

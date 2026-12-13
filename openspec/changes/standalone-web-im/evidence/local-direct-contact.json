@@ -1,0 +1,36 @@
+{
+  "recorded_at": "2026-12-03T09:25:41.950394+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Web direct contact path, pre-SDK validation, nickname search/open in Chromium with fixture SDK port, keyboard timeline behavior.",
+  "passed": {
+    "vitest": 119,
+    "vitest_test_files": 17,
+    "chromium": 2,
+    "typescript_and_static_build": true
+  },
+  "removed_obsolete_contact_code_tests": 14,
+  "pending": [
+    "new full Auth and WSS browser regression with this frontend revision"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "dist_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-direct-contact-red.txt",
+      "sha256": "06db9a58d133f11cb51c735d117fd3c58a819be084e66a5e42ee51ca4eea41e7"
+    },
+    "web": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-direct-contact-web.txt",
+      "sha256": "aba56015284c6353de85094b68106f2d28ce536b965b63c9a523b904038a7fe2"
+    },
+    "build": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-direct-contact-build.txt",
+      "sha256": "32c2cf58a81fb5e41534795159f8ae78139475f3a5e51d1dc1516392e88f263b"
+    },
+    "chromium": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-direct-contact-chromium.txt",
+      "sha256": "8504da140c1647a03c123365464c998b0324c557f7bfea9feaa8dffedfa78825"
+    }
+  }
+}

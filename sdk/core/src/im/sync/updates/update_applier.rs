@@ -4,7 +4,9 @@
 //! §2.2.8.3 applyRealtimeUpdate / §2.2.9 applyDifferenceData
 
 use super::envelope_sync::{CanonicalAccountUpdate, EnvelopeDifferencePage, PlainDifferenceUpdate};
-use super::storage::{commit_owned_batch_then, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{
+    commit_owned_batch_then, ensure_dialog_exists_for_peer, UpdatesStorage, UpdatesWriteBatch,
+};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
@@ -1881,41 +1883,6 @@ async fn apply_stars_balance_update(
     apply_single_update(storage, &message).await
 }
 
-async fn ensure_dialog_exists_for_peer(
-    storage: &dyn UpdatesStorage,
-    peer_type: i32,
-    peer_id: i64,
-    date: i64,
-) -> std::result::Result<(), SdkError> {
-    if storage.get_dialog(peer_type, peer_id).await?.is_some() {
-        return Ok(());
-    }
-
-    storage
-        .upsert_dialog(&LocalDialog {
-            app_id: storage.app_id(),
-            peer_type,
-            peer_id,
-            top_message: 0,
-            read_inbox_max: 0,
-            read_outbox_max: 0,
-            unread_count: 0,
-            unread_mentions: 0,
-            unread_reactions: 0,
-            pts: 0,
-            folder_id: 0,
-            ttl_period: None,
-            has_draft: false,
-            pinned_order: 0,
-            is_pinned: false,
-            is_unread_mark: false,
-            notify_mute_until: None,
-            notify_settings: None,
-            updated_at: date,
-        })
-        .await
-}
-
 async fn collect_dialog_coords_for_scan(
     storage: &dyn UpdatesStorage,
 ) -> std::result::Result<Vec<(i32, i64)>, SdkError> {
@@ -3267,6 +3234,16 @@ async fn apply_dialog_read_update(
     Ok(events)
 }
 
+/// Preserves an explicit cancel while accepting legacy updates with no action.
+fn realtime_typing_state(
+    action: Option<&im_protocol::protocol::SendMessageAction>,
+) -> Option<bool> {
+    use im_protocol::protocol::send_message_action::Kind;
+    action
+        .and_then(|value| value.kind.as_ref())
+        .map(|kind| !matches!(kind, Kind::SendMessageCancelAction(_)))
+}
+
 /// 处理无序列号的实时 Update（§2.2.8.3）
 ///
 /// UserStatus / Typing / Online 等纯事件，不写数据库
@@ -3287,6 +3264,7 @@ pub async fn apply_realtime_update(
             peer_type: 1,
             peer_id: value.user_id,
             user_id: value.user_id,
+            is_typing: realtime_typing_state(value.action.as_ref()),
         }],
         Some(uk_update::Kind::UpdateChatUserTyping(value)) => {
             extract_user_id(value.from_id.as_ref())
@@ -3294,6 +3272,7 @@ pub async fn apply_realtime_update(
                     peer_type: 2,
                     peer_id: value.chat_id,
                     user_id,
+                    is_typing: realtime_typing_state(value.action.as_ref()),
                 })
                 .into_iter()
                 .collect()
@@ -3304,6 +3283,7 @@ pub async fn apply_realtime_update(
                     peer_type: 3,
                     peer_id: value.channel_id,
                     user_id,
+                    is_typing: realtime_typing_state(value.action.as_ref()),
                 })
                 .into_iter()
                 .collect()
@@ -3437,6 +3417,18 @@ async fn apply_envelope_difference_page(
                 apply_legacy_difference_message(storage, message, context, &mut report).await?;
             }
             PlainDifferenceUpdate::Canonical(CanonicalAccountUpdate::Message(message)) => {
+                if message.rewrites_existing() {
+                    report.events.push(
+                        super::dialog_snapshot::apply_message_revision(
+                            storage,
+                            scope,
+                            context.current_user_id,
+                            message,
+                        )
+                        .await?,
+                    );
+                    continue;
+                }
                 apply_difference_local_message(storage, &message.local, &mut report).await?;
                 if context.current_user_id.is_some() {
                     super::dialog_snapshot::apply_message(

@@ -1,0 +1,37 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run src/chat/PrivateChatService.test.ts
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/chat/PrivateChatService.test.ts (19 tests | 1 failed) 11ms
+   × should reject a legacy contact code before querying an authenticated user profile 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/chat/PrivateChatService.test.ts > should reject a legacy contact code before querying an authenticated user profile
+AssertionError: expected [Function] to throw error including '会话标识无效。' but got 'unexpected peer query'
+
+Expected: "会话标识无效。"
+Received: "unexpected peer query"
+
+ ❯ src/chat/PrivateChatService.test.ts:32:57
+     30|   const service = new PrivateChatService({ appId: '901', userId: '41',…
+     31|
+     32|   await expect(service.openUser('im1_WyI5MDEiLCI0MiJd')).rejects.toThr…
+       |                                                         ^
+     33|
+     34|   expect(sdk.verifyPeer).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 18 passed (19)
+   Start at  17:22:59
+   Duration  675ms (environment 69%, setup 23%, transform 5%, tests 2%, import 1%)
+
+/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mp/im-web@0.1.0 test: `vitest run src/chat/PrivateChatService.test.ts`
+Exit status 1

@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
-BINDINGS_DIR="$WORKSPACE_DIR/bindings-wasm"
+BINDINGS_DIR="${1:-$WORKSPACE_DIR/bindings-wasm}"
 
 WASM_GZIP_MAX_BYTES="${WASM_GZIP_MAX_BYTES:-2097152}"
 WASM_RAW_MAX_BYTES="${WASM_RAW_MAX_BYTES:-16777216}"

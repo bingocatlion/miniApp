@@ -1,0 +1,112 @@
+{
+  "recorded_at": "2026-12-03T13:19:29.082257+00:00",
+  "branch": "codex/standalone-web-im",
+  "source_sha256": {
+    "web/apps/im/src/App.tsx": "6bef7669f75e2886aa460ec061b85dad876e85c423b6e6d0d1ea35c16534dee2",
+    "web/apps/im/src/auth/LoginScreen.tsx": "e050310c299c94a9d8e8d0b24b8ae13cdf7ecc8c70bc471c70ecc9739d3cd76d",
+    "web/apps/im/src/auth/RegistrationScreen.tsx": "3d75176b8a325830a697f45d7c373e040592bef762faf7f2059209c4f4ca2c8f",
+    "web/apps/im/src/auth/identityHost.ts": "ae06acf8a76f94e24183ac39888d2895d84e2e862d3933f088b5c554ca9bbea2",
+    "web/apps/im/src/auth/LoginScreen.test.tsx": "6e5701680f56a56e51d31fd4ce9148bad57661edc456375b23ef66beba8296d7",
+    "web/apps/im/src/session/BrowserSessionOwner.ts": "557847ff682df888137439c0c977407f963cdbb1f85412a4ccf6d7753f17cc2d",
+    "web/apps/im/src/session/BrowserSessionOwner.test.ts": "17e7ea5ffd2d3762b42bf75cca0a37aa4d1c545340486684bc62c8172412a5cd",
+    "web/apps/im/scripts/browser-registration.integration.test.mjs": "cf68bf1d77dfe2e5f5a305f47ab3b17527217fa2b902f44a318d6b522c9ce30b"
+  },
+  "native_runtime": {
+    "mp-server": {
+      "file": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-signup-acceptance-318d6fdabcda78ac",
+      "sha256": "318d6fdabcda78aca8a04e15f92729e5985d6eb9a0950739ec462e3255b06641",
+      "features": [
+        "database",
+        "diesel",
+        "diesel-backend",
+        "im",
+        "miniapp-distribution",
+        "miniapp-sdk-oauth",
+        "protocol-storage-postgres",
+        "redis-cache"
+      ]
+    },
+    "mp-migrate": {
+      "file": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-signup-acceptance-d9e6df22fbaac305",
+      "sha256": "d9e6df22fbaac3058b7238740bffbbedd62ed2b4e17e5b89b6f736d5119656d3"
+    },
+    "mp-im-gateway": {
+      "file": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-private-acceptance-47fa3f2d6b62aaaa",
+      "sha256": "47fa3f2d6b62aaaa384975a18f5dc327c6c4bb5a8ee544eab8120dfc77e9b1ab"
+    }
+  },
+  "red": {
+    "real_chromium": "registration button count 0; expected 1",
+    "resend": "no accessible button 重新获取验证码"
+  },
+  "verified": {
+    "real_chromium": {
+      "passed": 4,
+      "failed": 0,
+      "cases": [
+        "should_register_from_the_login_page_and_search_the_assigned_username_from_another_account",
+        "should_keep_one_active_device_session_across_tabs_and_allow_login_after_the_owner_logs_out",
+        "should_release_device_ownership_after_a_failed_native_login_so_another_tab_can_authenticate",
+        "should_release_device_ownership_when_the_active_page_closes_and_recover_the_same_account_in_another_tab"
+      ],
+      "registration_rerun": true,
+      "registration_viewport": [
+        390,
+        844
+      ]
+    },
+    "chromium_compatibility": {
+      "passed": 11,
+      "failed": 0
+    },
+    "webkit_compatibility": {
+      "passed": 11,
+      "failed": 0,
+      "pinned_binary": 2388,
+      "scope": "existing shell, device, SDK and fixture-backed IM cases",
+      "initial_timeouts": 3,
+      "isolated_device_rerun_passed": 3
+    },
+    "host": {
+      "passed": 8,
+      "failed": 0
+    },
+    "web_unit": {
+      "passed": 142,
+      "failed": 0
+    },
+    "typecheck": "passed",
+    "web_static_build": "passed",
+    "migration_lock_files": 212,
+    "openspec_strict": "passed",
+    "git_diff_check": "passed"
+  },
+  "registration_path": [
+    "visible login entry",
+    "real Ed25519 device proof",
+    "code read from isolated Notify mail queue",
+    "wrong code rejected and retried",
+    "second tab blocked while registration lease held",
+    "existing device session bound to new identity",
+    "16-character public username read from PostgreSQL and displayed",
+    "Wire2 connected",
+    "another account found the new username",
+    "logout and password sign-in preserved the username"
+  ],
+  "pending": [
+    "Production email dispatch",
+    "SMS registration and login OTP",
+    "Full standalone Web IM acceptance"
+  ],
+  "fixture_cleanup_after_rerun": {
+    "browser_fixture_database_count": 0,
+    "browser_fixture_role_count": 0,
+    "redis_keys_observed_before_repeat": 262,
+    "new_redis_keys_after_repeat": 0,
+    "prior_redis_keys_missing_after_repeat": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  }
+}

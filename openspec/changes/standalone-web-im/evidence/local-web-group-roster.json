@@ -1,0 +1,65 @@
+{
+  "checked_at": "2026-12-04T04:46:46.286363+00:00",
+  "scope": "current basic group roster and stable membership operations",
+  "api": [
+    "MessagingClient.getWire2BasicGroupRoster",
+    "MessagingClient.changeWire2BasicGroupMembership"
+  ],
+  "native_real_auth_wss_postgres": {
+    "account_state_propagated": true,
+    "changed_intent_denied": true,
+    "group_id": "9007199254740993",
+    "member_forbidden": true,
+    "membership_gap_hidden": true,
+    "probe": "native-group-membership-actions",
+    "removed_access_denied": true,
+    "role_and_removal_replay_stable": true,
+    "unique_membership_operations": 4,
+    "final_members": 3,
+    "current_member_revision": "5",
+    "final_self_roles": [
+      "creator",
+      "member",
+      "member"
+    ],
+    "passed": 1
+  },
+  "controlled_browser_sdk": {
+    "chromium_full_compatibility": 23,
+    "webkit_focused": 1,
+    "verified": [
+      "mobile roster",
+      "invite via public username",
+      "precise wire coordinates",
+      "close and reopen while receipt awaits membership sync",
+      "remove member",
+      "close on revocation"
+    ]
+  },
+  "web_unit_tests": 182,
+  "native_core_unit_tests": 1161,
+  "native_core_unit_tests_ignored": 7,
+  "web_static_build": "passed using existing WASM",
+  "native_host_binding_check": "passed with existing js_sys deprecation warning",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "live_browser_membership_operations": "pending regenerated WASM"
+  },
+  "remaining_fixture_databases": 0,
+  "remaining_fixture_roles": 0,
+  "native_probe_sha256": "d5079b716dbdd2848c35fa5b9329b16ef2e261fb63f87959711f046b0efa54c0",
+  "test_logs_sha256": {
+    "web-red": "dbedbd330a933b788934fba6d33688edd90af81c47a22c90f1bd8170f84c9b78",
+    "web-write-red": "ab37bf5068a59310de00566fd7c65f8f16b37df74291289b3d3e656f9824d3b9",
+    "sdk-red": "8c7a769b1e76d844789b724421c14ef48dae00c742f68323a51f497111de69e4",
+    "sdk-final": "9f575e632dd47b104ad20c8c27b1f716ac3ca11f1bf95221e45f195798b05a58",
+    "bindings-host": "7b9b9f5e15234e6654fee26ac325acd0eab19fa320c3ed3c25e6d8a8665ca097",
+    "web-verified": "c9c40765005633804fe1ee28003c443ce7c73b3f1ebc7e43403c49332c0278a4",
+    "web-dist": "097bc3d3d03a5054f5aa944e242f8e0f94b28dec934bc595951f64f6264b189b",
+    "chromium-final": "09a499d391a7fb2bd760ca9881f6d2b9b2a90b54247a4c200857e3935bf01c88",
+    "webkit-final": "85e0e72248e84716129247d708deed634036c521e91f43bc64a5f8dc190b0e46",
+    "native-build": "b1062931e8b72a6c9ac2d783739f2e2a2010154a922e7804fcbbc556400d36a1",
+    "native-acceptance": "1e0b82ed7be9feecb31e65c8aea509c21340da3fb5a2d6be47f3e7e1d80d5dcd"
+  }
+}

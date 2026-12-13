@@ -1,0 +1,56 @@
+{
+  "scope": "Native durable group role changes through the existing group-operation queue",
+  "cargo_command": "cargo test --offline --locked -p mp-sdk-core --features im,im-group,client-storage-sqlite --test group_operations_storage",
+  "red": {
+    "passed": 19,
+    "failed": 1,
+    "failure": "not yet implemented: durable group role change",
+    "log": "/private/tmp/standalone-im-sdk-role-red.log"
+  },
+  "isolated_rust_green": {
+    "passed": 20,
+    "failed": 0,
+    "ignored": 0,
+    "log": "/private/tmp/standalone-im-sdk-role-isolated-queue-verified.log",
+    "scope_adapter": "Same validation logic in an extension trait to access the precompiled SDK scope type. Queue sources and contract use the repository implementation. The isolated harness does not compile AppImSession or the updates driver."
+  },
+  "sqlite_schema": {
+    "version": 2,
+    "tested": [
+      "fresh",
+      "legacy creation",
+      "legacy invitation",
+      "removal v1",
+      "atomic rollback on invalid old discriminator"
+    ],
+    "log": "/private/tmp/standalone-im-sdk-role-migration-sql.log"
+  },
+  "covered": [
+    "Original SQLite order, request and confirmation preservation",
+    "Stable command body persisted before sending",
+    "Unknown result replayed across a reopened SQLite database",
+    "Opposite role action rejected locally for same operation ID",
+    "False receipt stays queued and high-width successful receipt is retained"
+  ],
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "Real Auth/WSS role changes and update propagation",
+    "Browser role management"
+  ],
+  "source_sha256": {
+    "sdk/core/src/im/group_operations/mod.rs": "0136fa1e1f3e7509c3f3f79f4367fd7f21fe1b365dd493ce7b7489cdd176c5a3",
+    "sdk/core/src/im/group_operations/native.rs": "85dd6145b85927a460300cc2e0b1a5f7ddf4237ce4f2cf8874a6804567375bfb",
+    "sdk/core/src/im/group_operations/native/schema.rs": "ed089a5bdacd780a89a3b1788be7e4b3ef544773f738026b6616a3fc27dabc89",
+    "sdk/core/src/im/session.rs": "b76726032705c750fabec80cbfaf0a5588a86735afbde5ee5f528dd8e578cde4",
+    "sdk/core/tests/group_operations_storage.rs": "0c1499ffed25a101179eba96fa2332834176fdb1657f5b445e9fcd0487fb7a93"
+  },
+  "normal_cargo_green": {
+    "status": "passed",
+    "passed": 20,
+    "failed": 0,
+    "ignored": 0,
+    "log": "/private/tmp/standalone-im-sdk-role-final-cargo.log",
+    "scope": "Compiled full test feature set including AppImSession and Updates; test fixture exercises durable queue, not live Auth/WSS."
+  }
+}

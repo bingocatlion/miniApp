@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-06",
+  "task": "5.3",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "file": "/private/tmp/standalone-web-im-docker-actual-volume-red.log",
+    "sha256": "0792ddddd76ff428659382fa473916c353493e48994dc560708b70ac3e500e6c"
+  },
+  "preflight": {
+    "file": "/private/tmp/standalone-web-im-docker-actual-volume-preflight-tests.log",
+    "sha256": "3b92a48a25355a7e982471676b617aabcee75715abba69763af8e962a7828c7c",
+    "passed": 13,
+    "movedDiskWithSpacesBlockedBeforeProbe": true,
+    "partialLsofReportWithRepeatedImageHandled": true
+  },
+  "dockerConfiguration": {
+    "file": "/private/tmp/standalone-web-im-docker-actual-volume-config-tests.log",
+    "sha256": "533b9e09455c12e092b6e4faeac8f92fc7e61a96977af6c4fd23b0ac2fa52aa3",
+    "passed": 24
+  },
+  "actualMacHost": {
+    "logSha256": "774284dd0f010b179ea6b71dbb534ed8072692e78c37a963c2ed4eb11123c31a",
+    "openedImagePaths": [
+      "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
+    ],
+    "observed": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "19154817024",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "19154817024",
+          "ok": false
+        }
+      ],
+      "minimumBytes": "21474836480"
+    },
+    "latestPreflight": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "17867403264",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "17867403264",
+          "ok": false
+        }
+      ],
+      "minimumBytes": "21474836480"
+    }
+  },
+  "productionBuild": {
+    "file": "/private/tmp/standalone-web-im-docker-actual-volume-build.log",
+    "sha256": "f82d64289ce3a4debd834673fd4528068068829edb26a8ca6f1925453144f0b1"
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-docker-actual-volume-distribution.log",
+    "sha256": "b1edca3d2f809e37983861451f79d20f9227117f2298d85dc0fb81800b35d01b",
+    "passed": 4,
+    "manifestSha256": "4a63dcbec2a00ed864145ab0452488c2c20c462c9512bb29046f68584ce5f8e7",
+    "sourceArchiveSha256": "f0db9f5525d5b7348c7fcdb3372d32e54eb47dec50f13e1cc8e037efe9a7d201",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "sourceArchiveInputsVerified": [
+      "web/apps/im/scripts/preflight.mjs",
+      "web/apps/im/scripts/preflight.test.mjs",
+      "web/apps/im/README.md"
+    ]
+  },
+  "scope": {
+    "wasmRebuilt": false,
+    "realAuthDockerRerun": false
+  }
+}

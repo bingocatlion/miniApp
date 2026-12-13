@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-04T03:36:10.738486+00:00",
+  "scope": "authored PLAIN message withdrawal for private and basic-group conversations",
+  "rpc": "messages.send",
+  "relation": "DELETE",
+  "local_migration": {
+    "id": "0153",
+    "applied_in_acceptance": true
+  },
+  "native_auth_wire2_postgres_minio_and_frozen_browser": {
+    "attachment_access_follows_visible_references": true,
+    "duplicate_operation_denied": true,
+    "history_identity_preserved": true,
+    "incorrect_key_denied": true,
+    "native_online_retraction": true,
+    "non_author_denied": true,
+    "probe": "native-retraction",
+    "retained_pts_scrubbed": true,
+    "retry_idempotent": true,
+    "search_forward_and_edit_denied": true,
+    "group_membership_verified": true,
+    "frozen_cold_history_redacted": true
+  },
+  "post_commit_checks": {
+    "three_original_rows_scrubbed": true,
+    "no_extra_timeline_rows": true,
+    "exactly_one_receipt_per_replayed_operation": true,
+    "stale_local_history_cannot_restore_withdrawn_text": true,
+    "web_typed_withdrawal_hides_content_and_actions": true,
+    "text_edit_regression": "passed",
+    "forward_and_file_regression": "passed"
+  },
+  "native_gateway_lib_tests": {
+    "passed": 930,
+    "failed": 0,
+    "ignored": 5
+  },
+  "native_sdk_lib_tests": {
+    "passed": 1156,
+    "failed": 0,
+    "ignored": 7
+  },
+  "web_unit_tests": 174,
+  "web_static_build": "passed",
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_submission": "pending entry point and regenerated binding",
+    "frozen_browser_existing_cached_message": "not covered"
+  },
+  "fixture_cleanup": {
+    "remaining_databases": 0,
+    "remaining_roles": 0,
+    "remaining_buckets": 0
+  },
+  "binaries_sha256": {
+    "gateway": "582da2f4e577fa101024102ff7427eb6915e9645d5aa276c4fc62a514e1c3295",
+    "native_probe": "33eac21a2cd6470d25a9f617a3cc61cf545e87ea13e4c0d4614800af40a98b9a",
+    "migrate": "ea3d77477b929d40df7dda6e900f25f7417cc435eeb91ded7fd3d5ff83391e9d"
+  },
+  "test_logs_sha256": {
+    "gateway-red": "00bd6d247b3096a0ecd34141f625ca7dc0ca877fed8bee12da2bc04ff7ff62c0",
+    "gateway-green": "9f488669a7201fc5c3c6d8753889d753c06e00f22aa88fdad0c72df57c4e4f94",
+    "sdk-red": "c864cf9df67b71c3fe86d80e23fa781263fffa7af2f77667e847ffb18a38f6de",
+    "sdk-green": "b07cd329111aed46705796072ce0784522031610c12be14ebf18159a9670b5a8",
+    "web-red": "1f3160c347dc51d24a11a056d0aa34c1b6f4d49feb3cc57564b4b77c6c99b930",
+    "web-final": "71301b3eebb2c95bd78246fb2aad2b69339b37b7d4dfc250649757111d8a65a9",
+    "web-build": "1e2769c6436344368183d20066a8f7080b5945c038bb667a60dc2759ff321ca9",
+    "acceptance": "cb278298ce103bb84526f6dfb56431755cd254c1d0a1cab2075e3cd207444d2a",
+    "edit-regression": "d65efbb402c1463d9d2bdab3a510d11344aa51ab47a18e42a319e741ecbba74e",
+    "forward-regression": "b3f30f8ab2867998bf6cf763fe42529aba0779f60fecb79c7117090acdffde52"
+  }
+}

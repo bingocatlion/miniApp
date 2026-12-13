@@ -1,0 +1,260 @@
+{
+  "checkedAt": "2026-12-06T06:49:51+08:00",
+  "openSpec": {
+    "task": "5.2",
+    "completed": 7,
+    "total": 19
+  },
+  "red": {
+    "crossTabPublication": {
+      "path": "/private/tmp/standalone-web-im-call-rotation-red.log",
+      "sha256": "0af4532cae670eabb222d367d6f419d7b5697f37ebd8eb7d62233879db7afe5c"
+    },
+    "malformedStoredKey": {
+      "path": "/private/tmp/standalone-web-im-call-rotation-malformed-red.log",
+      "sha256": "721163dd945b8117b7939f9022b663a4e7eb7f707d5b3e4088deeb7810f689e9"
+    }
+  },
+  "rotation": {
+    "browserStorage": "real IndexedDB and Web Locks",
+    "directory": "controlled with the real Auth Ed25519 signing and verification code",
+    "mailboxDelivery": "controlled delayed delivery within the signal TTL",
+    "checks": [
+      "distinct X25519 key after rotation",
+      "same staged key reused across simultaneous tabs when the first publication fails",
+      "earlier queued ciphertext decrypts after reload",
+      "new ciphertext selects the new revision",
+      "old key and retained handle fail at expiration and old record is removed",
+      "expired latest proof resumes from its durable revision with a fresh key",
+      "malformed key records fail closed"
+    ]
+  },
+  "browsers": {
+    "chromium": {
+      "browser": "158.0.8127.108",
+      "deviceTestsPassed": 10,
+      "deviceTests": {
+        "path": "/private/tmp/standalone-web-im-call-rotation-chromium-device.log",
+        "sha256": "d73bdd867f83736d243fd44f95ea0cebbe46daa5ee285f60a0cd1e70fb7d73cc"
+      },
+      "relayTestsPassed": 5,
+      "relayTests": {
+        "path": "/private/tmp/standalone-web-im-call-rotation-chromium-relay-final.log",
+        "sha256": "a244da3e9b3c1cee4d337c379fe426dece6e3d51ae3312c5ceeb4b9eb5ae1cd4"
+      },
+      "coturnWorkspace": {
+        "browser": "158.0.8127.108",
+        "received": [
+          {
+            "audio": 17113,
+            "video": 2236,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 17050,
+            "video": 2116,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "opened": 4,
+            "freed": 4,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "opened": 5,
+            "freed": 5,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true,
+        "usedAuthenticatedHpkeWithSeparateDeviceKeys": true,
+        "automaticPublications": [
+          {
+            "deviceRef": "dev_9007199254740995",
+            "revision": "9007199254741001"
+          },
+          {
+            "deviceRef": "dev_9007199254740996",
+            "revision": "1"
+          }
+        ],
+        "lostKeyReceiptRecovered": true,
+        "unauthenticatedOfferHidden": true,
+        "authenticatedBeforeRingingWithoutMedia": true,
+        "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+        "remoteTracksStoppedWhileIceDecryptionHeld": true,
+        "mediaStoppedBeforeDelayedOffer": true,
+        "delayedOfferThenTerminal": [
+          "offer",
+          "terminal"
+        ],
+        "lostReceiptCallEvents": [
+          "offer",
+          "terminal"
+        ],
+        "deniedCameraRetriedOnSameController": true,
+        "didNotDecryptOfferAgain": true,
+        "retriedMedia": [
+          "audio"
+        ],
+        "retryAudioReceivedOverTurn": true
+      }
+    },
+    "webkit": {
+      "browser": "27.2",
+      "deviceTestsPassed": 10,
+      "deviceTests": {
+        "path": "/private/tmp/standalone-web-im-call-rotation-webkit-device.log",
+        "sha256": "ec8fb0f5215b74871f545f9cf39f2b350a6c6286d4b47343a3c1e2f67b61878f"
+      },
+      "relayTestsPassed": 5,
+      "relayTests": {
+        "path": "/private/tmp/standalone-web-im-call-rotation-webkit-relay-final.log",
+        "sha256": "09cf42a663abf8ae3ed9406661bc28e6efde5fd060b8cfccb0cf510b29a175b5"
+      },
+      "coturnWorkspace": {
+        "browser": "27.2",
+        "received": [
+          {
+            "audio": 17987,
+            "video": 5236,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 17963,
+            "video": 5183,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "opened": 4,
+            "freed": 4,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "opened": 5,
+            "freed": 5,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true,
+        "usedAuthenticatedHpkeWithSeparateDeviceKeys": true,
+        "automaticPublications": [
+          {
+            "deviceRef": "dev_9007199254740995",
+            "revision": "9007199254741001"
+          },
+          {
+            "deviceRef": "dev_9007199254740996",
+            "revision": "1"
+          }
+        ],
+        "lostKeyReceiptRecovered": true,
+        "unauthenticatedOfferHidden": true,
+        "authenticatedBeforeRingingWithoutMedia": true,
+        "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+        "remoteTracksStoppedWhileIceDecryptionHeld": true,
+        "mediaStoppedBeforeDelayedOffer": true,
+        "delayedOfferThenTerminal": [
+          "offer",
+          "terminal"
+        ],
+        "lostReceiptCallEvents": [
+          "offer",
+          "terminal"
+        ],
+        "deniedCameraRetriedOnSameController": true,
+        "didNotDecryptOfferAgain": true,
+        "retriedMedia": [
+          "audio"
+        ],
+        "retryAudioReceivedOverTurn": true
+      }
+    }
+  },
+  "staticDistribution": {
+    "unitTestsPassed": 288,
+    "unitTests": {
+      "path": "/private/tmp/standalone-web-im-call-rotation-vitest.log",
+      "sha256": "fa69a9f8d7fcbeb33e73fc970ef9483668a1667065676e3dc2235d8beec6bb91"
+    },
+    "typescriptAndVite": {
+      "path": "/private/tmp/standalone-web-im-call-rotation-build.log",
+      "sha256": "3d0eecfa5560f7d115e22d78ec1de41f04feb55ac84daf6c4bec8c5443e63157"
+    },
+    "distributionTestsPassed": 4,
+    "distributionTests": {
+      "path": "/private/tmp/standalone-web-im-call-rotation-distribution.log",
+      "sha256": "e02662b64e61f1b701febb3931d4ab6a5818b7d85925d8cc3aeacc7b9070c2d8"
+    },
+    "manifest": {
+      "path": "web/apps/im/dist/SHA256SUMS",
+      "sha256": "046ac76a0bc9c9242ba1cc3a2e50fdd56826fd220b75073ded090b5debb4cb2b"
+    },
+    "sourceArchive": {
+      "path": "web/apps/im/dist/WEB-IM-SOURCES.tar.gz",
+      "sha256": "7d12d1ba943f2c6a9d8978eb05b44b3b91e5de88a22eff59457fd92895fc67d3"
+    },
+    "frozenWasm": {
+      "path": "sdk/bindings-wasm/pkg-web/mp_sdk_wasm_bg.wasm",
+      "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+    },
+    "wasmRebuilt": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8133128192",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "8133128192",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "real Wire2 publication and online/offline mailbox acceptance on the regenerated WASM SDK",
+    "full Docker browser matrix after adequate disk space becomes available"
+  ]
+}

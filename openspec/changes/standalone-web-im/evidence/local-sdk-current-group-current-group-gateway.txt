@@ -1,0 +1,10 @@
+✔ should_recover_a_native_group_after_a_committed_ack_is_lost_and_the_real_wire2_bearer_is_replaced (19045.32425ms)
+✔ should_read_current_group_roles_and_exact_versions_and_deny_a_removed_member_over_real_wire2 (19410.253167ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19722.208917

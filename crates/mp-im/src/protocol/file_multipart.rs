@@ -9,7 +9,7 @@ use im_protocol::protocol::{
     FileMultipartInitResponse, FileMultipartUploadPartRequest, FileMultipartUploadPartResponse,
     FilePartInfo, FileStorageModeValue,
 };
-use im_protocol::server::rpc::RpcHandler;
+use im_protocol::server::rpc::{RpcHandler, RpcServer};
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
 
@@ -28,6 +28,7 @@ pub struct CompletedMultipartUpload {
     pub file_id: String,
     pub storage_path: String,
     pub storage_mode: FileStorageModeValue,
+    pub verified_mime_type: Option<String>,
 }
 
 /// Applies the host's identity and storage requirements to authenticated multipart methods.
@@ -56,6 +57,14 @@ pub trait MultipartUploadHost: Send + Sync {
     /// Cancels a session and reports any storage failure.
     fn abort(&self, context: &RpcContext, request: FileMultipartAbortRequest)
         -> ProtocolResult<()>;
+}
+
+/// Registers the four shared multipart methods on the same authenticated file dispatcher.
+pub fn register_multipart_handlers(rpc: &mut RpcServer, host: Arc<dyn MultipartUploadHost>) {
+    rpc.register_handler(Box::new(FileMultipartInitHandler::new(host.clone())));
+    rpc.register_handler(Box::new(FileMultipartUploadPartHandler::new(host.clone())));
+    rpc.register_handler(Box::new(FileMultipartCompleteHandler::new(host.clone())));
+    rpc.register_handler(Box::new(FileMultipartAbortHandler::new(host)));
 }
 
 /// Starts a multipart upload.
@@ -146,6 +155,7 @@ impl RpcHandler for FileMultipartCompleteHandler {
             file_id: completed.file_id,
             storage_path: completed.storage_path,
             storage_mode: completed.storage_mode as i32,
+            verified_mime_type: completed.verified_mime_type,
         }
         .encode_to_vec())
     }

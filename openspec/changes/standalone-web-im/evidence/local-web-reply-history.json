@@ -1,0 +1,70 @@
+{
+  "checked_at": "2026-12-04T09:44:30.390350+00:00",
+  "scope": "navigation from a received private reply to an original outside the latest history page",
+  "tdd": {
+    "initial_failures": 3,
+    "verified_cases": [
+      "loaded target still focuses immediately",
+      "exact author and signed 64-bit message key across pages",
+      "cancelled request cannot replace history",
+      "non-advancing cursor makes the original unavailable",
+      "historical window preserves read position and draft"
+    ]
+  },
+  "real_local_auth_and_wire2": {
+    "reply_sender": "pinned native durable outbox",
+    "static_browser_receiver": {
+      "chromium": {
+        "browserEngine": "chromium",
+        "originalSequence": "9007199254741001",
+        "replySequence": "9007199254741053",
+        "laterMessagesBeforeReply": 51,
+        "originalAbsentFromLatest": true,
+        "exactKeyboardFocus": true,
+        "draftPreserved": true,
+        "sameConversation": true,
+        "returnLatest": true,
+        "durableNativeReceipt": true
+      },
+      "webkit": {
+        "browserEngine": "webkit",
+        "originalSequence": "9007199254741001",
+        "replySequence": "9007199254741053",
+        "laterMessagesBeforeReply": 51,
+        "originalAbsentFromLatest": true,
+        "exactKeyboardFocus": true,
+        "draftPreserved": true,
+        "sameConversation": true,
+        "returnLatest": true,
+        "durableNativeReceipt": true
+      }
+    },
+    "native_probe_sha256": "044c206e20320017ef90fe8c43bc57bfd2277f81e122bc35b4403c7203ae8aad",
+    "gateway_sha256": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0
+  },
+  "web_unit_passed": 218,
+  "static_build_passed": true,
+  "distribution_passed": 2,
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_originated_reply": "awaiting the generated SDK send export"
+  },
+  "openspec": {
+    "strict_validation_passed": true,
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "task_2_2": "open"
+  },
+  "log_sha256": {
+    "red": "679006c19d6a7031bdb95d1a5efea4998a699b28c5d804b85035613e4b0b419a",
+    "unit-final": "ba4e685a17f9e03e7205949d5e6ceea4802d17f998867b27408b2594f6f2da70",
+    "typecheck": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500",
+    "build": "4e85196599c04a3056592d34cdcfaf9c343986d290900fd9764e0612cc59434d",
+    "dist": "24fda37a10171916e65eee24818da222d22bdf834f15f2321139188ee17d00e5",
+    "real-chromium": "88a858bcf802974be4180921f74d02e7c7682f8a12cd32ec3c1e7e12bed31d22",
+    "real-webkit": "a539777bc0b4aed376e4be1e4692bbc11ec504b325d6d390d8d5de4b393e0056"
+  }
+}

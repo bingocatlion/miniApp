@@ -1,0 +1,22 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 35.83s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 1 test
+test im::group_view::tests::should_keep_explicit_zero_versions_and_reject_missing_or_negative_versions ... FAILED
+
+failures:
+
+---- im::group_view::tests::should_keep_explicit_zero_versions_and_reject_missing_or_negative_versions stdout ----
+
+thread 'im::group_view::tests::should_keep_explicit_zero_versions_and_reject_missing_or_negative_versions' (72295095) panicked at sdk/core/src/im/group_view/tests.rs:288:9:
+case metadata negative
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    im::group_view::tests::should_keep_explicit_zero_versions_and_reject_missing_or_negative_versions
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1128 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p mp-sdk-core --lib`

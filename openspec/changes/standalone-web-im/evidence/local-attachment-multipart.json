@@ -1,0 +1,109 @@
+{
+  "target": "standalone Web IM, proxy multipart transfer for task 4.1",
+  "verified_at_utc": "2026-12-03T15:56:43+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_sources_sha256": {
+    "crates/mp-im-protocol/proto/api.proto": "a63e285b67b3c1443bd1f5b943cb5cc9be68a625f97197881fafb7e17f1dacd3",
+    "crates/mp-im/src/bin/mp-im-gateway.rs": "f4dd76cf0e88672f052b6f730fee878455d96dcb48a4a2c69dc0d55583e2e7bb",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "ec274dd6679993e17bf19fcec2592df7ef25f41f29c22c87379212fa89810742",
+    "crates/mp-im/src/protocol/attachment_file.rs": "2be90e24c11089c656865a6a415b77eb59d7ddc39918cb3920852049fca763a0",
+    "crates/mp-im/src/protocol/attachment_file/catalog.rs": "4792019fd421af43a0f02c3eacf3825e83239b928cd4de25fca2c95340d44f22",
+    "crates/mp-im/src/protocol/attachment_file/multipart.rs": "598c749e60d7396ea192df8a83ae11fb279e9c1853a32757dac6fd19954d8370",
+    "crates/mp-im/src/protocol/attachment_file/multipart/staging.rs": "3b6c3293f1b82ffb3526d292f883b03b210b6858c61ead6fc98302d0690fe675",
+    "crates/mp-im/src/protocol/file_multipart.rs": "3bd08e68fb30841dad5749aab76853caefc87110fb5e2b621c9fb74ac5dbe351",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "3a90cf70f9d75e641db85e6aa566e603a9d283392027a40696e04fe84fe036e9",
+    "db/migrations/im/2026-12-03-000149_0149_im_attachment_multipart/up.sql": "e92ad35ed6abfa3f1ed433c190699b6fbeac37d638a11e7754462f323e2ba865",
+    "db/migrations/im/2026-12-03-000149_0149_im_attachment_multipart/down.sql": "a1c592fbcb70d1b738091df2669b41686a901504fdd6a3cf9536f1ed29aeff30",
+    "sdk/core/examples/group_operations_native.rs": "dcdc347b238e90adb4208ab58dff77f1e4d26be97c921e21a3ac908cfb49fcd2",
+    "sdk/core/src/file.rs": "f1c50ac18b7429fbed0331e8bc5993031afc78f85b4cf2887628043953c4cd66",
+    "sdk/core/src/file/manager_upload_video.rs": "ce6e2f3759e86de49df058afa503bf0f2262c08014388bca8c7a8cacf20358d9",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "e6954740c30320f8d046af69f5eabd23e3901660d4517219f94ba3c3a8a5a4fd",
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "11bd387d01221da0c1befb3ed018ec01203e4bf09d412b9456f6527e07a5c062"
+  },
+  "runtime_executables_sha256": {
+    "mp-im-gateway-attachment-multipart": "c988fc57405ae18dac31183ac5739e8434b1cdab9100638bf1053dba240fe960",
+    "mp-migrate-attachment-multipart": "0c981d80530aeef2f1cab86e081ca26d9d8488608e87c2a806753a96a4755ef6",
+    "mp-im-postgres-contract-attachment-multipart": "c5f8474de309087bc24d85ee5e2dd3d4b28de3e057e7fe8454f723011723463e",
+    "mp-sdk-core-native-attachment-multipart": "e4e276aa485c3ca9b022c5a26170c3d4c6961a1b35f3d759e5c5ea0d1011fe26",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "tdd_red": {
+    "observed": "InvalidConstructorId(564)",
+    "entry": "authenticated standalone file multipart init"
+  },
+  "postgres_minio_contract": {
+    "passed": 1,
+    "bytes": 524297,
+    "parts": 3,
+    "scenarios": [
+      "stable init and completion receipts",
+      "cross-account rejection",
+      "identical retry",
+      "modified part rejection",
+      "incomplete receipts rejected",
+      "ordered manifest assembly",
+      "authorized ranged read",
+      "byte digest rejection",
+      "idempotent abort and staging release",
+      "expired parts deleted with object"
+    ]
+  },
+  "real_auth_noise_wss": {
+    "passed": 1,
+    "file_bytes": 524320,
+    "parts": 3,
+    "part_size": 262144,
+    "file_sha256": "06600ea78e6971cabf99b6d16e26ba4e7a2089caf56fed73310b4c2b33285a7e",
+    "verified": [
+      "initial first part and stable handle across file bearer replacement",
+      "same first part receipt",
+      "authorized byte range assembly",
+      "confirmed message reference and retained object",
+      "complete removes PostgreSQL temporary bytes"
+    ]
+  },
+  "migration_0149": [
+    "install",
+    "rollback and reapply",
+    "existing proxy row compatibility",
+    "reject rollback with live multipart rows",
+    "scoped parent deletion cascades to parts"
+  ],
+  "native_regression": {
+    "mp_im": "ok. 924 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 32.28s",
+    "mp-im-gateway": "ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "file_multipart_contract": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "file_transfer_contract": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "gateway_startup": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s"
+  },
+  "restricted_postgresql_regression": {
+    "passed": 67,
+    "opt_in_minio_contract_run_separately": true
+  },
+  "legacy_v5_regression": {
+    "passed": 3,
+    "command": "cargo test -p mp-server --features im --test file_v5_protocol_rpc_test"
+  },
+  "cleanup": {
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "remaining_fixture_buckets": 0
+  },
+  "log_sha256": {
+    "red": "a7bb93c0b2248fbded3701045b57cac14a1b42371a35d904e858a2b480d63c43",
+    "green": "2b5ef645dbeda7cf57075b5ba6dcd8e6fb191400601fc1036533c52f7e8cc7ca",
+    "native": "4846115fdd03efca5d835b8ab911bd4908553125ef31d863a2a639976d0ce355",
+    "migration": "8000b689b8a7929696dfb129affdd5c7511514b587bf577b7aff555637487eaf",
+    "regression": "edb2752c245dbc755b9dc53af3e89b1f67dcb5add213150142c079d1fcc2fe05",
+    "v5": "b788b33916868be945faa925bca8e5d7e1340e7a90ab6ae3984087746ab729c7"
+  },
+  "preexisting_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "presigned transfers",
+    "Web SDK and browser queue hookup while WASM rebuild is paused",
+    "actual group attachment and complete browser media acceptance"
+  ]
+}

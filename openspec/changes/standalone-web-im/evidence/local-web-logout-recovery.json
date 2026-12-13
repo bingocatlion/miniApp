@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-12-04T09:10:19.830038+00:00",
+  "scope": "recovery of current browser device logout when the Auth response is lost",
+  "tdd": {
+    "http_adapter_red_failures": 3,
+    "initial_real_chromium": "no authority inspection after an uncertain logout"
+  },
+  "real_local_auth_and_wire2": {
+    "chromium_passed": 1,
+    "webkit_passed": 1,
+    "static_web_build": true,
+    "checks": [
+      "synthetic unavailable logout with original Auth session still active",
+      "current chat and WSS closed before Auth retry",
+      "second tab cannot request device registration or open Wire2 during uncertainty",
+      "actual logout commits and browser response is dropped",
+      "real 401 confirms the old credential is revoked",
+      "second tab signs into another account with the same device key and a fresh session",
+      "original credential remains revoked"
+    ],
+    "auth_sha256": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "gateway_sha256": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "fixture_resources_remaining": {
+      "databases": 0,
+      "roles": 0
+    }
+  },
+  "controlled_browser_auth_regressions": {
+    "chromium_passed": 4,
+    "webkit_passed": 4
+  },
+  "frontend_unit_passed": 209,
+  "identity_host_passed": 12,
+  "distribution_passed": 1,
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "openspec": {
+    "strict_validation_passed": true,
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "task_5_1": "open"
+  },
+  "log_sha256": {
+    "red": "d89f82eb8e765859e2602469f02dc834beaf55571a21a8c5284009c7edef603b",
+    "red-real-chromium": "b5c7cf79e5fab7fa478a618e9498c9a9f7fbff3b987b10e6b1b85469cba9fbb6",
+    "unit": "c93b3dea15229f2901666ae02a6e3b2d567e58ff4e3a79c7793f33f7d0cb3b8c",
+    "host": "ee717a0cc59cab7aaf8d820b5f3fc4e48e8812035cd2705b2dbe752eea6ff3ee",
+    "build": "04f722b7afa10546ca2f23b9f3402b32ad0fe377ae4a30dbdf91edc37806f126",
+    "distribution": "db34e9b31dabbc5dce1e977f7980fd489446924732d8d6ff48da0847160c8d99",
+    "fixture-chromium": "dd2ab74e1d3ee91011858b4d0c42a242911410e443078bd37331d452e5d18b7d",
+    "fixture-webkit": "d6a1bb1be2e24ea1ead988bad5f1b4b7acc3f4fe2b2447168b384f7791c7fcae",
+    "final-real-chromium": "a2c58e8f81166c71ed01ecfe1b65b89b919fdecaa3033ad070f6383f15d11255",
+    "final-real-webkit": "f8b449f9b5e2c691a711e4b43b29bf6129259e0c1c3d21bd501e4c9a1005e3e9"
+  }
+}

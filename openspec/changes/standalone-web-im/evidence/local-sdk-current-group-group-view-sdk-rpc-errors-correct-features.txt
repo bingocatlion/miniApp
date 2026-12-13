@@ -1,0 +1,36 @@
+    Blocking waiting for file lock on build directory
+   Compiling ring v0.17.14
+   Compiling rustls v0.22.4
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling rustls-webpki v0.102.8
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling zstd-safe v7.3.0
+   Compiling tungstenite v0.21.0
+   Compiling tokio-rustls v0.26.6
+   Compiling libsqlite3-sys v0.28.0
+   Compiling tokio-rustls v0.25.0
+   Compiling tokio-tungstenite v0.21.0
+   Compiling hyper-rustls v0.27.10
+   Compiling zstd v0.13.3
+   Compiling rusqlite v0.31.0
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+   Compiling mp-kernel v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-kernel)
+   Compiling reqwest v0.12.28
+    Finished `test` profile [unoptimized] target(s) in 1m 21s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 9 tests
+test im::group_view::tests::should_reject_nonpositive_group_ids_before_any_network_request ... ok
+test im::group_view::tests::should_discard_any_old_group_outcome_when_identity_or_capability_changes_during_rpc ... ok
+test im::group_view::tests::should_refuse_unverified_group_scope_before_any_network_request ... ok
+test im::group_view::tests::should_preserve_rpc_error_codes_without_manufacturing_a_group_view ... ok
+test im::group_view::tests::should_select_the_requested_group_without_using_related_or_foreign_summary_fields ... ok
+test im::group_view::tests::should_fetch_current_group_with_exact_independent_versions_and_current_roles ... ok
+test im::group_view::tests::should_keep_explicit_zero_versions_and_reject_missing_or_negative_versions ... ok
+test im::group_view::tests::should_accept_exact_roster_limits_and_preserve_role_specific_wire_metadata ... ok
+test im::group_view::tests::should_reject_inconsistent_or_unavailable_current_group_snapshots ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1124 filtered out; finished in 0.01s
+

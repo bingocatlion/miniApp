@@ -1,0 +1,147 @@
+{
+  "target": "Standalone Web IM single-object presigned browser upload",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "verified_at_utc": "2026-12-03T16:53:52.165669+00:00",
+  "sources_sha256": {
+    "sdk/core/src/file_protocol_client/attachment_upload.rs": "a170aa2932ef8d6fc552ba796dd7e8739b6d4401eee187fef95695b51c6ea759",
+    "sdk/core/examples/group_operations_native.rs": "437443407b50bd6c5772dcfd9e5507929547f27e763253ecf5fc3ffc26a75163",
+    "sdk/bindings-wasm/src/messaging_impl/client.rs": "1e08f40d2ec90812cf7a7c2ca78adf834e9d10f8ddede30d7fff8b400bd153ed",
+    "sdk/bindings-wasm/types/wire2-outbox.d.ts": "5042aa48a9792661b4b09e267e8a8f45e767563201c7f43fae00c56d6b95e84c",
+    "web/apps/im/host/server.mjs": "cadda53a5c2e0310b0619e64d892731cbe70866780100e8a97c9684c0165340c",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "cca76cc2c1f9752b01ac904d69c73a5d3b86b248587789894d02f990ea3d2341",
+    "web/apps/im/src/sdk/presignedAttachmentPut.ts": "5283e4894734e10f5dde8f05940c68610f6fe71d05ed35e5d59569bc8275fdd0",
+    "web/apps/im/src/sdk/presignedAttachmentPut.test.ts": "869bc35f8e8ea2f17a099fc4a84ecc85d7c0e11046955572579a0ae7855b91b2",
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "df8256155afd15ff0cfdbc1fb656327e925d35fddcaba93808068f8b95880424",
+    "web/apps/im/scripts/local-browser-fixture.mjs": "51e717409ded216625a449d206560f09aa0485713b12e5aaf6df453fcdf3173d"
+  },
+  "executables_sha256": {
+    "mp-sdk-core-native-direct-app": "9209dee6c11bfd1c394d2c59a9c0d897d21ae5a587ee5d42393215c7a7970367",
+    "mp-im-gateway-attachment-send": "c868620a0864624ed14743fed83021835b54ddcb62204d4153c2ed8cd53d66ad",
+    "mp-migrate-attachment-direct": "60b3bad91e3bf1f700cf0dc0e67bc386123720b380ac55e9d55547f58a0c385c",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "actual_wss_and_minio": {
+    "browser_upload_and_conditional_replay": [
+      {
+        "engine": "chromium",
+        "browserPutStatuses": [
+          200,
+          412
+        ],
+        "directBytes": 320032,
+        "directSha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3"
+      },
+      {
+        "engine": "webkit",
+        "browserPutStatuses": [
+          200,
+          412
+        ],
+        "directBytes": 320032,
+        "directSha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3"
+      }
+    ],
+    "retried_same_file_id": true,
+    "one_committed_message": true,
+    "verified_download_after_signed_put": true,
+    "fixture_cleanup_verified_by_harness": true,
+    "media_regression": {
+      "nativeMedia": [
+        {
+          "bytes": 171,
+          "conversation": "private",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "private",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "9c8f0fba8c69c02308bad11a0df391b415774b132f177643087f087d488a09d3"
+        },
+        {
+          "bytes": 844,
+          "conversation": "private",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+        },
+        {
+          "bytes": 42,
+          "conversation": "private",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+        },
+        {
+          "bytes": 171,
+          "conversation": "group",
+          "kind": "photo",
+          "mime_type": "image/png",
+          "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+        },
+        {
+          "bytes": 1194,
+          "conversation": "group",
+          "kind": "video",
+          "mime_type": "video/mp4",
+          "sha256": "9c8f0fba8c69c02308bad11a0df391b415774b132f177643087f087d488a09d3"
+        },
+        {
+          "bytes": 844,
+          "conversation": "group",
+          "kind": "audio",
+          "mime_type": "audio/wav",
+          "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+        },
+        {
+          "bytes": 42,
+          "conversation": "group",
+          "kind": "file",
+          "mime_type": "application/octet-stream",
+          "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+        }
+      ],
+      "outsiderReadDenied": 8,
+      "synchronizedMessages": 8
+    }
+  },
+  "test_totals": {
+    "native_sdk_passed": 939,
+    "native_sdk_preexisting_ignored": 6,
+    "web_unit_passed": 158,
+    "chromium_compatibility_passed": 13,
+    "auth_host_passed": 11,
+    "typescript_declarations": true,
+    "static_build": true,
+    "openspec_strict": true
+  },
+  "existing_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "complete app-side end-to-end send with updated WASM",
+    "direct multipart object storage",
+    "standalone attachment acceptance entry"
+  ],
+  "disk_available_bytes": 74600820736,
+  "logs_sha256": {
+    "core-red": "ee6c9a269eea8bfe5763fcf11c64eb78b9ecd1f6bec2637f231711562da648a7",
+    "core-green": "f8710eb54ef5a35b1a641cd047b91f8d1cef90a4f49e857fe50bf4dbb87e9a1d",
+    "web-red": "a9c9f176d22c5d4beb3503dbac9338d7ee9d77f0f8baf0e111d6ee4d3ef12b05",
+    "web-green": "ea36c44a6670f3a7729e6cf8c3ef3e5d87f4efe97886763318319f4602c8dcb3",
+    "host-red": "4e3fc20436f6fffcc88a55b3b55ff3c7746f09f20117c0c022c56d7112a27de1",
+    "host-green": "0c70ead9fcb6d93d8cd66bef669077041b1672779da50e6c0e51ab7f8a06e924",
+    "web-regression": "807ff8ca35dc081b02fd5cbbda55da008d58349a7d9da9a2f65d8d59baeb1a64",
+    "web-build": "0e9898f9274dbd77e34761105f3d69234b0c56654bb7f61143bc71df0a19e046",
+    "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compat": "facc543af6bea0457747e41cf25890ab05af30c49b7afe491e258f967dcd7864",
+    "native-acceptance": "b3efeda3caa591a410ea21648c2e064ca913dd4dbac36f6f250e801084874069",
+    "final-probe-build": "844d2bb34728249baeab84c309a74406da0e24a02d9c01d7120c5afb92523923",
+    "chromium": "0f98de8e29a64633a69117b0d7ba1a0058795795c1297970f865e137e3147609",
+    "webkit": "8f1fb5f15f5bafebbfdec1481965819c19475375811982261bf3b83c71cd0a74"
+  }
+}

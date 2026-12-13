@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-12-03T18:00:48.037880+00:00",
+  "scope": "standalone canonical private dialog pin",
+  "protocol": "messages.toggleDialogPin",
+  "web_write_api": "MessagingClient.setWire2DialogPinned",
+  "tests": {
+    "standalone_gateway_catalog": {
+      "passed": 8,
+      "failed": 0
+    },
+    "web_unit": {
+      "passed": 164,
+      "failed": 0
+    },
+    "narrow_keyboard_and_list_ui": {
+      "Chromium": "passed",
+      "WebKit": "passed",
+      "sdk_boundary": "controlled"
+    },
+    "authenticated_native_and_browser": {
+      "different_accounts": 3,
+      "owner_devices": 2,
+      "online_pin_and_reorder": true,
+      "offline_unpin_recovered_by_same_device": true,
+      "nonexistent_dialog_for_other_account_rejected": true,
+      "peer_positions_unchanged": true,
+      "owner_seq_delta_for_three_changes": 3,
+      "full_width_peer_ids": true,
+      "real_chromium_frozen_wasm": {
+        "fresh_login_read": true,
+        "same_device_relogin_read": true
+      },
+      "ephemeral_databases_remaining": 0
+    },
+    "native_source_checks": {
+      "mp-server": "passed",
+      "mp-sdk-wasm": "passed on native host"
+    }
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "browser_mutation_acceptance": "pending an updated WASM package"
+  },
+  "test_logs_sha256": {
+    "gateway_policy_red": "4843394da90901c2d2b1a9a5eacb311f7e997b8dc692a215519f7a1848368eda",
+    "gateway_policy_green": "d521722be2db6a82bc3770d3a48430bfdd9ac85c8b30722aaff0a42de4bdb884",
+    "web_view_red": "fe61fd50932794af881aa775625df1cbbb4c1568cd6743ca893a914e4bd0a80b",
+    "web_unit": "1b6d8f38871d60e61ee3c2775eeeaf72c71d07632a54a33406f8128a357c0942",
+    "web_build": "7371259317abb798a0534e34e8872e451b58efe6b44d3bb61425217dbc4aa253",
+    "narrow_chromium": "519e5d84bca9cfcc47c643319a6e652695d81ef61abd7adbf2ae06c943723469",
+    "narrow_webkit": "8500203da2a2e4e665da72956e77760672a13bea05ac5e54b395292c7a3db6c6",
+    "wire2_and_frozen_browser": "b0d5a359d8c7388c7e1e8ae6c7da91f893ef59a35145938805e092188d55e0d2",
+    "bindings_native_target_check": "7c138a449c9d802f864cbce2ea0d6e134962771202f7c78d2e04ed2736791fb4",
+    "hosted_repository_native_check": "5bdca80c1223a3b3e4facacec3ec0a7d9b24bef0d14e3c66e8969461d221ea20"
+  }
+}

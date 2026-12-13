@@ -1,0 +1,1 @@
+psql:/Users/mac/.codex/worktrees/standalone-web-im/miniApp/scripts/migrate/fixtures/group-member-periods-rejoin.sql:7: ERROR:  duplicate key value violates unique constraint "group_member_period_pkey"

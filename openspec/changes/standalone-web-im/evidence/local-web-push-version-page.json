@@ -1,0 +1,217 @@
+{
+  "checkedAt": "2026-12-06T19:06:01+08:00",
+  "bug": "BF-20261206-WEB-259",
+  "openSpec": {
+    "task": "5.2",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "The real browser Worker hands a synthetic notification address to the static application. The current version opens once and an obsolete version is declined. A Worker VM fixture separately confirms that a decline suppresses hard navigation and new windows even while its own Cache read still says armed.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-push-version-page-red.log",
+    "sha256": "f114f9393cccd8806af024253e16c6db3d5cb38f0e0489c4b376a063cf82d1c4",
+    "assertion": "The Chromium page returned true for a version replaced before page delivery."
+  },
+  "webUnit": {
+    "path": "/private/tmp/standalone-web-im-push-version-page-unit.log",
+    "sha256": "29514cd48861bcd93e7b84d3a25f95df3d4c735a53afab310935c0fab12f6e97",
+    "passed": 313
+  },
+  "workerFixture": {
+    "path": "/private/tmp/standalone-web-im-worker-media-scope-worker.log",
+    "sha256": "0f0659d4ae4567b105ac8af6ed5cb642a4e4a1c6f24cd3c5521777149d523703",
+    "tests": 11,
+    "pass": 11,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "staticBrowserSmoke": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-chromium-shell.log",
+      "sha256": "bfbbac61524a68771e6a817ff3d0c3cc86421ba8e8fff3f4c794d297c2f8ab45",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "playwrightWebKit": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-webkit-shell.log",
+      "sha256": "a1d4241dffe154e565966ca86a094d5981277b3488e1986e5d8b9c2f1638ac45",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    }
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-worker-media-scope-build.log",
+    "sha256": "298ca497c0d16faa89eac7169de637e7ce93391bb6b84821b75170dab4240a9a",
+    "workerSha256": "06dba343d311a8c18b7398e5373c455a7911636fa401e5c4f504bb0f71271080",
+    "sourceAndEmittedWorkerVerified": true,
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "staticSdkVerified": true,
+    "distributionDigestLog": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-static-digests.log",
+      "sha256": "ec10d65bd08cfb1549645ee5bdb871fe33560dc6ed7a5a87ae848f02bc44dbd9"
+    }
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-worker-media-scope-distribution.log",
+    "sha256": "65db6d06b01211290e5eeca2f8480bbea4c1b3dc88032eb407c0d7b21e3cb6cb",
+    "tests": 4,
+    "pass": 4,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "nativePushFixture": {
+    "syntax": "passed",
+    "endToEnd": "not_run_due_to_storage_preflight",
+    "scope": "The FCM fixture derives the latest subscription version after reopening and checks the exact page reply."
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "6060486656",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "6060486656",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "6060486656",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "freshArchiveVerification": {
+    "path": "/private/tmp/standalone-web-im-push-version-page-fresh-build.log",
+    "sha256": "68807594747f1e36e03a05682131714afde5f0a62389e8b8d4530971e8afd839",
+    "digestLog": {
+      "path": "/private/tmp/standalone-web-im-push-version-page-fresh-digests.log",
+      "sha256": "3b2843d63b52941ff691a70eae29b9914d868557f8f5d7e58552995fc5aa9bd2"
+    },
+    "currentAuthHostDocAndWorkerTestVerified": true,
+    "binaryAndStaticInventoryVerified": true
+  },
+  "cacheCleanup": {
+    "path": "/Users/mac/Library/Caches/go-build",
+    "cacheKibBefore": 1397188,
+    "availableBytesBefore": 5633482752,
+    "availableBytesAfter": 7072358400,
+    "reclaimedBytesMeasured": 1438875648
+  },
+  "dockerPreflightAfterCleanup": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "6976294912",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "6976294912",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "6976294912",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "relatedMediaFix": {
+    "bug": "BF-20261206-WEB-260",
+    "scope": "Media recovers the original allowed IM-document paths by using both named rules. The Worker still requires same origin and the exact page and token, and denies foreign origins and unrelated page paths.",
+    "workerRed": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-red.log",
+      "sha256": "93cbc3754681e951240688bc695e0ac14887133e3aa78d090647d03b724ee8bd"
+    },
+    "browserRootCause": {
+      "path": "/private/tmp/standalone-web-im-push-version-page-webkit-media-diagnostic.log",
+      "sha256": "6717aa0714189755e274e6ef40638de19247f86d17a8e8558a1839b3489670b7"
+    },
+    "webkitRangeDiagnostics": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-playback-diagnostic.log",
+      "sha256": "f9144b602c6d8d4a073d696c429beb344c0718abc1e5f24f029d746edabe22ec"
+    },
+    "webkitAudioControlWithoutImOrWorker": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-webkit-audio-control.log",
+      "sha256": "3251a65f11e56636c25f35947e6dd48d92d2cfc51e5e9f0026eaa6d443ecbccf",
+      "play": "resolved",
+      "readyState": 4,
+      "currentTime": 0,
+      "paused": false,
+      "duration": 2,
+      "mediaError": null,
+      "hasServiceWorker": false
+    }
+  },
+  "browserCompatibility": {
+    "fullAfterNotificationChangeBeforeMediaFix": {
+      "chromium": {
+        "path": "/private/tmp/standalone-web-im-push-version-page-chromium.log",
+        "sha256": "f5f200ea0340a55d37ef83466827d36d655f87fe3f6891751b21070f6dbbd949",
+        "tests": 130,
+        "pass": 115,
+        "fail": 5,
+        "cancelled": 10,
+        "skipped": 0
+      },
+      "playwrightWebKit": {
+        "path": "/private/tmp/standalone-web-im-push-version-page-webkit.log",
+        "sha256": "ca97a24c98da33097c424d55f9e5d7f5fc436496091567d2ac7a635b5929f260",
+        "tests": 130,
+        "pass": 121,
+        "fail": 5,
+        "cancelled": 4,
+        "skipped": 0
+      }
+    },
+    "selectedFailuresAndMediaPathsAfterBothFixes": {
+      "chromium": {
+        "path": "/private/tmp/standalone-web-im-worker-media-scope-chromium.log",
+        "sha256": "25e05cd1e9b7a92624535014698dcdc01ed1e5d5d01c33c1dc4d359a01c2b500",
+        "tests": 20,
+        "pass": 19,
+        "fail": 0,
+        "cancelled": 1,
+        "skipped": 0
+      },
+      "playwrightWebKit": {
+        "path": "/private/tmp/standalone-web-im-worker-media-scope-webkit.log",
+        "sha256": "5dc1a026c63c521954692adecf0904003d42bd977709c05b6371bfa72bb2c2f4",
+        "tests": 13,
+        "pass": 7,
+        "fail": 1,
+        "cancelled": 5,
+        "skipped": 0
+      }
+    },
+    "limitations": "Chromium recorded WebM timed out in the selected run. Playwright WebKit served HEAD 200 and range 206, but audio stayed at time zero even in an independent PCM control without IM or a Service Worker. The browser WebM fixture also encountered NotSupportedError. A current all-green compatibility run is not established.",
+    "chromiumRecordedWebmDiagnostic": {
+      "path": "/private/tmp/standalone-web-im-worker-media-scope-chromium-webm-diagnostic.log",
+      "sha256": "6a71c2355037a600c4b8f5cb37374828f395c924ff3df47cd70b599905ddde23",
+      "recordedVideoPlaybackClockAdvanced": true,
+      "timedOutBeforeAudioPlayback": true,
+      "recordedAudioBase64Length": 148
+    }
+  }
+}

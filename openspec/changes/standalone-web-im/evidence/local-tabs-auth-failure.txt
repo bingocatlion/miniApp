@@ -1,0 +1,9 @@
+✔ should_release_device_ownership_after_a_failed_native_login_so_another_tab_can_authenticate (15996.527834ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16268.749542

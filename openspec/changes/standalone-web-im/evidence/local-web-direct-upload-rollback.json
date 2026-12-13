@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-04",
+  "scope": "coordinated rollback of direct object upload on the same local Auth/Wire2 application and private storage",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "completed_open_spec_items": 7,
+  "total_open_spec_items": 19,
+  "command": "MP_BROWSER_ENGINE=chromium node --test web/apps/im/scripts/native-attachment-transfer.integration.test.mjs",
+  "passed_integration_tests": 2,
+  "host_tests_passed": 12,
+  "transport_before_rollback": {
+    "engine": "chromium",
+    "browserPutStatuses": [
+      200,
+      412
+    ],
+    "directBytes": 320032,
+    "directSha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3"
+  },
+  "original_reclamation_regression": {
+    "objectsBeforeSweep": 5,
+    "objectsAfterSweep": 3,
+    "anonymousObjectReadStatus": 403
+  },
+  "rollback": {
+    "directPutStatusesBeforeDisable": [
+      200,
+      412
+    ],
+    "directGrantAfterDisable": false,
+    "browserDirectOriginRemoved": true,
+    "retainedDirectBytes": 320032,
+    "retainedDirectSha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3",
+    "retainedDirectMessage": true,
+    "replayedProxyAndMultipart": true,
+    "freshProxyAndMultipart": true,
+    "authorizedPrivateHistoryRestored": true,
+    "outsiderPrivateHistoryDenied": true
+  },
+  "committed_direct_object_digest_source": "read the original MinIO object under the isolated fixture storage identity while direct uploads were disabled",
+  "same_fixture_coordinates": [
+    "Auth issuer and tenant",
+    "Wire2 application and endpoint",
+    "TLS certificate",
+    "PostgreSQL database",
+    "MinIO bucket"
+  ],
+  "google_chrome_version": "Google Chrome 158.0.8127.91",
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "integration_log_sha256": "33dafc1162fe2491fd1a2b00201b7cef6d76b8a6e8dae34ad361b5ea0eb1826f",
+  "native_fixture_sha256": {
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "mp-sdk-core-native-direct-app": "9209dee6c11bfd1c394d2c59a9c0d897d21ae5a587ee5d42393215c7a7970367"
+  },
+  "existing_loopback_container_images": {
+    "standalone-web-im-pg": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+    "standalone-web-im-redis": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+    "standalone-web-im-minio": "sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a"
+  },
+  "cleanup": {
+    "browser_databases_remaining": 0,
+    "temporary_auth_and_gateway_roles_remaining": 0,
+    "attachment_buckets_remaining": 0
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "47bb8a1d0353f0985202c36b5a358802a669c46e7422a0e3b84172cf7ebe676a",
+    "web/apps/im/scripts/local-browser-fixture.mjs": "2d1a5735985e161d6666403a03ec6ac08be8918e7881eedbd4363a2da67a781a",
+    "web/apps/im/scripts/local-gateway-runtime.mjs": "d3152818ff04ae47c76c821246582cba1c9c614d370da01ee3b13fc63faf2903",
+    "web/apps/im/scripts/local-minio-fixture.mjs": "e00d0c1ceb19081c849ee2e06372e95b930e790a4da846b578c1293487ae8cbf",
+    "web/apps/im/README.md": "a93426814918a0c948a8f94b95b540f8ac397f3ccf6ebb2974532b5cac0763d4",
+    "web/apps/im/docs/auth-host-api.md": "bb794fb7598a916f44f3ecaa14d0324bacd00205a64fc02ae383dcf80ea4c15a"
+  },
+  "remaining_verification": [
+    "distinct browser static releases on the same data",
+    "real browser file reads with the updated WASM",
+    "production bucket and CORS configuration"
+  ]
+}

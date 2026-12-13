@@ -1,0 +1,110 @@
+{
+  "checked_at": "2026-12-05T04:18:51.141498+00:00",
+  "task": "5.3",
+  "openspec": "7/19",
+  "scope": "Fresh Docker Compose private-chat acceptance using the existing runtime image and frozen WASM",
+  "docker": {
+    "runtime_image": "standalone-web-im:local",
+    "image_id": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "image_platform": "linux/arm64",
+    "image_rebuilt": false,
+    "rounds": {
+      "chromium": [
+        {
+          "project": "standalone-web-im-c8f38ffa4432495b",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "e9ffdc33eaa48a32de5caf077b1aaa8d80dd419c0d76a0694c4c087f4aea5efd",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "owned_resources_removed": true
+        },
+        {
+          "project": "standalone-web-im-2e41a5dd0fed4143",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "e9ffdc33eaa48a32de5caf077b1aaa8d80dd419c0d76a0694c4c087f4aea5efd",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "owned_resources_removed": true
+        }
+      ],
+      "webkit": [
+        {
+          "project": "standalone-web-im-f10263e391964d5b",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "e9ffdc33eaa48a32de5caf077b1aaa8d80dd419c0d76a0694c4c087f4aea5efd",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "owned_resources_removed": true
+        },
+        {
+          "project": "standalone-web-im-03cdf78639ce4ff9",
+          "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "e9ffdc33eaa48a32de5caf077b1aaa8d80dd419c0d76a0694c4c087f4aea5efd",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "owned_resources_removed": true
+        }
+      ]
+    }
+  },
+  "checks": {
+    "preflight_passed": 7,
+    "host_and_docker_configuration_passed": 19,
+    "strict_openspec": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "test_source_sha256": "1c8bda85ef0e03f6ab6738be35956477eed01e6bee819c189f888b2f13c576a1",
+  "native_safari": {
+    "driver_present": true,
+    "app_version": "27.2 (22625.2.8.11.9)",
+    "driver_status_responded": true,
+    "new_session_http_status": 500,
+    "message": "Allow remote automation must be enabled in Safari Settings",
+    "preferences_changed": false,
+    "product_validation_run": false,
+    "configuration_documentation": "https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver"
+  },
+  "remaining": [
+    "Test native Safari after remote automation is authorized.",
+    "Complete the browser feature matrix using WASM with group, attachment and call exports."
+  ],
+  "log_sha256": {
+    "chromium": "85ae9fd66fc2ee63b8000350ca70e3c69f731e5707e813df2326f377884279e3",
+    "webkit": "933dd69f3119c9d2a8be50e5aed940650fe90811af034177e8f13938726d81de",
+    "host-preflight": "1fb288ae582649509a43c9fac9ff5ea888d92fdec4b55d79afe2386ebe650688",
+    "host-config": "568643f38a323d14e1d5c03a7ff8228b5fd8a3cacb1e1807736ff7d176a7ce2c"
+  }
+}

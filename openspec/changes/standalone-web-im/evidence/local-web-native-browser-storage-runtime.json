@@ -1,0 +1,56 @@
+{
+  "checked_at": "2026-12-05T14:53:48.402916+00:00",
+  "tasks": [
+    "5.3"
+  ],
+  "scope": {
+    "native_local_fixture": true,
+    "controlled_disk_measurements_and_docker_commands": true,
+    "actual_chromium_used_after_readiness": true,
+    "actual_compose_stack_started": false
+  },
+  "red": {
+    "missing_storage_report_during_migration": true,
+    "old_sdk_placeholder_fixtures_failed_with_binary_gate": 5
+  },
+  "verified": {
+    "guard_minimum_gib": 20,
+    "simulated_initial_gib": 21,
+    "simulated_failed_gib": 19,
+    "migration_terminated_before_completion": true,
+    "owned_browser_closed": true,
+    "auth_process_stopped": true,
+    "owned_database_role_and_scratch_removed": true,
+    "matrix_dispatch_contract_preserved": true,
+    "docker_config_passed": 16,
+    "native_runtime_passed": 10,
+    "preflight_passed": 11,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "real_disk_preflight": {
+    "passed": false,
+    "available_bytes": 17863360512,
+    "minimum_bytes": 21474836480,
+    "reason": "insufficient_disk_space"
+  },
+  "static_distribution": {
+    "entry_sha256": "f82c4a909f5546e9880e0465a65f0d63118535c636f33930d194c4ff1cb6b33a",
+    "manifest_sha256": "63343210986d1d21fc8120057228612d9d00f76241aacf4e4e0a4625786593fd",
+    "source_archive_sha256": "a0c1470de09866f24969c305d70bf217c052e9831c32c44a4e554625bb780ca5",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "log_sha256": {
+    "matrix_fixture_baseline": "707f433359606d735c30ea16abe832b9f51f27fcddf7d28b5961d5f10df16ffd",
+    "runtime_guard_red": "c66d477a2fcb38a245918924caef6cbe11e787f9105da2943c0b270c9392d541",
+    "config_final": "342d08c75c7b148aad498e675119a0bb3363fd7465d135f81b5d6bb61ed97238",
+    "distribution": "6123461ce9a5083acd0651751efa55ed8a3c4d17b38ec19a8a3797035aaa31dc"
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

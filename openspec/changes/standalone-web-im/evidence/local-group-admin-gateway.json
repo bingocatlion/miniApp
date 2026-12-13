@@ -1,0 +1,57 @@
+{
+  "scope": "Stable basic-group administrator role RPC through independent gateway assembly",
+  "commands": [
+    "cargo test --offline --locked -p mp-im --features gateway-bin --test group_creation_postgres_contract --no-run --message-format=json",
+    "node --test web/apps/im/scripts/group-storage.integration.test.mjs",
+    "cargo test --offline --locked -p mp-im --features gateway-bin --bin mp-im-gateway rpc_policy::tests"
+  ],
+  "red": {
+    "passed": 59,
+    "failed": 1,
+    "failure": "InvalidConstructorId(-1470377534)",
+    "log": "/private/tmp/standalone-im-role-rpc-red-test.log"
+  },
+  "green": {
+    "passed": 60,
+    "failed": 0,
+    "ignored": 0,
+    "log": "/private/tmp/standalone-im-role-rpc-green-test.log"
+  },
+  "GatewayRpcPolicy": {
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "log": "/private/tmp/standalone-im-role-rpc-policy-green.log"
+  },
+  "verification": [
+    "Noise request dispatch",
+    "PostgreSQL restricted serving role",
+    "Failed and recovered synchronization admission",
+    "Missing operation UUID rejected",
+    "Committed role and revision visible before fan-out",
+    "All three account-state notifications",
+    "Stable replay without republishing",
+    "Same operation key with opposite action rejected"
+  ],
+  "native_build": {
+    "free_space_floor_gib": 10,
+    "maximum_concurrent_drop_mib": 384,
+    "cargo_jobs": 1,
+    "external_target_lock_checked": true
+  },
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "Actual Auth/WSS role propagation",
+    "Stable SDK role queue",
+    "Browser role management"
+  ],
+  "source_sha256": {
+    "crates/mp-im/src/protocol/group_admin.rs": "ff6d6cce8e716489bbc530d9b8ffbd2d105ecc341b58f7f394f530556a97166d",
+    "crates/mp-im/src/protocol.rs": "9dba406029de94b2458703784b784e26bad41eeb0c5307f2b90211b4fe250669",
+    "crates/mp-im-protocol/proto/api.proto": "01ea87a20943492f371e405730b400355189ccc60742b6046b745da4d79df839",
+    "crates/mp-im/src/protocol/websocket/gateway/envelope.rs": "fde905a6fabfe668bb59db683c6da25dc37ee954620b3ac2aa94d5d886837015",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "41c46a2588a248449314a42c3a7faf6283d2ea574af1a99b0d33590538ed0a25",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "3260aef2500cb60b42ab59ae2e8b802550ecbc96f6e44f734cbe6121b3cd42af"
+  }
+}

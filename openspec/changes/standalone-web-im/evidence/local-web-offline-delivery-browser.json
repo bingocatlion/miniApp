@@ -1,0 +1,123 @@
+{
+  "checkedAt": "2026-12-05T20:41:34.952220+00:00",
+  "tasks": [
+    "5.3",
+    "5.4"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "toolchain": {
+    "node": "v26.7.0",
+    "pnpm": "10.22.0",
+    "tar": "bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 "
+  },
+  "staticRelease": {
+    "archiveSha256": "0eee8ee020c362c3599a3f1bd9b8f25ca4078e17a0696b9e165999a4d4b36c2c",
+    "manifestSha256": "43c7fd3856c25583e8a36c9baea93b78005707cea6f0c48eec0c88819cf80c3c",
+    "sdkWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "newWasmBuildRan": false,
+    "rustCorrespondingSourceConfirmed": false,
+    "AB-P0-13Cleared": false
+  },
+  "offlineRebuild": {
+    "installUsesFrozenLockfile": true,
+    "isolatedSourceArchiveExtraction": true,
+    "rounds": [
+      {
+        "path": "/private/tmp/standalone-web-im-current-offline-baseline.log",
+        "sha256": "4cd967b3dd5994c0d407c706dbc505b6c4f3ab5230660daa9da647fac5d9a4e9",
+        "byteIdenticalFiles": 18,
+        "packagesReused": 154,
+        "packagesDownloaded": 0,
+        "alteredMetadataFiles": 0
+      },
+      {
+        "path": "/private/tmp/standalone-web-im-current-offline-changed-metadata.log",
+        "sha256": "1d60ba5088a4342b9bdf446216bea2c81a85131df48f9dd0adb4d1e7683c8e1b",
+        "byteIdenticalFiles": 18,
+        "packagesReused": 154,
+        "packagesDownloaded": 0,
+        "alteredMetadataFiles": 218
+      }
+    ],
+    "scratchRemoved": true
+  },
+  "rebuiltPackageBrowserTests": {
+    "loopbackStaticApp": true,
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-current-offline-chromium.log",
+      "sha256": "3c06c6ad83155c020ca6d03503a5822a224e82bdb7c74ad5a4569fb0e922cfa1",
+      "passed": 2
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-current-offline-webkit.log",
+      "sha256": "0c1e63a98244cd40e33e28047aaaad6234b0c55a753425c585807ebdbc4809dc",
+      "passed": 2
+    },
+    "actualSafariVerified": false,
+    "authAndGatewayE2E": false
+  },
+  "matrixPreflight": {
+    "log": "/private/tmp/standalone-web-im-current-offline-matrix-preflight.log",
+    "logSha256": "1df3dd4115e50a3f480b6988cd82cddc94240b1cc97391672d38680a7f919ae1",
+    "missingJavaScriptMethods": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "missingWasmFunctions": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "composeDispatched": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "12241698816",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "12241698816",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

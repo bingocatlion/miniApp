@@ -1,14 +1,15 @@
 //! Full-width cursors for negotiated Wire2 account synchronization.
 
-use super::types::{extract_peer_coords, extract_update_list, LocalMessage};
+use super::dialog_pin::USER_PEER_TYPE;
+use super::types::{extract_peer_coords, extract_update_list, LocalMessage, CHAT_PEER_TYPE};
 use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
     geo_point, message_content, message_envelope, message_media, peer, qts_entry, uk_message,
     uk_update, uk_updates, updates_difference, updates_state, Chat, ConversationKind,
-    ConversationRef, MediaType, MessageCtor, MessageKey, MessageMedia, MessageMediaGeoCtor, Peer,
-    PeerUserCtor, RelationKind, StateEntry, StoredMessage, SyncState, UkMessage, UkUpdates,
-    UpdatesDifference, UpdatesGetStateResponse, User,
+    ConversationRef, MediaContent, MediaType, MessageCtor, MessageEntity, MessageKey, MessageMedia,
+    MessageMediaGeoCtor, Peer, PeerUserCtor, RelationKind, StateEntry, StoredMessage, SyncState,
+    UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse, User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -145,6 +146,19 @@ pub(super) struct CanonicalMessage {
     pub local: LocalMessage,
     pub stored: StoredMessage,
     pub pts: i64,
+}
+
+impl CanonicalMessage {
+    /// Distinguishes a revision of the original row from an incoming message.
+    pub(super) fn rewrites_existing(&self) -> bool {
+        self.local.edit_date.is_some()
+            || im_protocol::wire2::retraction::withdrawal_position(&self.stored).is_some()
+            || self
+                .stored
+                .annotations
+                .as_ref()
+                .is_some_and(|value| value.reaction_revision.is_some())
+    }
 }
 
 impl EnvelopeDifferencePage {
@@ -524,11 +538,28 @@ fn decode_canonical_message(
     app_id: i64,
     current_user: Option<i64>,
 ) -> Option<CanonicalMessage> {
-    let stored = update.message.as_ref()?;
-    let local = decode_dm_content(stored, app_id, current_user)?;
+    let mut stored = update.message.as_ref()?.clone();
+    if let Some(annotations) = stored.annotations.as_mut() {
+        if let Some(edit) = annotations.live_edit.take() {
+            if annotations.edited_content.is_some()
+                || annotations.revision != 0
+                || annotations.edit_date_ms != 0
+                || annotations.as_of_conv_seq != 0
+                || annotations.reply_count != 0
+            {
+                return None;
+            }
+            annotations.edited_content = Some(edit.content?);
+            annotations.revision = edit.revision;
+            annotations.edit_date_ms = edit.edit_date_ms;
+            annotations.as_of_conv_seq = edit.as_of_conv_seq;
+            annotations.reply_count = edit.reply_count;
+        }
+    }
+    let local = decode_plain_content(&stored, app_id, current_user)?;
     Some(CanonicalMessage {
         local,
-        stored: stored.clone(),
+        stored,
         pts: update.pts,
     })
 }
@@ -561,8 +592,17 @@ pub(super) fn reply_target(message: &StoredMessage) -> Option<&MessageKey> {
         .as_ref()
 }
 
-/// Maps the canonical DM's reader and author to the SDK's local dialog coordinates.
-fn decode_dm_content(
+/// Validates a basic-group reference before using its ID in a scoped cache.
+pub(super) fn basic_chat_id(conversation: &ConversationRef) -> Option<i64> {
+    (conversation.kind == ConversationKind::Chat as i32
+        && conversation.id > 0
+        && conversation.user_lo == 0
+        && conversation.user_hi == 0)
+        .then_some(conversation.id)
+}
+
+/// Maps a PLAIN DM or basic-group message to full-width typed dialog coordinates.
+pub(super) fn decode_plain_content(
     stored: &StoredMessage,
     app_id: i64,
     current_user: Option<i64>,
@@ -577,25 +617,36 @@ fn decode_dm_content(
         || key.random_id == 0
         || key.random_id != envelope.random_id
         || stored.date_ms <= 0
-        || stored
-            .annotations
-            .as_ref()
-            .is_some_and(|annotations| *annotations != Default::default())
+        || !supports_delivery_annotations(stored)
     {
         return None;
     }
-    let other = private_peer(conversation, author)?;
-    let (reader, peer_id) = if stored.out {
-        (author, other)
+    let (peer_type, peer_id) = if let Some(chat_id) = basic_chat_id(conversation) {
+        let reader = current_user.filter(|id| *id > 0)?;
+        if author <= 0 || stored.out != (reader == author) {
+            return None;
+        }
+        (CHAT_PEER_TYPE, chat_id)
     } else {
-        (other, author)
+        let other = private_peer(conversation, author)?;
+        let (reader, peer_id) = if stored.out {
+            (author, other)
+        } else {
+            (other, author)
+        };
+        if current_user.is_some_and(|user| user != reader) {
+            return None;
+        }
+        (USER_PEER_TYPE, peer_id)
     };
-    if current_user.is_some_and(|user| user != reader) {
-        return None;
-    }
-    let Some(message_envelope::Payload::Plain(content)) = envelope.payload.as_ref() else {
+    let Some(message_envelope::Payload::Plain(original)) = envelope.payload.as_ref() else {
         return None;
     };
+    let content = stored
+        .annotations
+        .as_ref()
+        .and_then(|annotations| annotations.edited_content.as_ref())
+        .unwrap_or(original);
     let reply = if envelope
         .relation
         .as_ref()
@@ -605,7 +656,9 @@ fn decode_dm_content(
         if target.conv_seq <= 0
             || target.conv_seq >= key.conv_seq
             || target.random_id == 0
-            || private_peer(conversation, target.author_user_id).is_none()
+            || target.author_user_id <= 0
+            || (peer_type == USER_PEER_TYPE
+                && private_peer(conversation, target.author_user_id).is_none())
         {
             return None;
         }
@@ -619,22 +672,31 @@ fn decode_dm_content(
     {
         return None;
     }
-    let (text, entities, media) = match content.kind.as_ref()? {
-        message_content::Kind::Text(text) => (&text.text, &text.entities, None),
-        message_content::Kind::Media(media) if media.r#type == MediaType::Location as i32 => {
-            let geo = media.geo.as_ref()?;
-            if !matches!(geo.kind.as_ref(), Some(geo_point::Kind::GeoPoint(_))) {
-                return None;
+    let (text, entities, media): (&str, &[MessageEntity], Option<MessageMedia>) =
+        match content.kind.as_ref()? {
+            message_content::Kind::Text(text) => (&text.text, &text.entities, None),
+            message_content::Kind::Media(media) if media.r#type == MediaType::Location as i32 => {
+                let geo = media.geo.as_ref()?;
+                if !matches!(geo.kind.as_ref(), Some(geo_point::Kind::GeoPoint(_))) {
+                    return None;
+                }
+                let converted = MessageMedia {
+                    kind: Some(message_media::Kind::MessageMediaGeo(MessageMediaGeoCtor {
+                        geo: Some(geo.clone()),
+                    })),
+                };
+                (&media.caption, &media.caption_entities, Some(converted))
             }
-            let converted = MessageMedia {
-                kind: Some(message_media::Kind::MessageMediaGeo(MessageMediaGeoCtor {
-                    geo: Some(geo.clone()),
-                })),
-            };
-            (&media.caption, &media.caption_entities, Some(converted))
-        }
-        _ => return None,
-    };
+            message_content::Kind::Media(media) => {
+                let entities = if media.caption.is_empty() {
+                    &[][..]
+                } else {
+                    &media.caption_entities
+                };
+                (attachment_preview(media)?, entities, None)
+            }
+            _ => return None,
+        };
     // Reuse the local message projection and set the v2 coordinates at full width.
     let mut message = LocalMessage::from_proto(
         &MessageCtor {
@@ -645,8 +707,8 @@ fn decode_dm_content(
                     app_id: Some(app_id),
                 })),
             }),
-            message: text.clone(),
-            entities: entities.clone(),
+            message: text.to_owned(),
+            entities: entities.to_vec(),
             media,
             out: Some(stored.out),
             mentioned: Some(stored.mentioned),
@@ -654,12 +716,320 @@ fn decode_dm_content(
             grouped_id: (content.group_id > 0).then_some(content.group_id),
             ..Default::default()
         },
-        1,
+        peer_type,
         peer_id,
     );
     message.message_id = key.conv_seq;
     message.reply_to_msg_id = reply;
     message.date = stored.date_ms / 1_000;
+    message.edit_date = stored
+        .annotations
+        .as_ref()
+        .filter(|annotations| annotations.edited_content.is_some())
+        .map(|annotations| annotations.edit_date_ms / 1_000);
     message.raw_data = None;
     Some(message)
+}
+
+/// Accepts only the annotations supported by the local message projection.
+fn supports_delivery_annotations(stored: &StoredMessage) -> bool {
+    let Some(annotations) = stored.annotations.as_ref() else {
+        return true;
+    };
+    if annotations.retracted_at_conv_seq != 0 {
+        return im_protocol::wire2::retraction::withdrawal_position(stored).is_some();
+    }
+    if !annotations.reactions.is_empty()
+        || annotations.live_edit.is_some()
+        || annotations.link_preview.is_some()
+        || annotations.pinned
+        || annotations.views != 0
+        || annotations.forwards != 0
+        || annotations
+            .reaction_revision
+            .as_ref()
+            .is_some_and(|revision| {
+                !stored.key.as_ref().is_some_and(|key| {
+                    im_protocol::wire2::reactions::valid_revision(revision, key.conv_seq)
+                })
+            })
+        || annotations
+            .forward_origin
+            .as_ref()
+            .is_some_and(|origin| !valid_forward_origin(origin))
+    {
+        return false;
+    }
+    match annotations.edited_content.as_ref() {
+        None => {
+            annotations.revision == 0
+                && annotations.edit_date_ms == 0
+                && match annotations.reply_count {
+                    0 => annotations.as_of_conv_seq == 0,
+                    count if count > 0 => stored
+                        .key
+                        .as_ref()
+                        .is_some_and(|key| annotations.as_of_conv_seq > key.conv_seq),
+                    _ => false,
+                }
+        }
+        Some(replacement) => {
+            annotations.revision > 0
+                && annotations.edit_date_ms >= stored.date_ms
+                && annotations.reply_count >= 0
+                && stored
+                    .key
+                    .as_ref()
+                    .is_some_and(|key| annotations.as_of_conv_seq > key.conv_seq)
+                && is_text_replacement(stored, replacement)
+        }
+    }
+}
+
+/// Checks that a replacement preserves metadata and contains a valid text body.
+fn is_text_replacement(
+    message: &StoredMessage,
+    replacement: &im_protocol::protocol::MessageContent,
+) -> bool {
+    let Some(message_envelope::Payload::Plain(original)) = message
+        .envelope
+        .as_ref()
+        .and_then(|envelope| envelope.payload.as_ref())
+    else {
+        return false;
+    };
+    let Some(message_content::Kind::Text(text)) = replacement.kind.as_ref() else {
+        return false;
+    };
+    matches!(original.kind, Some(message_content::Kind::Text(_)))
+        && !text.text.trim().is_empty()
+        && text.text.chars().count() <= 4_096
+        && replacement.origin == original.origin
+        && replacement.group_id == original.group_id
+        && replacement.noforwards == original.noforwards
+        && replacement.mentioned_user_ids == original.mentioned_user_ids
+        && replacement.reply_quote == original.reply_quote
+        && replacement.external_author == original.external_author
+}
+
+/// Validates either the disclosed or anonymous server-attested source.
+fn valid_forward_origin(origin: &im_protocol::protocol::ForwardOrigin) -> bool {
+    origin.attested
+        && match (origin.conversation.as_ref(), origin.source.as_ref()) {
+            (None, None) => {
+                origin.author_user_id == 0 && origin.author_name.is_empty() && origin.date_ms == 0
+            }
+            (Some(conversation), Some(key)) => {
+                origin.author_user_id > 0
+                    && origin.author_user_id == key.author_user_id
+                    && key.conv_seq > 0
+                    && key.random_id != 0
+                    && origin.date_ms > 0
+                    && (basic_chat_id(conversation).is_some()
+                        || private_peer(conversation, origin.author_user_id).is_some())
+            }
+            _ => false,
+        }
+}
+
+/// Keeps canonical attachments in the sync stream while projecting only text to the legacy cache.
+fn attachment_preview(media: &MediaContent) -> Option<&str> {
+    if !matches!(
+        MediaType::try_from(media.r#type).ok()?,
+        MediaType::Photo | MediaType::Video | MediaType::Audio | MediaType::File
+    ) || media.geo.is_some()
+        || media.contact.is_some()
+        || media.custom.is_some()
+    {
+        return None;
+    }
+    let file = media.file.as_ref()?;
+    if file.size <= 0
+        || file.key.is_some()
+        || file.mime_type.is_empty()
+        || uuid::Uuid::parse_str(&file.file_id).ok()?.is_nil()
+    {
+        return None;
+    }
+    if !media.caption.is_empty() {
+        return Some(&media.caption);
+    }
+    Some(
+        media
+            .attributes
+            .as_ref()
+            .map(|attrs| attrs.file_name.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or("附件"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use im_protocol::protocol::{
+        FileKey, FileRef, MediaAttributes, MessageContent, MessageEnvelope,
+    };
+
+    /// Builds one canonical file message as received by a different authenticated user.
+    fn media_message(kind: MediaType, group: bool) -> StoredMessage {
+        let conversation = if group {
+            ConversationRef {
+                kind: ConversationKind::Chat as i32,
+                id: 9007199254740993,
+                ..Default::default()
+            }
+        } else {
+            ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: 41,
+                user_hi: 42,
+                ..Default::default()
+            }
+        };
+        StoredMessage {
+            key: Some(MessageKey {
+                conv_seq: 9007199254741004,
+                author_user_id: 41,
+                random_id: 8,
+            }),
+            envelope: Some(MessageEnvelope {
+                conversation: Some(conversation),
+                version: 1,
+                sender_user_id: 41,
+                random_id: 8,
+                payload: Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Media(MediaContent {
+                        r#type: kind as i32,
+                        file: Some(FileRef {
+                            file_id: "157d2199-8e18-485e-8d54-02611efc12a2".into(),
+                            size: 171,
+                            mime_type: "application/octet-stream".into(),
+                            ..Default::default()
+                        }),
+                        attributes: Some(MediaAttributes {
+                            file_name: "files.bin".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+            date_ms: 1_700_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn should_project_attachment_names_without_dropping_private_or_group_messages() {
+        for kind in [
+            MediaType::Photo,
+            MediaType::Video,
+            MediaType::Audio,
+            MediaType::File,
+        ] {
+            for (group, peer_type) in [(false, USER_PEER_TYPE), (true, CHAT_PEER_TYPE)] {
+                let message = media_message(kind, group);
+                let local = decode_plain_content(&message, 901, Some(42))
+                    .expect("valid attachment must be applied");
+                assert_eq!(local.peer_type, peer_type);
+                assert_eq!(local.message_id, 9007199254741004);
+                assert_eq!(local.message_text.as_deref(), Some("files.bin"));
+                assert_eq!(local.media_data, None);
+            }
+        }
+    }
+
+    /// Keeps attested forwarded attachments in the PTS stream while fencing unsupported mutations.
+    #[test]
+    fn should_project_attested_forwarded_media_in_the_live_difference() {
+        use im_protocol::protocol::{ForwardOrigin, MessageAnnotations};
+        let mut message = media_message(MediaType::File, false);
+        message.annotations = Some(MessageAnnotations {
+            forward_origin: Some(ForwardOrigin {
+                attested: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let view =
+            decode_plain_content(&message, 901, Some(42)).expect("attested media must apply");
+        assert_eq!(view.message_text.as_deref(), Some("files.bin"));
+        message.annotations.as_mut().unwrap().pinned = true;
+        assert!(decode_plain_content(&message, 901, Some(42)).is_none());
+        message.annotations.as_mut().unwrap().pinned = false;
+        message
+            .annotations
+            .as_mut()
+            .unwrap()
+            .forward_origin
+            .as_mut()
+            .unwrap()
+            .attested = false;
+        assert!(decode_plain_content(&message, 901, Some(42)).is_none());
+    }
+
+    /// Retains the original message identity and timestamp when decoding an authoritative text edit.
+    #[test]
+    fn should_project_the_committed_text_revision_without_changing_original_coordinates() {
+        use im_protocol::protocol::{MessageAnnotations, TextContent};
+
+        for group in [false, true] {
+            let mut message = media_message(MediaType::File, group);
+            let text = |value: &str| MessageContent {
+                kind: Some(message_content::Kind::Text(TextContent {
+                    text: value.into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            message.envelope.as_mut().unwrap().payload =
+                Some(message_envelope::Payload::Plain(text("original")));
+            message.annotations = Some(MessageAnnotations {
+                edited_content: Some(text("corrected")),
+                edit_date_ms: 1_800_000,
+                revision: 2,
+                as_of_conv_seq: 9_007_199_254_741_008,
+                ..Default::default()
+            });
+            let projected = decode_plain_content(&message, 901, Some(42))
+                .expect("the server's text revision must be readable");
+            assert_eq!(projected.message_text.as_deref(), Some("corrected"));
+            assert_eq!(projected.message_id, 9_007_199_254_741_004);
+            assert_eq!(projected.date, 1_700);
+            assert_eq!(projected.edit_date, Some(1_800));
+            assert_eq!(projected.from_id, 41);
+            assert!(!projected.is_outgoing);
+
+            message.annotations.as_mut().unwrap().revision = 0;
+            assert!(decode_plain_content(&message, 901, Some(42)).is_none());
+            message.annotations.as_mut().unwrap().revision = 2;
+            message.annotations.as_mut().unwrap().edit_date_ms = 1_699_999;
+            assert!(decode_plain_content(&message, 901, Some(42)).is_none());
+            message.annotations.as_mut().unwrap().edit_date_ms = 1_800_000;
+            message.annotations.as_mut().unwrap().as_of_conv_seq = 9_007_199_254_741_004;
+            assert!(decode_plain_content(&message, 901, Some(42)).is_none());
+        }
+    }
+
+    #[test]
+    fn should_reject_non_attachment_media_and_sealed_keys_in_plain_messages() {
+        assert!(
+            decode_plain_content(&media_message(MediaType::Sticker, false), 901, Some(42))
+                .is_none()
+        );
+        let mut message = media_message(MediaType::File, false);
+        let Some(message_envelope::Payload::Plain(content)) =
+            message.envelope.as_mut().unwrap().payload.as_mut()
+        else {
+            unreachable!()
+        };
+        let Some(message_content::Kind::Media(media)) = content.kind.as_mut() else {
+            unreachable!()
+        };
+        media.file.as_mut().unwrap().key = Some(FileKey::default());
+        assert!(decode_plain_content(&message, 901, Some(42)).is_none());
+    }
 }

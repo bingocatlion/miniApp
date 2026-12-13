@@ -1,0 +1,137 @@
+{
+  "target": "standalone Web IM, received attachment history and canonical sync for tasks 4.3 and 4.4",
+  "verified_at_utc": "2026-12-03T16:22:52+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_sources_sha256": {
+    "sdk/core/examples/group_operations_native.rs": "bee135288524d7b33377e7c2fc7263c875a3f2064d08d59af6775d116b64a892",
+    "sdk/core/src/im/sync/updates/envelope_sync.rs": "8c390d41cadc11579113bc5c618f3b2b65bd10f0ee3b42cfa902d826b0e60170",
+    "web/apps/im/scripts/browser-received-media.integration.test.mjs": "078302c77ae4e2b953c2efde9eda9b68e9083241eec431314c0966e27c77fa4a",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "9e4742df2720b56538fbc71c77f5fdcaa22caf89a14ffef037443b1963fa4101",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "6f035fc7253926feb15ffc0f14b75954fbaa709755c44ec3a52af911372ca2ba",
+    "web/apps/im/src/chat/contracts.ts": "9f9bbbae05362280598b062574c92ea6de4e944f1e85e96cc2ded3057761d2d2",
+    "web/apps/im/src/chat/workspace.css": "458d0ef6ada7467864f92b6aa16653e8c1bcdc129c69db4adf5f22e46394cd1c",
+    "web/apps/im/src/components/MessageAttachmentCard.tsx": "cb1dbdc9937455897a056c17ae2c8a1ccbd1771e92f6dadab64f950e534ae0f2",
+    "web/apps/im/src/sdk/privateMessaging.ts": "807b85cef9da89d568adb80ca99377f5d5d038ad0364610b437c3f312ac56e95",
+    "web/apps/im/src/sdk/privateMessaging.test.ts": "800c8ff50f6f80c90f4ad8d494ecde4b3dde76b07ec0ab2e4e42603ff102d3fd",
+    "web/apps/im/src/sdk/wire2Attachment.ts": "b8fefea1731df6e60143f121cd176c241404641f45cdce7f8c6e5495543708e1"
+  },
+  "runtime_executables_sha256": {
+    "mp-im-gateway-attachment-direct": "5f839433ee743d14a4ff7c649f22cd2cbc73150f3d68021e86b7e4ab407ce6e0",
+    "mp-migrate-attachment-direct": "60b3bad91e3bf1f700cf0dc0e67bc386123720b380ac55e9d55547f58a0c385c",
+    "mp-sdk-core-native-media-sync": "e0b2410879abfab031eee51ded875ef335ccc69c376da16effe1ad30ceb086d6",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "red": {
+    "web_test_failures": 3,
+    "native_sync": "canonical attachment difference rejected",
+    "frozen_wasm_live_conversation": "no received attachments after the initial empty history"
+  },
+  "real_auth_noise_wss_postgresql_minio": {
+    "media": [
+      {
+        "bytes": 171,
+        "conversation": "private",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "private",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "358edcccacbed3857f2c4dfb3482bc175dc0b0186cda093239ab76002d03e845"
+      },
+      {
+        "bytes": 844,
+        "conversation": "private",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "private",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      },
+      {
+        "bytes": 171,
+        "conversation": "group",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "group",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "358edcccacbed3857f2c4dfb3482bc175dc0b0186cda093239ab76002d03e845"
+      },
+      {
+        "bytes": 844,
+        "conversation": "group",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "group",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "synchronized_messages": 8,
+    "outsider_reads_denied": 8
+  },
+  "chromium_history_using_existing_wasm": {
+    "passed": 1,
+    "private_media": 4,
+    "verified": [
+      "file names, categories and caption on a newly connected account",
+      "readable after mobile-width relogin",
+      "active HTML filename remained inert text",
+      "no horizontal timeline overflow"
+    ],
+    "live_attachment_updates": "known unavailable on the preexisting bundle"
+  },
+  "regression": {
+    "web_unit": 148,
+    "chromium_compatibility": 11,
+    "native_sdk": 933,
+    "ignored_existing_native": 6,
+    "vite_static_build": true,
+    "openspec_strict": true
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "static_output_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "cleanup": {
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "remaining_fixture_buckets": 0
+  },
+  "logs_sha256": {
+    "red": "04e5fa6552194a6606e929a19e6eed15ca30391e88d78c86809a22f6f7d098c0",
+    "green": "e8bb27b27c9042bc35c7fbdbc0cfeb5229197f40660626718182996c43005234",
+    "static": "6d5e82ce665cefb36231d9c3ebbc9d2875919d170b858a340cb2ff1bb28e5af7",
+    "compat": "44c6f93640334ff3d964a3b74728ec21794d704dda63522f34d887e5c7068337",
+    "browser-diagnosis": "e13052c1f94c90cd43b2af82706567032edfd7fc225f75bc765f787acb331e50",
+    "browser-cold": "d7e138dfb842bfdc95417d5bef6cb0828993711600f3061549bcea0b14a14c4a",
+    "sdk-red": "4ede69a1f20941d910f03a8a2999189d28818ea6afd5b5c1c6621149c13b9dac",
+    "browser-final": "7f69453239061da6210ade65361032d7c111e8c49e67f7e3ff02c26c014ff777",
+    "sdk-regression": "e89671520d907662bcb21e8497be08d1de28b3776a9f7c13e0de458cb8dd92b5"
+  },
+  "pending": [
+    "new WASM package for live attachment updates",
+    "application upload and send queue",
+    "authorized browser media preview and downloads",
+    "full browser group attachment acceptance"
+  ]
+}

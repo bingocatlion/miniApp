@@ -1,0 +1,26 @@
+{
+  "recorded_at": "2026-12-02T17:55:56.751888+00:00",
+  "status": "metadata_state_and_stable_operations_native_verified",
+  "test": "group_creation_postgres_contract",
+  "reason": "native scope, replay, conflict, concurrency and rollback contracts completed after disk recovery; no extra cleanup or WASM build",
+  "current_available_gib": 5.72,
+  "raw_build_log": "local-group-build-blocked.txt",
+  "new_function_state": "verified shared stable operation receipts; protocol/gateway/SDK group integration still incomplete",
+  "group_creation_complete": false,
+  "pending_cleanup_approval": [
+    {
+      "path": "/private/tmp/miniapp-f6-android-native-surface.67YnZo/target",
+      "estimated_gib": 5.36
+    },
+    {
+      "path": "/private/tmp/miniapp-f6-dart-release.5v6vc0/target",
+      "estimated_gib": 1.68
+    }
+  ],
+  "cache_audit": "not symlink; lsof returned no handles for both paths; approval requested, no deletion performed",
+  "runtime_red_observed": true,
+  "initial_case_green": true,
+  "passed_native_contracts_last_completed": 25,
+  "receipt": "local-group-requests.json",
+  "group_request_idempotency_native": true
+}

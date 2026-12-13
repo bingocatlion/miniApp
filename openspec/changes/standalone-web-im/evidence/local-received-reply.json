@@ -1,0 +1,88 @@
+{
+  "checkpoint": "received-private-reply-projection",
+  "recorded_at": "2026-12-03T08:06:48.586278+00:00",
+  "tests": {
+    "web": {
+      "passed": 131,
+      "failed": 0,
+      "ignored": 0
+    },
+    "typecheck": "passed",
+    "static_build": "passed",
+    "chromium_shell": "passed; login shell only, not reply E2E"
+  },
+  "scope": "SDK boundary and React display only",
+  "remaining": [
+    "durable reply sending",
+    "real inbound reply E2E",
+    "original-message navigation"
+  ],
+  "new_wasm_build": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "sources": {
+    "web/apps/im/src/chat/contracts.ts": "81c5f20c8f98d963b10b4e5b5775e23bfd461e33811a762e1424b6c05bd6627b",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "cf120bf4c0a0fddce3c27fa8910a056bbd1a0fc25d1976f07e145d277761da54",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "4a11a0f80c3043818d4bfadc3b0961da4d71c36da194c7683b980be80cc8a6e5",
+    "web/apps/im/src/chat/workspace.css": "208d5d5f4777384443c9ecfb2c3882b5ecde52be3c7ba74a771dcec02a4ec802",
+    "web/apps/im/src/sdk/privateMessaging.ts": "accffa74df7af5ba62fc415b09c2932e1ce016d228a7262b086f9e79583f0e0c",
+    "web/apps/im/src/sdk/privateMessaging.test.ts": "5a6ee8278f825d2aaec529a138f71011f853bd76dbeb2921daacafa7c858d74e"
+  },
+  "logs": [
+    {
+      "name": "projection-red",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-projection-red.txt",
+      "sha256": "fdaf0d460d83a54f35cf6f7831cc96c860cf23ff1453a4749cabfffc1d0d51dc"
+    },
+    {
+      "name": "projection-green",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-projection-green.txt",
+      "sha256": "4374d269dd1a685f9f9e4caad9fb34ea16507666a71a6b99352d67e923511bf9"
+    },
+    {
+      "name": "boundaries-red",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-boundaries-red.txt",
+      "sha256": "d7213fffe1ae97dacf11b9f7a540664699470912ebbccecbe5e06e23365659f9"
+    },
+    {
+      "name": "boundaries-green",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-boundaries-green.txt",
+      "sha256": "3bee1852375e52534356c7b539e1576722a9ed36f58d08aaeede700a1457b4b5"
+    },
+    {
+      "name": "ui-red",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-ui-red.txt",
+      "sha256": "c4223ce59f019b60a9e489b6495dd5b6481cecf81cda84fdec66dcc91e6456a6"
+    },
+    {
+      "name": "ui-green",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-ui-green.txt",
+      "sha256": "c985bcd52fb0fe81bf247b31ade50f6d764b83cc2d0603187a6e72954741cafc"
+    },
+    {
+      "name": "typecheck",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-typecheck.txt",
+      "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500"
+    },
+    {
+      "name": "build",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-build.txt",
+      "sha256": "ea720ca7c1013f65d601468d9ad8cae194357614663f58660480ade8098852ee"
+    },
+    {
+      "name": "browser-shell",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-browser-shell.txt",
+      "sha256": "a507ef10731d67276ffb824ef7d38d7c154b8ba6096e35bc856a4adb44523826"
+    },
+    {
+      "name": "history-close-red",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-history-close-red.txt",
+      "sha256": "70123aba5f780e68a0956c3a6a1aaa4e21429d2f0b82f2413cea05259d2b546e"
+    },
+    {
+      "name": "history-close-green",
+      "path": "openspec/changes/standalone-web-im/evidence/local-received-reply-history-close-green.txt",
+      "sha256": "6a6d0cb382fd168b67d17b6b61861cdb6e73d0c24a002ec42fcd962af03e57a3"
+    }
+  ],
+  "free_bytes": 26855792640
+}

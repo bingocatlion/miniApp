@@ -25,6 +25,213 @@ impl mp_sdk_core::im::credentials::ImDeviceSigner for BrowserImDeviceSigner {
     }
 }
 
+/// Lets the browser PUT to its configured object-storage origin without passing session keys.
+#[cfg(target_arch = "wasm32")]
+async fn put_attachment_in_browser(
+    put: &js_sys::Function,
+    grant: im_protocol::protocol::FilePresignedUploadResponse,
+) -> mp_sdk_core::errors::Result<Option<String>> {
+    let data = serde_json::json!({
+        "fileId": grant.file_id,
+        "url": grant.upload_url,
+        "method": grant.method,
+        "expiresAt": grant.expires_at,
+        "headers": grant.required_headers,
+    });
+    invoke_attachment_put(put, &data).await
+}
+
+/// Calls the configured storage callback with the grant and reads its bounded receipt.
+#[cfg(target_arch = "wasm32")]
+async fn invoke_attachment_put(
+    put: &js_sys::Function,
+    grant: &impl Serialize,
+) -> mp_sdk_core::errors::Result<Option<String>> {
+    use mp_sdk_core::errors::SdkError;
+    let transfer_failure = || SdkError::Network("browser attachment PUT failed".into());
+    let data = grant
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|_| SdkError::Serialization("invalid browser attachment grant".into()))?;
+    let result = put
+        .call1(&JsValue::UNDEFINED, &data)
+        .map_err(|_| transfer_failure())?;
+    let receipt = wasm_bindgen_futures::JsFuture::from(Promise::resolve(&result))
+        .await
+        .map_err(|_| transfer_failure())?;
+    if receipt.is_null() {
+        return Ok(None);
+    }
+    receipt
+        .as_string()
+        .filter(|etag| !etag.is_empty() && etag.len() <= 256)
+        .map(Some)
+        .ok_or_else(|| SdkError::Serialization("invalid browser PUT receipt".into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+struct BrowserMultipartOptions {
+    put: js_sys::Function,
+    on_checkpoint: js_sys::Function,
+    resume: Option<mp_sdk_core::file_protocol_client::AttachmentMultipartCheckpoint>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl BrowserMultipartOptions {
+    /// Keeps callbacks local and decodes only the limited retry checkpoint as structured data.
+    fn from_js(options: JsValue) -> Result<Self, JsValue> {
+        use wasm_bindgen::JsCast;
+        let invalid = || to_js_sdk_error("InvalidInput", "invalid multipart attachment options");
+        let callback = |key: &str| {
+            js_sys::Reflect::get(&options, &JsValue::from_str(key))
+                .and_then(|value| value.dyn_into::<js_sys::Function>())
+                .map_err(|_| invalid())
+        };
+        let value =
+            js_sys::Reflect::get(&options, &JsValue::from_str("resume")).map_err(|_| invalid())?;
+        let resume = if value.is_null() || value.is_undefined() {
+            None
+        } else {
+            Some(serde_wasm_bindgen::from_value(value).map_err(|_| invalid())?)
+        };
+        Ok(Self {
+            put: callback("put")?,
+            on_checkpoint: callback("onCheckpoint")?,
+            resume,
+        })
+    }
+}
+
+/// Opens a short-lived file bearer using the proven identity of this messaging instance.
+#[cfg(target_arch = "wasm32")]
+async fn open_browser_attachment_connection(
+    instance: &Mutex<Option<ProtocolRuntimeState>>,
+    auth_origin: &str,
+    wire_app_ref: &str,
+    device_session: &str,
+    noise_private_key: &[u8],
+    sign_device_proof: js_sys::Function,
+) -> Result<mp_sdk_core::im::adapter::FileProtocolRuntime, JsValue> {
+    use crate::error::sdk_error_to_js_value;
+    use mp_sdk_core::im::credentials::ImCredentialProvider;
+    let noise = <[u8; 32]>::try_from(noise_private_key)
+        .map_err(|_| to_js_sdk_error("InvalidInput", "Noise private key must be 32 bytes"))?;
+    let normal = instance
+        .lock()
+        .await
+        .as_ref()
+        .map(|state| state.runtime.clone())
+        .ok_or_else(|| to_js_sdk_error("InvalidIdentity", "platform IM session is unavailable"))?;
+    let provider = ImCredentialProvider::new(auth_origin).map_err(sdk_error_to_js_value)?;
+    let signer = BrowserImDeviceSigner(send_wrapper::SendWrapper::new(sign_device_proof));
+    provider
+        .connect_file(wire_app_ref, device_session, &noise, &signer, &normal)
+        .await
+        .map_err(sdk_error_to_js_value)
+}
+
+/// Stops receiving file ranges as soon as the browser abandons the attachment.
+#[cfg(target_arch = "wasm32")]
+async fn download_attachment_until_abort(
+    client: &mp_sdk_core::file_protocol_client::FileProtocolClient,
+    file_id: &str,
+    size: i64,
+    mime: &str,
+    range: Option<std::ops::RangeInclusive<i64>>,
+    signal: &web_sys::AbortSignal,
+) -> Result<Vec<u8>, JsValue> {
+    use crate::error::sdk_error_to_js_value;
+    use futures::future::{select, Either};
+    use mp_sdk_core::errors::SdkError;
+    use wasm_bindgen::{closure::Closure, JsCast};
+
+    let cancelled = || sdk_error_to_js_value(SdkError::OperationCancelled);
+    if signal.aborted() {
+        return Err(cancelled());
+    }
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let mut send = Some(send);
+    let listener = Closure::<dyn FnMut()>::new(move || {
+        if let Some(send) = send.take() {
+            let _ = send.send(());
+        }
+    });
+    signal.add_event_listener_with_callback("abort", listener.as_ref().unchecked_ref())?;
+    let download = std::pin::pin!(async {
+        match range {
+            Some(range) => {
+                client
+                    .download_attachment_range(file_id, size, mime, range)
+                    .await
+            }
+            None => client.download_attachment(file_id, size, mime).await,
+        }
+    });
+    let result = match select(download, receive).await {
+        Either::Left((result, _)) if !signal.aborted() => result.map_err(sdk_error_to_js_value),
+        _ => Err(cancelled()),
+    };
+    let _ = signal.remove_event_listener_with_callback("abort", listener.as_ref().unchecked_ref());
+    result
+}
+
+/// Uses the same authenticated file connection and cancellation for full and partial reads.
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::too_many_arguments)]
+fn browser_attachment_download(
+    instance: Arc<Mutex<Option<ProtocolRuntimeState>>>,
+    auth_origin: String,
+    wire_app_ref: String,
+    device_session: String,
+    noise_private_key: Vec<u8>,
+    sign_device_proof: js_sys::Function,
+    file_id: String,
+    size_bytes: String,
+    mime_type: String,
+    requested: Option<(String, String)>,
+    signal: web_sys::AbortSignal,
+) -> Promise {
+    use crate::error::sdk_error_to_js_value;
+    use mp_sdk_core::{errors::SdkError, file_protocol_client::FileProtocolClient};
+
+    wasm_bindgen_futures::future_to_promise(async move {
+        if signal.aborted() {
+            return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+        }
+        let size = size_bytes.parse::<i64>().map_err(|_| {
+            to_js_sdk_error("InvalidInput", "invalid message attachment byte count")
+        })?;
+        let range = if let Some((start, end)) = requested {
+            let invalid = || to_js_sdk_error("InvalidInput", "invalid message attachment interval");
+            let start = start.parse::<i64>().map_err(|_| invalid())?;
+            let end = end.parse::<i64>().map_err(|_| invalid())?;
+            if start < 0 || end < start || end >= size {
+                return Err(invalid());
+            }
+            Some(start..=end)
+        } else {
+            None
+        };
+        let file = open_browser_attachment_connection(
+            &instance,
+            &auth_origin,
+            &wire_app_ref,
+            &device_session,
+            &noise_private_key,
+            sign_device_proof,
+        )
+        .await?;
+        let client = FileProtocolClient::from_file_runtime(&file);
+        let read =
+            download_attachment_until_abort(&client, &file_id, size, &mime_type, range, &signal)
+                .await;
+        let _ = file.disconnect().await;
+        if signal.aborted() {
+            return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+        }
+        read.map(|bytes| js_sys::Uint8Array::from(bytes.as_slice()).into())
+    })
+}
+
 /// Requested encryption mode for the browser IM runtime.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
@@ -126,6 +333,60 @@ fn map_outbox_error(error: mp_sdk_core::SdkError) -> JsValue {
         _ => "StorageUnavailable",
     };
     to_js_sdk_error(kind, error.to_string())
+}
+
+/// Captures the negotiated link and verifies that it belongs to the instance's account.
+async fn basic_group_link(
+    instance: &Arc<Mutex<Option<ProtocolRuntimeState>>>,
+) -> Result<
+    (
+        ProtocolClientRpcTransport,
+        im_protocol::wire2::SessionHandle,
+    ),
+    JsValue,
+> {
+    let unavailable = || to_js_sdk_error("NotReady", "the authenticated group link changed");
+    let guard = instance.lock().await;
+    let state = guard.as_ref().ok_or_else(unavailable)?;
+    let transport = ProtocolClientRpcTransport::from_runtime(&state.runtime);
+    let identity = transport.envelope_sync_scope().ok_or_else(unavailable)?;
+    if identity.app_id != state.app_id || identity.account_user_id() != Some(state.protocol_user_id)
+    {
+        return Err(unavailable());
+    }
+    let link = transport.wire2_sync_session().ok_or_else(unavailable)?;
+    Ok((transport, link))
+}
+
+/// Rejects a result from a retired connection even when a replacement uses the same account.
+async fn require_basic_group_link(
+    instance: &Arc<Mutex<Option<ProtocolRuntimeState>>>,
+    original: &im_protocol::wire2::SessionHandle,
+) -> Result<(), JsValue> {
+    let (_, active) = basic_group_link(instance).await?;
+    if Arc::ptr_eq(&active.session, &original.session) {
+        Ok(())
+    } else {
+        Err(to_js_sdk_error(
+            "NotReady",
+            "the authenticated group link changed",
+        ))
+    }
+}
+
+/// Reads a fresh group through the same instance link before and after the operation.
+async fn current_basic_group_view(
+    instance: &Arc<Mutex<Option<ProtocolRuntimeState>>>,
+    group_id: &str,
+) -> Result<mp_sdk_core::im::group_view::CurrentGroupView, JsValue> {
+    let group_id = envelope_history::position(group_id)?;
+    let (transport, original) = basic_group_link(instance).await?;
+    let result = mp_sdk_core::im::group_view::fetch_current_group(&transport, group_id).await;
+    require_basic_group_link(instance, &original).await?;
+    result.map_err(|error| match error {
+        mp_sdk_core::SdkError::Api { code: 404, .. } => envelope_history::group_unavailable(),
+        other => map_core_error(other),
+    })
 }
 
 /// Messaging Client for WASM
@@ -285,6 +546,706 @@ impl MessagingClient {
         })
     }
 
+    /// Reads a received attachment on a dedicated connection for this platform device.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = downloadWire2Attachment, unchecked_return_type = "Promise<Uint8Array>")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn download_wire2_attachment(
+        &self,
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: String,
+        noise_private_key: Vec<u8>,
+        #[wasm_bindgen(
+            unchecked_param_type = "(input: Uint8Array) => Uint8Array | Promise<Uint8Array>"
+        )]
+        sign_device_proof: js_sys::Function,
+        file_id: String,
+        size_bytes: String,
+        mime_type: String,
+        signal: web_sys::AbortSignal,
+    ) -> Promise {
+        browser_attachment_download(
+            self.protocol_runtime.clone(),
+            auth_origin,
+            wire_app_ref,
+            device_session,
+            noise_private_key,
+            sign_device_proof,
+            file_id,
+            size_bytes,
+            mime_type,
+            None,
+            signal,
+        )
+    }
+
+    /// Reads one inclusive attachment byte interval through the proven browser device.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = downloadWire2AttachmentRange, unchecked_return_type = "Promise<Uint8Array>")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn download_wire2_attachment_range(
+        &self,
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: String,
+        noise_private_key: Vec<u8>,
+        #[wasm_bindgen(
+            unchecked_param_type = "(input: Uint8Array) => Uint8Array | Promise<Uint8Array>"
+        )]
+        sign_device_proof: js_sys::Function,
+        file_id: String,
+        size_bytes: String,
+        mime_type: String,
+        start_byte: String,
+        end_byte: String,
+        signal: web_sys::AbortSignal,
+    ) -> Promise {
+        browser_attachment_download(
+            self.protocol_runtime.clone(),
+            auth_origin,
+            wire_app_ref,
+            device_session,
+            noise_private_key,
+            sign_device_proof,
+            file_id,
+            size_bytes,
+            mime_type,
+            Some((start_byte, end_byte)),
+            signal,
+        )
+    }
+
+    /// Uploads and confirms a private file without submitting a message.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = uploadWire2Attachment, unchecked_return_type = "Promise<Wire2UploadedAttachment>")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn upload_wire2_attachment(
+        &self,
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: String,
+        noise_private_key: Vec<u8>,
+        #[wasm_bindgen(
+            unchecked_param_type = "(input: Uint8Array) => Uint8Array | Promise<Uint8Array>"
+        )]
+        sign_device_proof: js_sys::Function,
+        conversation: String,
+        client_message_id: String,
+        file_name: String,
+        bytes: Vec<u8>,
+        signal: web_sys::AbortSignal,
+        #[wasm_bindgen(unchecked_param_type = "(uploadedBytes: number) => void")]
+        on_progress: js_sys::Function,
+        #[wasm_bindgen(
+            unchecked_param_type = "((grant: Wire2AttachmentPutGrant) => Promise<string | null>) | null"
+        )]
+        put: Option<js_sys::Function>,
+        #[wasm_bindgen(unchecked_param_type = "Wire2AttachmentMultipartOptions | null")]
+        multipart: Option<JsValue>,
+    ) -> Promise {
+        use crate::error::sdk_error_to_js_value;
+        use im_protocol::protocol::{FileUploadRequest, MediaType};
+        use mp_sdk_core::{errors::SdkError, file_protocol_client::FileProtocolClient};
+
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            if signal.aborted() {
+                return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+            }
+            let multipart = multipart
+                .map(BrowserMultipartOptions::from_js)
+                .transpose()?;
+            let id = parse_outbox_id(&client_message_id)?;
+            if id.get_version_num() != 7 {
+                return Err(to_js_sdk_error(
+                    "InvalidInput",
+                    "client message ID must be a UUIDv7",
+                ));
+            }
+            let intent = FileUploadRequest {
+                bucket: "private".into(),
+                filename: file_name,
+                data: bytes,
+                client_file_id: id.to_string(),
+                conversation: Some(envelope_history::plain_conversation(&conversation)?),
+                ..Default::default()
+            };
+            let file = open_browser_attachment_connection(
+                &instance,
+                &auth_origin,
+                &wire_app_ref,
+                &device_session,
+                &noise_private_key,
+                sign_device_proof,
+            )
+            .await?;
+            let file_client = FileProtocolClient::from_file_runtime(&file);
+            let cancelled = || signal.aborted();
+            let progress = |uploaded| {
+                let _ = on_progress.call1(&JsValue::UNDEFINED, &JsValue::from_f64(uploaded as f64));
+            };
+            let result = if let Some(BrowserMultipartOptions {
+                put,
+                on_checkpoint,
+                resume,
+            }) = multipart
+            {
+                file_client
+                    .upload_message_attachment_direct_multipart(
+                        intent,
+                        resume,
+                        |grant| {
+                            let put = put.clone();
+                            async move {
+                                invoke_attachment_put(&put, &grant).await?.ok_or_else(|| {
+                                    SdkError::Serialization(
+                                        "browser multipart PUT returned no ETag".into(),
+                                    )
+                                })
+                            }
+                        },
+                        cancelled,
+                        progress,
+                        |checkpoint| {
+                            if let Ok(value) = checkpoint
+                                .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+                            {
+                                let _ = on_checkpoint.call1(&JsValue::UNDEFINED, &value);
+                            }
+                        },
+                    )
+                    .await
+            } else if let Some(put) = &put {
+                file_client
+                    .upload_message_attachment_direct(
+                        intent,
+                        |grant| put_attachment_in_browser(put, grant),
+                        cancelled,
+                        progress,
+                    )
+                    .await
+            } else {
+                file_client
+                    .upload_message_attachment(intent, cancelled, progress)
+                    .await
+            };
+            let _ = file.disconnect().await;
+            let (file_id, kind) = result.map_err(sdk_error_to_js_value)?;
+            if signal.aborted() {
+                return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+            }
+            let kind = match kind {
+                MediaType::Photo => "photo",
+                MediaType::Video => "video",
+                MediaType::Audio => "audio",
+                _ => "file",
+            };
+            serde_json::json!({ "fileId": file_id, "kind": kind })
+                .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+                .map_err(|_| to_js_sdk_error("SerializationError", "invalid attachment receipt"))
+        })
+    }
+
+    /// Releases an unfinished direct multipart upload after the user discards its draft.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = abortWire2MultipartAttachment, unchecked_return_type = "Promise<void>")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn abort_wire2_multipart_attachment(
+        &self,
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: String,
+        noise_private_key: Vec<u8>,
+        #[wasm_bindgen(
+            unchecked_param_type = "(input: Uint8Array) => Uint8Array | Promise<Uint8Array>"
+        )]
+        sign_device_proof: js_sys::Function,
+        file_id: String,
+        upload_id: String,
+    ) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let file = open_browser_attachment_connection(
+                &instance,
+                &auth_origin,
+                &wire_app_ref,
+                &device_session,
+                &noise_private_key,
+                sign_device_proof,
+            )
+            .await?;
+            let client =
+                mp_sdk_core::file_protocol_client::FileProtocolClient::from_file_runtime(&file);
+            let result = client
+                .abort_direct_attachment_multipart(&file_id, &upload_id)
+                .await;
+            let _ = file.disconnect().await;
+            result.map_err(crate::error::sdk_error_to_js_value)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Returns the identity confirmed for this client instance, or null before connection.
+    #[wasm_bindgen(js_name = getConfirmedImScope)]
+    pub fn get_confirmed_im_scope(&self) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let guard = instance.lock().await;
+            let Some(state) = guard.as_ref() else {
+                return Ok(JsValue::NULL);
+            };
+            let Some(scope) =
+                ProtocolClientRpcTransport::from_runtime(&state.runtime).envelope_sync_scope()
+            else {
+                return Ok(JsValue::NULL);
+            };
+            let user = scope
+                .account_user_id()
+                .filter(|user| *user == state.protocol_user_id)
+                .filter(|_| scope.app_id == state.app_id)
+                .ok_or_else(|| {
+                    to_js_sdk_error(
+                        "InvalidIdentity",
+                        "confirmed IM scope does not match this runtime",
+                    )
+                })?;
+            serde_json::json!({
+                "appId": scope.app_id.to_string(),
+                "userId": user.to_string(),
+                "deviceRef": scope.device_ref,
+            })
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(|_| {
+                to_js_sdk_error(
+                    "SerializationError",
+                    "could not serialize confirmed IM scope",
+                )
+            })
+        })
+    }
+
+    /// Reads a fresh basic-group identity through this client's own authenticated Wire2 link.
+    #[wasm_bindgen(js_name = getCurrentBasicGroup, unchecked_return_type = "Promise<Wire2BasicGroupIdentity>")]
+    pub fn get_current_basic_group(&self, group_id: String) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let view = current_basic_group_view(&instance, &group_id).await?;
+            to_js_value(&serde_json::json!({
+                "appId": view.app_id.to_string(),
+                "callerId": view.caller_id.to_string(),
+                "groupId": view.conversation.id.to_string(),
+                "title": view.title,
+            }))
+            .map_err(map_core_error)
+        })
+    }
+
+    /// Reads the authorized roster, caller role and member revision using lossless decimal IDs.
+    #[wasm_bindgen(js_name = getWire2BasicGroupRoster, unchecked_return_type = "Promise<Wire2BasicGroupRoster>")]
+    pub fn get_wire2_basic_group_roster(&self, group_id: String) -> Promise {
+        use mp_sdk_core::im::group_view::GroupMemberRole;
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let view = current_basic_group_view(&instance, &group_id).await?;
+            let role = |value| match value {
+                GroupMemberRole::Creator => "creator",
+                GroupMemberRole::Admin => "admin",
+                GroupMemberRole::Member => "member",
+            };
+            let owner = view.self_role == GroupMemberRole::Creator;
+            let rights = view.admin_rights.as_ref();
+            let members = view
+                .members
+                .iter()
+                .map(|member| {
+                    serde_json::json!({
+                        "userId": member.user_id.to_string(), "role": role(member.role),
+                    })
+                })
+                .collect::<Vec<_>>();
+            to_js_value(&serde_json::json!({
+                "appId": view.app_id.to_string(), "callerId": view.caller_id.to_string(),
+                "groupId": view.conversation.id.to_string(), "title": view.title, "about": view.about,
+                "infoRevision": view.revision.to_string(),
+                "memberRevision": view.member_revision.to_string(), "selfRole": role(view.self_role),
+                "canEditInfo": owner || rights.is_some_and(|mask| mask.change_info == Some(true)),
+                "canInvite": owner || rights.is_some_and(|mask| mask.invite_users == Some(true)),
+                "canRemove": owner || rights.is_some_and(|mask| mask.ban_users == Some(true)),
+                "members": members,
+            })).map_err(map_core_error)
+        })
+    }
+
+    /// Edits one field of a current basic group using the instance's original authorized link.
+    #[wasm_bindgen(js_name = editWire2BasicGroupInfo, unchecked_return_type = "Promise<void>")]
+    pub fn edit_wire2_basic_group_info(
+        &self,
+        group_id: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2GroupInfoField")] field: String,
+        value: String,
+    ) -> Promise {
+        use mp_sdk_core::im::group_operations::{edit_basic_group_info, GroupInfoEdit};
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let group_id = envelope_history::position(&group_id)?;
+            let edit = match field.as_str() {
+                "title" => GroupInfoEdit::Title(&value),
+                "about" => GroupInfoEdit::About(&value),
+                _ => {
+                    return Err(to_js_sdk_error(
+                        "InvalidInput",
+                        "invalid group metadata field",
+                    ))
+                }
+            };
+            let (transport, original) = basic_group_link(&instance).await?;
+            let result = edit_basic_group_info(&transport, group_id, edit).await;
+            require_basic_group_link(&instance, &original).await?;
+            result.map_err(|error| match error {
+                mp_sdk_core::SdkError::Api { code: 404, .. } => {
+                    envelope_history::group_unavailable()
+                }
+                other => map_core_error(other),
+            })?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Submits a stable group operation and returns its receipt only on the original link.
+    #[wasm_bindgen(js_name = createWire2BasicGroup, unchecked_return_type = "Promise<Wire2GroupCreationResult>")]
+    pub fn create_wire2_basic_group(
+        &self,
+        operation_id: String,
+        title: String,
+        #[wasm_bindgen(unchecked_param_type = "string[]")] member_ids: JsValue,
+    ) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let invalid = || {
+                to_js_sdk_error(
+                    "InvalidInput",
+                    "invalid stable group operation or member list",
+                )
+            };
+            let operation = uuid::Uuid::parse_str(&operation_id)
+                .ok()
+                .filter(|id| !id.is_nil() && id.to_string() == operation_id)
+                .ok_or_else(invalid)?;
+            if !js_sys::Array::is_array(&member_ids)
+                || !(1..=199).contains(&member_ids.unchecked_ref::<js_sys::Array>().length())
+            {
+                return Err(invalid());
+            }
+            let ids: Vec<String> =
+                serde_wasm_bindgen::from_value(member_ids).map_err(|_| invalid())?;
+            let members = ids
+                .iter()
+                .map(|id| envelope_history::position(id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let retired = || to_js_sdk_error("NotReady", "the authenticated group link changed");
+            let transport = {
+                let guard = instance.lock().await;
+                let state = guard.as_ref().ok_or_else(retired)?;
+                let transport = ProtocolClientRpcTransport::from_runtime(&state.runtime);
+                let identity = transport.envelope_sync_scope().ok_or_else(retired)?;
+                if identity.app_id != state.app_id
+                    || identity.account_user_id() != Some(state.protocol_user_id)
+                {
+                    return Err(retired());
+                }
+                transport
+            };
+            let original = transport.wire2_sync_session().ok_or_else(retired)?;
+            let result = mp_sdk_core::im::group_operations::create_basic_group(
+                &transport, operation, &title, &members,
+            )
+            .await;
+            let guard = instance.lock().await;
+            let state = guard.as_ref().ok_or_else(retired)?;
+            let current = ProtocolClientRpcTransport::from_runtime(&state.runtime)
+                .wire2_sync_session()
+                .ok_or_else(retired)?;
+            if !Arc::ptr_eq(&current.session, &original.session) {
+                return Err(retired());
+            }
+            let value = match result {
+                Ok(reference) => {
+                    serde_json::json!({ "state": "created", "groupId": reference.id.to_string() })
+                }
+                Err(mp_sdk_core::SdkError::Api {
+                    code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501),
+                    ..
+                }) => {
+                    serde_json::json!({ "state": "rejected", "code": code })
+                }
+                Err(error) => return Err(map_core_error(error)),
+            };
+            to_js_value(&value).map_err(map_core_error)
+        })
+    }
+
+    /// Submits a stable member operation and checks the exact group receipt on the same link.
+    #[wasm_bindgen(js_name = changeWire2BasicGroupMembership, unchecked_return_type = "Promise<Wire2GroupMembershipResult>")]
+    pub fn change_wire2_basic_group_membership(
+        &self,
+        operation_id: String,
+        group_id: String,
+        user_id: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2GroupMembershipAction")] action: String,
+    ) -> Promise {
+        use mp_sdk_core::im::group_operations::{GroupInvitationStatus, GroupMembershipChange};
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let invalid = || to_js_sdk_error("InvalidInput", "invalid stable membership operation");
+            let operation = uuid::Uuid::parse_str(&operation_id)
+                .ok()
+                .filter(|id| !id.is_nil() && id.to_string() == operation_id)
+                .ok_or_else(invalid)?;
+            let change = match action.as_str() {
+                "invite" => GroupMembershipChange::Invite,
+                "remove" => GroupMembershipChange::Remove,
+                "promote" => GroupMembershipChange::SetAdmin(true),
+                "demote" => GroupMembershipChange::SetAdmin(false),
+                _ => return Err(invalid()),
+            };
+            let group = envelope_history::position(&group_id)?;
+            let member = envelope_history::position(&user_id)?;
+            let (transport, original) = basic_group_link(&instance).await?;
+            let outcome = mp_sdk_core::im::group_operations::change_basic_group_membership(
+                &transport, operation, group, member, change,
+            )
+            .await;
+            require_basic_group_link(&instance, &original).await?;
+            let result = match outcome {
+                Ok(GroupInvitationStatus::Completed {
+                    conversation,
+                    changed,
+                    member_revision,
+                }) => serde_json::json!({
+                    "state": "completed", "groupId": conversation.id.to_string(),
+                    "changed": changed, "memberRevision": member_revision.to_string(),
+                }),
+                Err(mp_sdk_core::SdkError::Api {
+                    code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501),
+                    ..
+                }) => serde_json::json!({ "state": "rejected", "code": code }),
+                Err(error) => return Err(map_core_error(error)),
+                Ok(_) => {
+                    return Err(to_js_sdk_error(
+                        "SerializationError",
+                        "invalid group membership receipt",
+                    ))
+                }
+            };
+            to_js_value(&result).map_err(map_core_error)
+        })
+    }
+
+    /// Searches public users using only this client's authenticated IM runtime.
+    #[wasm_bindgen(js_name = searchImUsers, unchecked_return_type = "Promise<ImPublicUser[]>")]
+    pub fn search_im_users(&self, query: String, limit: i32) -> Promise {
+        search_im_users_promise(self.protocol_runtime.clone(), query, limit)
+    }
+
+    /// Reads a public user profile with its full-width protocol identity.
+    #[wasm_bindgen(js_name = getImUserProfile, unchecked_return_type = "Promise<ImPublicUser>")]
+    pub fn get_im_user_profile(&self, user_id: String) -> Promise {
+        get_im_user_profile_promise(self.protocol_runtime.clone(), user_id)
+    }
+
+    /// Reads a TURN-only grant for the current instance without persisting credentials.
+    #[cfg(feature = "p2p")]
+    #[wasm_bindgen(js_name = getWire2TurnGrant, unchecked_return_type = "Promise<ImTurnGrant>")]
+    pub fn get_wire2_turn_grant(&self) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let state = confirmed_user_runtime(&instance).await?;
+            let grant = AccountSession::from_runtime(state.protocol_user_id, &state.runtime)
+                .get_wire2_turn_grant()
+                .await
+                .map_err(map_core_error)?;
+            let current = confirmed_user_runtime(&instance).await?;
+            if !Arc::ptr_eq(&state.runtime.client(), &current.runtime.client()) {
+                return Err(to_js_sdk_error(
+                    "InvalidIdentity",
+                    "IM connection changed during TURN request",
+                ));
+            }
+            serde_wasm_bindgen::to_value(&grant)
+                .map_err(|_| to_js_sdk_error("SerializationError", "could not encode TURN grant"))
+        })
+    }
+
+    /// Sends transient input state for a private or basic-group conversation on this verified link.
+    #[wasm_bindgen(js_name = setWire2Typing, unchecked_return_type = "Promise<void>")]
+    pub fn set_wire2_typing(&self, conversation: String, active: bool) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            use im_protocol::protocol::{
+                send_message_action::Kind, MessagesSetTypingRequest, SendMessageAction,
+                SendMessageCancelActionCtor, SendMessageTypingActionCtor,
+            };
+
+            let session = confirmed_user_session(instance).await?;
+            let group = conversation.starts_with("chat:");
+            let target = if group {
+                let parsed = envelope_history::plain_conversation(&conversation)?;
+                input_peer::Kind::InputPeerChat(im_protocol::protocol::InputPeerChatCtor {
+                    chat_id: parsed.id,
+                    app_id: None,
+                })
+            } else {
+                let user = session.user_id();
+                let peer = envelope_history::private_counterparty(&conversation, user)?;
+                if peer == user {
+                    return Ok(JsValue::UNDEFINED);
+                }
+                input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                    user_id: peer,
+                    access_hash: 0,
+                    app_id: None,
+                })
+            };
+            let action = if active {
+                Kind::SendMessageTypingAction(SendMessageTypingActionCtor {})
+            } else {
+                Kind::SendMessageCancelAction(SendMessageCancelActionCtor {})
+            };
+            tracing::debug!(active, group, "sending transient conversation typing state");
+            let receipt = session
+                .messages_set_typing(MessagesSetTypingRequest {
+                    peer: Some(InputPeer { kind: Some(target) }),
+                    top_msg_id: None,
+                    action: Some(SendMessageAction { kind: Some(action) }),
+                })
+                .await
+                .map_err(|error| match error {
+                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                        envelope_history::group_unavailable()
+                    }
+                    other => map_core_error(other),
+                })?;
+            if !receipt.result {
+                return Err(to_js_sdk_error(
+                    "ApiError",
+                    "typing update was not accepted",
+                ));
+            }
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Sets a private or basic-group pin through this instance's confirmed runtime.
+    #[wasm_bindgen(js_name = setWire2DialogPinned, unchecked_return_type = "Promise<void>")]
+    pub fn set_wire2_dialog_pinned(&self, conversation: String, pinned: bool) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let session = confirmed_user_session(instance).await?;
+            let accepted = if conversation.starts_with("chat:") {
+                let group = envelope_history::plain_conversation(&conversation)?;
+                session
+                    .set_basic_group_dialog_pin(group.id, pinned)
+                    .await
+                    .map_err(|error| match error {
+                        mp_sdk_core::errors::SdkError::Api { code: 404, .. } => {
+                            envelope_history::group_unavailable()
+                        }
+                        other => map_core_error(other),
+                    })?
+            } else {
+                let peer =
+                    envelope_history::private_counterparty(&conversation, session.user_id())?;
+                session
+                    .set_private_dialog_pin(peer, pinned)
+                    .await
+                    .map_err(map_core_error)?
+            };
+            if !accepted {
+                return Err(to_js_sdk_error("ApiError", "dialog pin was not accepted"));
+            }
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Changes a manual unread mark in this instance's authenticated PLAIN conversation.
+    #[wasm_bindgen(js_name = setWire2DialogUnread, unchecked_return_type = "Promise<void>")]
+    pub fn set_wire2_dialog_unread(&self, conversation: String, unread: bool) -> Promise {
+        use im_protocol::protocol::{input_peer, InputPeer, InputPeerChatCtor, InputPeerUserCtor};
+
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let session = confirmed_user_session(instance).await?;
+            let group = conversation.starts_with("chat:");
+            let kind = if group {
+                let target = envelope_history::plain_conversation(&conversation)?;
+                input_peer::Kind::InputPeerChat(InputPeerChatCtor {
+                    chat_id: target.id,
+                    app_id: None,
+                })
+            } else {
+                let peer =
+                    envelope_history::private_counterparty(&conversation, session.user_id())?;
+                input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                    user_id: peer,
+                    access_hash: 0,
+                    app_id: None,
+                })
+            };
+            let accepted = session
+                .messages_mark_dialog_unread_for_peer(InputPeer { kind: Some(kind) }, unread)
+                .await
+                .map_err(|error| match error {
+                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                        envelope_history::group_unavailable()
+                    }
+                    other => map_core_error(other),
+                })?;
+            if !accepted {
+                return Err(to_js_sdk_error(
+                    "ApiError",
+                    "dialog unread mark was not accepted",
+                ));
+            }
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Searches visible PLAIN messages through this client's confirmed Wire2 connection.
+    #[wasm_bindgen(js_name = searchWire2Messages, unchecked_return_type = "Promise<Wire2MessageSearchPage>")]
+    pub fn search_wire2_messages(
+        &self,
+        conversation: String,
+        query: String,
+        before: Option<String>,
+        limit: i32,
+    ) -> Promise {
+        let instance = self.protocol_runtime.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let session = confirmed_user_session(instance).await?;
+            let target = envelope_history::plain_conversation(&conversation)?;
+            let group = conversation.starts_with("chat:");
+            if !group {
+                envelope_history::private_counterparty(&conversation, session.user_id())?;
+            }
+            let before = before
+                .as_deref()
+                .map(envelope_history::position)
+                .transpose()?
+                .unwrap_or(0);
+            let page = session
+                .search_wire2_messages(target.clone(), query, before, limit)
+                .await
+                .map_err(|error| match error {
+                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                        envelope_history::group_unavailable()
+                    }
+                    other => envelope_history::history_error(other),
+                })?;
+            envelope_history::search_response(&conversation, &target, page)
+        })
+    }
+
     /// Registers or replaces the host's push token using this client's Wire2 identity.
     #[wasm_bindgen(js_name = registerPushToken, unchecked_return_type = "Promise<void>")]
     pub fn register_push_token(&self, provider: ImPushTokenProvider, token: String) -> Promise {
@@ -293,7 +1254,10 @@ impl MessagingClient {
         wasm_bindgen_futures::future_to_promise(async move {
             let _configure_guard = configure_lock.lock().await;
             let api = instance_api.lock().await.clone().ok_or_else(|| {
-                to_js_sdk_error("NotReady", "configure the authenticated Wire2 runtime first")
+                to_js_sdk_error(
+                    "NotReady",
+                    "configure the authenticated Wire2 runtime first",
+                )
             })?;
             api.register_host_push_token(provider.into(), token)
                 .await
@@ -483,7 +1447,7 @@ impl MessagingClient {
                 .clone()
                 .ok_or_else(wire2_outbox_not_ready)?;
             let id = parse_outbox_id(&client_message_id)?;
-            let conversation = envelope_history::private_conversation(&conversation)?;
+            let conversation = envelope_history::plain_conversation(&conversation)?;
             if text.trim().is_empty() {
                 return Err(to_js_sdk_error("InvalidInput", "message text is required"));
             }
@@ -499,6 +1463,196 @@ impl MessagingClient {
                 })),
                 ..Default::default()
             };
+            outbox.queue(id, envelope).await.map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Queues a private or basic-group text reply with a lossless decimal target sequence.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2TextReply, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_text_reply(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        target_sequence: String,
+        text: String,
+    ) -> Promise {
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            outbox
+                .queue_text_reply(&conversation, id, &target_sequence, text)
+                .await
+                .map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Writes a committed text edit to the verified account's durable outbox.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2TextEdit, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_text_edit(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2TextEditTarget")] target: JsValue,
+        text: String,
+    ) -> Promise {
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let conversation = envelope_history::plain_conversation(&conversation)?;
+            let target = envelope_history::committed_message_target(target)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            outbox
+                .queue_text_edit(conversation, id, target, text)
+                .await
+                .map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Persists a reference-only withdrawal in the verified account's durable outbox.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2Retract, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_retract(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2MessageTarget")] target: JsValue,
+    ) -> Promise {
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let conversation = envelope_history::plain_conversation(&conversation)?;
+            let target = envelope_history::committed_message_target(target)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            outbox
+                .queue_retraction(conversation, id, target)
+                .await
+                .map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Persists an explicit reaction change for an exact visible PLAIN message.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2Reaction, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_reaction(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2MessageTarget")] target: JsValue,
+        emoji: String,
+        remove: bool,
+    ) -> Promise {
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let conversation = envelope_history::plain_conversation(&conversation)?;
+            let target = envelope_history::committed_message_target(target)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            outbox
+                .queue_reaction(conversation, id, target, emoji, remove)
+                .await
+                .map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Queues a reference-only PLAIN forward without accepting client-supplied source content.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2Forward, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_forward(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2ForwardRequest")] request: JsValue,
+    ) -> Promise {
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            let envelope = envelope_history::forward_request(&conversation, request)?;
+            outbox.queue(id, envelope).await.map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Persists a confirmed file reference in the same durable outbox as messages.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2Attachment, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_attachment(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        file_id: String,
+        kind: String,
+        caption: String,
+    ) -> Promise {
+        use im_protocol::protocol::MediaType;
+        use mp_sdk_core::im::outbox::plain_attachment_envelope;
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let id = parse_outbox_id(&client_message_id)?;
+            let conversation = envelope_history::plain_conversation(&conversation)?;
+            let file_id = Uuid::parse_str(&file_id)
+                .ok()
+                .filter(|id| !id.is_nil())
+                .ok_or_else(|| to_js_sdk_error("InvalidInput", "attachment file ID is invalid"))?;
+            let media_type = match kind.as_str() {
+                "photo" => MediaType::Photo,
+                "video" => MediaType::Video,
+                "audio" => MediaType::Audio,
+                "file" => MediaType::File,
+                _ => {
+                    return Err(to_js_sdk_error(
+                        "InvalidInput",
+                        "attachment category is invalid",
+                    ))
+                }
+            };
+            let envelope = plain_attachment_envelope(conversation, file_id, media_type, caption)
+                .map_err(crate::error::sdk_error_to_js_value)?;
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
             outbox.queue(id, envelope).await.map_err(map_outbox_error)?;
             Ok(JsValue::UNDEFINED)
         })
@@ -2602,7 +3756,7 @@ impl MessagingClient {
     /// Search contacts (`contacts.search`).
     #[wasm_bindgen]
     pub fn contacts_search(&self, q: String, limit: i32) -> Promise {
-        contacts_search_promise(q, limit)
+        contacts_search_promise(self.protocol_runtime.clone(), q, limit)
     }
 
     /// Import contacts by user ids (`contacts.importContacts`).
@@ -2780,7 +3934,7 @@ impl MessagingClient {
         FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
     }
 
-    /// Returns cached or fetched canonical history for a Wire2 private conversation.
+    /// Returns verified private history or an authorized basic-group page.
     #[wasm_bindgen(js_name = getHistory, unchecked_return_type = "Promise<Wire2HistoryPage>")]
     pub fn get_envelope_history(
         &self,
@@ -2790,6 +3944,7 @@ impl MessagingClient {
         let instance_api = self.protocol_sdk_api.clone();
         wasm_bindgen_futures::future_to_promise(async move {
             let request = envelope_history::request(&conversation, query)?;
+            let group = conversation.starts_with("chat:");
             let api = instance_api.lock().await.clone().ok_or_else(|| {
                 to_js_sdk_error(
                     "NotReady",
@@ -2799,14 +3954,23 @@ impl MessagingClient {
             let page = api
                 .get_envelope_history(request)
                 .await
-                .map_err(envelope_history::history_error)?;
+                .map_err(|error| match error {
+                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                        envelope_history::group_unavailable()
+                    }
+                    other => envelope_history::history_error(other),
+                })?;
             envelope_history::response(&conversation, page)
         })
     }
 
     /// Marks a canonical Wire2 private dialog as read through the current instance.
     #[wasm_bindgen(js_name = markRead, unchecked_return_type = "Promise<Wire2ReadReceipt>")]
-    pub fn mark_envelope_history_read(&self, conversation: String, max_conv_seq: String) -> Promise {
+    pub fn mark_envelope_history_read(
+        &self,
+        conversation: String,
+        max_conv_seq: String,
+    ) -> Promise {
         let instance_api = self.protocol_sdk_api.clone();
         wasm_bindgen_futures::future_to_promise(async move {
             let request = envelope_history::read_request(&conversation, &max_conv_seq)?;
@@ -3219,7 +4383,9 @@ impl MessagingClient {
         let previous = instance_runtime.lock().await.take();
         let owns_global = api.as_ref().is_some_and(|api| {
             PROTOCOL_RUNTIME_SDK_API.with(|cell| {
-                cell.borrow().as_ref().is_some_and(|global| Rc::ptr_eq(global, api))
+                cell.borrow()
+                    .as_ref()
+                    .is_some_and(|global| Rc::ptr_eq(global, api))
             })
         });
         if owns_global {

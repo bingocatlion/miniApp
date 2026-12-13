@@ -1,0 +1,34 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+warning: associated function `open_app` is never used
+  --> sdk/core/src/im/group_operations/native.rs:88:26
+   |
+36 | impl NativeGroupOperations {
+   | -------------------------- associated function in this implementation
+...
+88 |     pub(in crate::im) fn open_app(
+   |                          ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mp-sdk-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 1m 18s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 1 test
+test im::session::tests::should_keep_private_sends_independent_of_groups_and_cancel_both_on_launch_closure ... FAILED
+
+failures:
+
+---- im::session::tests::should_keep_private_sends_independent_of_groups_and_cancel_both_on_launch_closure stdout ----
+
+thread 'im::session::tests::should_keep_private_sends_independent_of_groups_and_cancel_both_on_launch_closure' (71791297) panicked at sdk/core/src/im/session.rs:312:5:
+not yet implemented: drive message and group queues concurrently under the original lease
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    im::session::tests::should_keep_private_sends_independent_of_groups_and_cancel_both_on_launch_closure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1121 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-sdk-core --lib`

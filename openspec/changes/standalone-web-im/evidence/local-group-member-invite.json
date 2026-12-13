@@ -1,0 +1,105 @@
+{
+  "recorded_at": "2026-12-03T08:35:54.469291+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Shared PostgreSQL basic group invitation and account state only, through restricted ab_im_app; no invite RPC or browser invocation.",
+  "passed": {
+    "postgres_contract": 47,
+    "new_invitation_contracts": 5,
+    "library": 923,
+    "existing_library_ignored": 5,
+    "failed": 0,
+    "openspec_strict": true,
+    "diff_check": true,
+    "rustfmt_changed_modules": true
+  },
+  "clippy": {
+    "passed": false,
+    "diagnostics": 9,
+    "all_diagnostic_files_identical_to_HEAD": true
+  },
+  "new_wasm_build": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 24184909824,
+  "cleanup": {
+    "group_fixture_db_count": 0,
+    "temporary_web_im_role_count": 0
+  },
+  "tdd_observed_red": [
+    "explicit invitation stub under restricted PostgreSQL",
+    "invitation incorrectly restored a banned user after message position advanced"
+  ],
+  "non_red_fixture_adjustment": "The test observer casts entries from integer to bigint before decoding.",
+  "characterization": [
+    "duplicate invite across two devices",
+    "ordinary and admin role authorization",
+    "rollback when final account state insert fails"
+  ],
+  "remaining": [
+    "durable mutation receipt, stable rejoin interval key, removal, role changes",
+    "verified Wire2 registration, online publishing and SDK integration",
+    "browser group UI, group messaging and other OpenSpec work"
+  ],
+  "sources": {
+    "crates/mp-im/src/groups.rs": "7f455e901db6f4d873b1164aca51502b06c2b6e78ea9116b94b5902cd22a9349",
+    "crates/mp-im/src/groups/membership.rs": "b428af7d60478386ce3b10da8a20f890879986f078098ed47c7516cd12aae2b3",
+    "crates/mp-im/src/groups/state.rs": "ed2de0f13b2770596929be58791637f35cc8a76bc3fb26b11486c0cb15ebc32c",
+    "crates/mp-im/src/groups/view.rs": "df282c771328ccdc2f7578adf3df5458f51b74c7cd4aceae936d981893fa427c",
+    "crates/mp-im/src/protocol/group_read.rs": "6b38052bc053173909ecc83e4ae61d99da1e1572095fd4bf239f81a71aa70344",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "7a2bfd92fde62db20572663ce234c330c73ab1fa187e6ddc896b76292032b46d",
+    "crates/mp-im/tests/group_creation_postgres_contract/membership.rs": "966fa622c51f3270cd112a36852dc15df8d7bdadd7ff2361d1f9d34c0a356cca",
+    "docs/architecture/standalone-web-im.md": "9d6fc5ca86224409ba84ba4b643f992cc4d98c5af580393a72bc6c88c93c9add",
+    "web/apps/im/docs/group-storage-api.md": "ed93df32944d60f569a5ef25fa3ea1a4a39ca11af7837d19cb76509d8d889d4b",
+    "openspec/changes/standalone-web-im/design.md": "aba14ec8927f0ad77484649c1313f92c36e5a9d110ed5b89550bf550093754d7",
+    "openspec/changes/standalone-web-im/development-notes.md": "709e7c15e5434d70daa7289463fec9e1f3f1bfee53dd727b2ec81928198c257c",
+    "openspec/changes/standalone-web-im/progress.md": "8c2a018a5365629a1029a76523fa1b5d488441cbb7bd78c08333911b3202ce97",
+    "openspec/changes/standalone-web-im/tasks.md": "4c232b5f8494e4ff1c451e22be298463330426a76f503dbcd4329872a4e659b8",
+    "BugFixIndex.md": "a9c72cbcabd0ea31a7c103ec9e30fc0e6507377b26ffebfea6adac671ac4caf9",
+    "docs/bugfix/BugFix-20261203-web-im-group-invite-state.md": "9e386321cdbee7fb2efa6cbf8a1a1088f2e31669c8446d526f387ed3687dc516"
+  },
+  "logs": {
+    "initial_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-initial_red.txt",
+      "sha256": "d9c57341a0d71f5dee717d1fdc33d34e79275173ec3f738149ad0bc999540b12"
+    },
+    "fixture_type_failure": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-fixture_type_failure.txt",
+      "sha256": "9fa5785aa173b0e94783a5ffaeeb46ed7812027fae6ec8b9577ab79ce76da5f0"
+    },
+    "initial_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-initial_green.txt",
+      "sha256": "cb5309cfd8d1672e386c9a5da6c6b41b9bf05d97928b9b6aae5633883b8336e7"
+    },
+    "ban_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-ban_red.txt",
+      "sha256": "0717662cfefe594c6c8edb87c67c8d7b41291216b2caab648b63ffddd862693e"
+    },
+    "ban_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-ban_green.txt",
+      "sha256": "ab558a560a1ef67751cde4bd67bdf15a81db8a59a77ddee3a70ba0080479cbe0"
+    },
+    "concurrency": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-concurrency.txt",
+      "sha256": "b7d81f05fd85f2f84d3681d8f42b2360f0eff36c122a519ba106f9bd1e91c6a3"
+    },
+    "permission": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-permission.txt",
+      "sha256": "e25eda94646a8870032db5dcb40d6160a60a8d3cbcefd4aefd1a26625cba2353"
+    },
+    "final_postgres": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-final_postgres.txt",
+      "sha256": "b6fa26f8cb86b0a9255233f76168e4373a6fd61537fb94eb245db6cfa2ff4c4d"
+    },
+    "library": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-library.txt",
+      "sha256": "b5db7e2eaa62bf4b8452b79e856454bf5a9974488da0647e339a11bb60759000"
+    },
+    "clippy": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-clippy.txt",
+      "sha256": "9776a75f57800abf67c394d890de97c0c1c52ac80a20dc73604f74bbd3aa7e6c"
+    },
+    "clippy_baseline": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-invite-clippy_baseline.json",
+      "sha256": "fbf3fd682b53b6c402e5659cb7adb2ad381bdb38f1444bdcd82a0944bbb8dfb4"
+    }
+  }
+}

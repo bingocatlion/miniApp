@@ -1,0 +1,13 @@
+
+> @mp/im-web@0.1.0 test:browser /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> node --test scripts/browser-shell.test.mjs
+
+✔ should_support_keyboard_navigation_and_narrow_mobile_layout (1441.592125ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1693.057375

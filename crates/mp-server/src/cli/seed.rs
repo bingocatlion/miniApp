@@ -15,6 +15,9 @@ use uuid::Uuid;
 #[cfg(feature = "miniapp-distribution")]
 mod publication;
 
+#[cfg(feature = "im")]
+mod web_im;
+
 use super::SeedCommands;
 use crate::{
     config::get_config,
@@ -126,12 +129,20 @@ pub(super) async fn execute(
     command: &SeedCommands,
     cli_mode: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "im")]
+    if matches!(command, SeedCommands::StandaloneWebIm) {
+        return web_im::execute(cli_mode).await;
+    }
+    #[allow(irrefutable_let_patterns)]
     let SeedCommands::SampleApp {
         #[cfg(feature = "miniapp-distribution")]
         package,
         #[cfg(feature = "im")]
         with_im,
-    } = command;
+    } = command
+    else {
+        unreachable!("standalone Web IM was dispatched above")
+    };
     let mode = seed_mode(cli_mode, std::env::var_os("RUN_MODE").as_deref())?;
     #[cfg(feature = "miniapp-distribution")]
     let archive = match package {

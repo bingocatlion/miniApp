@@ -1,0 +1,127 @@
+{
+  "checked_at": "2026-12-04T07:15:45.970457+00:00",
+  "open_spec_task": "2.1",
+  "status": "completed",
+  "scope": "Browser identity host, device proof, authentication lifetime and same-device account isolation",
+  "tracked_tasks": {
+    "completed": 6,
+    "total": 19
+  },
+  "current_real_auth": {
+    "chromium_identity_scenarios": {
+      "auth": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0
+      },
+      "wire": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0
+      },
+      "session": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0
+      },
+      "tabs": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0
+      }
+    },
+    "device_revocation_and_read_receipts": {
+      "chromium": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "cancelled": 0
+      },
+      "webkit": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "cancelled": 0
+      }
+    },
+    "same_device_cross_account_outbox": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "cross_account_command": "node --test --test-name-pattern=should_leave_another_accounts web/apps/im/scripts/browser-outbox.integration.test.mjs",
+    "uses_existing_labelled_loopback_dependencies": true,
+    "remaining_browser_databases": 0,
+    "remaining_auth_and_gateway_roles": 0
+  },
+  "controlled_sdk": {
+    "attachment_blob_cases": {
+      "chromium": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0
+      },
+      "webkit": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0
+      }
+    },
+    "actual_browser_blob_read_verified_before_revocation": true,
+    "actual_browser_blob_read_denied_after_revocation": true,
+    "actual_browser_blob_read_denied_after_switch": true
+  },
+  "browser_compatibility": {
+    "chromium": {
+      "tests": 36,
+      "pass": 36,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "webkit": {
+      "tests": 36,
+      "pass": 36,
+      "fail": 0,
+      "cancelled": 0
+    }
+  },
+  "supporting_receipts_sha256": {
+    "local-browser-identity-acceptance.json": "259fe8741d61a7e274ed17e61508cb3e0157abe835fcfdc1b4574f613b91c73d",
+    "local-web-real-auth-compatibility.json": "92d1442769c73566567e41e4d8e91df929647c86a8c98c57d29bb6151c0872f3",
+    "local-browser-registration.json": "866249cdc161c01506f57d5457475ae9ff9f4134500a62375be3584f075d8988",
+    "local-native-login-otp.json": "dc1ddd7574873cfc736fe17091d91d9dbf225aba86f3104f4fd64bfc072a80cc"
+  },
+  "frozen_wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "storage_check": {
+    "before_outbox_bytes": 11049869312,
+    "after_validation_bytes": 11414216704
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/browser-outbox.integration.test.mjs": "2483aa2dea8e4b1de14378f2473184fe3987ac2ccf3bb6995fb884901def721a",
+    "web/apps/im/scripts/browser-initial-auth.test.mjs": "a623cccde11c7cdd8698855b4b0d3087174c15350ebe555a6e70351d7a46c5c5",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "81aa4501d7b1f4f36fa83e569b4db8b25e96713d4129f99719d9f77ddad88ac8",
+    "web/apps/im/src/components/MessageAttachmentCard.tsx": "48151e342d45285239f5433da1ab418ece7e650bdd93ec636dbe2dcff5fb10cd"
+  },
+  "logs_sha256": {
+    "standalone-web-im-cross-account-outbox-current.log": "47fb269e00c3a060982efc3a933841611dbd84518419795fc66c9ed73f921ceb",
+    "standalone-web-im-preview-account-isolation-chromium.log": "3667a3d91d6b3ccbabbedc74688cfb51b70ac716c965c1268f325a8ca181a125",
+    "standalone-web-im-preview-account-isolation-webkit.log": "6f19f2d5476bd504e8c7e3251c8119ee3085bfe82f774c0bb7ee73b9d1925bd2",
+    "standalone-web-im-identity-scope-compat-chromium.log": "f1c2b7c4b2277fa2d01314d11d9b2699702032b50353ff1da2013641a98493d6",
+    "standalone-web-im-identity-scope-compat-webkit.log": "7a63292bfcb90afd8f858e27aee9e22c43655b8f8a2b1cd7a6ef21425a8e8a0d"
+  },
+  "remaining_outside_task": [
+    "browser attachment transfer through the independent gateway",
+    "production email transport and SMS OTP",
+    "full standalone Web IM acceptance"
+  ]
+}

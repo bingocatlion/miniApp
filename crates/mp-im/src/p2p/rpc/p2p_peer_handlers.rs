@@ -24,7 +24,7 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn block_on_peer<F, T, E>(future: F) -> ProtocolResult<T>
+pub(super) fn block_on_peer<F, T, E>(future: F) -> ProtocolResult<T>
 where
     F: Future<Output = Result<T, E>> + Send,
     T: Send,
@@ -52,7 +52,7 @@ where
     }
 }
 
-fn decode_request<T>(params: &[u8]) -> ProtocolResult<T>
+pub(super) fn decode_request<T>(params: &[u8]) -> ProtocolResult<T>
 where
     T: Message + Default,
 {

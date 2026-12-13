@@ -1,0 +1,18 @@
+
+running 1 test
+test should_keep_stable_group_invitation_fields_additive_and_explicit ... FAILED
+
+failures:
+
+---- should_keep_stable_group_invitation_fields_additive_and_explicit stdout ----
+
+thread 'should_keep_stable_group_invitation_fields_additive_and_explicit' (72824415) panicked at crates/mp-im-protocol/tests/group_invitation_contract_test.rs:49:36:
+missing stable invitation field MessagesAddChatUserRequest.operation_id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_keep_stable_group_invitation_fields_additive_and_explicit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

@@ -1,0 +1,63 @@
+{
+  "checked_at": "2026-12-05T07:11:31.323385+00:00",
+  "task": "2.2",
+  "scope": "Built static application, existing loopback services, isolated real Auth, Wire2, Redis and PostgreSQL, with replayed IME candidate-key events in both browser engines",
+  "regression": {
+    "before": "Candidate Enter opened the contact dialog after compositionend.",
+    "trigger": {
+      "keyCode": 229,
+      "isComposing": false
+    }
+  },
+  "browsers": {
+    "chromium": {
+      "browserEngine": "chromium",
+      "viewport": 390,
+      "sameNameResults": 2,
+      "nicknameCodePoints": 64,
+      "surroundingWhitespaceTrimmed": true,
+      "imeCandidateEnterIgnored": true,
+      "imeCandidateArrowPreservedFocus": true,
+      "arrowNavigation": true,
+      "cancelPreservedFilter": true,
+      "openClearedFilter": true,
+      "exactRecipientDelivered": true,
+      "readReceipt": true,
+      "otherAccountDenied": true,
+      "log_sha256": "adfdbf1062bf995337da7d0b5f59f79049668dc1bada6a9490d0089b605b2698"
+    },
+    "webkit": {
+      "browserEngine": "webkit",
+      "viewport": 390,
+      "sameNameResults": 2,
+      "nicknameCodePoints": 64,
+      "surroundingWhitespaceTrimmed": true,
+      "imeCandidateEnterIgnored": true,
+      "imeCandidateArrowPreservedFocus": true,
+      "arrowNavigation": true,
+      "cancelPreservedFilter": true,
+      "openClearedFilter": true,
+      "exactRecipientDelivered": true,
+      "readReceipt": true,
+      "otherAccountDenied": true,
+      "log_sha256": "67a2755f95e0aed68513609ee076bdb7e9c93e33ca7fa97f74048fe4ce253097"
+    }
+  },
+  "checks": {
+    "web_unit_passed": 249,
+    "distribution_passed": 3,
+    "preflight_passed": 8,
+    "typecheck": true,
+    "remaining_browser_fixture_databases": 0,
+    "controlled_group_contact_search_passed": {
+      "chromium": 2,
+      "webkit": 2
+    }
+  },
+  "static_manifest_sha256": "3552e32e5e0e721b32dc91f741daeb07cf25cd16a0f01107bee671eb96f18c06",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "remaining": "Native Safari and physical IME input were not exercised. Browser-originated private reply remains blocked on the missing WASM export."
+}

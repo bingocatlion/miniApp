@@ -1,0 +1,121 @@
+{
+  "date": "2026-12-06",
+  "task": "3.1",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "focusLostOnRevocation": {
+      "file": "/private/tmp/standalone-web-im-group-info-capability-red.log",
+      "sha256": "ec045caf6228e67f3bc0b83bccdd48f84bc94af2cc6d1d6c244d21ff04af8351"
+    },
+    "newEditorEnabledBeforePendingSaveSettled": {
+      "file": "/private/tmp/standalone-web-im-group-info-capability-pending-red.log",
+      "sha256": "c4e3ca0855bd3856481910ea153e95b59636f6ef6f725ea39ab1dc4a8060667d"
+    }
+  },
+  "browserRegressionsWithControlledSdk": {
+    "chromium": {
+      "file": "/private/tmp/standalone-web-im-group-info-capability-chromium.log",
+      "sha256": "3c55ae07b6c305346a7097b5115ef53873c30434dde5772c313c1d95e39b6108",
+      "passed": 6,
+      "confirmedRevocationRetiredEditor": true,
+      "temporaryRosterFailureKeptDraft": true,
+      "lateReceiptReconciledWithoutRestoringOldEditor": true
+    },
+    "webkit": {
+      "file": "/private/tmp/standalone-web-im-group-info-capability-webkit.log",
+      "sha256": "251c340bf2273ec492e4863f33d7c74b687bf86ff547d833fbfeee7795fa4091",
+      "passed": 6,
+      "confirmedRevocationRetiredEditor": true,
+      "temporaryRosterFailureKeptDraft": true,
+      "lateReceiptReconciledWithoutRestoringOldEditor": true
+    }
+  },
+  "nativeAuthWire2PostgreSQL": {
+    "file": "/private/tmp/standalone-web-im-group-info-capability-native.log",
+    "sha256": "8092559b2c9847e3e987f5d14eec5294b59e2c6d07983cf7fe19eb57f166f49a",
+    "passed": 2,
+    "accountsPerCase": 3,
+    "membership": {
+      "group_id": "9007199254740993",
+      "unique_membership_operations": 4,
+      "final_members": 3,
+      "member_forbidden": true,
+      "removed_access_denied": true,
+      "membership_gap_hidden": true
+    },
+    "groupInfo": {
+      "about_cleared": true,
+      "about_length_validated": true,
+      "admin_without_permission_denied": true,
+      "cross_app_denied": true,
+      "group_id": "9007199254740993",
+      "idempotent_no_extra_position": true,
+      "member_denied": true,
+      "offline_recovered": true,
+      "online_confirmed": true,
+      "probe": "native-group-info",
+      "removed_denied": true,
+      "unchanged_member_revision": true
+    },
+    "binarySha256": {
+      "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-managed-runtime-c49ce339ba743c2c": "c49ce339ba743c2c815cd0731500e7ac31845856c0585b5d04febb950e4139db",
+      "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-web-push-cd1fb8797d926a6e": "cd1fb8797d926a6e37f1176d81dcf88113e673729323efe38cc868991c1a8f8b",
+      "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-full-auth-devices-255c3d773fb95fd8": "255c3d773fb95fd80ba87e6f11d0d1dcd5e205ffc4a127ad98d5b87c8d05b0f1",
+      "/Users/mac/Documents/miniApp/target/debug/examples/group_operations_native": "499d41f643f639a13e801be4b480f5b07c5484a9682135041263724de1035bab"
+    },
+    "cleanup": {
+      "isolatedDatabases": 0,
+      "isolatedServiceRoles": 0
+    }
+  },
+  "webTests": {
+    "file": "/private/tmp/standalone-web-im-group-info-capability-unit.log",
+    "sha256": "e91fda5620daa719b98775b29f6f1171009647f780898a6cd3538ca86f4ffe95",
+    "passed": 278
+  },
+  "productionBuild": {
+    "file": "/private/tmp/standalone-web-im-group-info-capability-build.log",
+    "sha256": "d6e1cc8508c8f15c8c86f71e9e26dc5840081632c590ee81037adb2e13a299f8"
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-group-info-capability-static.log",
+    "sha256": "d904709a082fd5a362577df9594959fcab7487cb9aafee1e8812f0863e834a9d",
+    "passed": 4,
+    "manifestSha256": "bcca5b85162a0e936ac028006e92e673672c98f4da34188208ae0ea274066066",
+    "archiveSha256": "744683db4050ee8122afee4317195f906cb29932326ff200df4418ebff791a2c",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archiveInputsVerified": [
+      "web/apps/im/src/chat/GroupMembersDialog.tsx",
+      "web/apps/im/scripts/browser-reply-jump.test.mjs",
+      "web/apps/im/docs/group-operations-sdk-api.md"
+    ]
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "22970171392",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "22970171392",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "scope": {
+    "wasmRebuilt": false,
+    "realBrowserGroupInfoWriteVerified": false
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "date": "2026-12-06",
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "scope": {
+    "browserMedia": "Playwright Chromium and WebKit with audio and video over local Coturn",
+    "captureFailure": "Camera NotAllowedError injected by the browser test fixture",
+    "relaySignaling": "Controlled authenticated signaling/cipher fixture",
+    "privateMessages": "Real Auth and Wire2 gateway in separate clean Docker Compose projects",
+    "productionDeviceCipherValidated": false,
+    "nativeSafariValidated": false,
+    "wasmRebuilt": false
+  },
+  "red": [
+    {
+      "path": "/private/tmp/standalone-web-im-call-capture-retry-red.log",
+      "sha256": "65afaf4e380a9155691d834b70f26f87916d0ceaebdbf6c8ef4357fef0d78975",
+      "expectedFailure": "Capture denial closed the incoming dialog"
+    },
+    {
+      "path": "/private/tmp/standalone-web-im-call-capture-retry-offer-red.log",
+      "sha256": "e30a29e9388b3545460c0f20902b77e0119a932738e503ee07b72c09e376dc7b",
+      "expectedFailure": "Retry decrypted the offer again"
+    }
+  ],
+  "turn": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-call-capture-retry-relay-chromium.log",
+      "sha256": "9b795ddbc6131ef48a1f2c7dcb7cfd7c199df8ac1aa75d73fa92eef341681239",
+      "passed": 5,
+      "observations": {
+        "browser": "158.0.8127.108",
+        "received": [
+          {
+            "audio": 17744,
+            "video": 2483,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 17728,
+            "video": 2541,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "freed": 4,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "freed": 2,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true,
+        "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+        "remoteTracksStoppedWhileIceDecryptionHeld": true,
+        "mediaStoppedBeforeDelayedOffer": true,
+        "delayedOfferThenTerminal": [
+          "offer",
+          "terminal"
+        ],
+        "lostReceiptCallEvents": [
+          "offer",
+          "terminal"
+        ],
+        "deniedCameraRetriedOnSameController": true,
+        "didNotDecryptOfferAgain": true,
+        "retriedMedia": [
+          "audio"
+        ],
+        "retryAudioReceivedOverTurn": true
+      }
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-call-capture-retry-relay-webkit.log",
+      "sha256": "9fe320a888df83452134c6843f9729694e229a55fa3cb8f4e99749a35e88d284",
+      "passed": 5,
+      "observations": {
+        "browser": "27.2",
+        "received": [
+          {
+            "audio": 18602,
+            "video": 5556,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 18638,
+            "video": 5328,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "freed": 4,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "freed": 2,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true,
+        "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+        "remoteTracksStoppedWhileIceDecryptionHeld": true,
+        "mediaStoppedBeforeDelayedOffer": true,
+        "delayedOfferThenTerminal": [
+          "offer",
+          "terminal"
+        ],
+        "lostReceiptCallEvents": [
+          "offer",
+          "terminal"
+        ],
+        "deniedCameraRetriedOnSameController": true,
+        "didNotDecryptOfferAgain": true,
+        "retriedMedia": [
+          "audio"
+        ],
+        "retryAudioReceivedOverTurn": true
+      }
+    }
+  },
+  "private": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-call-capture-retry-private-chromium.log",
+      "sha256": "31a42e075ec727ec169851f76ce2ce120166267d843c00661bc1c39be66ad90b",
+      "passed": 1,
+      "observations": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "2b0d344ec9ddcb4b8a5a12a56fed53db7a9f83cec9ebe05b1473e4feb6b88b18",
+        "project": "standalone-web-im-3ecb67e649284f34",
+        "browserVersion": "158.0.8127.108",
+        "browserEngine": "chromium",
+        "fullWidthSequence": "9007199254741101",
+        "loginLocatorPreserved": true,
+        "selectedMessageFocused": true,
+        "desktopListFocus": true,
+        "composerFocus": true,
+        "returnTextReceived": true
+      },
+      "remainingComposeResources": {
+        "containers": 0,
+        "networks": 0,
+        "volumes": 0
+      }
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-call-capture-retry-private-webkit.log",
+      "sha256": "7ceeb5fe195e37f6c939236319c010915b0e7e8726dbc5e299ff699450d78381",
+      "passed": 1,
+      "observations": {
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "staticManifestSha256": "2b0d344ec9ddcb4b8a5a12a56fed53db7a9f83cec9ebe05b1473e4feb6b88b18",
+        "project": "standalone-web-im-f63c08ab89144f2b",
+        "browserVersion": "27.2",
+        "browserEngine": "webkit",
+        "fullWidthSequence": "9007199254741101",
+        "loginLocatorPreserved": true,
+        "selectedMessageFocused": true,
+        "desktopListFocus": true,
+        "composerFocus": true,
+        "returnTextReceived": true
+      },
+      "remainingComposeResources": {
+        "containers": 0,
+        "networks": 0,
+        "volumes": 0
+      }
+    }
+  },
+  "webUnitTests": {
+    "path": "/private/tmp/standalone-web-im-call-capture-retry-units.log",
+    "sha256": "29ed8f1aafa71fdcebd4265c1f5b45bff5008a28b6970839fe7373a9448f641e",
+    "passed": 272,
+    "typecheckPassed": true
+  },
+  "distributionTests": {
+    "path": "/private/tmp/standalone-web-im-call-capture-retry-static.log",
+    "sha256": "dfdc7c77b88c9c56f28640543ca9dc9db938ac6e9a6217905e67a13ee6e81343",
+    "passed": 4
+  },
+  "distribution": {
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "staticManifestSha256": "2b0d344ec9ddcb4b8a5a12a56fed53db7a9f83cec9ebe05b1473e4feb6b88b18",
+    "indexSha256": "7f56405ddbeab081f586f9fe24bbb89e7fef058b0d2984da66f396f6dc896882",
+    "sourceArchiveSha256": "9151f2894b31a313a3f5e0f7fdbf95a0028e0974b7e6b9806ae09162c2f8bd98",
+    "verifiedChangedArchiveFiles": [
+      "web/apps/im/src/sdk/browserRelayCall.ts",
+      "web/apps/im/src/chat/usePrivateCalls.ts",
+      "web/apps/im/src/chat/PrivateCallDialog.tsx",
+      "web/apps/im/scripts/browser-call-relay.test.mjs",
+      "web/apps/im/docs/relay-call-media.md"
+    ]
+  },
+  "fullDockerBrowserMatrix": {
+    "path": "/private/tmp/standalone-web-im-call-capture-retry-matrix.log",
+    "sha256": "8736ba83bdea11fa4996143a5fe2557391bdd2da8483d2e56c6f3fd4808520a5",
+    "ran": false,
+    "missingWasmExports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  }
+}

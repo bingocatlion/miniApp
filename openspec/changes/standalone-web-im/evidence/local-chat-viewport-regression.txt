@@ -1,0 +1,10 @@
+✔ should_deliver_chinese_text_in_both_directions_and_display_real_peer_read_receipts (16956.900542ms)
+✔ should_page_real_history_without_moving_the_reading_anchor_and_keep_it_when_new_messages_arrive (21745.847125ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 39009.591167

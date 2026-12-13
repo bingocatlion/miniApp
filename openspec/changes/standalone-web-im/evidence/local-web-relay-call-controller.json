@@ -1,0 +1,102 @@
+{
+  "checked_at": "2026-12-05T02:56:44.628896+00:00",
+  "scope": "Device-scoped WebRTC relay controller with real media and controlled signaling",
+  "task": "5.2",
+  "openspec": "7/19",
+  "red": "Outgoing call test reached the explicit unimplemented signaling stub.",
+  "results": [
+    {
+      "engine": "chromium",
+      "suite_passed": 3,
+      "controller_media": {
+        "kinds": [
+          "offer",
+          "answer",
+          "ice",
+          "ice"
+        ],
+        "selected": [
+          [
+            "relay",
+            "relay"
+          ],
+          [
+            "relay",
+            "relay"
+          ]
+        ],
+        "freed": 2,
+        "tracksEnded": true,
+        "socketsClosed": true,
+        "received": {
+          "audio": 164,
+          "video": 63
+        },
+        "browser": "158.0.8127.108"
+      }
+    },
+    {
+      "engine": "webkit",
+      "suite_passed": 3,
+      "controller_media": {
+        "kinds": [
+          "offer",
+          "answer",
+          "ice",
+          "ice"
+        ],
+        "selected": [
+          [
+            "relay",
+            "relay"
+          ],
+          [
+            "relay",
+            "relay"
+          ]
+        ],
+        "freed": 2,
+        "tracksEnded": true,
+        "socketsClosed": true,
+        "received": {
+          "audio": 614,
+          "video": 2842
+        },
+        "browser": "27.2"
+      }
+    }
+  ],
+  "signal_transport": "Controlled browser port with fixture-only Web Crypto encryption",
+  "media": "Native browser RTC and real loopback Coturn, synthetic audio and video",
+  "unit_checks": [
+    "ICE is held until the offer receipt",
+    "other device answer does not reach the cipher",
+    "terminal during media permission releases late tracks"
+  ],
+  "checks": {
+    "web_unit_passed": 235,
+    "static_distribution_passed": 3,
+    "source_archive_inputs_match": true,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Reviewed production device cipher",
+    "Web application call controls and runtime integration",
+    "Generated WASM and genuine browser Wire2 call acceptance"
+  ],
+  "static_manifest_sha256": "4c55ef063f028b05c74cec54197e3c4c8ec87e6b93faa565aa1e6f2c3702ffd1",
+  "log_sha256": {
+    "stub-red": "fd527e568d078e53af934b4f5eca3e584efb6c82a916fc064e31efe47ae77f7d",
+    "final-chromium": "eefdbf914245b24187367abaaa389c256b01da86a90ab6c61879714f5d59afbd",
+    "final-webkit": "f403f05135948d61e0f7f90c30d9559f645b8fa9275f131d077b78bb82e26ace",
+    "web-final": "e5e311980584085834156732daaef24ecbee64bd53f532564ca9d4232c905ba6",
+    "build": "b2e96c61bed6a7a279927cd6d5d28993fff88e4ced9c7eb9043427e5666b4762",
+    "distribution": "265b93a090bdfef618987141a307139a257b1f339848590dd4273a244bfe4712"
+  }
+}

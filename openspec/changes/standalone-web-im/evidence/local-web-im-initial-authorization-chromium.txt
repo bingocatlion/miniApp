@@ -1,0 +1,25 @@
+
+> @mp/im-web@0.1.0 test:browser:compat /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> node --test --test-concurrency=1 scripts/browser-shell.test.mjs scripts/browser-device.test.mjs scripts/browser-sdk.test.mjs scripts/browser-reply-jump.test.mjs scripts/browser-initial-auth.test.mjs
+
+✔ should_restore_nonextractable_device_keys_and_noise_identity_after_reload (1621.5415ms)
+✔ should_refuse_corrupted_device_identity_without_registering_a_replacement (742.307209ms)
+✔ should_share_one_device_when_two_tabs_initialize_concurrently_and_keep_persisted_noise_after_local_clear (815.159791ms)
+5:46:19 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_keep_chat_closed_until_the_initial_native_authority_is_confirmed (1385.809ms)
+5:46:21 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1363.419666ms)
+✔ should_restore_a_terminal_failed_send_by_keyboard_without_queuing_another_send (1897.722834ms)
+5:46:25 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_load_generated_wasm_and_reject_reserved_encryption_before_device_signing (1155.484959ms)
+✔ should_return_no_confirmed_scope_for_a_new_client_instance (901.828083ms)
+✔ should_reject_scoped_user_discovery_on_an_unconfigured_client_without_sending_a_request (953.784208ms)
+✔ should_support_keyboard_navigation_and_narrow_mobile_layout (1015.577042ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13071.087166

@@ -1,0 +1,153 @@
+{
+  "checked_at": "2026-12-05T03:24:57.816160+00:00",
+  "task": "5.2",
+  "openspec": "7/19",
+  "scope": "Device-scoped calling in authenticated private chat workspaces",
+  "red": {
+    "red": "Unable to find role=\"button\" and name \"\u53d1\u8d77\u901a\u8bdd\"",
+    "outgoing-red": "Unable to find an accessible element with the role \"button\" and name \"\u8bed\u97f3\u901a\u8bdd\"",
+    "incoming-red": "expected undefined to be defined",
+    "coordinate-red": "\"deviceName\": \"\u53e6\u4e00\u4e2a\u8bbe\u5907\""
+  },
+  "checks": {
+    "web_unit_passed": 242,
+    "real_auth_three_account_test_passed": 1,
+    "remaining_auth_fixture_databases": 0,
+    "remaining_auth_fixture_roles": 0,
+    "static_build_passed": true,
+    "static_distribution_passed": 3,
+    "source_archive_inputs_match": true,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "call_delivery": [
+    "Workspace subscribes only when an authenticated runtime exposes calls",
+    "Device lookup uses the exact selected private account and filters returned routes",
+    "Late device lookup and call handles do not revive a cancelled dialog",
+    "Incoming offers remain pending before a confirmed action and do not reappear after terminal state",
+    "Directory display fields are excluded from authenticated call coordinates"
+  ],
+  "results": [
+    {
+      "engine": "chromium",
+      "suite_passed": 4,
+      "private_chat_workspaces": {
+        "browser": "158.0.8127.108",
+        "received": [
+          {
+            "audio": 355,
+            "video": 77,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 357,
+            "video": 63,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "freed": 1,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "freed": 1,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true
+      }
+    },
+    {
+      "engine": "webkit",
+      "suite_passed": 4,
+      "private_chat_workspaces": {
+        "browser": "27.2",
+        "received": [
+          {
+            "audio": 338,
+            "video": 3000,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          },
+          {
+            "audio": 677,
+            "video": 3158,
+            "selected": [
+              "relay",
+              "relay"
+            ],
+            "attached": [
+              "audio",
+              "video"
+            ]
+          }
+        ],
+        "cleanup": [
+          {
+            "freed": 1,
+            "tracksEnded": true,
+            "socketsClosed": true
+          },
+          {
+            "freed": 1,
+            "tracksEnded": true,
+            "socketsClosed": true
+          }
+        ],
+        "incomingIceBeforeAccept": true
+      }
+    }
+  ],
+  "signaling": "Test-only device cipher and controlled SDK signal interface in two independent browser pages",
+  "media": "Browser-native WebRTC with loopback Coturn and synthetic microphone/camera streams",
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Reviewed production device cipher",
+    "Updated WASM with public call APIs",
+    "Production device-authenticated browser Wire2 call and offline mailbox end-to-end acceptance",
+    "Native Safari and physical device permissions acceptance"
+  ],
+  "static_manifest_sha256": "40acc39736e35ff7681ba6c4a4422e873db46b9ec8b51d8338c52d0209536816",
+  "source_archive_sha256": "c8955ce592b4925f70a8948bc417da024965e34e775e91364134cc8c38a041d9",
+  "log_sha256": {
+    "red": "1e67f4dfcfc0f8c9c378dfb49667af2c8a8b619dee4ce23018b447e6cebe6b5e",
+    "outgoing-red": "c1fe6578168b21ca27a9b5d07bf4e9c9dc9d1e741f71a3db2235e55fb38fbc31",
+    "incoming-red": "791d309ac53412c67f7bfbb8e8cb70c89f19a0afd4bbc4c3a4319c142fc0e737",
+    "coordinate-red": "2e8aaa23c3d3057084d4d77dfa380b1ad6b27424f69aa194156a4b33e74a4456",
+    "chromium-debug": "c3f24370313157df014b4971af408b058d7d80461f46a92ae65d2fdaa54182df",
+    "webkit-debug": "142e37bf96a893a7eda854967e9f0e6bf1a2b4f73f78dca2b6c5b1dbfae8d076",
+    "chromium": "64af1103ea5be80f9be82f313bc487ceedefa75c6f376ccc591175a6a778c563",
+    "webkit": "6608684512d8b15877ead96d1128073872cab3f6173d1a32aaf9ec23bf3273d7",
+    "auth": "22f6c1633ad2b7c3ab6c77d81ca5f2389d7e509947f14042c159ad2aa83e3bb3",
+    "unit": "2bd82c38cc20c97ad2c25c2386ef133d4fb132d7d07addd06ab1c6f31ce86d51",
+    "build": "86f1fe365223f5c5a638726dd71c2de78a23fe9d853c81234f7bdee71cffa676",
+    "distribution": "fee72c0a32e4ab8a3d857d09b6a3479df87fb9cd42e1b0d167050e0de0ea1730"
+  }
+}

@@ -173,6 +173,14 @@ required-features = ["im"]
 name = "g4_im"
 required-features = ["im", "updates"]
 
+[[example]]
+name = "group_operations_native"
+required-features = ["im", "updates"]
+
+[[example]]
+name = "wire2_turn_grant_native"
+required-features = ["p2p"]
+
 [dev-dependencies]
 data-encoding = "2"
 wasm-bindgen-test = "0.3"

@@ -1,0 +1,1478 @@
+{
+  "errors": 115,
+  "new_group_module_diagnostics": 0,
+  "baseline": [
+    {
+      "path": "sdk/core/src/file.rs",
+      "identical_to_HEAD": true,
+      "sha256": "44c1dfc2c8da238706c540ad580c6dce24db85bbec07c6a617b7cb7540e66342",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "identical_to_HEAD": true,
+      "sha256": "f54131b6150852bf088ca663c33698ed97ad3cfb5f82d156543900c13b9f8526",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_disk_cache.rs",
+      "identical_to_HEAD": true,
+      "sha256": "d5e7522ba021a36f4baa4cd28328b0025ddf5ea6f9697671fbeeeb10c0d4175c",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_init.rs",
+      "identical_to_HEAD": true,
+      "sha256": "4769847ea4a5ebc7f780959c43b3263f6ca56cd4f5b487350b5afc3105474979",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_media_tasks.rs",
+      "identical_to_HEAD": true,
+      "sha256": "fa5c504cd7a84db11f9319fd92e9414589dedce8e835f3b1f61d3a0f749355dd",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "identical_to_HEAD": true,
+      "sha256": "73d8c07fc35f33c10cb82537a8a31766a1af78ddec62b044d24ad7c247dc5f2d",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "identical_to_HEAD": true,
+      "sha256": "bc291cb9feed333eac90c42c08658ff0136b485ef88a54db0a61721ba06b58cc",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_transfers.rs",
+      "identical_to_HEAD": true,
+      "sha256": "5394221551a948741dad0224659d1f116b4d8f03a8d173355ecb5cb8f3b2fa41",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_upload_video.rs",
+      "identical_to_HEAD": true,
+      "sha256": "a97d21a0bd2570d4084b0b88116a2e1dfd065875f59276c41e85ea0eb40ea855",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "identical_to_HEAD": true,
+      "sha256": "381b12ef3a0f6daf42fded2cc09d0110960d6337ea094ba8e9007bc9b301ea5c",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "identical_to_HEAD": true,
+      "sha256": "2415462e7df59fcc5a39f53313f0a57ca69a8b91bfcad003a0c7233f4698484c",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "identical_to_HEAD": true,
+      "sha256": "f6e764314a361358dfb517c58969fa358c6faec06ccd6a19b579daf6bee951e8",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "identical_to_HEAD": true,
+      "sha256": "f3d0110321aa8fc203a4bf2320d74dda2b4c2ba33155b2528f742bcc454d4f33",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_transfer.rs",
+      "identical_to_HEAD": true,
+      "sha256": "6e09749bcde4369df863c642740ae142fa1fae95589193c48bf8bef9a81ce72a",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/client.rs",
+      "identical_to_HEAD": true,
+      "sha256": "791751b5ef45bd3a308ebb238a732c8a094b576941dd3eb5ab0e829a46c8d5c4",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/group/account_session.rs",
+      "identical_to_HEAD": true,
+      "sha256": "7754c2377d91c902f9ef669de52916a2e686690405daaeb545f4786919af8d1e",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "identical_to_HEAD": true,
+      "sha256": "e26ab3181e1492026f4400c674f2c8e135c35183f4f0013875f314e53c270724",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/sync_manager.rs",
+      "identical_to_HEAD": true,
+      "sha256": "24c3938e86fecc2a140ecb8e84b43dda9b2d837b49a89d506314d7a64e5b97c9",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/migration.rs",
+      "identical_to_HEAD": true,
+      "sha256": "9cd9b94ff67409ed9c8d10cf357e1130227ae6885a457de9de94f756c92a2de0",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/native_storage.rs",
+      "identical_to_HEAD": true,
+      "sha256": "a96e1c99825130b8aec58f6b5628c119d9662a740e0cddadc235bcdea3f2d74f",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/pending_queue.rs",
+      "identical_to_HEAD": true,
+      "sha256": "7b15c403db7bb36c938859916089e384a7209bd24a738b63b83519b28b1604b8",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "identical_to_HEAD": true,
+      "sha256": "bc0d3dc77518fc3ffad6dca4f6343119e38e666a7cadc08b1bedd9c14d82030c",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/sync_manager.rs",
+      "identical_to_HEAD": true,
+      "sha256": "bf37e5c426decc6ec28c1835d6975e6f73a8b27e8812a0790ee75f7f1e2d3a4b",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/types.rs",
+      "identical_to_HEAD": true,
+      "sha256": "1e9a85255a0ed57865ca6381d2f22e4b8afc77f71365232f01be1cd7dd74b104",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "identical_to_HEAD": true,
+      "sha256": "6029fa0b34a5ed07c7f1b5e3e1c6f0bb941642fdd9ddca64441930def30e49a1",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/transport/manager.rs",
+      "identical_to_HEAD": true,
+      "sha256": "3b08f69ce8f13f91e3157815b5f5e541f478ed50af66ef5135d6c8f6ca1de459",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "identical_to_HEAD": true,
+      "sha256": "651f49edcc45f5f66012f02356b40e38cd26b79aebe8eb7700162c177aa21dd2",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/media/composition.rs",
+      "identical_to_HEAD": true,
+      "sha256": "822377ff507f235260b5b193fe6d5d74ae291b2542fd26639f6976c3364d17e2",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/mini_updates/events/send.rs",
+      "identical_to_HEAD": true,
+      "sha256": "5f62052aef0f30ad864c41d2ca34d29d4e1c0dd9a6bdf0f7a837da9beebcb560",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/mini_updates/launch_cache.rs",
+      "identical_to_HEAD": true,
+      "sha256": "a51197491aa25d3628d4a9e1a45cf4bc5e0dde4b346aab15a1835ebf87753141",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "identical_to_HEAD": true,
+      "sha256": "1499e4262c009249cd0be918b97941dbedc61c44a1618ef7e9052020b0e0a82a",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "identical_to_HEAD": false,
+      "sha256": "76a29f21f927a0dc5f9a304dfc12770d71098a470ce433583488643109ac0144",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/sdk_client.rs",
+      "identical_to_HEAD": true,
+      "sha256": "e6d007af7eb5217ab11b73e2b5509102370dbf4cc3364b5ae44fc415073afd20",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "identical_to_HEAD": true,
+      "sha256": "7e8e4cf6ef456d14f83e950c9a632e23022d93c7b8d914ce56f4f70e2c5b7930",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage/redb_impl.rs",
+      "identical_to_HEAD": true,
+      "sha256": "5582f7dade99ea3a5a92fba9eab94d62c6d7d0e1cfe52bddb13eb355b6bc565d",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage_legacy.rs",
+      "identical_to_HEAD": true,
+      "sha256": "00061de8d3682d7344878d4c399a9be00e409ca78036a1dd1986b2e25e7b0466",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage_manager.rs",
+      "identical_to_HEAD": true,
+      "sha256": "26006223a19c9626c658988c6019fc068f8e449909d325a99be145e1b05e3166",
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/utils.rs",
+      "identical_to_HEAD": true,
+      "sha256": "a177fd7f02516fe3e31bdcf513ea357c93a84a26558d3eb0263976cc86c54dac",
+      "diagnostic_lines_in_HEAD": true
+    }
+  ],
+  "diagnostics": [
+    {
+      "path": "sdk/core/src/file.rs",
+      "line": 544,
+      "message": "this function has too many arguments (9/7)",
+      "text": [
+        "    async fn generate_client_file_id_with_media(",
+        "        &self,",
+        "        encrypt_type: Option<i32>,",
+        "        content_type: Option<i32>,",
+        "        bucket: &str,",
+        "        media_role: u8,",
+        "        relation_flags: u32,",
+        "        variant_type: u8,",
+        "        variant_param_hash: u64,",
+        "        source_uuid: Option<[u8; 16]>,",
+        "    ) -> SdkResult<String> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file.rs",
+      "line": 1368,
+      "message": "field assignment outside of initializer for an instance created with Default::default()",
+      "text": [
+        "        hint.mime_type = response.content_type.clone();"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file.rs",
+      "line": 1573,
+      "message": "using `clone` on type `NativeCacheIndexBackend` which implements the `Copy` trait",
+      "text": [
+        "            cache_index_backend: self.cache_index_backend.clone(),"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file.rs",
+      "line": 2007,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for VideoTranscodePolicy {",
+        "    fn default() -> Self {",
+        "        Self::Disabled",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file.rs",
+      "line": 2182,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for FileLocalCacheSecurityPolicy {",
+        "    fn default() -> Self {",
+        "        Self::PlaintextCache",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file.rs",
+      "line": 2237,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for MediaPrepareMode {",
+        "    fn default() -> Self {",
+        "        Self::PrimaryAndCover",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1251,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "        hits.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1418,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "                records.sort_by(|a, b| a.updated_at.cmp(&b.updated_at))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1421,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "                records.sort_by(|a, b| b.file_size.cmp(&a.file_size))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "line": 1424,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "                records.sort_by(|a, b| a.updated_at.cmp(&b.updated_at))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_disk_cache.rs",
+      "line": 497,
+      "message": "redundant closure",
+      "text": [
+        "            .query_map([], |row| Self::read_cache_record_from_sqlite_row(row))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_init.rs",
+      "line": 150,
+      "message": "this function has too many arguments (13/7)",
+      "text": [
+        "    pub(super) fn completed_cache_record(",
+        "        file_id: String,",
+        "        server_file_id: Option<String>,",
+        "        bucket: String,",
+        "        domain: String,",
+        "        scene_key: Option<String>,",
+        "        mime_type: Option<String>,",
+        "        md5: Option<String>,",
+        "        encrypt_type: i32,",
+        "        encryption_key: Option<String>,",
+        "        content_type: Option<i32>,",
+        "        file_size: i64,",
+        "        local_path: String,",
+        "        source: String,",
+        "    ) -> MediaFileCacheRecord {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_init.rs",
+      "line": 437,
+      "message": "using `clone` on type `NativeCacheIndexBackend` which implements the `Copy` trait",
+      "text": [
+        "            let backend = cache_index_backend.clone();"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_media_tasks.rs",
+      "line": 157,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "        tasks.sort_by(|left, right| right.created_at_ms.cmp(&left.created_at_ms));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "line": 49,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "        session_task_id",
+        "            .strip_prefix(\"multipart:\")",
+        "            .map_or(false, |value| value == transfer_task_id)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "line": 52,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "            || session_task_id",
+        "                .strip_prefix(\"presigned-multipart:\")",
+        "                .map_or(false, |value| value == transfer_task_id)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "line": 55,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "            || session_task_id",
+        "                .strip_prefix(\"http-chunked:\")",
+        "                .map_or(false, |value| value == transfer_task_id)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "line": 210,
+      "message": "`format!` in `format!` args",
+      "text": [
+        "                format!(\"local_media_{}\", format!(\"{:x}\", md5::compute(key)))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "line": 301,
+      "message": "`format!` in `format!` args",
+      "text": [
+        "        let file_id = format!(\"local_file_{}\", format!(\"{:x}\", md5::compute(seed)));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "line": 357,
+      "message": "`format!` in `format!` args",
+      "text": [
+        "        let file_id = format!(\"local_file_{}\", format!(\"{:x}\", md5::compute(seed)));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_transfers.rs",
+      "line": 112,
+      "message": "field assignment outside of initializer for an instance created with Default::default()",
+      "text": [
+        "        hint.domain = Some(default_file_domain());"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file/manager_upload_video.rs",
+      "line": 436,
+      "message": "manually reimplementing `div_ceil`",
+      "text": [
+        "        let num_chunks = (total_size as usize + self.chunk_size - 1) / self.chunk_size;"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "line": 886,
+      "message": "this function has too many arguments (8/7)",
+      "text": [
+        "    pub async fn init_with_options(",
+        "        base_url: &str,",
+        "        bucket: &str,",
+        "        filename: &str,",
+        "        total_size: usize,",
+        "        encrypt_type: EncryptType,",
+        "        md5: Option<String>,",
+        "        encryption_key: Option<String>,",
+        "        auth_token: Option<String>,",
+        "    ) -> Result<Self> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "line": 911,
+      "message": "this function has too many arguments (9/7)",
+      "text": [
+        "    pub async fn init_with_options_with_app_id(",
+        "        base_url: &str,",
+        "        bucket: &str,",
+        "        filename: &str,",
+        "        total_size: usize,",
+        "        encrypt_type: EncryptType,",
+        "        md5: Option<String>,",
+        "        encryption_key: Option<String>,",
+        "        auth_token: Option<String>,",
+        "        app_id: i64,",
+        "    ) -> Result<Self> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "line": 980,
+      "message": "this function has too many arguments (9/7)",
+      "text": [
+        "    pub fn resume(",
+        "        base_url: &str,",
+        "        bucket: &str,",
+        "        file_id: &str,",
+        "        upload_id: &str,",
+        "        total_parts: i32,",
+        "        uploaded_parts: Vec<PartInfo>,",
+        "        encrypt_type: EncryptType,",
+        "        encryption_key: Option<String>,",
+        "        auth_token: Option<String>,",
+        "    ) -> Self {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "line": 1006,
+      "message": "this function has too many arguments (10/7)",
+      "text": [
+        "    pub fn resume_with_app_id(",
+        "        base_url: &str,",
+        "        bucket: &str,",
+        "        file_id: &str,",
+        "        upload_id: &str,",
+        "        total_parts: i32,",
+        "        uploaded_parts: Vec<PartInfo>,",
+        "        encrypt_type: EncryptType,",
+        "        encryption_key: Option<String>,",
+        "        auth_token: Option<String>,",
+        "        app_id: i64,",
+        "    ) -> Self {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "line": 1464,
+      "message": "this function has too many arguments (8/7)",
+      "text": [
+        "    pub async fn init_with_options(",
+        "        base_url: &str,",
+        "        bucket: &str,",
+        "        filename: &str,",
+        "        total_size: usize,",
+        "        encrypt_type: EncryptType,",
+        "        md5: Option<String>,",
+        "        encryption_key: Option<String>,",
+        "        auth_token: Option<String>,",
+        "    ) -> Result<Self> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "line": 1489,
+      "message": "this function has too many arguments (9/7)",
+      "text": [
+        "    pub async fn init_with_options_with_app_id(",
+        "        base_url: &str,",
+        "        bucket: &str,",
+        "        filename: &str,",
+        "        total_size: usize,",
+        "        encrypt_type: EncryptType,",
+        "        md5: Option<String>,",
+        "        encryption_key: Option<String>,",
+        "        auth_token: Option<String>,",
+        "        app_id: i64,",
+        "    ) -> Result<Self> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "line": 66,
+      "message": "length comparison to zero",
+      "text": [
+        "        self.tx.receiver_count() > 0 && self.tx.len() > 0"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "line": 232,
+      "message": "manual implementation of `.is_multiple_of()`",
+      "text": [
+        "            if uploaded % chunk_size == 0 || last_update.elapsed() >= update_interval {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "line": 330,
+      "message": "manual implementation of `.is_multiple_of()`",
+      "text": [
+        "            if downloaded % chunk_size == 0 || last_update.elapsed() >= update_interval {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1030,
+      "message": "manually reimplementing `div_ceil`",
+      "text": [
+        "                let total_parts = ((file_size + chunk_size - 1) / chunk_size) as i32;"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1282,
+      "message": "unneeded `return` statement",
+      "text": [
+        "            return Ok(final_data);"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1414,
+      "message": "redundant pattern matching, consider using `is_ok()`",
+      "text": [
+        "                    if let Ok(_) = self.delete_local_file(&file).await {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1475,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "                let bucket_match = bucket.map_or(true, |b| f.bucket == b);"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "line": 1477,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "                let mime_match = mime_type.map_or(true, |m| f.content_type.contains(m));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "line": 29,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for EncryptType {",
+        "    fn default() -> Self {",
+        "        Self::None",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "line": 86,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for ContentType {",
+        "    fn default() -> Self {",
+        "        Self::Unknown",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "line": 418,
+      "message": "this function has too many arguments (10/7)",
+      "text": [
+        "pub fn generate_file_id_v5(",
+        "    app_id: i64,",
+        "    user_id: i64,",
+        "    encrypt_type: EncryptType,",
+        "    content_type: ContentType,",
+        "    bucket: &str,",
+        "    media_role: u8,",
+        "    relation_flags: u32,",
+        "    variant_type: u8,",
+        "    variant_param_hash: u64,",
+        "    source_uuid: Option<[u8; 16]>,",
+        ") -> String {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "line": 843,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for StorageMode {",
+        "    fn default() -> Self {",
+        "        Self::Local",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "line": 850,
+      "message": "method `from_str` can be confused for the standard trait method `std::str::FromStr::from_str`",
+      "text": [
+        "    pub fn from_str(s: &str) -> Self {",
+        "        match s.to_lowercase().as_str() {",
+        "            \"local\" => Self::Local,",
+        "            \"proxy_s3\" => Self::ProxyS3,",
+        "            \"direct_s3\" => Self::DirectS3,",
+        "            _ => Self::Local,",
+        "        }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1625,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "            .filter(|task| kind.map_or(true, |k| task.kind == k))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1626,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "            .filter(|task| status.map_or(true, |s| task.status == s))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1662,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "            let is_current_attempt = state",
+        "                .requests",
+        "                .get(task_id)",
+        "                .map_or(false, |queued| queued.control.attempt_id == attempt_id);"
+      ]
+    },
+    {
+      "path": "sdk/core/src/file_transfer.rs",
+      "line": 1907,
+      "message": "this `map_or` can be simplified",
+      "text": [
+        "            let is_current_attempt = state",
+        "                .requests",
+        "                .get(task_id)",
+        "                .map_or(false, |queued| queued.control.attempt_id == attempt_id);"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/client.rs",
+      "line": 464,
+      "message": "very complex type used. Consider factoring parts into `type` definitions",
+      "text": [
+        "    message_callback: Arc<RwLock<Option<Box<dyn Fn(Message) + Send + Sync>>>>,"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/client.rs",
+      "line": 467,
+      "message": "very complex type used. Consider factoring parts into `type` definitions",
+      "text": [
+        "    state_callback: Arc<RwLock<Option<Box<dyn Fn(ConnectionState) + Send + Sync>>>>,"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 850,
+      "message": "this loop never actually loops",
+      "text": [
+        "    for decoded in [",
+        "        decode_token_candidate_as_utf8(raw, |v| BASE64_URL_SAFE_NO_PAD.decode(v)),",
+        "        decode_token_candidate_as_utf8(raw, |v| BASE64_STANDARD.decode(v)),",
+        "    ]",
+        "    .into_iter()",
+        "    .flatten()",
+        "    {",
+        "        if let Some(file_id) = extract_file_id_from_web_url(&decoded) {",
+        "            return Some(file_id);",
+        "        }",
+        "        return Some(decoded);",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1102,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let inner = match result {",
+        "        protocol::messages_message_views::Kind::MessagesMessageViews(inner) => inner,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1129,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let inner = match result {",
+        "        protocol::messages_message_views::Kind::MessagesMessageViews(inner) => inner,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1355,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let inner = match result {",
+        "        protocol::messages_discussion_message::Kind::MessagesDiscussionMessage(inner) => inner,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1379,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let inner = match result {",
+        "        protocol::messages_discussion_message::Kind::MessagesDiscussionMessage(inner) => inner,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1475,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let inner = match result {",
+        "        protocol::messages_affected_history::Kind::MessagesAffectedHistory(inner) => inner,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1578,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`",
+      "text": [
+        "            let ctor = settings.and_then(|value| match value {",
+        "                protocol::peer_settings::Kind::PeerSettings(inner) => Some(inner),",
+        "            });"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 1793,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "            let inner = match item.kind.as_ref()? {",
+        "                protocol::dialog_filter_suggested::Kind::DialogFilterSuggested(inner) => inner,",
+        "            };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "line": 2145,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "        let inner = match pack_kind {",
+        "            sticker_pack::Kind::StickerPack(inner) => inner,",
+        "        };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/group/account_session.rs",
+      "line": 9748,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`",
+      "text": [
+        "    let raw = data",
+        "        .and_then(|value| value.kind)",
+        "        .and_then(|kind| match kind {",
+        "            data_json::Kind::DataJson(inner) => Some(inner.data),",
+        "        })"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/sync_manager.rs",
+      "line": 225,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for SyncStats {",
+        "    fn default() -> Self {",
+        "        Self {",
+        "            total_syncs: 0,",
+        "            successful_syncs: 0,",
+        "            failed_syncs: 0,",
+        "            total_updates_received: 0,",
+        "            total_updates_applied: 0,",
+        "            conflicts_resolved: 0,",
+        "            last_sync_timestamp: 0,",
+        "            avg_sync_duration_ms: 0,",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/migration.rs",
+      "line": 19,
+      "message": "you should consider adding a `Default` implementation for `MigrationManager`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        let mut mgr = Self {",
+        "            migrations: Vec::new(),",
+        "        };",
+        "        mgr.register_all();",
+        "        mgr",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/native_storage.rs",
+      "line": 1258,
+      "message": "this `repeat().take()` can be written more concisely",
+      "text": [
+        "            let placeholders = std::iter::repeat(\"?\")",
+        "                .take(message_ids.len())"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/pending_queue.rs",
+      "line": 18,
+      "message": "you should consider adding a `Default` implementation for `PendingUpdateQueue`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self::with_limit(usize::MAX)",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "line": 1608,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "            messages.sort_by(|a, b| b.message_id.cmp(&a.message_id));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "line": 1652,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "            messages.sort_by(|a, b| a.message_id.cmp(&b.message_id));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "line": 3214,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "                        rows.sort_by(|a, b| b.1.cmp(&a.1));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/sync_manager.rs",
+      "line": 3731,
+      "message": "this `if` can be collapsed into the outer `match`",
+      "text": [
+        "            if value.channel_id > 0 {",
+        "                target.insert(value.channel_id);",
+        "            }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/types.rs",
+      "line": 513,
+      "message": "this `impl` can be derived",
+      "text": [
+        "impl Default for UserStatus {",
+        "    fn default() -> Self {",
+        "        Self::Empty",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 984,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let quick_reply = match quick_reply_value.kind.as_ref()? {",
+        "        quick_reply::Kind::QuickReply(value) => value,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 3728,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let inner = match folder_peer_value.kind.as_ref()? {",
+        "        folder_peer::Kind::FolderPeer(value) => value,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 4466,
+      "message": "using `contains()` instead of `iter().any()` is more efficient",
+      "text": [
+        "        if pending_request_random_ids(&pending_request)",
+        "            .iter()",
+        "            .any(|current| *current == random_id)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 4875,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let group_call_message = match message.kind.as_ref()? {",
+        "        group_call_message::Kind::GroupCallMessage(value) => value,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "line": 4930,
+      "message": "this function has too many arguments (10/7)",
+      "text": [
+        "fn make_synthetic_local_message(",
+        "    peer_type: i32,",
+        "    peer_id: i64,",
+        "    message_id: i64,",
+        "    date: i64,",
+        "    message_text: Option<String>,",
+        "    from_id_type: i32,",
+        "    from_id: i64,",
+        "    is_e2e: bool,",
+        "    is_service: bool,",
+        "    raw_data: Option<Vec<u8>>,",
+        ") -> LocalMessage {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/manager.rs",
+      "line": 1066,
+      "message": "you should consider adding a `Default` implementation for `TcpTransport`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self {",
+        "            inner: ChannelTransport::new(),",
+        "        }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/manager.rs",
+      "line": 1121,
+      "message": "you should consider adding a `Default` implementation for `WebSocketTransport`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self {",
+        "            inner: ChannelTransport::new(),",
+        "        }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 28,
+      "message": "name `TCP` contains a capitalized acronym",
+      "text": [
+        "    TCP(WsIoSocket),"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 79,
+      "message": "this can be `std::io::Error::other(_)`",
+      "text": [
+        "            Poll::Ready(Some(Err(e))) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 109,
+      "message": "this can be `std::io::Error::other(_)`",
+      "text": [
+        "                Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 112,
+      "message": "this can be `std::io::Error::other(_)`",
+      "text": [
+        "            Err(e) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 114,
+      "message": "this can be `std::io::Error::other(_)`",
+      "text": [
+        "        Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 122,
+      "message": "this can be `std::io::Error::other(_)`",
+      "text": [
+        "        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 128,
+      "message": "this can be `std::io::Error::other(_)`",
+      "text": [
+        "        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 137,
+      "message": "deref which would be done by auto-deref",
+      "text": [
+        "        poll_ws_read(&mut *self, cx, buf)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 147,
+      "message": "deref which would be done by auto-deref",
+      "text": [
+        "        poll_ws_write(&mut *self, cx, buf)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 151,
+      "message": "deref which would be done by auto-deref",
+      "text": [
+        "        poll_ws_flush(&mut *self, cx)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "line": 155,
+      "message": "deref which would be done by auto-deref",
+      "text": [
+        "        poll_ws_close(&mut *self, cx)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/media/composition.rs",
+      "line": 1054,
+      "message": "the following explicit lifetimes could be elided: 'a",
+      "text": [
+        "fn optional_f64<'a>("
+      ]
+    },
+    {
+      "path": "sdk/core/src/mini_updates/events/send.rs",
+      "line": 132,
+      "message": "this boolean expression can be simplified",
+      "text": [
+        "        if !self.attempt.is_some_and(|attempt| attempt.id == id) {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/mini_updates/launch_cache.rs",
+      "line": 34,
+      "message": "large size difference between variants",
+      "text": [
+        "pub(crate) enum CachedGrant {",
+        "    Allowed(OfflineLaunch),",
+        "    Refused(RefusedLaunch),",
+        "}"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 390,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`",
+      "text": [
+        "    let ctor = config?.kind.and_then(|kind| match kind {",
+        "        im_protocol::protocol::config::Kind::Config(value) => Some(value),",
+        "    })?;"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 1004,
+      "message": "writing `&mut Vec` instead of `&mut [_]` involves a new object where a slice will do",
+      "text": [
+        "fn apply_message_read_rules(messages: &mut Vec<Message>, rules: &[MessageReadRule]) {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 1208,
+      "message": "manual implementation of `Option::map`",
+      "text": [
+        "    match value?.kind.as_ref() {",
+        "        Some(text_with_entities::Kind::TextWithEntities(inner)) => Some(inner.text.clone()),",
+        "        None => None,",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 1652,
+      "message": "you should consider adding a `Default` implementation for `NativePlatformAdapter`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self {",
+        "            config: None,",
+        "            initialized: false,",
+        "        }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 3898,
+      "message": "you should consider adding a `Default` implementation for `InMemoryStorage`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self {",
+        "            messages: Arc::new(RwLock::new(Vec::new())),",
+        "            device_info: Arc::new(RwLock::new(None)),",
+        "            session_data: Arc::new(RwLock::new(HashMap::new())),",
+        "        }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 3983,
+      "message": "you should consider adding a `Default` implementation for `NativeTcpTransport`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self { connected: false }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "line": 4041,
+      "message": "you should consider adding a `Default` implementation for `NativeWebSocketTransport`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self { connected: false }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 464,
+      "message": "you should consider adding a `Default` implementation for `SdkApi`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self {",
+        "            initialized: false,",
+        "            push_tokens: Default::default(),",
+        "            updates_storage: None,",
+        "            persistent_requests: None,",
+        "            rpc_transport: None,",
+        "            updates_sync_manager: None,",
+        "            #[cfg(feature = \"p2p\")]",
+        "            p2p_mailbox_storage: None,",
+        "            in_flight_history_fetches: Arc::new(Mutex::new(std::collections::HashMap::new())),",
+        "            hole_metrics: Arc::new(SdkHoleMetrics::default()),",
+        "            app_id: 0,",
+        "        }",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 1757,
+      "message": "this function has too many arguments (8/7)",
+      "text": [
+        "    async fn fetch_history_once_for_range(",
+        "        &self,",
+        "        peer_type: i32,",
+        "        peer_id: i64,",
+        "        range_min: i64,",
+        "        range_max: i64,",
+        "        request: MessagesGetHistoryRequest,",
+        "        empty_done_max_id: i64,",
+        "        operation: &'static str,",
+        "    ) -> std::result::Result<(), SdkError> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 3312,
+      "message": "manual implementation of `Option::map`",
+      "text": [
+        "            .and_then(|value| match value.kind.as_ref() {",
+        "                Some(users_user_full::Kind::UsersUserFull(inner)) => Some(inner),",
+        "                None => None,",
+        "            })"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 4450,
+      "message": "using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`",
+      "text": [
+        "    let account_password = response",
+        "        .result",
+        "        .as_ref()",
+        "        .and_then(|value| value.kind.as_ref())",
+        "        .and_then(|kind| match kind {",
+        "            account_password::Kind::AccountPassword(value) => Some(value),",
+        "        })"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5064,
+      "message": "very complex type used. Consider factoring parts into `type` definitions",
+      "text": [
+        ") -> std::result::Result<",
+        "    (",
+        "        Vec<im_protocol::protocol::UkMessage>,",
+        "        Vec<im_protocol::protocol::User>,",
+        "        Vec<im_protocol::protocol::Chat>,",
+        "    ),",
+        "    SdkError,",
+        "> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5293,
+      "message": "very complex type used. Consider factoring parts into `type` definitions",
+      "text": [
+        ") -> std::result::Result<",
+        "    Option<(",
+        "        Vec<crate::updates::LocalContact>,",
+        "        Vec<crate::updates::LocalUser>,",
+        "    )>,",
+        "    SdkError,",
+        "> {"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5345,
+      "message": "manual implementation of `Option::map`",
+      "text": [
+        "        .filter_map(|item| match item.kind.as_ref() {",
+        "            Some(imported_contact::Kind::ImportedContact(value)) => Some(SdkImportedContact {",
+        "                user_id: value.user_id,",
+        "                client_id: value.client_id,",
+        "            }),",
+        "            None => None,",
+        "        })"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 5508,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let invited = match invited_users.kind.as_ref()? {",
+        "        messages_invited_users::Kind::MessagesInvitedUsers(value) => value,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 6124,
+      "message": "manual implementation of `Option::map`",
+      "text": [
+        "        .filter_map(|item| match item.kind.as_ref() {",
+        "            Some(authorization::Kind::Authorization(value)) => Some(SdkAuthorization {",
+        "                session_id: value.hash,",
+        "                device_model: value.device_model.clone(),",
+        "                platform: value.platform.clone(),",
+        "                system_version: value.system_version.clone(),",
+        "                app_name: value.app_name.clone(),",
+        "                app_version: value.app_version.clone(),",
+        "                ip: value.ip.clone(),",
+        "                country: value.country.clone(),",
+        "                region: value.region.clone(),",
+        "                api_id: value.api_id,",
+        "                is_current: value.current.unwrap_or(false),",
+        "                date_created: value.date_created,",
+        "                date_active: value.date_active,",
+        "            }),",
+        "            None => None,",
+        "        })"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "line": 6149,
+      "message": "you seem to be trying to use `match` to destructure a single infallible pattern. Consider using `let`",
+      "text": [
+        "    let payload = match user_full.kind.as_ref()? {",
+        "        users_user_full::Kind::UsersUserFull(value) => value,",
+        "    };"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "line": 17,
+      "message": "very complex type used. Consider factoring parts into `type` definitions",
+      "text": [
+        "    session_data: Arc<RwLock<HashMap<(i64, String), Vec<u8>>>>,"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "line": 21,
+      "message": "you should consider adding a `Default` implementation for `MemorySdkStorage`",
+      "text": [
+        "    pub fn new() -> Self {",
+        "        Self::new_with_app_id(0)",
+        "    }"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "line": 97,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "        result.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage/redb_impl.rs",
+      "line": 302,
+      "message": "consider using `sort_by_key`",
+      "text": [
+        "        messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage_legacy.rs",
+      "line": 960,
+      "message": "this `repeat().take()` can be written more concisely",
+      "text": [
+        "            let placeholders = std::iter::repeat(\"?\")",
+        "                .take(message_ids.len())"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage_legacy.rs",
+      "line": 1058,
+      "message": "this `repeat().take()` can be written more concisely",
+      "text": [
+        "                    let placeholders = std::iter::repeat(\"?\")",
+        "                        .take(to_delete.len())"
+      ]
+    },
+    {
+      "path": "sdk/core/src/storage_manager.rs",
+      "line": 513,
+      "message": "use of `or_insert_with` to construct default value",
+      "text": [
+        "                .or_insert_with(Vec::new)"
+      ]
+    },
+    {
+      "path": "sdk/core/src/utils.rs",
+      "line": 231,
+      "message": "unneeded `return` statement",
+      "text": [
+        "        return hex::encode(digest.as_ref());"
+      ]
+    },
+    {
+      "path": "sdk/core/src/utils.rs",
+      "line": 249,
+      "message": "unneeded `return` statement",
+      "text": [
+        "        return hex::encode(digest.as_ref());"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_client.rs",
+      "line": 367,
+      "message": "field assignment outside of initializer for an instance created with Default::default()",
+      "text": [
+        "            storage_config.app_id = self.config.app_id.max(0);"
+      ]
+    },
+    {
+      "path": "sdk/core/src/sdk_client.rs",
+      "line": 429,
+      "message": "use of `default` to create a unit struct",
+      "text": [
+        "            .unwrap_or_else(|| Arc::new(SdkClientLocalRpcTransport::default()));"
+      ]
+    }
+  ]
+}

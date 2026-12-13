@@ -1,0 +1,48 @@
+{
+  "generated_at": "2026-12-05T13:39:48+08:00",
+  "feature": "Explicitly re-upload an attachment after the original message has settled as unavailable",
+  "scope": "Real Chromium and Playwright WebKit application UI with a controlled SDK port, plus existing browser compatibility contracts",
+  "checks": {
+    "web_units_passed": 248,
+    "chromium_compatibility_passed": 53,
+    "webkit_compatibility_passed": 53,
+    "static_distribution_passed": 3,
+    "static_build": true
+  },
+  "scenarios": {
+    "404": "Await explicit user action, reuse exact original file bytes and caption, create a new ID, resume an interruption with that new ID, preserve the current text draft, and render one committed history entry.",
+    "403": "Allow removal of the rejected row without another upload, another message or a history entry.",
+    "uncertain_submission": "Maintain the original message ID and query its durable receipt.",
+    "cancelled_upload": "Ignore completion after cancellation and do not submit a message."
+  },
+  "red": {
+    "service": "The original 404 prevented an attachment from being re-uploaded.",
+    "browser": "After an interruption, the replacement attempt applied the 1024-character caption limit to the unrelated current draft."
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "dist_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "true_browser_to_gateway_attachment_upload": "Awaiting a package containing the required exports."
+  },
+  "sources_sha256": {
+    "web/apps/im/src/chat/PrivateChatService.ts": "20c466369b7941a3423990d8ed1af0a3458a479dc552b452a00842766f40dc7e",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "fec43e1d2788b970e8a9e828644b659614baa4e9a0aec286372fdf0aa0333fc6",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "30848fe2922149a545e7baa6c9ec37a4f57e1121c7eec5990e8564c8f996bf0e",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "f1d972f4ecdfb97164c3530f1af8e293fb4d6ffaba894871f01cdef7e86595c4"
+  },
+  "log_sha256": {
+    "service_red": "04738977870030f33864252a7a617b4d4f7973bf14abf470976360a59d070666",
+    "service_green": "de7a649fc8732490af5d16ee97b948970f17cca2a05ed21e66a5c6e28a6d5442",
+    "browser_red": "e9d218742dd7280820a333ace41de5852f909889168aa857a011b24d52bfc179",
+    "chromium": "688812842b642703b18ffd131fd705edc91816d80cbd2c91f49545ce333adada",
+    "webkit": "d4e3f3a3cf47fc1815252d49cc423fba208005e0b03f7e5959b4591870940a63",
+    "web_units": "d7690d433f636fe1996d7df8731c851c4b14587afd2f70e8e21600db34d20967",
+    "static_build": "38eeb4e35f179a05e7abe40f10653b9006bda7c67a8f259d2fc681c0e9ba104a",
+    "distribution": "ad42747f9dc7989356a56b4ac4a5c5b427c2ed21d0f188e451a57c98972f8494"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "scope": "Canonical PLAIN basic-group send, committed recipient selection, and account PTS replay authorization",
+  "postgres_noise_red": {
+    "passed": 61,
+    "failed": 1,
+    "reason": "CONVERSATION_INVALID"
+  },
+  "catchup_red": {
+    "passed": 61,
+    "failed": 1,
+    "reason": "removed recipient still received a retained group message"
+  },
+  "postgres_noise_green": {
+    "passed": 62,
+    "failed": 0,
+    "ignored": 0
+  },
+  "confirmed": [
+    "Group PTS independent of conversation sequence and above JavaScript safe range",
+    "Transactional group send and receipt replay",
+    "Publication callback observes committed data",
+    "Removed recipient omitted from subsequent sends",
+    "Active recipient sees group account PTS and removed recipient gets snapshot response without payload",
+    "Removed caller denied by group send"
+  ],
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "Group message application in SDK and browser",
+    "Group online delivery through real Redis/WSS and role-bound Web SDK",
+    "Browser group list, group outgoing messages and reconnect"
+  ],
+  "logs": {
+    "initial_red": "/private/tmp/standalone-im-group-send-rpc-red-test.log",
+    "catchup_red": "/private/tmp/standalone-im-group-send-rpc-catchup-red-test.log",
+    "green": "/private/tmp/standalone-im-group-send-rpc-final-test.log"
+  },
+  "source_sha256": {
+    "crates/mp-im/src/envelope/send.rs": "c6869d20dcc21a256c7ec047f799889268fdb08489b34b041eb192354e1181a8",
+    "crates/mp-im/src/envelope/rpc/send.rs": "668f57662e2591e9b93f66435f5bc8a6a6278f6d41537af1332f2324a4f6ddc3",
+    "crates/mp-im/src/envelope/sync.rs": "3e17233eed9807aa7363410314c9685bb4baed10afc53672f26f627f2f4e58d5",
+    "crates/mp-im/src/envelope/sync/group_updates_visible.sql": "00568bc3c3f9501d6d80ae2f9de0ff39d7f8831011986fbe397fe46ef145ec1f",
+    "crates/mp-im/src/groups.rs": "e01528c5c0a62d2d528c84ad4013715c853dbcdf5a8bca37b554ee24a5849020",
+    "crates/mp-im/src/groups/membership.rs": "6bbce513414a73f5e1ecce2adb017a4f60c6a69f95f3198b72c44a2e03421add",
+    "crates/mp-im/src/groups/message_roster.rs": "3335cd881aeec1a3d9fe44306582461fd16640060908e465482cb4f5c0b95693",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "4bd68faae28c93a514d5a4d96fe46c062696a175064ca5939d3daa27184068d3",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "45f9372db6db3a609da54b740334148ade46d49af5bdb48ae7508d7b1c357dcb"
+  },
+  "actual_private_browser_regression": {
+    "passed": 4,
+    "failed": 0,
+    "scope": "Real native Auth and independent gateway over WSS using unchanged WASM, two isolated Chromium contexts.",
+    "verified": [
+      "Chinese messages in both directions and server read receipts",
+      "Registered public username remains discoverable after device logout",
+      "Mobile keyboard viewport and anchored real history paging"
+    ],
+    "snapshots": {
+      "output/standalone-web-im/dm-alice.png": "7ee42da2458ee8631942e9edb32ebdb91b05574ee43e74296c9d4c9f5e5d1a17",
+      "output/standalone-web-im/dm-bob.png": "2d0f49eafd7b998a0430c138e876929aa25f75f3c7394851a5a9ebe0441eed84",
+      "output/standalone-web-im/dm-mobile.png": "90a8da2850d2533f27c84d6ac3135846870acb998dddc4249ba17b1cb567ed0f"
+    },
+    "log": "/private/tmp/standalone-im-group-send-private-regression.log"
+  },
+  "native_library_regression": {
+    "passed": 923,
+    "failed": 0,
+    "existing_ignored": 5,
+    "log": "/private/tmp/standalone-im-group-send-library-final.log"
+  }
+}

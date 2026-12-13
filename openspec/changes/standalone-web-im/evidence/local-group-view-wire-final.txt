@@ -1,0 +1,51 @@
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+    Finished `test` profile [unoptimized] target(s) in 1.33s
+     Running tests/group_creation_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_creation_contract_test-29804a119618020a)
+
+running 3 tests
+test should_preserve_the_stable_group_operation_key_on_its_incremental_wire_tag ... ok
+test should_preserve_the_original_group_reference_and_replay_marker_alongside_the_legacy_result ... ok
+test should_keep_group_operation_extensions_optional_without_changing_legacy_field_numbers ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/group_view_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_view_contract_test-19761583996bb370)
+
+running 2 tests
+test should_preserve_exact_current_group_and_member_versions_on_additive_response_fields ... ok
+test should_keep_group_view_versions_optional_and_preserve_the_legacy_result_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/message_envelope_contract_test.rs (/Users/mac/Documents/miniApp/target/debug/deps/message_envelope_contract_test-65a2ab8600792c43)
+
+running 11 tests
+test envelope_v2_read_history_round_trips_both_coordinate_formats ... ok
+test upstream_envelope_and_legacy_state_bytes_round_trip ... ok
+test envelope_v2_sync_fields_extend_the_legacy_difference ... ok
+test envelope_v2_peer_dialogs_preserve_the_legacy_result_tag ... ok
+test envelope_v2_read_history_pts_keep_tags_and_full_width ... ok
+test envelope_v2_dialog_list_preserves_the_legacy_result_tag ... ok
+test envelope_v2_initial_state_preserves_legacy_body_and_wide_positions ... ok
+test envelope_v2_difference_preserves_legacy_frames_and_wide_positions ... ok
+test envelope_v2_read_history_preserves_legacy_coordinates ... ok
+test envelope_v2_adds_wire_contract_without_retyping_legacy_cursors ... ok
+test envelope_v2_history_preserves_the_legacy_peer_and_result ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/proto_contract_guard_tests.rs (/Users/mac/Documents/miniApp/target/debug/deps/proto_contract_guard_tests-39aaf7e450cbf898)
+
+running 9 tests
+test p2p_peer_registration_carries_device_certificate_and_endpoint_signature ... ok
+test legacy_prefix_detector_flags_old_names_and_ignores_comments ... ok
+test api_method_id_values_are_unique ... ok
+test api_method_id_enum_does_not_use_legacy_method_prefix_anymore ... ok
+test types_proto_keeps_only_shared_types_for_request_response_suffixes ... ok
+test api_proto_contains_custom_business_request_response_wrappers ... ok
+test proto_schema_uses_uk_prefix_not_legacy_tl_prefix ... ok
+test types_proto_contains_final_dialog_state_update_contract ... ok
+test p2p_protocol_contract_contains_required_types_and_apis ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

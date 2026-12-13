@@ -1,0 +1,309 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+ ❯ src/chat/PrivateChatWorkspace.test.tsx (11 tests | 1 failed) 1414ms
+   × should_focus_the_exact_loaded_reply_target_without_switching_conversations_or_sending 1015ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/chat/PrivateChatWorkspace.test.tsx > should_focus_the_exact_loaded_reply_target_without_switching_conversations_or_sending
+TestingLibraryElementError: Unable to find role="button" and name "跳转到原消息：原消息片段"
+
+Ignored nodes: comments, script, style
+[36m<div[39m
+  [33maria-busy[39m=[32m"false"[39m
+  [33maria-label[39m=[32m"聊天记录"[39m
+  [33maria-live[39m=[32m"polite"[39m
+  [33mclass[39m=[32m"message-list"[39m
+  [33mrole[39m=[32m"log"[39m
+  [33mtabindex[39m=[32m"-1"[39m
+[36m>[39m
+  [36m<div[39m
+    [33mclass[39m=[32m"history-control"[39m
+  [36m>[39m
+    [36m<span>[39m
+      [0m已到会话开头[0m
+    [36m</span>[39m
+  [36m</div>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"1"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m相邻编号[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.000Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"我发送的消息"[39m
+    [33mclass[39m=[32m"message-bubble is-outgoing"[39m
+    [33mdata-message-sequence[39m=[32m"2"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m同编号的其他作者[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.001Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+      [36m<span>[39m
+        [0m已发送[0m
+      [36m</span>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"3"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m原消息正文[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.002Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"我发送的消息"[39m
+    [33mclass[39m=[32m"message-bubble is-outgoing"[39m
+    [33mdata-message-sequence[39m=[32m"4"[39m
+  [36m>[39m
+    [36m<blockquote[39m
+      [33maria-label[39m=[32m"引用消息"[39m
+      [33mclass[39m=[32m"message-reply"[39m
+    [36m>[39m
+      [36m<span>[39m
+        [0m回复[0m
+      [36m</span>[39m
+      [36m<p>[39m
+        [0m原消息片段[0m
+      [36m</p>[39m
+    [36m</blockquote>[39m
+    [36m<p>[39m
+      [0m我的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.003Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+      [36m<span>[39m
+        [0m已发送[0m
+      [36m</span>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"5"[39m
+  [36m>[39m
+    [36m<blockquote[39m
+      [33maria-label[39m=[32m"引用消息"[39m
+      [33mclass[39m=[32m"message-reply"[39m
+    [36m>[39m
+      [36m<span>[39m
+        [0m回复[0m
+      [36m</span>[39m
+      [36m<p>[39m
+        [0m页外片段[0m
+      [36m</p>[39m
+    [36m</blockquote>[39m
+    [36m<p>[39m
+      [0m页外原消息的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.004Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+[36m</div>[39m
+
+Ignored nodes: comments, script, style
+[36m<div[39m
+  [33maria-busy[39m=[32m"false"[39m
+  [33maria-label[39m=[32m"聊天记录"[39m
+  [33maria-live[39m=[32m"polite"[39m
+  [33mclass[39m=[32m"message-list"[39m
+  [33mrole[39m=[32m"log"[39m
+  [33mtabindex[39m=[32m"-1"[39m
+[36m>[39m
+  [36m<div[39m
+    [33mclass[39m=[32m"history-control"[39m
+  [36m>[39m
+    [36m<span>[39m
+      [0m已到会话开头[0m
+    [36m</span>[39m
+  [36m</div>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"1"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m相邻编号[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.000Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"我发送的消息"[39m
+    [33mclass[39m=[32m"message-bubble is-outgoing"[39m
+    [33mdata-message-sequence[39m=[32m"2"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m同编号的其他作者[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.001Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+      [36m<span>[39m
+        [0m已发送[0m
+      [36m</span>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"3"[39m
+  [36m>[39m
+    [36m<p>[39m
+      [0m原消息正文[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.002Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"我发送的消息"[39m
+    [33mclass[39m=[32m"message-bubble is-outgoing"[39m
+    [33mdata-message-sequence[39m=[32m"4"[39m
+  [36m>[39m
+    [36m<blockquote[39m
+      [33maria-label[39m=[32m"引用消息"[39m
+      [33mclass[39m=[32m"message-reply"[39m
+    [36m>[39m
+      [36m<span>[39m
+        [0m回复[0m
+      [36m</span>[39m
+      [36m<p>[39m
+        [0m原消息片段[0m
+      [36m</p>[39m
+    [36m</blockquote>[39m
+    [36m<p>[39m
+      [0m我的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.003Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+      [36m<span>[39m
+        [0m已发送[0m
+      [36m</span>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+  [36m<article[39m
+    [33maria-label[39m=[32m"收到的消息"[39m
+    [33mclass[39m=[32m"message-bubble "[39m
+    [33mdata-message-sequence[39m=[32m"5"[39m
+  [36m>[39m
+    [36m<blockquote[39m
+      [33maria-label[39m=[32m"引用消息"[39m
+      [33mclass[39m=[32m"message-reply"[39m
+    [36m>[39m
+      [36m<span>[39m
+        [0m回复[0m
+      [36m</span>[39m
+      [36m<p>[39m
+        [0m页外片段[0m
+      [36m</p>[39m
+    [36m</blockquote>[39m
+    [36m<p>[39m
+      [0m页外原消息的回复[0m
+    [36m</p>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"message-meta"[39m
+    [36m>[39m
+      [36m<time[39m
+        [33mdatetime[39m=[32m"1970-01-01T00:00:01.004Z"[39m
+      [36m>[39m
+        [0m08:00 AM[0m
+      [36m</time>[39m
+    [36m</div>[39m
+  [36m</article>[39m
+[36m</div>[39m
+ ❯ waitForWrapper ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ ../../../node_modules/.pnpm/@testing-library+dom@10.4.2/node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/chat/PrivateChatWorkspace.test.tsx:230:42
+    228|
+    229|   // when
+    230|   fireEvent.click(await within(timeline).findByRole('button', { name: …
+       |                                          ^
+    231|
+    232|   // then
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 16 passed (17)
+      Tests  1 failed | 131 passed (132)
+   Start at  16:50:48
+   Duration  7.28s (environment 41%, import 31%, tests 15%, setup 12%, transform 1%)
+
+Environment  jsdom was created 17 times · 5.02s total, 41% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+ ELIFECYCLE  Test failed. See above for more details.

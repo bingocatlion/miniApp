@@ -1,0 +1,151 @@
+{
+  "checkedAt": "2026-12-06T09:02:13+08:00",
+  "task": {
+    "ids": [
+      "4.3",
+      "4.4"
+    ],
+    "completed": 7,
+    "total": 19
+  },
+  "bug": "BF-20261206-WEB-231",
+  "browserScope": "Actual Chromium and Playwright WebKit media decoders, document navigation, and Service Workers, with a controlled conversation SDK port.",
+  "browserAssertions": [
+    "A 2 MiB PCM WAV plays, and the native player seeks beyond 210 seconds.",
+    "An MP4 decodes and plays with the preview opened after navigation from /im.",
+    "Every observed SDK range is bounded to 256 KiB; preview does not invoke the whole-file SDK method.",
+    "A three-byte range produces HTTP 206, the exact Content-Range, no-store, and matching bytes. A bad start returns 416 with file size. HEAD returns size and range support.",
+    "A controlled second tab and direct HTTP cannot use the first window's opaque media address.",
+    "Closing cancels an outstanding SDK range and invalidates the previous address. A new preview gets a fresh address. Authorization denial closes the viewer, shows the error, and returns focus."
+  ],
+  "red": {
+    "wholeFilePlayback": {
+      "path": "/private/tmp/standalone-web-im-range-player-red.log",
+      "sha256": "6aa36d10dc08bbb2f8ac579e6fcf549dbc4aa5ba1521599d4943e9c5438e2cef"
+    },
+    "mainRouteChromium": {
+      "path": "/private/tmp/standalone-web-im-range-entry-chromium.log",
+      "sha256": "f450ede99d3af0781ad916a1f241ec8578410f90e81b4a8b3692814870c03ead"
+    },
+    "mainRouteWebKit": {
+      "path": "/private/tmp/standalone-web-im-range-entry-webkit.log",
+      "sha256": "e2737fb5704edb7257b3012f5491dffb5ef5210d4d3cf8f7200308f1408b5406"
+    },
+    "attachmentGate": {
+      "path": "/private/tmp/standalone-web-im-range-gate-red.log",
+      "sha256": "4ee82f0c77e8d98cfc9c6d21a7bd7102b0af99a5fbf7ba5e94007cb09934d223"
+    }
+  },
+  "regression": {
+    "webUnit": {
+      "passed": 291,
+      "path": "/private/tmp/standalone-web-im-range-player-unit.log",
+      "sha256": "f919e2f6f305011f2455c2f9732596494867446230c01cf9e49665fba7b2fbdb"
+    },
+    "chromiumCompatibility": {
+      "passed": 115,
+      "path": "/private/tmp/standalone-web-im-range-player-compat-chromium.log",
+      "sha256": "b22b2a7431e7f418e82adc5159ecb0c7e454ecab898dd9d6abbbdad31a77104f"
+    },
+    "webkitCompatibility": {
+      "passed": 115,
+      "path": "/private/tmp/standalone-web-im-range-player-compat-webkit-sequential.log",
+      "sha256": "b5432b9e437f9c45688414654931992ec84934863f8b71de4aa96c5aa732c0d7"
+    },
+    "chromiumRange": {
+      "passed": 2,
+      "path": "/private/tmp/standalone-web-im-range-player-final-chromium.log",
+      "sha256": "4c07b9233c753565bfc1e0904c10b7c058a0581632f0ad0a619b1ac383624609"
+    },
+    "webkitRangeAndRechecks": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-range-player-final-webkit.log",
+      "sha256": "951c81f0e2a2c38e0f4eb92f8a7e6397b2368a8e66e5cb2c64a8a94b2b4f6463"
+    },
+    "parallelWebKitRun": {
+      "cancelled": 2,
+      "path": "/private/tmp/standalone-web-im-range-player-compat-webkit.log",
+      "sha256": "8972fce720dbb7e0242f1fb1c4c8b95cf324e84177a0615e7cc5ed2a061e82ac"
+    },
+    "pushWorker": {
+      "passed": 7,
+      "path": "/private/tmp/standalone-web-im-range-player-worker.log",
+      "sha256": "52144d902ec788c81e132fbd60adf9b35dfb97343fa64739540380594222e401"
+    },
+    "sdkAndDiskPreflight": {
+      "passed": 16,
+      "path": "/private/tmp/standalone-web-im-range-player-preflight.log",
+      "sha256": "e4d70b4f2f98c37cce99706716f1639d88037365540e3dc5d55fa18e08c30f6a"
+    },
+    "dockerConfiguration": {
+      "passed": 35,
+      "path": "/private/tmp/standalone-web-im-range-player-docker-config.log",
+      "sha256": "5e547cf8f2f9db27967812befc146171be875405b41a6ba8405b545b2bcb44d0"
+    },
+    "distribution": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-range-player-distribution.log",
+      "sha256": "5c9a3e7ee8c4879b0dc5545f207b050a483ce4504278749993432c90bbb73d3b"
+    },
+    "migrationLock": {
+      "files": 248,
+      "path": "/private/tmp/standalone-web-im-range-player-lock.log",
+      "sha256": "1ec068b966dd71212b3ec0046de6ca063ca677852572aceee63209b33bcaa436"
+    }
+  },
+  "productionFixture": {
+    "cases": "Private and ordinary group browser upload and download, native audio and video playback, exact requested bytes, original digest, and unauthorized-link rejection.",
+    "stage": "Stopped before runtime startup by the generated package preflight.",
+    "attachmentCommand": {
+      "path": "/private/tmp/standalone-web-im-range-player-real-preflight.log",
+      "sha256": "c20e91d05b08071ff95f56b9c616c99dafe4743c193a7f5274030d8f9064144a"
+    },
+    "standaloneCandidate": {
+      "requiredPerLayer": 30,
+      "missingContentPerLayer": 18,
+      "missingCallPerLayer": 9,
+      "path": "/private/tmp/standalone-web-im-range-player-candidate.log",
+      "sha256": "620d092d41f06b00e55eb6a09145c1a5befc3082392722219e675ebe3cea473e"
+    }
+  },
+  "distribution": {
+    "build": {
+      "path": "/private/tmp/standalone-web-im-range-player-build.log",
+      "sha256": "fab58a6c32f37dbae50c77fef830892ca85d66b96c501f28b04ad85606bb6fb5"
+    },
+    "manifestSha256": "6ff9b3ffe93ae00c2d2da4897ab8ffa8a9d8981ef6d47df529b1f139752c8994",
+    "sourceArchiveSha256": "b3c8a1ec262ee6614f591da1be40ee2b429e6fc234105bd5536b9c858cc02ffb",
+    "workerSha256": "b88c8dc5bd988e4e9e972935b015eeee79346adae1e27f57191d63640b637431",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "liveDiskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "6787936256",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "6787936256",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "6787936256",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "priorNativeContract": "evidence/local-web-attachment-range-sdk.json",
+  "remaining": [
+    "Generated SDK build remains paused per user.",
+    "Verify authorized playback through the real Auth and Wire2 gateway and measure startup and seeking while each range uses an authenticated file connection.",
+    "Complete the Chromium and Playwright WebKit Docker acceptance matrix once disk and SDK prerequisites are satisfied."
+  ]
+}

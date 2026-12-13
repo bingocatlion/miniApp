@@ -1,0 +1,362 @@
+{
+  "checkedAt": "2026-12-06T06:38:45+08:00",
+  "openSpec": {
+    "task": "5.2",
+    "completed": 7,
+    "total": 19
+  },
+  "red": {
+    "postgres": {
+      "path": "/private/tmp/standalone-web-im-call-key-revision-red.log",
+      "sha256": "6361597a3977c4cce441748861ed3fa225044e14afb1cc92744cae37750ac78b"
+    },
+    "nativeSdk": {
+      "path": "/private/tmp/standalone-web-im-owner-revision-sdk-red.log",
+      "sha256": "fe2839ee87774d9bd7a631a38bbfbee7983f58fee7c4971e9b009e339c83b2fa"
+    },
+    "standalonePublication": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-red.log",
+      "sha256": "70fefeeb7975aca0d70b120203f76ca1a6172d86007d8862aa82fed364787390"
+    },
+    "registrationWaitsForKey": {
+      "path": "/private/tmp/standalone-web-im-browser-call-register-before-key-red.log",
+      "sha256": "6f82d068ba148b4c66c8a40366c2aba46911ac1b100f4e0f6bc4938ac0e46386"
+    },
+    "offlineProofCoverage": {
+      "path": "/private/tmp/standalone-web-im-browser-key-coverage-red.log",
+      "sha256": "67453a17ab13751ef11df61a57298326afa69328d7be1e2f7c7fa00f2b819544"
+    }
+  },
+  "postgres": {
+    "engine": "PostgreSQL 17",
+    "migrationsAppliedAsMpMigrator": 124,
+    "lockedMigrationFiles": 248,
+    "gatewayRole": "ab_im_app",
+    "checks": [
+      "first sequence is zero",
+      "latest sequence retained after expiry",
+      "tenant and revocation boundaries",
+      "one of two concurrent initial publications wins",
+      "empty directory can roll down and up",
+      "revision storage rollback refuses existing records"
+    ],
+    "receipt": {
+      "path": "/private/tmp/standalone-web-im-call-key-revision-green.log",
+      "sha256": "a3a71e06cd0f817563cb7197f676208b243af02ac1ebf35a7be0ee41d0639e9f"
+    }
+  },
+  "native": {
+    "coreTestsPassed": 964,
+    "existingIgnored": 6,
+    "coreTests": {
+      "path": "/private/tmp/standalone-web-im-owner-revision-sdk-green.log",
+      "sha256": "5e2f6459c5d136468cd9749e98ec3eae297a0736dfc17ca10dae773270323906"
+    },
+    "gatewayCheck": {
+      "path": "/private/tmp/standalone-web-im-owner-revision-gateway.log",
+      "sha256": "6647c04b7eae91d1fca10fb5a6dc4636070401a9e1aa13cde4e5e08f7dc0c8c9"
+    },
+    "bindingHostCheck": {
+      "path": "/private/tmp/standalone-web-im-owner-revision-bindings.log",
+      "sha256": "fb5f232544968f15e5459b78947aea576da2f803799cbbd13d1d9009f61d5240"
+    },
+    "wasmTargetBuilt": false
+  },
+  "web": {
+    "browserScope": "controlled signed public-key directory and signal transport with real loopback Coturn",
+    "unitTestsPassed": 288,
+    "unitTests": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-vitest.log",
+      "sha256": "297a17e9d80caf59b14871fc28ef3cc3ae426cfa31a93e7d53337acd873c8beb"
+    },
+    "configurationChecksPassed": 28,
+    "configurationChecks": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-config.log",
+      "sha256": "63aec6a78e65ae70484ef415a28622aa194f2cb067bad4e0626c2fc0492b8ea5"
+    },
+    "preflightChecksPassed": 14,
+    "preflightChecks": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-preflight.log",
+      "sha256": "74357a03602ebb9bb7394c59cc1b33fc680ab827eb3694a9d0418140f828963c"
+    },
+    "proofMaxSeconds": 600,
+    "authExpirationCapsProof": true,
+    "wire2MailboxSeconds": 60,
+    "submissionAllowanceSeconds": 5,
+    "engines": {
+      "chromium": {
+        "relayTestsPassed": 5,
+        "relayTests": {
+          "path": "/private/tmp/standalone-web-im-browser-key-renewal-chromium.log",
+          "sha256": "3ccea0c6024458af7186c22d9fef481bc2fb720f6a3f87a1a7dfb07c81b7b778"
+        },
+        "deviceTestsPassed": 9,
+        "deviceTests": {
+          "path": "/private/tmp/standalone-web-im-browser-key-device-chromium.log",
+          "sha256": "800ea4e7d62037a5ce3ff9cd5e3f9d6788546c3fc7a55f73a833adbfa92eaf71"
+        },
+        "workspace": {
+          "browser": "158.0.8127.108",
+          "received": [
+            {
+              "audio": 17667,
+              "video": 2490,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            },
+            {
+              "audio": 17671,
+              "video": 2487,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            }
+          ],
+          "cleanup": [
+            {
+              "opened": 4,
+              "freed": 4,
+              "tracksEnded": true,
+              "socketsClosed": true
+            },
+            {
+              "opened": 5,
+              "freed": 5,
+              "tracksEnded": true,
+              "socketsClosed": true
+            }
+          ],
+          "incomingIceBeforeAccept": true,
+          "usedAuthenticatedHpkeWithSeparateDeviceKeys": true,
+          "automaticPublications": [
+            {
+              "deviceRef": "dev_9007199254740995",
+              "revision": "9007199254741001"
+            },
+            {
+              "deviceRef": "dev_9007199254740996",
+              "revision": "1"
+            }
+          ],
+          "lostKeyReceiptRecovered": true,
+          "unauthenticatedOfferHidden": true,
+          "authenticatedBeforeRingingWithoutMedia": true,
+          "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+          "remoteTracksStoppedWhileIceDecryptionHeld": true,
+          "mediaStoppedBeforeDelayedOffer": true,
+          "delayedOfferThenTerminal": [
+            "offer",
+            "terminal"
+          ],
+          "lostReceiptCallEvents": [
+            "offer",
+            "terminal"
+          ],
+          "deniedCameraRetriedOnSameController": true,
+          "didNotDecryptOfferAgain": true,
+          "retriedMedia": [
+            "audio"
+          ],
+          "retryAudioReceivedOverTurn": true
+        },
+        "frozenSdkTestsPassed": 4,
+        "frozenSdkTests": {
+          "path": "/private/tmp/standalone-web-im-browser-key-sdk-chromium.log",
+          "sha256": "eef14711e87ab905115e10c9c477e4ed659ce7a846389393564287a4c4f90919"
+        }
+      },
+      "webkit": {
+        "relayTestsPassed": 5,
+        "relayTests": {
+          "path": "/private/tmp/standalone-web-im-browser-key-renewal-webkit.log",
+          "sha256": "45be497b2bfc2a42947a1254ab1e33385656bf9f3c170ff4d6e0977b0fcba02b"
+        },
+        "deviceTestsPassed": 9,
+        "deviceTests": {
+          "path": "/private/tmp/standalone-web-im-browser-key-device-webkit.log",
+          "sha256": "e58694c8a82b81eef1c557005ce7dd33edc048819a4b6f124dbe3810785c2cc0"
+        },
+        "workspace": {
+          "browser": "27.2",
+          "received": [
+            {
+              "audio": 18521,
+              "video": 5240,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            },
+            {
+              "audio": 18534,
+              "video": 5279,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            }
+          ],
+          "cleanup": [
+            {
+              "opened": 4,
+              "freed": 4,
+              "tracksEnded": true,
+              "socketsClosed": true
+            },
+            {
+              "opened": 5,
+              "freed": 5,
+              "tracksEnded": true,
+              "socketsClosed": true
+            }
+          ],
+          "incomingIceBeforeAccept": true,
+          "usedAuthenticatedHpkeWithSeparateDeviceKeys": true,
+          "automaticPublications": [
+            {
+              "deviceRef": "dev_9007199254740995",
+              "revision": "9007199254741001"
+            },
+            {
+              "deviceRef": "dev_9007199254740996",
+              "revision": "1"
+            }
+          ],
+          "lostKeyReceiptRecovered": true,
+          "unauthenticatedOfferHidden": true,
+          "authenticatedBeforeRingingWithoutMedia": true,
+          "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+          "remoteTracksStoppedWhileIceDecryptionHeld": true,
+          "mediaStoppedBeforeDelayedOffer": true,
+          "delayedOfferThenTerminal": [
+            "offer",
+            "terminal"
+          ],
+          "lostReceiptCallEvents": [
+            "offer",
+            "terminal"
+          ],
+          "deniedCameraRetriedOnSameController": true,
+          "didNotDecryptOfferAgain": true,
+          "retriedMedia": [
+            "audio"
+          ],
+          "retryAudioReceivedOverTurn": true
+        },
+        "frozenSdkTestsPassed": 4,
+        "frozenSdkTests": {
+          "path": "/private/tmp/standalone-web-im-browser-key-sdk-webkit.log",
+          "sha256": "a3d5133f5651f05521a72df1b8a9b7253c726d9f64f988665b74e3c4d4f236ab"
+        }
+      }
+    }
+  },
+  "staticDistribution": {
+    "typescriptAndVite": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-build.log",
+      "sha256": "a271b8e4d0665852157f335fcc6511945ab8b74b3c83eef021e166d19edd6d07"
+    },
+    "distributionTestsPassed": 4,
+    "distributionTests": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-dist.log",
+      "sha256": "43d8bbaaea60579f924868b6ac13a9ac24a1bb8f3b540ea4abf6d925e1f455e3"
+    },
+    "manifest": {
+      "path": "web/apps/im/dist/SHA256SUMS",
+      "sha256": "be39494d38550373d6095a0d0be28ac55574c3cd0f0ceafd84981f139afa16aa"
+    },
+    "sourceArchive": {
+      "path": "web/apps/im/dist/WEB-IM-SOURCES.tar.gz",
+      "sha256": "f014e014c58ad34e47e32f9683e908560a4d399317fa1ba92be1b1210395294c"
+    },
+    "frozenWasm": {
+      "path": "sdk/bindings-wasm/pkg-web/mp_sdk_wasm_bg.wasm",
+      "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+    },
+    "frozenJs": {
+      "path": "sdk/bindings-wasm/pkg-web/mp_sdk_wasm.js",
+      "sha256": "294b25b8f4ab6389c137db505cb68741b4bb8921dc3988c0518640925cfec9b3"
+    }
+  },
+  "candidate": {
+    "requiredMethods": 29,
+    "frozenExitCode": 1,
+    "missingFromEachLayer": {
+      "content": [
+        "getCurrentBasicGroup",
+        "getWire2BasicGroupRoster",
+        "createWire2BasicGroup",
+        "changeWire2BasicGroupMembership",
+        "editWire2BasicGroupInfo",
+        "queueWire2TextReply",
+        "uploadWire2Attachment",
+        "queueWire2Attachment",
+        "downloadWire2Attachment",
+        "queueWire2TextEdit",
+        "queueWire2Reaction",
+        "queueWire2Forward",
+        "queueWire2Retract",
+        "searchWire2Messages",
+        "setWire2DialogPinned",
+        "setWire2DialogUnread",
+        "setWire2Typing"
+      ],
+      "calls": [
+        "registerWire2RelayCallEndpoint",
+        "subscribeWire2P2pCalls",
+        "pullWire2P2pMailbox",
+        "openWire2P2pCall",
+        "listWire2CallDevices",
+        "getWire2TurnGrant",
+        "publishWire2CallDeviceKey",
+        "getWire2CallDeviceKey",
+        "getWire2OwnCallKeyRevision"
+      ]
+    },
+    "receipt": {
+      "path": "/private/tmp/standalone-web-im-browser-key-renewal-candidate.log",
+      "sha256": "8da539fbfdc58a80491ba85013cc961b5dc733698087d75d4b9d51282c06c26b"
+    }
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "11581440000",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "11581440000",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "rotation of the X25519 device private key and bounded retention of keys used by offline signals",
+    "real Wire2 public-key publication, online and offline call acceptance with the new SDK",
+    "generating a new WASM SDK remains paused"
+  ]
+}

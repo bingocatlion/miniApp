@@ -1,0 +1,62 @@
+{
+  "checked_at": "2026-12-04T10:30:11.220980+00:00",
+  "scope": "Current native account lists and logs out another registered device in its host",
+  "native_auth": {
+    "method": "Linked the current worktree PostgreSQL/HTTP test source directly with the Auth server library compiled in this worktree and its Cargo-fingerprinted native dependencies",
+    "test_executable_sha256": "3599f469ff746bc88af69ec61e255c0fe331ca25e46002d417c2913879b4a2d9",
+    "postgres_roles": "Restricted Auth credentials, production schema and local disposable fixture database",
+    "passed": 2,
+    "observations": [
+      "unbound credential refused",
+      "current device marked",
+      "other host and other account refused",
+      "caller cannot use remote endpoint for itself",
+      "target credential revoked and omitted",
+      "stale revision refused after target rebind",
+      "request device remains authorized",
+      "original current-device logout and rebind regression"
+    ],
+    "removed_test_databases": 2,
+    "removed_test_roles": 2,
+    "cargo_test_attempt": "Interrupted by stale protobuf output from the shared target and disk protection. The same scoped HTTP contracts ran with direct native linking."
+  },
+  "browser": {
+    "http_boundary": "Controlled same-origin HTTP responses through the production browser adapter and account panel",
+    "compat_chromium_passed": 42,
+    "compat_webkit_passed": 42,
+    "chromium_initial_run": "An existing failed-send keyboard test timed out. Full suite passed on the next run.",
+    "web_unit_passed": 220,
+    "host_passed": 13,
+    "distribution_passed": 2,
+    "typecheck_and_static_build": true,
+    "real_two_device_wire2_revocation": "passed on Chromium and Playwright WebKit",
+    "wire2_checked_at": "2026-12-04T10:44:15.947538+00:00",
+    "wire2_evidence": "openspec/changes/standalone-web-im/evidence/local-web-managed-device-wire2.json"
+  },
+  "contract_generation_checked": true,
+  "openspec": {
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "strict_validation": true,
+    "task_5_1": "open"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "log_sha256": {
+    "red": "10c6f360e5ea967c4ab33099e8cde5dc037f4184e7d294bc9958ff9dcd264846",
+    "web-red": "e703a73b2950c0f080447e7808c34f05b83151c5be0a2c8a5ca6e4ce145bebbc",
+    "unit": "fa28b1516773a6276cc6308aef0e381fa09d03a2952922cf1c3ec065b45d5cfb",
+    "host": "bbf875356ed761d6532e95ab5f3c6b35235c06e9a12968171e99814e4a3356ee",
+    "compat-chromium": "c66b5bce99f3b84ec8f12f56541f875e427328e4f40c9d6999d5ae8fb450a4b5",
+    "compat-chromium-retry": "e4bb8874d8b12e6ce4020d78733d6550ff5277205ff6d8b758e1bdf809d49789",
+    "compat-webkit": "7a199c712601b104ddd66e3cab2111704653e0c3ea22cf547005b8701e8d0a73",
+    "build": "97ee5858ae1545e86d4c0798e81021f7461dc2d21042787dd17f196428719708",
+    "distribution": "71c7114a73c922530b1b4bf6436107d0c8584fd0711fc45ff3a6540d48f2d37d",
+    "native-final": "274a6b66722b060e6c2680cb92716e2658c8a49ffb23e791b8f8b91ae1c9d946",
+    "native-protoc": "551affc17d2c4049583437fc121101c961006fde6bc4410abd2b9e39ab718d39",
+    "native-linked-final": "f9756b455ba79414d32ba0313cd22f7edad17d6610a9948b560efd141869ccaa",
+    "native-logout-regression": "ec1b647c5a7aeeb3b6dd701e5cb5036b4f9e69c3e2c3be9511c36e430ae74454"
+  }
+}

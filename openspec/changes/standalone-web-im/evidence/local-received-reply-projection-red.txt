@@ -1,0 +1,64 @@
+
+> @mp/im-web@0.1.0 test /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> vitest run -- src/sdk/privateMessaging.test.ts
+
+
+ RUN  v5.1.2 /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+
+stdout | src/sdk/privateMessaging.test.ts > should_preserve_authenticated_reply_references_and_quotes_without_narrowing_identifiers
+im_history_step requested
+
+stdout | src/sdk/privateMessaging.test.ts > should_preserve_authenticated_reply_references_and_quotes_without_narrowing_identifiers
+im_history_received 1
+
+ ❯ src/sdk/privateMessaging.test.ts (9 tests | 1 failed) 8ms
+   × should_preserve_authenticated_reply_references_and_quotes_without_narrowing_identifiers 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/sdk/privateMessaging.test.ts > should_preserve_authenticated_reply_references_and_quotes_without_narrowing_identifiers
+AssertionError: expected [ { authorId: '42', …(5) } ] to deeply equal [ { authorId: '42', …(6) } ]
+
+- Expected
++ Received
+
+  [
+    {
+      "authorId": "42",
+      "outgoing": false,
+      "randomId": "9007199254740995",
+-     "reply": {
+-       "authorId": "9007199254740993",
+-       "quote": {
+-         "offset": 0,
+-         "text": "<img src=x onerror=alert(1)> 引用",
+-       },
+-       "randomId": "9007199254740994",
+-     },
+      "sequence": "9007199254740996",
+      "text": "回复正文",
+      "timestampMs": 1000,
+    },
+  ]
+
+ ❯ src/sdk/privateMessaging.test.ts:18:25
+     16|   const page = await port.getHistory('dm:41:42', { limit: 50 });
+     17|   // then
+     18|   expect(page.messages).toEqual([{
+       |                         ^
+     19|     authorId: '42', randomId: '9007199254740995', sequence: '900719925…
+     20|     text: '回复正文', outgoing: false, timestampMs: 1000,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 16 passed (17)
+      Tests  1 failed | 120 passed (121)
+   Start at  16:01:09
+   Duration  4.91s (environment 44%, import 33%, setup 14%, tests 7%, transform 1%)
+
+Environment  jsdom was created 17 times · 3.82s total, 44% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+ ELIFECYCLE  Test failed. See above for more details.

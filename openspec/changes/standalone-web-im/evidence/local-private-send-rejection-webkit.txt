@@ -1,0 +1,23 @@
+
+> @mp/im-web@0.1.0 test:browser:compat /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> node --test --test-concurrency=1 scripts/browser-shell.test.mjs scripts/browser-device.test.mjs scripts/browser-sdk.test.mjs scripts/browser-reply-jump.test.mjs
+
+✔ should_restore_nonextractable_device_keys_and_noise_identity_after_reload (1587.066625ms)
+✔ should_refuse_corrupted_device_identity_without_registering_a_replacement (735.744709ms)
+✔ should_share_one_device_when_two_tabs_initialize_concurrently_and_keep_persisted_noise_after_local_clear (871.95ms)
+5:39:29 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1189.691583ms)
+✔ should_restore_a_terminal_failed_send_by_keyboard_without_queuing_another_send (1712.411792ms)
+5:39:32 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_load_generated_wasm_and_reject_reserved_encryption_before_device_signing (1314.825084ms)
+✔ should_return_no_confirmed_scope_for_a_new_client_instance (1109.431792ms)
+✔ should_reject_scoped_user_discovery_on_an_unconfigured_client_without_sending_a_request (1124.379375ms)
+✔ should_support_keyboard_navigation_and_narrow_mobile_layout (1008.266583ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11542.093375

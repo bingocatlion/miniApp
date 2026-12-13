@@ -1,0 +1,103 @@
+{
+  "recorded_at": "2026-12-02T14:12:38.480774+00:00",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "environment": "Docker loopback PG17/Redis, native restricted Auth/Dist and standalone WSS, existing generated WASM, Chrome",
+  "passed": {
+    "frontend_unit": 84,
+    "browser_device_sdk_shell": 7,
+    "browser_auth_wire_dm_session": 10,
+    "username_membership_sql": 5,
+    "gateway_library": 919,
+    "gateway_library_existing_ignored": 5,
+    "native_server_lib_typecheck": true,
+    "production_frontend_build": true,
+    "manual_wasm_declarations_typecheck": true,
+    "host_preflight_keys_runtime_dependencies": 20
+  },
+  "scenarios": [
+    "public 16-character mixed alphanumeric username allocated in the database",
+    "literal nickname and username search inside the verified tenant/application",
+    "legacy and scoped SDK search; unused and disconnected instances rejected",
+    "two browsers with user IDs above JavaScript safe integer; Chinese and emoji text and real read receipts",
+    "360px sidebar and centered chat; 390px list/detail navigation, draft restoration and overflow checks",
+    "contact remains visible after last-device logout; offline text recovered once on relogin; username unchanged",
+    "twenty thousand existing users backfilled atomically without exhausting shared locks",
+    "55-message history crosses the 50-message page; prepend and incoming message 56 retain the reading anchor within 2px",
+    "paging concurrency, retry, stale selection/disposal and refresh-window races; keyboard focus retained when paging control disappears",
+    "real inbound WebSocket frame loss after server commit; reload/relogin settles the same durable client/random IDs with one message in both histories",
+    "real outbound WebSocket frame loss; explicit logout/account switch does not consume another account queue; original owner resumes it",
+    "native interactive launcher lifecycle, credential allowlist, storage rejection and disposable PostgreSQL URL/container binding checks"
+  ],
+  "screenshots": [
+    "output/standalone-web-im/dm-alice.png",
+    "output/standalone-web-im/dm-bob.png",
+    "output/standalone-web-im/dm-mobile.png",
+    "output/standalone-web-im/history-pagination.png"
+  ],
+  "binary_sha256": {
+    "mp-server": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb",
+    "mp-migrate": "e725d7d18eb37fa3160392585e0b6c003d0e63e51f1a44d42f71a50cf875b5cb",
+    "mp-im-gateway": "1cdd6fda337805821a560f21c9b3a66fbbb8b35398e58e2b8f322954957dce30"
+  },
+  "source_sha256": {
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "ae2f03ba79d7469642983595c1f8161044716b213d7493508c59d664772d8cda",
+    "web/apps/im/src/chat/PrivateChatService.ts": "6557b0dcbf95c4f3cd333416395be4eb2f3fa51fefd3c8c719c37a6b8e385d8c",
+    "web/apps/im/src/chat/ContactDialog.tsx": "0465131f11d6ff5b304c0e477a0f34fefab80dfcf2210bb8b4cf2010b2bdd503",
+    "web/apps/im/src/chat/workspace.css": "0c8dbd8951e2739f8397158dd052d5956fb094a3509f55acd0101cb7d7358dfb",
+    "web/apps/im/src/sdk/privateMessaging.ts": "a52a03dcdbcaab28213764dd301a808bb7317f9e52f841e8ee73f96a9170916b",
+    "web/apps/im/vite.config.ts": "8a37c649a88181ef27a72e31692fa5314686f2cc64966b42a05df215c536be70",
+    "crates/mp-im/src/protocol/user_discovery.rs": "80a24b15c4cff5cc3264a9c4832a849f7f4d7a031d47cb296ffd092aad7ce32c",
+    "crates/mp-im/src/protocol/user_profile/postgres.rs": "782ccfadd98e7836cd4a51aa01ab32f880d3edd1d4c4b3324578c46201fc05d9",
+    "sdk/bindings-wasm/src/messaging_impl/public_users.rs": "c13132e840d589ad0ecb5f7624f6f89fc1b9a959f85964414918dc82affcb127",
+    "db/migrations/core/2026-12-02-000057_0057_terminal_usernames/up.sql": "13a2c90cc9451948185030f349501316f85d9e78480997cb473b826b97625c2c",
+    "db/migrations/core/2026-12-02-000058_0058_native_user_host_membership/up.sql": "de3af486c07de909f86d91cac9309e4ae2b825d02d1b305aa8e6db2f6c3f16ba",
+    "db/migrations/im/2026-12-02-000138_0138_im_user_discovery/up.sql": "30c01cf0365134fe64886b44280b8ff56dceea50e9e5e32fbafe2a6f01ed6cf9",
+    "db/migrations/im/2026-12-02-000139_0139_im_offline_user_visibility/up.sql": "dff780fafc337a7f20967ca414d3888c3ceac4dc7222d7690962fc6f8a3cab4e",
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "24890a9e595ba326913e7bfd4c9b4a095c49ec915c8e5d8f411eb48dc43a3aa2",
+    "web/apps/im/scripts/browser-outbox.integration.test.mjs": "846d4fbd0c7360fba5c9221292cdbeb23ba230635fc5b85e5c6d1c78a689179b",
+    "web/apps/im/scripts/local-browser-fixture.mjs": "ce3b188e8fc53ec91078158b1474184cb1735f85484a3a31d19aa29cf5d1f74d",
+    "web/apps/im/scripts/local-acceptance.mjs": "59e6e64738368549005784a0492af1e9d1e80ab4e06a1467a93c2bfa6ce372d1",
+    "web/apps/im/scripts/local-dependencies.mjs": "1ebb425b1160e67f4cbbea617b5367f39d0b68e8bc40f00395fa774eb34202e1",
+    "web/apps/im/scripts/preflight.mjs": "10dc66fbb2ebfec9b31c13edfcce64b19bbd0c8102d901eb329e3024717ae7ed",
+    "web/apps/im/src/chat/PrivateChatWorkspace.test.tsx": "022d3520fdea34fc73f59a2996a14e95cce8df817879c7bfde91f6e881bcdd8c",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "4fd7b96efb1ace64e0a30bc84378c2d9d686abc0186cc865b9189dd449d36783"
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "constraints": [
+    "New WASM builds paused by user; generated package retained",
+    "Full Docker startup/build preflight remains 20 GiB; latest check below threshold",
+    "Native pin predates schema-only work and pure seed refactor; behavior exercised against the new schema",
+    "Full dependency Clippy has 119 previously recorded SDK baseline errors; no full-gate pass claimed"
+  ],
+  "remaining": [
+    "reply and remaining outbox rejection/retry/disconnect cases",
+    "multi-tab connection ownership and full identity failure/revocation coverage",
+    "complete Docker service packaging and headed interactive acceptance above the unchanged 20 GiB threshold",
+    "groups and attachments",
+    "WebKit and full browser capability delivery"
+  ],
+  "wasm_artifact_unchanged_after_pause": true,
+  "interactive_launcher": {
+    "implemented": true,
+    "headed_acceptance_passed": false,
+    "preflight": "local-acceptance-preflight.json",
+    "reason": "insufficient_disk_space"
+  },
+  "logs": [
+    "local-browser-final.txt"
+  ],
+  "cleanup_audit": {
+    "docker_version": "29.7.2",
+    "temporary_browser_databases": 0,
+    "temporary_service_roles": 0,
+    "available_gib_at_audit": 8.63,
+    "note": "Docker info and PG catalog checked after all browser cases completed"
+  },
+  "followup": {
+    "receipt": "local-browser-tabs.json",
+    "frontend_unit": 94,
+    "tab_cases": 3,
+    "current_source_browser_regression": 6
+  }
+}

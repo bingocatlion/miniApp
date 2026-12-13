@@ -1,0 +1,39 @@
+5:32:30 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+5:32:33 PM [vite] (client) [optimizer] bundling dependencies...
+✔ should_restore_nonextractable_device_keys_and_noise_identity_after_reload (5690.656083ms)
+✔ should_refuse_corrupted_device_identity_without_registering_a_replacement (1556.814958ms)
+✔ should_share_one_device_when_two_tabs_initialize_concurrently_and_keep_persisted_noise_after_local_clear (1854.564708ms)
+5:32:40 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1835.152708ms)
+5:32:42 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✔ should_load_generated_wasm_and_reject_reserved_encryption_before_device_signing (1588.385334ms)
+✔ should_return_no_confirmed_scope_for_a_new_client_instance (1522.322208ms)
+✔ should_reject_scoped_user_discovery_on_an_unconfigured_client_without_sending_a_request (1619.355792ms)
+✖ should_support_keyboard_navigation_and_narrow_mobile_layout (1141.362417ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19115.739167
+
+✖ failing tests:
+
+test at web/apps/im/scripts/browser-shell.test.mjs:6:1
+✖ should_support_keyboard_navigation_and_narrow_mobile_layout (1141.362417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '' !== '跳转到会话列表'
+  
+      at TestContext.<anonymous> (file:///Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im/scripts/browser-shell.test.mjs:29:12)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: '跳转到会话列表',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

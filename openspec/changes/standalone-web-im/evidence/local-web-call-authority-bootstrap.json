@@ -1,0 +1,108 @@
+{
+  "checkedAt": "2026-12-05T21:32:12+00:00",
+  "task": "Bind both browser call cipher entry points to live Auth and verify browser key storage candidates",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "authorityRegression": {
+    "red": [
+      "AssertionError: expected BrowserCallAccessOwner{ …(7) } to be undefined",
+      "AssertionError: expected { phase: 'failed', …(1) } to deeply equal { phase: 'ready', …(1) }"
+    ],
+    "webUnitTestsPassed": 284,
+    "browserAuthSuitePassed": {
+      "chromium": 8,
+      "webkit": 8
+    },
+    "checks": [
+      "prebuilt cipher cannot expose calls on an account mismatch",
+      "transient call Auth 503 leaves normal Auth gate in charge",
+      "chat queue remains usable after successful normal Auth gate"
+    ]
+  },
+  "localBrowserStorageProbe": {
+    "directX25519KeyPairInIndexedDB": {
+      "chromium": {
+        "browser": "158.0.8127.108",
+        "samePublicKeyAfterReload": true,
+        "privateKeyExportDeniedAfterReload": true,
+        "fixtureKeyAgreementMatched": true
+      },
+      "webkit": {
+        "browser": "27.2",
+        "stage": "restore pair and derive the same fixture key",
+        "error": "restore pair and derive the same fixture key did not finish"
+      }
+    },
+    "webkitDirectStorageDiagnostic": {
+      "browser": "27.2",
+      "inMemory": {
+        "steps": [
+          "pair read",
+          "peer generated",
+          "key agreement completed"
+        ],
+        "outcome": "passed"
+      },
+      "persisted": {
+        "steps": [
+          "committed",
+          "database opened"
+        ],
+        "outcome": "timed out"
+      }
+    },
+    "aesGcmWrappedX25519Pkcs8": {
+      "chromium": {
+        "browser": "158.0.8127.108",
+        "outcome": "passed",
+        "agreement": true,
+        "tamperedRejected": true,
+        "changedPublicKeyRejected": true,
+        "privateKeyExportDenied": true,
+        "wrappingKeyExportDenied": true
+      },
+      "webkit": {
+        "browser": "27.2",
+        "outcome": "passed",
+        "agreement": true,
+        "tamperedRejected": true,
+        "changedPublicKeyRejected": true,
+        "privateKeyExportDenied": true,
+        "wrappingKeyExportDenied": true
+      }
+    },
+    "usesFixtureKeysOnly": true
+  },
+  "staticDelivery": {
+    "build": "passed",
+    "distributionTestsPassed": 4,
+    "verifyStaticSdk": "passed",
+    "staticManifestSha256": "65e6c6dc7f4ba0d1716dd87d40038ae62993ed8c55d1927b4467ea0dc802d95a",
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "12162842624",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "12162842624",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "production storage adapter and authenticated peer key distribution",
+    "production signal protocol review and end-to-end Wire2 acceptance",
+    "new Rust WASM build remains paused"
+  ]
+}

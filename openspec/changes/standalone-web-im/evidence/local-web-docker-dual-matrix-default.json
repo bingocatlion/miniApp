@@ -1,0 +1,143 @@
+{
+  "date": "2026-12-06",
+  "task": "5.3",
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-docker-dual-default-red.log",
+    "sha256": "fc4312914a70769419028f57ebe44eab844b46952706f6c8d36790f86f5eaecb",
+    "failure": "Only the three Chromium suites were dispatched"
+  },
+  "matrixSchedulingFixture": {
+    "path": "/private/tmp/standalone-web-im-docker-dual-config.log",
+    "sha256": "65362382df05d4ae6c1eee8a150c2c6c15d91a92f48c80dfe09a338e97330aa5",
+    "passed": 27,
+    "engines": [
+      "chromium",
+      "webkit"
+    ],
+    "suitesPerEngine": 3,
+    "browserAndDockerProcessesReplacedForDispatchCases": true
+  },
+  "liveDeviceAcceptance": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-docker-dual-live-chromium.log",
+      "sha256": "b16b281615af443dcca0c9956a31f27d2d125f9a84178c49bb05bfcdce6bc652",
+      "passed": 1,
+      "observations": {
+        "project": "standalone-web-im-3997390c574b4045",
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "deviceRoutes": [
+          "oauth.session.devices",
+          "oauth.session.devices.logout"
+        ],
+        "browserVersion": "158.0.8127.108",
+        "engine": "chromium",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true
+      },
+      "remainingComposeResources": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      },
+      "accountFileDirectoryRemovalCheckedByTest": true
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-docker-dual-live-webkit.log",
+      "sha256": "6c1504ccf63149820244d6b36180611551259a3536a56c923bfe94dfb54538a2",
+      "passed": 1,
+      "observations": {
+        "project": "standalone-web-im-b5d4fcca21bb4b4b",
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "deviceRoutes": [
+          "oauth.session.devices",
+          "oauth.session.devices.logout"
+        ],
+        "browserVersion": "27.2",
+        "engine": "webkit",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true
+      },
+      "remainingComposeResources": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      },
+      "accountFileDirectoryRemovalCheckedByTest": true
+    }
+  },
+  "testScope": {
+    "matrixRun": false,
+    "nativeSafariRun": false,
+    "wasmRebuilt": false,
+    "realSmoke": "Managed device logout, delivery, read receipt, reauthentication and cleanup"
+  },
+  "fullMatrixPreflight": {
+    "path": "/private/tmp/standalone-web-im-docker-dual-matrix-blocked.log",
+    "sha256": "8736ba83bdea11fa4996143a5fe2557391bdd2da8483d2e56c6f3fd4808520a5",
+    "missingExports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "26099957760",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "26099957760",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "webUnits": {
+    "path": "/private/tmp/standalone-web-im-docker-dual-units.log",
+    "sha256": "042d1c20f2d0977b518951bf3c8e3c52cfbb11424ce663bd6a2c98c79905c775",
+    "passed": 272,
+    "typecheckPassed": true
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-docker-dual-static.log",
+    "sha256": "14727a6a9f251e5cad233ed905c6ec56bdd1cc0e535edf69094552e6b6d1d067",
+    "passed": 4,
+    "manifestSha256": "1ac6a6f3b57c8cddc44df61474eb328820e199f73ca91dda7639005afd0f119c",
+    "indexSha256": "7e197b9f717289d8861fd6d2745cb142b16cc2377713c82a8e987beeb6e483bc",
+    "sourceArchiveSha256": "4da50d16ec5b6ce4357ad18a6b7d7217a19ee87894bc76e502f6b16bbce97471",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "verifiedArchivedSources": [
+      "web/apps/im/scripts/docker-acceptance-config.test.mjs",
+      "web/apps/im/scripts/docker-acceptance-matrix.mjs",
+      "web/apps/im/README.md"
+    ]
+  }
+}

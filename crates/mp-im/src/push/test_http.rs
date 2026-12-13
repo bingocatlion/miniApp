@@ -68,7 +68,8 @@ pub(crate) fn spawn(
     (format!("http://{address}"), requests_rx, handle)
 }
 
-fn read_request(stream: &mut std::net::TcpStream) -> Request {
+/// Reads one content-length request from a plain or TLS fixture stream.
+pub(crate) fn read_request(stream: &mut impl Read) -> Request {
     let mut bytes = Vec::new();
     let mut chunk = [0_u8; 4096];
     let header_end;

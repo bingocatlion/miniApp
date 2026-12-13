@@ -1,0 +1,74 @@
+{
+  "checked_at": "2026-12-04T03:13:53.088228+00:00",
+  "scope": "author-owned text edits in canonical PLAIN private and basic-group conversations",
+  "rpc": "messages.send",
+  "relation": "EDIT",
+  "local_migration": {
+    "id": "0152",
+    "applied_in_acceptance": true
+  },
+  "auth_wire2_browser_and_native": {
+    "changed_retry_rejected": true,
+    "history_retains_the_original_key": true,
+    "incorrect_key_denied": true,
+    "live_reader_converged": true,
+    "non_author_denied": true,
+    "probe": "native-text-edit",
+    "retry_idempotent": true,
+    "group_membership_verified": true,
+    "frozen_received_following_message": true,
+    "frozen_relogin_edit": true
+  },
+  "post_commit_checks": {
+    "original_message_updated_once": true,
+    "operation_receipt_count": 1,
+    "operation_did_not_insert_a_timeline_message": true,
+    "search_returns_the_revised_text": true,
+    "live_and_difference_preserve_unread_count": true,
+    "delayed_dialog_snapshot_preserves_the_revised_preview": true,
+    "text_revision_and_reply_annotations_merge_in_both_orders": true,
+    "forwarding_and_attachment_regression_passed": true
+  },
+  "native_gateway_lib_tests": {
+    "passed": 929,
+    "failed": 0,
+    "ignored": 5
+  },
+  "native_sdk_lib_tests": {
+    "passed": 1154,
+    "failed": 0,
+    "ignored": 7
+  },
+  "web_unit_tests": 171,
+  "web_static_build": "passed",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "web_edit_submission": "pending",
+    "live_edit_readback_on_frozen_wasm": "not covered"
+  },
+  "fixture_cleanup": {
+    "remaining_databases": 0,
+    "remaining_roles": 0,
+    "remaining_buckets": 0
+  },
+  "binaries_sha256": {
+    "gateway": "861657be9f45b518a746a2a8a03accebeab0765a94c70693a6b37bd0354ac6e9",
+    "native_probe": "4216627c5491ea1a6b96fddbff745a12342edd01245bdb2bb54d3eaec5ae84f8",
+    "migrate": "36b6a474801b48cd4db8d55ff899283884e7382144d90bb0b4d603f390468256",
+    "auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "test_logs_sha256": {
+    "gateway-red": "53ee7ab6e80d3a7b8903121fcc8f711ba6e363d9828c018448f24585a56d6c20",
+    "gateway-green": "3650b3b4a488d1ae27ec936678992ce81ea08c4c7afc0c2e36defa9a8e8abb9e",
+    "sdk-red": "ad88f70fa4d733c688a1d12b6d1f0b35cdc9953a41480511bfa7e05ac8b1c45e",
+    "native-flow-red": "78958eab17180b966dabefe1a56e2a6711905d60d23ddecb2864edc16c8c0d52",
+    "snapshot-red": "cb4392fd888af78811c845082cd338c9574d3f2f0c5d50fae3e528f47fe8f954",
+    "sdk-snapshot-final": "22f6338541bdaaee5bdcacb14acdbf845a6f55710f4b2c04e33e9dc7d3ba78da",
+    "web-red": "b126f4bc2e2438eb3a34cd14bb423b2d3882581dabd68b16799a1452297ae34f",
+    "web-final": "45e0c2791ab798fb088b4d0cef9e340e591fb80547c64370a5c3e2d84b90a3c5",
+    "web-build": "8ecd4408551b0603faa5f0beb050131380cd5b53ca4f46be93c301be366276b9",
+    "acceptance-snapshot-final": "f773b7c42f984b19f5f9b4465db436de7e053f1a49b8c312c1cba77d107da5a8",
+    "forward-regression": "97f0139ac3a202a3882f0c13f3d07fc9876b086bd19822f47321facbcff9a715"
+  }
+}

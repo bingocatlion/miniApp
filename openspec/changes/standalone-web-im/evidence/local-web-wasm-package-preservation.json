@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-06",
+  "task": "5.4",
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-wasm-package-preservation-red.log",
+    "sha256": "1a8692c59683c13b6987aa724c36bae64ed7afe1293e2c16f755dc12e7c5be24",
+    "finding": "The pre-existing pkg-web binary was overwritten before validation rejected a different package."
+  },
+  "packagingFixture": {
+    "path": "/private/tmp/standalone-web-im-wasm-package-preservation-tests.log",
+    "sha256": "ad079b6337a1d8c9cdb9e248eba36f596b599955134faf0e681ebc9252bf9874",
+    "passed": 12,
+    "wasmToolsReplaced": true
+  },
+  "sdkRegression": {
+    "path": "/private/tmp/standalone-web-im-wasm-package-preservation-final.log",
+    "sha256": "8d519afe570ad2969af3fa0a50ed8c9ebf3a976b191b8b1fb8412c1900aa5112",
+    "passed": 17,
+    "requiredCoverage": [
+      "preserves the previously built packages when the replacement fails a release check",
+      "keeps all previous packages when wasm-pack fails after staging several targets",
+      "rolls back earlier swaps if moving a validated package fails",
+      "restores the original packages when interrupted between two validated moves",
+      "rejects another full package build before invoking the toolchain"
+    ]
+  },
+  "sdkStaticCheck": {
+    "path": "/private/tmp/standalone-web-im-wasm-package-preservation-sdk-static.log",
+    "sha256": "45925ddebfa79cd4e68f2153eed2b5b6cfa7894b5393ca8a7b29eda709d65de7",
+    "passed": true
+  },
+  "verifiedScripts": {
+    "build-wasm.sh": "d1b216e76bca749898c60a5319b098bb6e6da8ff428761448c3af14e04d6145e",
+    "check-wasm-release-gates.sh": "4600e177c043aba7968b663375a806fcded2bde92b7fafbd412e76f50dd3aff4",
+    "check-wasm-gzip-size.sh": "b84207b1d10deddbe64bd129d0f308fafb40e1124d298d96b751c74cd7af4eca",
+    "build-wasm-packaging.test.mjs": "30c4acecb13bdfa7c66e12aaadab9c42dd621be4d3242008d7efc1f0b995177d"
+  },
+  "packageTargets": [
+    "pkg-web",
+    "pkg-nodejs",
+    "pkg-bundler",
+    "pkg-no-modules",
+    "pkg"
+  ],
+  "frozenPackage": {
+    "files": {
+      "sdk/bindings-wasm/pkg-web/mp_sdk_wasm_bg.wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+      "sdk/bindings-wasm/pkg-web/mp_sdk_wasm.js": "294b25b8f4ab6389c137db505cb68741b4bb8921dc3988c0518640925cfec9b3"
+    },
+    "comparisonBefore": {
+      "path": "/private/tmp/standalone-web-im-wasm-package-preservation-frozen-before.log",
+      "sha256": "1db9bc632d34b4b2fea5dddd803da6815f7628899c06f4bb90edcb42b26a05f4"
+    },
+    "comparisonAfter": {
+      "path": "/private/tmp/standalone-web-im-wasm-package-preservation-frozen-after.log",
+      "sha256": "1db9bc632d34b4b2fea5dddd803da6815f7628899c06f4bb90edcb42b26a05f4"
+    },
+    "rebuilt": false,
+    "changesToExistingBindings": false
+  },
+  "realReleaseBuildExecuted": false,
+  "staticWebPackageVerified": true,
+  "temporaryOutputsRemainingInRealBindings": false,
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "23582629888",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "23582629888",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "target": "standalone Web IM task 4.2, expired proxy attachment reclamation",
+  "verified_at_utc": "2026-12-03T15:43:08+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_sources_sha256": {
+    "crates/mp-im/src/bin/mp-im-gateway.rs": "1fc3288eddc1c5978f50d632c433a700116c9321511f094f339a350bfbd480eb",
+    "crates/mp-im/src/protocol/attachment_file.rs": "55776e667e66cb1da7d7e50d9478dd0571c130efcffe40604c43714a23c76104",
+    "crates/mp-im/src/protocol/attachment_file/catalog.rs": "90f500e71b60e7e2bd3abd87353805616b51dd85e01b8be99c7de7915ed62a75",
+    "crates/mp-im/src/protocol/attachment_file/reclaim.rs": "81646d45075047faa9822d738cad0b629076fc6fe548fc19d19ebb8723ea11d9",
+    "crates/mp-im/src/protocol/attachment_file/store.rs": "8de7eb576f08cb7d6ce8f21d2a8ef838d5378bd3d26a5dc331b0e200ad864470",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "0beeb8080780e53d6eadb4b9f6d923e7014bfed9457542b4ac82cfc8a053a31d",
+    "db/migrations/im/2026-12-03-000148_0148_im_attachment_expiry/up.sql": "e15c4135b70d2bfc3ff033898b289c946298d01aa3fdc54aa512415a919f1e40",
+    "db/migrations/im/2026-12-03-000148_0148_im_attachment_expiry/down.sql": "5e74e45aac7f4ceb02a5f4a5877135adeccf08cb0ca6cdd0cfb429555a1845ad",
+    "sdk/core/examples/group_operations_native.rs": "7d961ef2a923fae1f94c91f236a38a74ad8d8f029898769c5353543a936715d4",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "a71d03d1d6453cce2e1a3bef9c577d354e88503f4fa35f681ef0f1810e73f45b",
+    "web/apps/im/scripts/local-minio-fixture.mjs": "720c90f3d79115d8f9f22f04b8b6694a9703f7c02fa0a55ea73d66ff08020963",
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "284ba8f6b9a7ed66eaabfb025cf78ec00d6c15bde8a06f6a2a644e7797aa692f"
+  },
+  "runtime_executables_sha256": {
+    "mp-im-gateway-attachment-reclaim": "09b4660bfaf962ae2f31960537088db3dfe92acc789c713ab01b1d24bb4b4a39",
+    "mp-migrate-attachment-reclaim": "456100fde9ae57d42e28af96d7f76d6365c133def9473091ada69f05b0a1220d",
+    "mp-im-postgres-contract-attachment-reclaim": "3fb163dbf1b0863be132655e465efc94e808bb57600b6d6bfa3beadae139ef86",
+    "mp-sdk-core-native-attachment-reclaim": "fbeea077a69bb87eeca942baa10c2dd334f675d6a20d60aad66dda5c10653af9",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "red": {
+    "assertion": "expired unused object must be reclaimed",
+    "actual": 0,
+    "expected": 1
+  },
+  "checks": {
+    "restricted_postgresql": {
+      "passed": 67,
+      "opt_in_minio_test_run_separately": true
+    },
+    "real_postgresql_minio_contract": {
+      "passed": 1,
+      "checks": [
+        "scoped candidate selection",
+        "storage failure retains reservation",
+        "locked reservations skipped",
+        "repeat sweep is idempotent",
+        "active and committed catalog rows and keys retained",
+        "committed data retrievable after sweep",
+        "reused client key issues a different object ID"
+      ]
+    },
+    "real_auth_noise_wss_gateway_worker": {
+      "passed": 1,
+      "committed_transfer_bytes": 262144,
+      "range_inclusive": [
+        5,
+        11
+      ],
+      "uploads_before_expiry": 2,
+      "unreferenced_objects_and_rows_after_expiry": 0,
+      "committed_objects_and_message_references_after_expiry": 1
+    },
+    "migration_0148": [
+      "install",
+      "legacy proxy retry preservation",
+      "non-proxy rows remain untouched",
+      "reapply after rollback",
+      "reject rollback with independent object IDs"
+    ],
+    "native_regressions": {
+      "mp_im_library": "test result: ok. 924 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 31.92s",
+      "gateway": "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "file_transfer": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "gateway_startup": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.89s"
+    }
+  },
+  "test_log_sha256": {
+    "red": "51c77b67eef5ed28d4265fad22e7773c50d929db7f19c2d7e65cdde910de12bf",
+    "green": "69d9985efad81f5f904ed397603a012f52fcb72a36d8dedaffd4b32cc12035ff",
+    "migration": "7ca9890484b5031b2d9e50b5d7f54e9398c56d4767d4cf96046610d87eb54eb9",
+    "native": "6136812b1ed11987857345d4d99f31b455e72a26bb473a30807270495aeb559b",
+    "regression": "89bb6ed6f3c01781ba6fac100748c6987a92757ae36cd2b56d8f313401785e8a"
+  },
+  "cleanup": {
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "remaining_fixture_buckets": 0
+  },
+  "preexisting_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "multipart uploads and presigned object URLs",
+    "production bucket acceptance",
+    "group attachment transfer and real browser media acceptance"
+  ]
+}

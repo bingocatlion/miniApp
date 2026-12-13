@@ -1,0 +1,27 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 2m 34s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 1 test
+test im::group_view::tests::should_select_the_requested_group_without_using_related_or_foreign_summary_fields ... FAILED
+
+failures:
+
+---- im::group_view::tests::should_select_the_requested_group_without_using_related_or_foreign_summary_fields stdout ----
+
+thread 'im::group_view::tests::should_select_the_requested_group_without_using_related_or_foreign_summary_fields' (72271113) panicked at sdk/core/src/im/group_view/tests.rs:263:9:
+assertion `left == right` failed
+  left: "无关群资料不应混入"
+ right: "当前项目组"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    im::group_view::tests::should_select_the_requested_group_without_using_related_or_foreign_summary_fields
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1127 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p mp-sdk-core --lib`

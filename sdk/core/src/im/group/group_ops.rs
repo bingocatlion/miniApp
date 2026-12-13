@@ -435,6 +435,7 @@ impl GroupSession {
             chat_id: self.chat_id,
             user_id: Some(input_user(target_user_id)),
             fwd_limit: 0,
+            operation_id: None,
         };
         self.send_uk_request(UK_METHOD_MESSAGES_ADDCHATUSER, request)
             .await?;
@@ -454,6 +455,7 @@ impl GroupSession {
             revoke_history: None,
             chat_id: self.chat_id,
             user_id: Some(input_user(target_user_id)),
+            operation_id: None,
         };
         self.send_uk_request(UK_METHOD_MESSAGES_DELETECHATUSER, request)
             .await?;
@@ -470,6 +472,7 @@ impl GroupSession {
             revoke_history: None,
             chat_id: self.chat_id,
             user_id: Some(input_user(self.user_id)),
+            operation_id: None,
         };
         self.send_uk_request(UK_METHOD_MESSAGES_DELETECHATUSER, request)
             .await?;
@@ -489,6 +492,7 @@ impl GroupSession {
             chat_id: self.chat_id,
             user_id: Some(input_user(target_user_id)),
             is_admin,
+            operation_id: None,
         };
         self.send_uk_request(UK_METHOD_MESSAGES_EDITCHATADMIN, request)
             .await?;
@@ -1340,4 +1344,3 @@ impl SlowMode {
         }
     }
 }
-

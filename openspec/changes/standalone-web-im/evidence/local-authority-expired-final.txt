@@ -1,0 +1,17 @@
+im_revocation_phase started 2026-12-02T16:27:04.794Z
+im_revocation_phase active_authority_verified 2026-12-02T16:27:06.954Z
+im_revocation_phase private_history_loaded 2026-12-02T16:27:08.915Z
+im_revocation_phase revoked_in_database 2026-12-02T16:27:09.118Z
+im_authority_http_status 401
+im_revocation_gateway_closed
+im_revocation_phase expired_view_cleared 2026-12-02T16:27:22.432Z
+im_revocation_phase explicit_reauthentication_verified 2026-12-02T16:27:24.053Z
+✔ should_end_a_revoked_device_session_clear_the_chat_and_allow_explicit_reauthentication (36465.184708ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36866.204

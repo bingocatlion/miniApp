@@ -1,0 +1,150 @@
+{
+  "checked_at": "2026-12-05T15:18:59.376510+00:00",
+  "tasks": [
+    "3.2",
+    "5.3",
+    "5.4"
+  ],
+  "red": {
+    "sender_label_missing_in_old_group_timeline": true,
+    "log_sha256": "731bd8247f1778f14f917b7832352d895ec3d877bbd59e9b064334debce86a89"
+  },
+  "controlled_group_evidence": {
+    "production_react_view_and_css": true,
+    "browser_group_sdk_fixture": true,
+    "same_nickname_distinguished_by_username": true,
+    "full_width_author_id_consumed": true,
+    "unavailable_profile_keeps_history": true,
+    "delayed_prior_selection_cannot_update_current_author": true
+  },
+  "browsers": {
+    "chromium": {
+      "compatibility_passed": 76,
+      "controlled_group_sender_cases": 2,
+      "real_private_compose_rounds": [
+        {
+          "project": "standalone-web-im-aa8f3045343342d0",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "b664ae170e6b4450d43fc860ba4d51facbaca77e4d1ea714f93a4674690e7be1",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        },
+        {
+          "project": "standalone-web-im-0b99132c8ec7458b",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "b664ae170e6b4450d43fc860ba4d51facbaca77e4d1ea714f93a4674690e7be1",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        }
+      ],
+      "compat_log_sha256": "dee3ff44a05144ed82573e98fe4a548199254c82b7f22f546b6f886e77014d30",
+      "docker_log_sha256": "4fa3c03c36bb12bb242c46a778933fb3c78755a1edef383a88bb647dfd1e2fa6"
+    },
+    "webkit": {
+      "compatibility_passed": 76,
+      "controlled_group_sender_cases": 2,
+      "real_private_compose_rounds": [
+        {
+          "project": "standalone-web-im-126a8d55f12f4ca7",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "b664ae170e6b4450d43fc860ba4d51facbaca77e4d1ea714f93a4674690e7be1",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        },
+        {
+          "project": "standalone-web-im-07afb6d075664b7e",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "b664ae170e6b4450d43fc860ba4d51facbaca77e4d1ea714f93a4674690e7be1",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        }
+      ],
+      "compat_log_sha256": "fa5f512ad396c17c314f656c04019d98de3d17c82af45997ae8b6f9790a4b5d5",
+      "docker_log_sha256": "6542510ca8031729d07385eba496f097e7cded235a8d626e29272e6242b380b8"
+    }
+  },
+  "real_group_acceptance": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply"
+    ]
+  },
+  "real_private_compose": {
+    "image": "standalone-web-im:devices-auth-20261205",
+    "image_rebuilt": false,
+    "containers_networks_volumes_remaining": 0
+  },
+  "checks": {
+    "web_unit_passed": 271,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "disk_preflight": {
+    "passed": true,
+    "available_bytes": 39544934400,
+    "minimum_bytes": 21474836480,
+    "docker_server": "29.7.2"
+  },
+  "static_distribution": {
+    "entry_sha256": "288c4e25c416eba684f245d3716a0a810ad2759873e1d975b56c94ac7b27d937",
+    "manifest_sha256": "b664ae170e6b4450d43fc860ba4d51facbaca77e4d1ea714f93a4674690e7be1",
+    "source_archive_sha256": "288f815da69627b2c23f2ea913e1bdd2883d0768104533b1e883cdab60685b4b",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, time::Duration};
 
 use diesel::PgConnection;
 use im_protocol::protocol::{
-    input_dialog_peer, user, ApiMethodId, ConversationKind, InputDialogPeer,
+    input_dialog_peer, user, ApiMethodId, ConversationKind, ConversationRef, InputDialogPeer,
     MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
     MessagesGetPeerDialogsRequest, User, UserEmptyCtor,
 };
@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::envelope::dialogs::{read_dialog_page, read_peer_dialogs};
 use crate::envelope::history::{
     read_page, EnvelopeHistoryPage, EnvelopeHistoryPosition, EnvelopeHistoryQuery,
+    EnvelopeHistoryTarget,
 };
 use crate::envelope::EnvelopeStorageError;
 use crate::protocol::auth_scope::{auth_session_scope_from_context, AuthSessionScope};
@@ -95,34 +96,43 @@ fn resolve_dialog_peers(
     Ok(accounts.into_iter().collect())
 }
 
+/// Resolves an exact canonical history target using the authenticated reader.
+pub(super) fn canonical_history_target(
+    scope: &AuthSessionScope,
+    conversation: Option<&ConversationRef>,
+) -> ProtocolResult<EnvelopeHistoryTarget> {
+    let conversation = conversation.ok_or_else(|| rpc_error(400, "CONVERSATION_INVALID"))?;
+    match ConversationKind::try_from(conversation.kind) {
+        Ok(ConversationKind::Dm)
+            if conversation.id == 0
+                && conversation.user_lo > 0
+                && conversation.user_hi >= conversation.user_lo =>
+        {
+            let peer_id = match scope.user_id {
+                id if id == conversation.user_lo => conversation.user_hi,
+                id if id == conversation.user_hi => conversation.user_lo,
+                _ => return Err(rpc_error(403, "NOT_A_MEMBER")),
+            };
+            Ok(EnvelopeHistoryTarget::Private(peer_id))
+        }
+        Ok(ConversationKind::Chat)
+            if conversation.id > 0 && conversation.user_lo == 0 && conversation.user_hi == 0 =>
+        {
+            Ok(EnvelopeHistoryTarget::BasicGroup(conversation.id))
+        }
+        _ => Err(rpc_error(400, "CONVERSATION_INVALID")),
+    }
+}
+
 /// Serves an explicitly selected Wire2 timeline using the authenticated session's scope.
 pub fn read_canonical_history(
     context: &RpcContext,
     request: &MessagesGetHistoryRequest,
     read: impl FnOnce(EnvelopeHistoryQuery) -> ProtocolResult<Option<EnvelopeHistoryPage>>,
 ) -> ProtocolResult<Vec<u8>> {
-    if !context.message_envelope_v2() {
-        return Err(rpc_error(501, "MESSAGE_ENVELOPE_V2_REQUIRED"));
-    }
-    let scope = auth_session_scope_from_context(context)?;
-    if !context.envelope_sync_gate_open() {
-        return Err(rpc_error(428, "SYNC_BASELINE_REQUIRED"));
-    }
-    let conversation = request
-        .conversation
-        .as_ref()
-        .filter(|conversation| {
-            conversation.kind == ConversationKind::Dm as i32
-                && conversation.id == 0
-                && conversation.user_lo > 0
-                && conversation.user_hi >= conversation.user_lo
-        })
-        .ok_or_else(|| rpc_error(400, "CONVERSATION_INVALID"))?;
-    let peer_id = match scope.user_id {
-        id if id == conversation.user_lo => conversation.user_hi,
-        id if id == conversation.user_hi => conversation.user_lo,
-        _ => return Err(rpc_error(403, "NOT_A_MEMBER")),
-    };
+    let scope = dialog_snapshot_scope(context)?
+        .ok_or_else(|| rpc_error(501, "MESSAGE_ENVELOPE_V2_REQUIRED"))?;
+    let target = canonical_history_target(&scope, request.conversation.as_ref())?;
     let position = match (
         request.before_conv_seq,
         request.after_conv_seq,
@@ -141,7 +151,7 @@ pub fn read_canonical_history(
     };
     let page = match read(EnvelopeHistoryQuery {
         scope: scope.clone(),
-        peer_id,
+        target,
         position,
         limit,
     }) {
@@ -151,6 +161,12 @@ pub fn read_canonical_history(
             if message == "IM_HISTORY_POLICY_UNSUPPORTED" =>
         {
             return Err(rpc_error(501, "IM_HISTORY_POLICY_UNSUPPORTED"));
+        }
+        Err(ProtocolError::RpcError {
+            code: 400 | 404,
+            message,
+        }) if message == "GROUP_HISTORY_NOT_AVAILABLE" => {
+            return Err(rpc_error(404, "GROUP_HISTORY_NOT_AVAILABLE"));
         }
         Err(error) => {
             debug!(app_id = scope.app_id, %error, "canonical history snapshot failed");
@@ -169,13 +185,12 @@ pub fn read_canonical_history(
         .collect();
     debug!(
         app_id = scope.app_id,
-        reader_id = scope.user_id,
-        peer_id,
+        basic_group = matches!(target, EnvelopeHistoryTarget::BasicGroup(_)),
         ?position,
         limit,
         returned = page.messages.len(),
         head = page.top_conv_seq,
-        "read canonical private history"
+        "read canonical history"
     );
     Ok(MessagesGetHistoryResponse {
         top_conv_seq: page.top_conv_seq,
@@ -264,7 +279,7 @@ fn encode_dialog_snapshot<T: Message>(
     Ok(page.encode_to_vec())
 }
 
-/// Serves canonical private history for independent gateways.
+/// Serves canonical private and basic-group history for independent gateways.
 pub(super) struct GetHistory(pub(super) PgPool);
 
 impl RpcHandler for GetHistory {

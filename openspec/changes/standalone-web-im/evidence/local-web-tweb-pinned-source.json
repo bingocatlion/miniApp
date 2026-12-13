@@ -1,0 +1,63 @@
+{
+  "checked_at": "2026-12-05T10:04:01.405Z",
+  "tasks": [
+    "1.2",
+    "5.4"
+  ],
+  "upstream": {
+    "repository": "https://github.com/morethanwords/tweb",
+    "verified_revision": "1372e66ca53a15d2ce95b7f2b92cbe19889ba5a5",
+    "raw_file_digests_sha256": {
+      "src/components/chat/inputEditor/selectionVisibility.ts": "8f00ddc21718e9e25985adb4550d3a14bc55697e37eb78ee364d60b46f8a598e",
+      "src/helpers/clipboard.ts": "559c8e954b0e10ee1737e8ce3bcc6a9aa2a5496c939922d00dd7a837c5c70c61",
+      "src/components/chat/inputEditor/mediaPaste.ts": "217d62b9f466b84db06eb28a00a8afb458a4c66e267628013dd10e5f317b2835",
+      "src/components/chat/dragAndDrop.ts": "eb0f864dab50226207385ce5c27d6777034208b6a47c578564aa858b17343dda",
+      "src/components/mediaViewer/viewerFocusTrap.ts": "81d322385d45f38e30370e3ba843899431cd7b037580132806cb4c9eaaa4dbb6",
+      "e2e/sendFlightApp.spec.ts": "e8c6c0311b47d61ca589cfd5413cb3dafbe73198ada2de237e2001a309ef60eb",
+      "src/scss/variables.scss": "5aab6564952d3a32ef7032756e7acba54c9fef5aa42ed6a1fdff894029eddc8c",
+      "src/scss/partials/pages/_chats.scss": "f1e74747080e697a04934572ebc21ad2b9858ab323aef37800510d694bf1ede3",
+      "src/scss/partials/_chatTopbar.scss": "edc904857e1a7cf11606ea9051bca92b4568ae9465fe9af25896c1990f64646a",
+      "src/scss/partials/_chatVariables.scss": "e9d0bf4eeba452cadc1b9a0c5c8105e250eea9507b1d8cf5b7eb370eab9d0f99",
+      "src/scss/partials/_chat.scss": "6ce688f6c536626a1a04e599460b2d13e906d51e7af2c032bd5ae7354c6b5591",
+      "src/scss/partials/_chatlist.scss": "0d3b33e29a44f952d6c9401fd8d4a124cea5e4ff4226d81ec88bc4b08bc3294c",
+      "src/scss/partials/_sidebar.scss": "2348f8ac8335f984c793bd56e5ccad635da234992a1a23f5fe07881fe53092bd",
+      "src/components/chat/input.ts": "92cfabb343b3e5e5ce983b955d2efcbf66f7c4d57758fb380577f45d685f28ea"
+    },
+    "package_license": "GPL-3.0-only",
+    "matching_license_sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "scope": "The fourteen documented source files and shipped GPL license text. The full origin of the local folder is unresolved.",
+    "distributed_provenance_sha256": "855ff850ba5f864bf777b95ce9e7fa6ede6f292b7da6977319eaebd1c04586b2"
+  },
+  "reproducible_web_release": {
+    "source_changes_in_isolated_rebuild": {
+      "web/apps/im/third_party/tweb/SOURCES.md": "0600",
+      "web/apps/im/scripts/distribution.test.mjs": "0755"
+    },
+    "source_mtime_unix_seconds": 1748649600,
+    "before_fix_mismatches": [
+      "SHA256SUMS",
+      "WEB-IM-SOURCES.tar.gz"
+    ],
+    "after_fix_archive_file_mode": "0644",
+    "after_fix_matching_file_count": 18,
+    "original_manifest_sha256": "4588820a84027c01aa0794fd12ab530a5b27ad428e03698b8b3beada80c494bf",
+    "rebuilt_manifest_sha256": "4588820a84027c01aa0794fd12ab530a5b27ad428e03698b8b3beada80c494bf",
+    "source_archive_sha256": "a8a907bdd3aafb90a74e57e4262121bc20acfa388c51ece215652c1fe305e59b",
+    "offline_locked_install": true
+  },
+  "checks": {
+    "unit": 256,
+    "distribution": 3,
+    "preflight": 9,
+    "openspec_strict": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "exact_rust_source_verified": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

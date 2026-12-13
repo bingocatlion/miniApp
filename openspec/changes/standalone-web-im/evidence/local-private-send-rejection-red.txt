@@ -1,0 +1,5 @@
+TestingLibraryElementError: Unable to find role="article" and name "发送失败的消息"
+            消息发送失败。
+            消息发送失败。
+ ❯ src/chat/PrivateChatWorkspace.test.tsx:151:31
+      Tests  1 failed | 11 skipped (12)

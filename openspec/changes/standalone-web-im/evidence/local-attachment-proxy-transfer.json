@@ -1,0 +1,133 @@
+{
+  "recorded_at": "2026-12-03T15:29:58.734859+00:00",
+  "branch": "codex/standalone-web-im",
+  "source_sha256": {
+    "Cargo.lock": "ccc0bac520db9c00456779d8863255c12d258cfadd289127c146296b8407034c",
+    "crates/mp-im/Cargo.toml": "5114fc7acde8c0dc531b556a71592f2dbc699aa2eace6d7ac1c661bbfb9095a5",
+    "crates/mp-im-protocol/proto/api.proto": "a73f5fbcc72aafc18b91e3331571288192468acaedfde82b18a7bcd5a11c0e6d",
+    "crates/mp-im/src/protocol/attachment_file.rs": "3b15316003ed499058aa0ff2f21ef819d560cdc3295451b73b3e481fddb8cce2",
+    "crates/mp-im/src/protocol/attachment_file/catalog.rs": "a08d7456eada427117f4ba71224f60c9da63691a0af1d25cd35266aec747547f",
+    "crates/mp-im/src/protocol/attachment_file/store.rs": "97c909f7bd6d1c408024a8bca0cdf676e4e476486f4ce5d4654499c5637fea03",
+    "crates/mp-im/src/protocol/file_transfer.rs": "4fac6162f2a184a40412396ca106fb16d7103261b0acae1c0df9190920a91fb5",
+    "crates/mp-im/src/protocol/websocket.rs": "29662a8253b483cdb681e5d8ba74793e86497a0e4df27ed243df435081e265a0",
+    "crates/mp-im/src/envelope/send.rs": "48884966918e58f303887df3bf2c0faf9201bc6c4501c298c90fcc34cced7904",
+    "crates/mp-im/src/bin/mp-im-gateway.rs": "da363b7e6e07ab24e23ded11c8c04b51b7fcf46e9f14c73921ec94ac31d00828",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "e39cd126ec628ac7fbbfc6dd400312bfb99481f539864761b63db582c0c1ee57",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "d7b5b000d7e8cec67c90cd95e88a80ff2a08ec289656ef045115672d03afe733",
+    "crates/mp-server/src/messaging/file_gateway_handlers.rs": "99ecdd41dac179752bdbaf41050dd0d14e037a59d33788a5e2ba050b23c2c3fd",
+    "crates/mp-server/tests/file_v5_protocol_rpc_test.rs": "3c6cf7732c2e3a632beae8ac42a567cfac8e2b0f15c256aee37065d657ff8a74",
+    "db/migrations/im/2026-12-03-000147_0147_im_attachment_upload_intent/up.sql": "d2b8ebe489e4b2677a0a6742f05e571978597432c69a483ecd3c902c13a2e89f",
+    "db/migrations/im/2026-12-03-000147_0147_im_attachment_upload_intent/down.sql": "519037e67f9d4b8e8ae163c24bc85341c30066b2fbd38a0271a1804d46d76edd",
+    "db/migrations.lock.json": "ce31dfe1c164a98e6974b49b3857ebbafc2c6a051aec3fe6bfc1f2edae3cddd1",
+    "sdk/core/src/file.rs": "1012daa1487cac51a45f81acf55b0f26103d01a4439e58ad50e49189c6a17950",
+    "sdk/core/examples/group_operations_native.rs": "63ffc768fcab336982c4c94b86e1295621c937b0acd5384748865d4902583f17",
+    "web/apps/im/scripts/local-minio-fixture.mjs": "0c261cc2fefdd7fbb8b3dcb99b84b6da3ad3cf64ad8d75f04efa1cf905efcb36",
+    "web/apps/im/scripts/local-gateway-runtime.mjs": "cd7c06a2e3444839b48d5bdbe59a3743dcba6e5cb7732b53b810c201cfa6edf9",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "2c6f0e7e18a0100ac741bc7d468ebfdeb81d6daa58fca1f88153c936dcbbb47d",
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "92d0569860c3212868bd4c1eef7443200aaee6737635e539c5fc5b5fca1cd08f"
+  },
+  "native_runtime_sha256": {
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-attachment-proxy": "04316dad0ab14b6773d7536ee0c8c68115a90c84e765232718c828cf6fdbc3f3",
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-attachment-proxy": "cd1d5e105123a48ca439cf23f211bf3db846eece6b4d8d08f13ecc75e5d1a206",
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-sdk-core-native-attachment-proxy": "d797e97172b57c1199f690009f332994ae8c0975054f155370fef175631ecb0d",
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "observed_failures_before_fix": [
+    "dedicated negotiated file RPC reached an explicit unimplemented attachment writer",
+    "enabled gateway catalog did not contain canonical file upload or download",
+    "256 KiB actual WSS upload reset the connection before storage because Actix's default frame cap was smaller than a full Wire2 record"
+  ],
+  "verified": {
+    "postgres_and_noise_dispatch": {
+      "passed": 67,
+      "failed": 0,
+      "ignored": 1
+    },
+    "minio_wire_dispatch": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "native_production_auth_wss_minio": {
+      "passed": 1,
+      "scope": "two real Auth identities, normal message and without-updates file connections, private attachment",
+      "bytes": 262144,
+      "sha256": "a1121e137964074c8edc26449b0a900b7fdfef96bd288764efbe5f13977c6d19",
+      "inclusive_range": [
+        5,
+        11
+      ]
+    },
+    "chromium_existing_private_text_with_storage_disabled": {
+      "passed": 1,
+      "failed": 0
+    },
+    "im_library": {
+      "passed": 924,
+      "failed": 0,
+      "ignored": 5
+    },
+    "gateway_unit": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "shared_file_access_protocol": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "shared_multipart_protocol": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "shared_file_transfer_protocol": {
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "gateway_startup": {
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "compatibility_v5": {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    "migration": "0147 real Postgres install, rollback, reapply, mismatched digest rejection, pending rollback guard and confirmed checksum retention",
+    "migration_lock_files": 220,
+    "openspec_strict": "passed",
+    "git_diff_check": "passed",
+    "strict_clippy_without_dependency_lints": {
+      "passed": false,
+      "unchanged_baseline_errors": 9,
+      "files": [
+        "crates/mp-im/src/p2p/call/redis.rs",
+        "crates/mp-im/src/p2p/peer/postgres.rs",
+        "crates/mp-im/src/protocol/legacy_upload.rs",
+        "crates/mp-im/src/push/token_registration.rs",
+        "crates/mp-im/src/routing/offline.rs",
+        "crates/mp-im/src/routing/ordering.rs",
+        "crates/mp-im/src/updates/event_bus/authorization_policy.rs"
+      ]
+    }
+  },
+  "pending": [
+    "multipart and presigned transfer",
+    "expired object reclamation worker",
+    "real group attachment acceptance",
+    "SDK and browser attachment UX and full media matrix"
+  ],
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "cleanup": {
+    "browser_group_migration_databases_remaining": 0,
+    "browser_gateway_auth_roles_remaining": 0,
+    "s3_fixture_buckets_removed_by_fixture": true
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "generated_at": "2026-12-05T14:02:33+08:00",
+  "feature": "Return to the latest message after scrolling away or focusing an already-loaded quote.",
+  "browser_scope": "Real Chromium and Playwright WebKit. Compatibility suite uses controlled SDK fixtures. Live checks use Auth, Wire2 and isolated PostgreSQL on the existing loopback test services.",
+  "red": "Return to latest was absent after keyboard navigation to an already-loaded quote.",
+  "checks": {
+    "web_units_passed": 248,
+    "static_distribution_passed": 3,
+    "chromium_compatibility_passed": 54,
+    "webkit_compatibility_passed_serially": 54,
+    "static_build": true
+  },
+  "webkit_initial_attempt": "One group acceptance fixture timed out waiting for the conversation list entry while the live pagination test ran. A separate compatibility suite passed all tests.",
+  "live_read_receipts": [
+    {
+      "browserEngine": "chromium",
+      "viewportWidth": 390,
+      "scrollBackPixels": 24,
+      "readingAnchorRetained": true,
+      "liveAnnouncements": 1,
+      "returnedToLatestByKeyboard": true,
+      "draftRetained": true,
+      "cursorUnchangedWithModal": true,
+      "realReadAfterScrollAndClose": true,
+      "finalReadSequence": "9007199254741046"
+    },
+    {
+      "browserEngine": "webkit",
+      "viewportWidth": 390,
+      "scrollBackPixels": 24,
+      "readingAnchorRetained": true,
+      "liveAnnouncements": 1,
+      "returnedToLatestByKeyboard": true,
+      "draftRetained": true,
+      "cursorUnchangedWithModal": true,
+      "realReadAfterScrollAndClose": true,
+      "finalReadSequence": "9007199254741046"
+    }
+  ],
+  "live_pagination": {
+    "chromium_passed": 1,
+    "messages_retained_after_returning_to_latest": 56,
+    "oldest_page_retained": true,
+    "draft_retained": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  },
+  "source_sha256": {
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "01e53fded5885eb07fdafa8c1cfd6654e05cd0ebabb7a196ee989d450b10f860",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "51037eed7b1a5d81476920da23530f0654e8a064d8b8041e54b816edaa291398",
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "1209ed45d6d85591b4a537b77ccb47ea725037bfb957423af2eb8d980de21868"
+  },
+  "log_sha256": {
+    "browser_red": "57743550fa919ea6688c611adce47aea28a95e63cc94322429274004823d0d94",
+    "web_units": "4036ff59880454e3fe74ecb57e7ec029fcd0e14b04c7fede4d606d8db9655e28",
+    "static_build": "7f9fc604ee2e69050801d1b41c0112fe4f9d66d89a20065d44e907113c4402f2",
+    "distribution": "d5f78aabc0cd1f1d2cfff4d9802d39a3b7eaa581fae3271c0c25816713b02abd",
+    "chromium_compatibility": "3820b70bd70dcb8e20eb34533a34baef3864fdda264a11d2936c69999ff3b2c9",
+    "webkit_initial": "473adac419612d43555f26174b2188416f8b37e7f6cf1549058e3d64fa8e5ffe",
+    "webkit_compatibility": "cbc317377b43ad9a39f6fa809b571ddb258b966dabbe914a861ceb6c41a8931b",
+    "chromium_wire2": "ab3acfc59feaa7f55278ba6b2ffda9142cb11695e37d8c1f21aa7d4adadea100",
+    "webkit_wire2": "beb93e7db48caf66d58647c2bcef509df32701c35cb7dd3f96c2a592e2e04e56",
+    "chromium_pagination": "9087af7e20fa4ab610d8aeaaebe310ffbc78de677184cd41240600b413030adf"
+  }
+}

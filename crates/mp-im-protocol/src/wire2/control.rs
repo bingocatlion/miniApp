@@ -6,6 +6,8 @@
 
 /// Handshake capability name for the message envelope v2 profile.
 pub const MESSAGE_ENVELOPE_V2: &str = "im.envelope.v2";
+/// Scoped inclusion of basic-group memberships in canonical dialog snapshots.
+pub const BASIC_GROUP_DIALOGS_V1: &str = "im.dialogs.basic_groups.v1";
 
 /// Compression algorithms (`agentbase.wire.v2.Compression`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, prost::Enumeration)]

@@ -1,0 +1,87 @@
+{
+  "checkedAt": "2026-12-05T20:14:34.656016+00:00",
+  "tasks": [
+    "3.2",
+    "5.1",
+    "5.3"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-group-author-recovery-red.log",
+    "sha256": "7efdee78c6c2db8abd10f3005037eb91dfdee2bcef634e9bdb01a764d287c886"
+  },
+  "groupAuthorRecovery": {
+    "controlledSdk": true,
+    "newHistoryFromSameAuthorTriggersRetry": true,
+    "restoresAuthorOnOldAndNewMessages": true,
+    "retainsDraft": true,
+    "deduplicatesSuccessfulAndExplicitlyUnavailableProfiles": true,
+    "ignoresResultsAfterLeavingGroup": true,
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-group-author-recovery-chromium.log",
+      "sha256": "e0d4ac98fc321fb35d52981ed7130252dc2599b1975d7a46fcf2a4945a7ae763",
+      "passed": 3
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-group-author-recovery-webkit.log",
+      "sha256": "571ee4b8574c4190cde60583a8293afa19842438ab1e402445d4e3399e4dd961",
+      "passed": 3
+    }
+  },
+  "realDeviceLogoutLostResponse": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-device-logout-reconcile-real-chromium-current.log",
+      "sha256": "a910a763db1e0e48d9b01c4d1f6d8382de5a5b7d70faaee9097562a81a6f8145",
+      "stoppedAt": "runtime_disk_guard",
+      "passed": false
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-device-logout-reconcile-real-webkit-current.log",
+      "sha256": "cec7712a0611de363d694429556dc5c16fd44da1d2f437d0c2ff3143c5c212a8",
+      "stoppedAt": "startup_disk_preflight",
+      "passed": false
+    },
+    "browserTestDatabasesRemaining": 0,
+    "authFixtureRolesRemaining": 0
+  },
+  "webUnit": {
+    "path": "/private/tmp/standalone-web-im-group-author-recovery-unit.log",
+    "sha256": "738b6bb7d27040f8c110f4f31512a4f71feef2ea5668316ef07e8507bd9d733c",
+    "passed": 280
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-group-author-recovery-build.log",
+    "sha256": "d51a5a3d3855f8680609f66969109d6f62f7b68dba5566b637c4ccefdb4611a8"
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-group-author-recovery-distribution.log",
+    "sha256": "f7b146584073763b673b24ce047e3cd4abed8e17f56bbb91b046474774374fa1",
+    "passed": 4,
+    "staticSdkInventoryVerified": true,
+    "manifestSha256": "f51de4656b35e93a44c15746dec3d5ca34e259d812d5cfc657f780ebad2de266",
+    "sourceArchiveSha256": "2b6ad34d861d8b9ae7d19ba5d6837e66125b2fb234daff66208f62339ed59ac7",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "lastDiskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "19214524416",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "19214524416",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

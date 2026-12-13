@@ -1,0 +1,114 @@
+{
+  "checked_at": "2026-12-05T12:58:37.480+00:00",
+  "tasks": [
+    "5.4",
+    "5.3"
+  ],
+  "before_fix": {
+    "login_operation_records": 0,
+    "regression_failed": true
+  },
+  "diagnostics": {
+    "tested_operations": [
+      "login",
+      "history",
+      "message-submit",
+      "delivery-confirmation",
+      "reconnect",
+      "attachment-upload",
+      "attachment-download"
+    ],
+    "fields": [
+      "operation",
+      "outcome",
+      "elapsedMs",
+      "scopeId",
+      "requestId"
+    ],
+    "page_ids_correlate_auth_and_im": true,
+    "queued_receipts_omitted": true,
+    "credentials_content_and_filenames_omitted": true,
+    "compiled_login_under_csp_with_controlled_auth": [
+      "chromium",
+      "webkit"
+    ],
+    "chromium_compatibility_passed": 71,
+    "playwright_webkit_compatibility_passed": 71,
+    "webkit_initial_parallel_run": {
+      "passed": 69,
+      "timed_out": 2,
+      "isolated_retest_passed": 2,
+      "separate_full_retest_passed": 71
+    }
+  },
+  "local_integration": {
+    "chromium_private_link_passed": true,
+    "webkit_private_link_passed": true,
+    "real_auth_wire2_three_accounts": true,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0
+  },
+  "clean_docker_private": {
+    "runtime_image": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "chromium_158_0_8127_108": [
+      "standalone-web-im-58c3d93b277a4d28",
+      "standalone-web-im-1ec7a70896f8448f"
+    ],
+    "playwright_webkit_27_2": [
+      "standalone-web-im-79fbee8e3d7e4757",
+      "standalone-web-im-2189cb31210b45ed"
+    ],
+    "accounts_per_round": 3,
+    "verified_each_round": [
+      "contact profile",
+      "bidirectional text",
+      "three consecutive sends",
+      "read receipts",
+      "narrow relogin history",
+      "unrelated account denied",
+      "revocation despite lost reply",
+      "primary device keeps sending and reading",
+      "same-device account switch isolated"
+    ],
+    "containers_remaining": 0,
+    "networks_remaining": 0,
+    "volumes_remaining": 0
+  },
+  "gates": {
+    "web_unit_passed": 264,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "disk_preflight": {
+    "passed": true,
+    "available_bytes": 24321064960,
+    "minimum_bytes": 21474836480,
+    "docker_server_version": "29.7.2"
+  },
+  "static_distribution": {
+    "manifest_sha256": "47198be41e0266f3c075a09bbabde428e8f098f74a30ef96241d3b1b366811dc",
+    "source_archive_sha256": "6269f0726090ca73b184e107e3491adea43197f76a5ff0d2f86f223c985e89c7",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "full_matrix": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

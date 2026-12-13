@@ -11,7 +11,7 @@ use im_protocol::server::session_auth::{
 };
 use im_protocol::server::ServerKeyManager;
 use im_protocol::wire2::control::{
-    error_code, ClientOffer, ServerAccept, Status, MESSAGE_ENVELOPE_V2,
+    error_code, ClientOffer, ServerAccept, Status, BASIC_GROUP_DIALOGS_V1, MESSAGE_ENVELOPE_V2,
 };
 use im_protocol::wire2::{prologue::Prologue, AcceptPolicy, DefaultAcceptPolicy, WireResult};
 use im_protocol::{ProtocolError, ProtocolResult};
@@ -19,6 +19,8 @@ use uuid::Uuid;
 
 pub mod account_methods;
 pub mod account_session;
+#[cfg(feature = "gateway-bin")]
+pub mod attachment_file;
 pub mod auth_scope;
 pub mod connection;
 pub mod contacts;
@@ -35,6 +37,20 @@ pub mod file_gateway;
 pub mod file_metadata;
 pub mod file_multipart;
 pub mod file_transfer;
+#[cfg(feature = "postgres")]
+pub mod group_admin;
+#[cfg(feature = "postgres")]
+pub mod group_create;
+#[cfg(feature = "postgres")]
+mod group_info;
+#[cfg(feature = "postgres")]
+pub mod group_invite;
+#[cfg(feature = "postgres")]
+pub mod group_read;
+#[cfg(feature = "postgres")]
+pub mod group_remove;
+#[cfg(feature = "postgres")]
+mod group_write;
 #[cfg(any(feature = "postgres", feature = "scylla-backend"))]
 pub mod id_allocator;
 pub mod init_connection;
@@ -54,6 +70,8 @@ pub mod read_state;
 pub mod rpc;
 pub mod storage;
 pub mod typing;
+#[cfg(feature = "postgres")]
+pub mod user_discovery;
 pub mod user_profile;
 #[cfg(feature = "postgres")]
 pub use postgres_resume::PostgresResumeStore;
@@ -207,7 +225,6 @@ pub const RETIRED_UPSTREAM_METHODS: &[u32] = &[
     ApiMethodId::ApiContactsResettoppeerrating as i32 as u32,
     ApiMethodId::ApiContactsResolvephone as i32 as u32,
     ApiMethodId::ApiContactsResolveusername as i32 as u32,
-    ApiMethodId::ApiContactsSearch as i32 as u32,
     ApiMethodId::ApiContactsSetblocked as i32 as u32,
     ApiMethodId::ApiContactsToggletoppeers as i32 as u32,
     ApiMethodId::ApiContactsUpdatecontactnote as i32 as u32,
@@ -277,7 +294,6 @@ pub const RETIRED_UPSTREAM_METHODS: &[u32] = &[
     ApiMethodId::ApiChannelsToggleautotranslation as i32 as u32,
     ApiMethodId::ApiMessagesHidechatjoinrequest as i32 as u32,
     ApiMethodId::ApiMessagesHideallchatjoinrequests as i32 as u32,
-    ApiMethodId::ApiMessagesSearch as i32 as u32,
     ApiMethodId::ApiMessagesGetforumtopics as i32 as u32,
     ApiMethodId::ApiMessagesGetforumtopicsbyid as i32 as u32,
     ApiMethodId::ApiChannelsSearchposts as i32 as u32,
@@ -379,7 +395,7 @@ impl Wire2EnvelopePolicy {
 }
 
 impl AcceptPolicy for Wire2EnvelopePolicy {
-    /// Selects the capability only for allowlisted references whose clients offered it.
+    /// Selects offered envelope capabilities for allowlisted application references.
     fn accept(&self, prologue: &Prologue, offer: &ClientOffer) -> WireResult<ServerAccept> {
         let mut accept = DefaultAcceptPolicy::default().accept(prologue, offer)?;
         if self.0.contains_key(&prologue.app_ref)
@@ -389,6 +405,13 @@ impl AcceptPolicy for Wire2EnvelopePolicy {
                 .any(|name| name == MESSAGE_ENVELOPE_V2)
         {
             accept.capabilities.push(MESSAGE_ENVELOPE_V2.to_owned());
+            if offer
+                .capabilities
+                .iter()
+                .any(|name| name == BASIC_GROUP_DIALOGS_V1)
+            {
+                accept.capabilities.push(BASIC_GROUP_DIALOGS_V1.to_owned());
+            }
         }
         Ok(accept)
     }
@@ -461,6 +484,52 @@ mod tests {
         assert_eq!(hosts[0].app_ref, "fixture_sandbox");
         assert_eq!(hosts[0].app_id, 9);
         assert_eq!(hosts[0].tenant_id, Uuid::from_u128(1));
+    }
+
+    /// The group snapshot option requires both offers and the same allowlist as envelope sync.
+    #[test]
+    fn should_negotiate_basic_group_dialogs_only_with_an_allowed_envelope_offer() {
+        use im_protocol::wire2::prologue::TransportKind;
+
+        let policy = Wire2EnvelopePolicy::new(&[Wire2EnvelopeHost {
+            app_ref: "fixture_sandbox".into(),
+            app_id: 9,
+            tenant_id: Uuid::from_u128(1),
+        }])
+        .unwrap();
+        for (app, offered, expected) in [
+            (
+                "fixture_sandbox",
+                &[MESSAGE_ENVELOPE_V2, BASIC_GROUP_DIALOGS_V1][..],
+                &[MESSAGE_ENVELOPE_V2, BASIC_GROUP_DIALOGS_V1][..],
+            ),
+            (
+                "fixture_sandbox",
+                &[MESSAGE_ENVELOPE_V2][..],
+                &[MESSAGE_ENVELOPE_V2][..],
+            ),
+            ("fixture_sandbox", &[BASIC_GROUP_DIALOGS_V1][..], &[][..]),
+            (
+                "another_sandbox",
+                &[MESSAGE_ENVELOPE_V2, BASIC_GROUP_DIALOGS_V1][..],
+                &[][..],
+            ),
+        ] {
+            let prologue = Prologue {
+                app_ref: app.into(),
+                server_key_id: [0; 8],
+                client_build: "fixture".into(),
+                transport: TransportKind::Wss,
+            };
+            let offer = ClientOffer {
+                capabilities: offered.iter().map(|name| (*name).to_owned()).collect(),
+                ..Default::default()
+            };
+            assert_eq!(
+                policy.accept(&prologue, &offer).unwrap().capabilities,
+                expected
+            );
+        }
     }
 
     #[rstest::rstest]

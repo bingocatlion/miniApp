@@ -1,0 +1,38 @@
+{
+  "recorded_at": "2026-12-03T03:36:04.079970+00:00",
+  "authorization": "Explicit current user approval for the two Android/Dart temporary target paths after inactivity audit",
+  "audit": [
+    {
+      "path": "/private/tmp/miniapp-f6-android-native-surface.67YnZo/target",
+      "exists": true,
+      "symlink": false,
+      "resolved": "/private/tmp/miniapp-f6-android-native-surface.67YnZo/target",
+      "du": "864M\t/private/tmp/miniapp-f6-android-native-surface.67YnZo/target",
+      "lsof_exit": 1,
+      "lsof_stdout": "",
+      "lsof_stderr": "",
+      "matching_processes": []
+    },
+    {
+      "path": "/private/tmp/miniapp-f6-dart-release.5v6vc0/target",
+      "exists": true,
+      "symlink": false,
+      "resolved": "/private/tmp/miniapp-f6-dart-release.5v6vc0/target",
+      "du": "642M\t/private/tmp/miniapp-f6-dart-release.5v6vc0/target",
+      "lsof_exit": 1,
+      "lsof_stdout": "",
+      "lsof_stderr": "",
+      "matching_processes": []
+    }
+  ],
+  "deleted_paths": [
+    "/private/tmp/miniapp-f6-android-native-surface.67YnZo/target",
+    "/private/tmp/miniapp-f6-dart-release.5v6vc0/target"
+  ],
+  "free_gib_before": 4.39,
+  "free_gib_after": 5.41,
+  "actual_free_delta_gib": 1.02,
+  "sources_preserved": true,
+  "new_wasm_build": false,
+  "other_cache_deleted": false
+}

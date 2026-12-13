@@ -1,0 +1,60 @@
+{
+  "checked_at": "2026-12-04T06:22:12.647180+00:00",
+  "scope": "Narrow Web IM attachment preview focus, authorized read lifetime and native media playback",
+  "browser_entry": "pnpm --filter @mp/im-web test:browser:compat",
+  "browser_environment": "Actual browsers with real app components and local test bytes injected at ReadAttachment",
+  "browser_cases": [
+    "should keep keyboard focus in a narrow image preview and restore it to the opener on Escape",
+    "should abort a pending media preview when returning to the narrow conversation list",
+    "should play native audio and video in the attachment viewer and release each playback URL on close",
+    "should_decode_an_image_and_save_active_content_as_a_download_in_mobile_chat"
+  ],
+  "browser_compatibility_passed": {
+    "Chromium": 32,
+    "WebKit": 32
+  },
+  "native_media_observed": {
+    "photo": "PNG 12×8 decoded",
+    "audio": "PCM WAV playback position advanced",
+    "video": "MP4 playback position advanced and 32px decoded width",
+    "download": "HTML saved and script not evaluated"
+  },
+  "lifecycle_observed": {
+    "reader_abort_when_returning_to_list": true,
+    "late_result_did_not_open_viewer": true,
+    "reopened_image_focus_restored_on_escape": true,
+    "audio_and_video_urls_fetchable_before_close_and_released_after": true
+  },
+  "checks": {
+    "web_unit": 188,
+    "typescript_and_static_build": "passed",
+    "distribution": "passed",
+    "openspec_strict": "passed",
+    "whitespace": "passed"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "pending": [
+    "authenticated gateway attachment preview and range-read behavior with a generated SDK containing the file API",
+    "complete browser media send/receive matrix across private and group conversations"
+  ],
+  "source_sha256": {
+    "web/apps/im/src/components/MessageAttachmentCard.tsx": "48151e342d45285239f5433da1ab418ece7e650bdd93ec636dbe2dcff5fb10cd",
+    "web/apps/im/src/components/MessageAttachmentCard.test.tsx": "ccc95fcd8737253a9ae1395f3ac7fc20e9513bfe8648ce4153266b6a8b9d60f5",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "557343b92ff2ce5ca96121f522d0c6e0d727dd1fe21010ce6ae4bb8ac55b1cce",
+    "web/apps/im/src/chat/workspace.css": "710d5ec769703aea3287a9ed241e428e4ed4dcf2202ee184a563156d390e64cb",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "fd386c5c9b377c0e3e38f9fab43123b89785e6d308b5cc15f8f073d4a4f6f8a7",
+    "web/apps/im/scripts/received-media-fixture.mjs": "b51640abaad9e922bb13eaf34ac9b6d4f33123fa3cdecab010dafd5cd86ceede"
+  },
+  "test_logs_sha256": {
+    "focus_red": "bc298df1803dab2163f168864c8b5e33303d6ac9ff6b1b7a698b10d994be63c5",
+    "cancel_red": "f85cd2a644462e6b26e3705509708c26a7fde966576b4f7bdc77cce0febb67db",
+    "chromium": "01ad978bdfd05d1ccaac774d3f20430bcbf9caa282046fc5fe32aa224a9b5c33",
+    "webkit": "b490bd0ec753f6d24a284fabaf90fea549f3b9cc678381a3321ba1087d8f6dc7",
+    "web_unit": "d04dc17434113464bd4dc54541d627cb5b95a730646116bd1995fadfd0fea229",
+    "static_build": "2fae5b0a1f3f00cdd2008ec1bb27e8b4929de019f845508f91718dac87275c5a",
+    "distribution": "4d76427663fccacd0b38f662c7713bec80df0796a3f3629736a91acb18d6d527"
+  }
+}

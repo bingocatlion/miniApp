@@ -1,0 +1,2 @@
+running 928 tests
+test result: ok. 923 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 31.88s

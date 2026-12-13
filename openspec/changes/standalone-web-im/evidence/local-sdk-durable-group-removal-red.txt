@@ -1,0 +1,39 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 22.96s
+     Running tests/group_operations_storage.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_operations_storage-4076e448c10b42d2)
+
+running 18 tests
+test should_refuse_invalid_scopes_and_unsafe_store_destinations ... ok
+test should_replay_the_original_removal_after_unknown_ack_and_store_reopen ... FAILED
+test should_not_send_an_old_accounts_group_if_identity_changes_while_waiting_for_storage ... ok
+test should_refuse_group_work_when_its_storage_executor_has_stopped ... ok
+test should_replay_original_group_bytes_after_a_lost_ack_and_reopen_without_creating_another_operation ... ok
+test should_keep_a_late_group_ack_unknown_after_identity_changes_until_the_original_account_returns ... ok
+test should_keep_an_invitation_queued_until_its_exact_group_and_explicit_outcome_are_confirmed ... ok
+test should_replay_the_original_invitation_after_unknown_ack_and_store_reopen ... ok
+test should_not_dispatch_a_stored_payload_with_a_different_operation_id ... ok
+test should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening ... ok
+test should_isolate_group_records_and_refuse_dispatch_after_the_verified_transport_scope_changes ... ok
+test should_reuse_identical_group_operations_and_reject_changed_content_without_overwriting ... ok
+test should_retry_the_same_group_after_local_outcome_persistence_fails ... ok
+test should_validate_group_input_before_persisting_and_accept_exact_limits ... ok
+test should_upgrade_the_legacy_creation_store_without_reclassifying_its_existing_operations ... ok
+test should_keep_group_outcomes_unknown_without_a_valid_canonical_receipt ... ok
+test should_keep_transient_group_failures_queued_and_retry_the_same_operation_after_reopening ... ok
+test should_retain_a_terminal_group_denial_and_advance_other_operations ... ok
+
+failures:
+
+---- should_replay_the_original_removal_after_unknown_ack_and_store_reopen stdout ----
+
+thread 'should_replay_the_original_removal_after_unknown_ack_and_store_reopen' (73394470) panicked at sdk/core/src/im/group_operations/native.rs:196:9:
+not yet implemented: durable group removal queue
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_replay_the_original_removal_after_unknown_ack_and_store_reopen
+
+test result: FAILED. 17 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p mp-sdk-core --test group_operations_storage`

@@ -1156,6 +1156,8 @@ mod tests {
     async fn account_messages_get_full_chat_by_id_serializes_request() {
         let transport = Arc::new(RecordingTransport::new(
             protocol::MessagesGetFullChatResponse {
+                revision: None,
+                member_revision: None,
                 result: Some(protocol::MessagesChatFull::default()),
             }
             .encode_to_vec(),

@@ -1,0 +1,53 @@
+{
+  "verified_at": "2026-12-04T12:36:28Z",
+  "scope": "Standalone gateway's scoped presigned multipart file protocol against disposable PostgreSQL and loopback MinIO",
+  "red": "The authenticated file dispatcher failed with InvalidConstructorId(570) before multipart presigning was registered.",
+  "multipart": {
+    "file_bytes": 5242903,
+    "part_size_bytes": 5242880,
+    "parts": 2,
+    "renewed_parts": [2],
+    "content_length_binding_verified": true,
+    "first_part_reused": true,
+    "same_file_and_upload_id_replayed": true,
+    "wrong_etag_rejected": true,
+    "other_account_refresh_and_confirm_denied": true,
+    "confirmation_replayed": true,
+    "full_size_and_sha256_verified_by_gateway": true,
+    "recipient_range_crossed_part_boundary": true,
+    "upload_after_cancel_denied": true,
+    "expired_staging_removed_while_referenced_object_retained": true,
+    "remaining_fixture_uploads": 0
+  },
+  "regressions": {
+    "object_storage_contract_passed": 1,
+    "production_wss_proxy_and_browser_single_put_passed": 1,
+    "single_put_browser_response_codes": [200, 412],
+    "postgres_contract_passed": 69,
+    "native_gateway_library_passed": 938,
+    "native_gateway_library_existing_ignored": 5,
+    "shared_file_access_contract_passed": 1,
+    "native_sdk_check": "passed with im,updates,media features",
+    "migration_expand_only": "passed",
+    "migration_lock_files": 242,
+    "migration_0158_rollback_reapplying_preserves_proxy_rows": true,
+    "migration_0158_live_direct_objects_guarded": true,
+    "openspec_strict": "passed"
+  },
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0,
+    "fixture_buckets": 0,
+    "available_disk_gib": 13
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "Connect the Web SDK and attachment composer to the presigned multipart request flow.",
+    "Verify Web SDK multipart PUT, cancellation and resume through real browsers once builds resume.",
+    "Run the clean Docker acceptance matrix."
+  ],
+  "log_prefix": "/private/tmp/standalone-web-im-direct-multipart-"
+}

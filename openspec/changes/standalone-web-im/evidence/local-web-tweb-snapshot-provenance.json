@@ -1,0 +1,83 @@
+{
+  "checkedAt": "2026-12-06T17:36:23+08:00",
+  "openSpec": {
+    "task": "1.2",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Content comparison of local tweb files to the official GitHub archive for the fixed reference commit, excluding environment config and installed dependencies. No local environment configuration is inspected or shipped.",
+  "snapshot": {
+    "commit": "1372e66ca53a15d2ce95b7f2b92cbe19889ba5a5",
+    "archiveUrl": "https://codeload.github.com/morethanwords/tweb/tar.gz/1372e66ca53a15d2ce95b7f2b92cbe19889ba5a5",
+    "archiveSha256": "07fabd92d762994f236b40b3c9f940eb1396e8374ca13ca0e1faf48f18b1627b",
+    "embeddedCommitVerified": true,
+    "publicInventorySha256": "6036865e3f06f49abcda1de92da88d60abfbf1b909b7e607c148cac82b8c2e28",
+    "matchedRegularFiles": 9934,
+    "differingRegularFiles": 132,
+    "missingRegularFiles": 894,
+    "environmentFilesSkipped": 1,
+    "localAdditionalFiles": 3322,
+    "referenceSha256": {
+      "e2e/sendFlightApp.spec.ts": "e8c6c0311b47d61ca589cfd5413cb3dafbe73198ada2de237e2001a309ef60eb",
+      "src/components/chat/dragAndDrop.ts": "eb0f864dab50226207385ce5c27d6777034208b6a47c578564aa858b17343dda",
+      "src/components/chat/input.ts": "92cfabb343b3e5e5ce983b955d2efcbf66f7c4d57758fb380577f45d685f28ea",
+      "src/components/chat/inputEditor/mediaPaste.ts": "217d62b9f466b84db06eb28a00a8afb458a4c66e267628013dd10e5f317b2835",
+      "src/components/chat/inputEditor/selectionVisibility.ts": "8f00ddc21718e9e25985adb4550d3a14bc55697e37eb78ee364d60b46f8a598e",
+      "src/components/mediaViewer/viewerFocusTrap.ts": "81d322385d45f38e30370e3ba843899431cd7b037580132806cb4c9eaaa4dbb6",
+      "src/helpers/clipboard.ts": "559c8e954b0e10ee1737e8ce3bcc6a9aa2a5496c939922d00dd7a837c5c70c61",
+      "src/scss/partials/_chat.scss": "6ce688f6c536626a1a04e599460b2d13e906d51e7af2c032bd5ae7354c6b5591",
+      "src/scss/partials/_chatTopbar.scss": "edc904857e1a7cf11606ea9051bca92b4568ae9465fe9af25896c1990f64646a",
+      "src/scss/partials/_chatVariables.scss": "e9d0bf4eeba452cadc1b9a0c5c8105e250eea9507b1d8cf5b7eb370eab9d0f99",
+      "src/scss/partials/_chatlist.scss": "0d3b33e29a44f952d6c9401fd8d4a124cea5e4ff4226d81ec88bc4b08bc3294c",
+      "src/scss/partials/_sidebar.scss": "2348f8ac8335f984c793bd56e5ccad635da234992a1a23f5fe07881fe53092bd",
+      "src/scss/partials/pages/_chats.scss": "f1e74747080e697a04934572ebc21ad2b9858ab323aef37800510d694bf1ede3",
+      "src/scss/variables.scss": "5aab6564952d3a32ef7032756e7acba54c9fef5aa42ed6a1fdff894029eddc8c"
+    },
+    "gplSha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+  },
+  "delivery": {
+    "sourceArchiveSha256": "19f04607b46e561c542d48b03c195f4f36566559625bba96bf66e4a93f991e1d",
+    "attributionSha256": "1aece9076bd6f68fd9d911ef0bda391158ff046eea0e230a626e797ff32be9e6",
+    "archivedAttributionLicensesAndBothPortsVerified": true,
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "build": {
+      "path": "/private/tmp/standalone-web-im-tweb-snapshot-build.log",
+      "sha256": "e3c35f9875c27997f11b0919c684fc2fe77ac18f6bec2c70014aba95027c1933"
+    },
+    "distribution": {
+      "path": "/private/tmp/standalone-web-im-tweb-snapshot-distribution.log",
+      "sha256": "05c44bd4e3480e390ae43ddfded2dd231cca206f0470f190d334f7c050bb3976",
+      "passed": 4
+    },
+    "portedLogic": {
+      "path": "/private/tmp/standalone-web-im-tweb-snapshot-ports.log",
+      "sha256": "1b4cbbce9e747d9d56bda6679ab2117a12480780d20e9b4f57e354f9946990ca",
+      "passed": 12
+    }
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "7881662464",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "7881662464",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "7881662464",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

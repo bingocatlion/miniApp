@@ -2,7 +2,7 @@
 
 use diesel::pg::PgConnection;
 use diesel::sql_types::{BigInt, Bool, Text, Uuid as SqlUuid};
-use diesel::RunQueryDsl;
+use diesel::{QueryResult, RunQueryDsl};
 use uuid::Uuid;
 
 use super::DIALOG_UNREAD_MARKS_KEY;
@@ -48,6 +48,30 @@ pub fn set_mark(
         .execute(conn)?;
     }
     Ok(())
+}
+
+/// Writes a canonical mark only when its persisted value changes. False also masks historical defaults.
+pub(crate) fn set_mark_if_changed(
+    tx: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    user_id: i64,
+    key: &str,
+    unread: bool,
+) -> QueryResult<bool> {
+    diesel::sql_query(
+        "INSERT INTO ab_im.dialog_unread_marks AS mark (tenant_id, app_id, owner_user_id, mark_key, unread)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (tenant_id, app_id, owner_user_id, mark_key) DO UPDATE
+         SET unread = EXCLUDED.unread WHERE mark.unread IS DISTINCT FROM EXCLUDED.unread",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(user_id)
+    .bind::<Text, _>(key)
+    .bind::<Bool, _>(unread)
+    .execute(tx)
+    .map(|changed| changed == 1)
 }
 
 /// Loads the scoped marks and applies current values over the default app's historical rows.

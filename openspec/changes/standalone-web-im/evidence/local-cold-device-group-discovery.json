@@ -1,0 +1,82 @@
+{
+  "scope": "Account bootstrap discovery of existing basic groups on a new device",
+  "recorded_at": "2026-12-03T11:44:40.957167+00:00",
+  "branch": "codex/standalone-web-im",
+  "gateway_postgres_noise": {
+    "passed": 63,
+    "failed": 0
+  },
+  "native_sdk_library": {
+    "passed": 1138,
+    "failed": 0,
+    "existing_ignored": 7
+  },
+  "real_auth_wss": {
+    "passed": 1,
+    "accounts": 3,
+    "additional_new_device": 1,
+    "receipt": "output/standalone-web-im/native-cold-group-discovery-receipt.json",
+    "receipt_sha256": "fd5a73980bfb58a0a1f729ee460f5a65ff1f70ed65a9b62b5e1fa52e66005b6d",
+    "result": {
+      "group_id": "1",
+      "history": {
+        "around": [
+          "3",
+          "1"
+        ],
+        "disconnected_replay": [
+          "3",
+          "2",
+          "1"
+        ],
+        "empty_group_visible": true,
+        "fresh_device_discovered_group": true,
+        "hidden": "2",
+        "initial": [
+          "1"
+        ],
+        "online_push": "1",
+        "rejoined": [
+          "3",
+          "1"
+        ],
+        "removed_status": 404
+      },
+      "transport": "Actual Auth, Noise, WSS and PostgreSQL with three fixture accounts",
+      "checked_at": "2026-12-03T11:41:47.905Z"
+    }
+  },
+  "old_wasm_private_browser": {
+    "initial_passed": 3,
+    "initial_failed": 1,
+    "initial_failure": "mobile viewport condition timed out",
+    "isolated_retry_passed": 1
+  },
+  "existing_wasm_rebuilt": false,
+  "existing_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "gateway_red": "/private/tmp/standalone-im-cold-group-rpc-red-v2.log",
+    "sdk_red": "/private/tmp/standalone-im-cold-group-sdk-red.log",
+    "gateway_green": "/private/tmp/standalone-im-cold-group-rpc-green.log",
+    "sdk_green": "/private/tmp/standalone-im-cold-group-sdk-green.log",
+    "real_fresh_device": "/private/tmp/standalone-im-cold-group-live-group.log",
+    "private_browser_initial": "/private/tmp/standalone-im-cold-group-live-private.log",
+    "private_browser_focused": "/private/tmp/standalone-im-cold-group-live-private-focused.log"
+  },
+  "source_sha256": {
+    "crates/mp-im-protocol/proto/api.proto": "79efc839b90482c28548a8361d058652bade69d072013082af9a1c4551a5d858",
+    "crates/mp-im/src/envelope/dialogs.rs": "0959c894ecfd5a56faedb5d2cc85a8b362602e5917c4ee74280734e46bcc2756",
+    "crates/mp-im/src/envelope/dialogs/page.sql": "ce26b89624a98b1201e76320183e71f33f3e98e196664a45216b82ed032e3374",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "ba0540c7e0ec23220ea6099340c6bbc9a12121dd152f6fd0a99974416929a57b",
+    "sdk/core/src/im/sync/updates/dialog_snapshot.rs": "9f8a9a8d9dd193bcffb10294a16e8bdf487a52856f157c96e8d7c40d2de5f2c8",
+    "sdk/core/src/im/sync/updates/group_timeline.rs": "b82da60a99f758f057299974595bcb1d27efc0f506c38bff2645cb4905a3b6a4",
+    "sdk/core/src/im/sync/updates/sync_manager.rs": "eda6f08cc5841c2e835234b1a1dfd262fbbbfc0257383db2ff6b37e67fbd8f34",
+    "sdk/core/examples/group_operations_native.rs": "c561d75a9b526c5b9b9d0809d836353376bb3e6e89c1142120c6a1771d6b598a",
+    "web/apps/im/scripts/native-group-history.integration.test.mjs": "c271292148924fa83b8f7f38e8eba7b218ee4e6c5a46445f428583257d0e1d98"
+  },
+  "pending": [
+    "Discovery refresh for an upgraded device with an already completed private-only snapshot",
+    "WASM regeneration and browser group validation",
+    "Web group creation and member actions"
+  ]
+}

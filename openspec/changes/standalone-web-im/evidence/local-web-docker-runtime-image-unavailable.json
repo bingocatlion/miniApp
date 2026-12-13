@@ -1,0 +1,107 @@
+{
+  "checkedAt": "2026-12-10T11:41:47+08:00",
+  "bug": "BF-20261210-WEB-263",
+  "openSpec": {
+    "task": "5.3",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Reports an unavailable selected Linux runtime image before creating a Compose project or acceptance scratch resources. The browser wrapper carries the same report.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-image-startup-red.log",
+    "sha256": "d015f636ef02d5972db85cebb3b037e1edab1d49a6859ef29ee8391e3c8ce5a4"
+  },
+  "configurationAndStartup": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-image-startup-green.log",
+    "sha256": "f2e137da7839385b7c0e46280f120ad40b011db92ab370fe2564e7efca925539",
+    "passed": 40
+  },
+  "liveDocker": {
+    "publicCommand": {
+      "path": "/private/tmp/standalone-web-im-dec10-runtime-image-direct-green.log",
+      "sha256": "07558d6aa4a8f29773a7bfdb1947950d2a19ce4250194abb2c4444066a48ec75"
+    },
+    "browserFixture": {
+      "path": "/private/tmp/standalone-web-im-dec10-runtime-image-browser-green.log",
+      "sha256": "3adf0a7f82ea6190e1ce302ec93f42d0a15f94f5d72b42ee538ce27a6eb0d2ac"
+    },
+    "report": {
+      "ok": false,
+      "reason": "runtime_image_unavailable",
+      "image": "standalone-web-im:devices-auth-20261205"
+    },
+    "remainingComposeResources": {
+      "containers": 0,
+      "networks": 0,
+      "volumes": 0
+    }
+  },
+  "preflightBeforeInitialRetry": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "21427728384",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "21427724288",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "21427724288",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "finalPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "21797801984",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "21797801984",
+        "ok": true
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "21797801984",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "nativeSafari": {
+    "path": "/private/tmp/standalone-web-im-dec10-native-safari.log",
+    "sha256": "b04ed7bd1f54068a748437e5e76f4c88ca40cb7bbca276885b73f4e984acbfa3",
+    "sessionCreated": false,
+    "reason": "Allow remote automation disabled"
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-dec10-runtime-image-build.log",
+    "sha256": "5f9b39e17280e1f9baadf9be5ff1c25723de74545cdf3d0dc765d93aa889b42a",
+    "wasmRebuilt": false,
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "sourceArchiveVerified": true
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-runtime-image-distribution.log",
+    "sha256": "41c13c8d22482769e826deb725fe1c2176215b02ad13d15d6fe3bfaa42321910",
+    "passed": 4
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "recorded_at": "2026-12-03T08:50:19.271156+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Independent Wire2 gateway registration, serving RPC policy, authorized Noise dispatch and actual restricted PostgreSQL post-commit account state callback, replay does not publish.",
+  "passed": {
+    "gateway_and_restricted_postgres_contract": 49,
+    "gateway_binary_policy": 3,
+    "wire_descriptor": 1,
+    "legacy_sdk_api": 86,
+    "failed": 0,
+    "ignored": 0,
+    "additional_invite_admission_contract": 1
+  },
+  "next_unverified": [
+    "invitation on the running standalone executable with actual Auth/WSS",
+    "online multi-gateway invitation propagation",
+    "browser invite flow",
+    "member removal, role writes and group messages on the serving runtime"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 18867478528,
+  "source_hashes": {
+    "crates/mp-im/src/protocol.rs": "d72c2472718cd9f319ca17fb056f2462341812984ad253e0d55889ef3c659d99",
+    "crates/mp-im/src/protocol/group_create.rs": "e16259d860de5e243f50579c277c25dd6e9b16d6ef5a8de055bc7e72da3a70c7",
+    "crates/mp-im/src/protocol/group_invite.rs": "57f78bce431a28b7098c42b4cc8da70c9299aa83c9bf93be31082a749aa2cbd4",
+    "crates/mp-im/src/protocol/group_write.rs": "fb4ad32e08e1d0817fef9904bcf77c22c11a4fe483a8b5712ec2287f60d7fff7",
+    "crates/mp-im/src/protocol/websocket/gateway/envelope.rs": "2962e1663c520d51ae44411ed63101ea367c968542dc59802a05619c93966f1c",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "82da8375f2279d00bdde0a065c08e1dbda31ce11b5d072192baee1365a479898",
+    "crates/mp-im-protocol/proto/api.proto": "7451d419ef4220633f7f77aeaafc673d602d2c788a723b9fbe75ef0dc980a553",
+    "crates/mp-im-protocol/tests/group_invitation_contract_test.rs": "760386d33d831acdafb18142c7ac1092f135f4cc11c6f01fc583808e5b09c2ee",
+    "sdk/core/src/sdk_api.rs": "034f82b9bd6cd54baee083872ddc36f6115d1cedc9f5f86de0c80476d04756a6",
+    "sdk/core/src/sdk_api/tests.rs": "7d1c8dae406c870e74e6e5fb164d3ea150c8b30f8ef25b911d6495e617baf2e2",
+    "sdk/core/src/im/group/group_ops.rs": "4a387fe9e0bd5507546387b05c06b42e93ca55b3e1a489b29bf4518082bb1df0"
+  },
+  "logs": {
+    "wire_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-wire_green.txt",
+      "sha256": "93a7c82e157332f14359ad3b0717c91283c1bc9012fdbc84d25c530f9b4f23bc"
+    },
+    "gateway_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-gateway_red.txt",
+      "sha256": "e9a50088d6910632147247780ae365cbda3fe88ae2d1748ab71d4bd17e395cae"
+    },
+    "gateway_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-gateway_green.txt",
+      "sha256": "6a7524f30776e4b53d457d334d564d7d0db60b09f7c7de1f1245c3b146a7d9a8"
+    },
+    "policy_red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-policy_red.txt",
+      "sha256": "fff3c71b80d3a6fc9d862b32031b07d5c34a5839054028c81e9c9fd4b3795ec4"
+    },
+    "policy_green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-policy_green.txt",
+      "sha256": "a5c846b11b0a0be374d314b90bee02b0a643368b3654631b987ae90405622f15"
+    },
+    "sdk_compat": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-sdk_compat.txt",
+      "sha256": "16917f0380766cac86768de980f67797ad77300a8d3688cea618d4ff9f245c50"
+    },
+    "gates_resource_stop": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-gates_resource_stop.txt",
+      "sha256": "c2de9f021f2dc829b6f45d62b6d35377c9801be76c76135d0d0176f052c43802"
+    },
+    "gates_resumed_stop": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-gates-resumed-stop.txt",
+      "sha256": "c2de9f021f2dc829b6f45d62b6d35377c9801be76c76135d0d0176f052c43802"
+    },
+    "gates_resumed": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-invite-gateway-gates-resumed.txt",
+      "sha256": "6d457ed44c38b048be1d4902d9e375f4831e4c456f77ddd6bde7f67085ec8cd8"
+    }
+  },
+  "rechecked_at": "2026-12-03T09:12:45.510425+00:00",
+  "history": [
+    "additional invitation admission contract was prepared and stopped waiting on a shared Cargo lock below 18 GiB"
+  ]
+}

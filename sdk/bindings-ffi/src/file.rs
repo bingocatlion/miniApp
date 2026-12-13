@@ -3142,6 +3142,7 @@ mod tests {
                     file_id_meta: None,
                     media_metadata: None,
                     media_relation: None,
+                    verified_mime_type: None,
                 }
                 .encode_to_vec()),
                 value if value == ApiMethodId::ApiFileDownload as i32 => {

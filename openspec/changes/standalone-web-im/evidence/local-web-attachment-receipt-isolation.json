@@ -1,0 +1,46 @@
+{
+  "checked_at": "2026-12-05T12:05:04.377Z",
+  "task": "4.1",
+  "before_fix": "A rejected attachment receipt lookup caused the complete receipt batch to reject before the valid text receipt was applied.",
+  "browser": {
+    "chromium_targeted_passed": 4,
+    "playwright_webkit_targeted_passed": 4,
+    "exercised": "Actual browser workspace with the authenticated SDK port and receipt responses controlled by the fixture.",
+    "text_committed_while_attachment_lookup_failed": true,
+    "attachment_remained_pending": true,
+    "recovered_original_attachment_caption": true,
+    "upload_count": 1,
+    "attachment_submission_count": 1,
+    "proved_further_lookup_after_recovery": true
+  },
+  "live_browser_attachments": {
+    "runtime_started": false,
+    "missing_exports": [
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "createWire2BasicGroup",
+      "getCurrentBasicGroup"
+    ],
+    "local_preflight_passed": false,
+    "workspace_available_bytes": "10483646464",
+    "minimum_bytes": "21474836480"
+  },
+  "gates": {
+    "web_unit_passed": 260,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "static_distribution": {
+    "manifest_sha256": "4cbeee60ff731f320bae57c9be1f2fdb02604ce7822b3b61b57f29bb501ed02f",
+    "source_archive_sha256": "5e8c15e72c11623c3954be3e978f903ae7f87fc14b896880fa4d425647c8f59c",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

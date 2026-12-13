@@ -1,0 +1,75 @@
+{
+  "checkedAt": "2026-12-06T12:57:34+08:00",
+  "bug": "BF-20261206-WEB-244",
+  "openSpec": {
+    "task": "4.1",
+    "completed": 7,
+    "total": 19
+  },
+  "scope": "Actual file picker and browser clipboard with controlled attachment SDK; rejected filenames announced in the composer while the accepted queue and text draft remain.",
+  "red": {
+    "log": "/private/tmp/standalone-web-im-attachment-selection-red.log",
+    "sha256": "6e7797b3432ea554775fa85d9c1e6134bea0f51708c40ab7e6a0fc096a15cec5",
+    "failed": 1
+  },
+  "browsers": {
+    "chromium": {
+      "log": "/private/tmp/standalone-web-im-attachment-selection-chromium-full.log",
+      "sha256": "54645793e47c04d24e59ae24a8af05d77db93ee9c06514ca541d0d24b6dc3be8",
+      "passed": 124
+    },
+    "playwrightWebKit": {
+      "log": "/private/tmp/standalone-web-im-attachment-selection-webkit-full.log",
+      "sha256": "6599330c196f938510dc143b2dac17b880d29b1a3de27e0c0210a3dac87c942d",
+      "passed": 124
+    }
+  },
+  "unit": {
+    "log": "/private/tmp/standalone-web-im-attachment-selection-unit.log",
+    "sha256": "d46ba1ec74989bb5c0e9cf2d74c95831d290b4f13681fe00953b0973601b915e",
+    "passed": 299
+  },
+  "distribution": {
+    "log": "/private/tmp/standalone-web-im-attachment-selection-distribution.log",
+    "sha256": "1bc6c8d875df04c8aa8f0d2262fdd2a87600ebf04bf3309b90c94af327f1bed9",
+    "passed": 4
+  },
+  "build": {
+    "log": "/private/tmp/standalone-web-im-attachment-selection-build.log",
+    "sha256": "18581f60f4a80147f7168abc05d1d7a31de5866bc367c9c1f2c3ae3d299eea65",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false
+  },
+  "installedAndTemporarySdkCandidates": {
+    "uniquePackages": 25,
+    "usablePackages": 0,
+    "installedMissing": {
+      "javascript": 27,
+      "wasm": 27
+    },
+    "auditSha256": "43bc34e79986f271a8b8e4262e7796b959dbf54dba61f1ea8807c8cd01d0fd4d"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8216662016",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "8216662016",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "8216662016",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

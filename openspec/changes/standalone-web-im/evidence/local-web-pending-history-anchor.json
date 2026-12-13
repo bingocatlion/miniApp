@@ -1,0 +1,90 @@
+{
+  "checked_at": "2026-12-05T15:37:22.153258+00:00",
+  "task": "2.2",
+  "red": {
+    "log_sha256": "feae79dc6497bf0f13b8acaf01c20872879520a6da0072b908a1aa01087a4346",
+    "expected_first_visible": "9007199254741106",
+    "observed_first_visible": "9007199254740993"
+  },
+  "acceptance_scope": "Production static browser app, actual Auth, Wire2, PostgreSQL and real SDK. The test delays completion of one actual SDK history result while live updates continue.",
+  "real_private_browsers": {
+    "chromium": {
+      "browserEngine": "chromium",
+      "version": "158.0.8127.108",
+      "messageCount": 56,
+      "waitingForOlderPage": true,
+      "liveMessageCommittedWhileWaiting": true,
+      "firstPageMessageCount": 50,
+      "anchorSequence": "12",
+      "offsetDelta": 0.25,
+      "returnedToLatest": true,
+      "draftRetained": true,
+      "realReadReceipt": true,
+      "screenshot": {
+        "file": "history-pagination-chromium.png",
+        "sha256": "8654360d32737b350529b87e91724bf831bd37a196d803970c024f2de6df6fc3"
+      },
+      "real_acceptance_log_sha256": "8cda668afed54f1364fb71d828843a362ec8e061b6f76744b54432d219f03bec"
+    },
+    "webkit": {
+      "browserEngine": "webkit",
+      "version": "27.2",
+      "messageCount": 56,
+      "waitingForOlderPage": true,
+      "liveMessageCommittedWhileWaiting": true,
+      "firstPageMessageCount": 50,
+      "anchorSequence": "12",
+      "offsetDelta": 0.25,
+      "returnedToLatest": true,
+      "draftRetained": true,
+      "realReadReceipt": true,
+      "screenshot": {
+        "file": "history-pagination-webkit.png",
+        "sha256": "5b62cb01afbaf5fc921f57ea97210a883e2315e07574088c775cbdfc1befa634"
+      },
+      "real_acceptance_log_sha256": "92e9f931ee1ed7830c57dbfa210d540f9483478c96a8b68c82b0ab04da9e59b0"
+    }
+  },
+  "compatibility": {
+    "chromium": {
+      "passed": 77,
+      "log_sha256": "00086dfc1fa89eb8a027594959566402cbf009d13057eeef12d61effdd880047"
+    },
+    "webkit": {
+      "passed": 77,
+      "log_sha256": "76e61cfa97bec90900d8f163d105c05780a875fe3d39b378cc768b506fb21a88"
+    }
+  },
+  "checks": {
+    "unit_passed": 271,
+    "typecheck_passed": true,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "remaining_fixture_databases": 0
+  },
+  "static_distribution": {
+    "manifest_sha256": "369556933114da18ea4b4053c4d0dcbf0cc6a484e229c247ce82b8ddf248c8a2",
+    "entry_sha256": "bcdda164080a11ca784238d8997f54166130a363f94e768b1f901cd01b88ff93",
+    "source_archive_sha256": "fdcec491137292ff1cdcf3b75b3800ee803b1217fe74ba1e7772530568c4ec6c",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "matrix_preflight": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  }
+}

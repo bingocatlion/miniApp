@@ -1,0 +1,114 @@
+{
+  "target": "standalone Web IM, single-object presigned attachment upload for tasks 4.1 and 4.2",
+  "verified_at_utc": "2026-12-03T16:10:48+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_sources_sha256": {
+    "crates/mp-im-protocol/proto/api.proto": "6ed1b4794ad13798e27ae6573448c134479fadb68ef9f50258e775cea1a47d3d",
+    "crates/mp-im/src/bin/mp-im-gateway.rs": "146f5bb3d72262ef997813a269d5a2ce05bb6a0d2267dc8365c9f95118691208",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "4debf63f2469823b79ece96bbe4cb3b3ccdb44121d45a40377162e38ad335e7d",
+    "crates/mp-im/src/protocol/attachment_file.rs": "94c156a3d4a5335af7808c6bcbfb6f318188a5d02689caa9e4b96dc6542ff231",
+    "crates/mp-im/src/protocol/attachment_file/catalog.rs": "224877e0852603e273de58fbb60d4f34b85557dbf58790b0dedf2a3e66848a60",
+    "crates/mp-im/src/protocol/attachment_file/direct.rs": "67755e4dafa8a65a5b2edce0f183cd24996a44c7b8db9ee3e69e4a48164e7e71",
+    "crates/mp-im/src/protocol/attachment_file/reclaim.rs": "eb27a83a063c43a77098bdfd850cb57253c7550d37bb3c520fa7317a7bc7ba18",
+    "crates/mp-im/src/protocol/attachment_file/store.rs": "15fd34d45de6f29d443925005f0b74a7a67294175eed671e0c38259f1f54b8ce",
+    "crates/mp-im/src/protocol/file_access.rs": "155fc6a62eaccafc0e540414f31a660b2ea3a0b21483f6e951c20447db25658d",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "141b3e4a7f012857b8ee9b038693e625dc62cc32d53a1795680fbb23c99b44c5",
+    "crates/mp-server/src/messaging/file_gateway_handlers.rs": "878819f2ce01ae40045e158e9b844abb21727a2fd0ca166e48a3e415484c1f99",
+    "db/migrations/im/2026-12-04-000150_0150_im_attachment_direct_upload/up.sql": "c3627ea6bda43aaf694e6d0639d56479ca0fe2f7cb32b6b981f1ea54d1a937e7",
+    "db/migrations/im/2026-12-04-000150_0150_im_attachment_direct_upload/down.sql": "622ba71c4273107af022f7eb04755db3fa1526b480d07bc0a01cdcbd52f6957e",
+    "sdk/core/examples/group_operations_native.rs": "f1735513f1d55ef624335236180393839839c8d4fb92d4cc07cb0a37ef858459",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "dce77095480660484070a43d4259360d89c65471055996634ece49a63919527c",
+    "web/apps/im/scripts/local-gateway-runtime.mjs": "71809e149fa92ce2c1f8845a1ca51aa3a3579be7fd8ff0c71a707ebed4226f90",
+    "web/apps/im/scripts/local-minio-fixture.mjs": "9d65d2d439fc10d4241718b9c85d87adf13c7ce55e6ec3c7bfe1bdfeea224006",
+    "web/apps/im/scripts/native-attachment-transfer.integration.test.mjs": "501ec1249c59dbab8d4afd6615e496f67747d9e09c5d8cd7a854508fbe788032"
+  },
+  "runtime_executables_sha256": {
+    "mp-im-gateway-attachment-direct": "5f839433ee743d14a4ff7c649f22cd2cbc73150f3d68021e86b7e4ab407ce6e0",
+    "mp-migrate-attachment-direct": "60b3bad91e3bf1f700cf0dc0e67bc386123720b380ac55e9d55547f58a0c385c",
+    "mp-im-postgres-contract-attachment-direct": "b6d145aadade2e80d05beaea8816472a1049d83d53033cd9f97bf3efcfce79fd",
+    "mp-sdk-core-native-attachment-direct-browser": "06aa85335db369741b9a66e4cbec8871b8faba1a57d4e4701e9dd9c225bfebd7",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "tdd_red": {
+    "observed": "InvalidConstructorId(568)",
+    "entry": "authenticated standalone file presigned upload"
+  },
+  "postgres_minio_contract": {
+    "passed": 1,
+    "direct_bytes": 300001,
+    "verified": [
+      "unsigned headers rejected",
+      "altered payload rejected",
+      "alternate target rejected",
+      "repeat PUT rejected",
+      "expired signature rejected",
+      "premature confirmation rejected",
+      "cross-account confirmation rejected",
+      "wrong ETag rejected",
+      "confirmation replay",
+      "authorized range read",
+      "staging expired while committed data retained"
+    ]
+  },
+  "chromium_auth_noise_wss_minio": {
+    "passed": 1,
+    "direct_bytes": 320032,
+    "sha256": "848bef4ff6cbe5c40085fff88c7ac10f58166239b4f9020ceac4f82f18e629d3",
+    "verified": [
+      "actual cross-origin Chromium PUT using a WSS grant and user-agent content length",
+      "WSS confirmation and one message reference",
+      "downloaded byte-for-byte through authorized ranges",
+      "background deletion of the direct staging copy and retention of message-linked data"
+    ]
+  },
+  "migration_0150": [
+    "install",
+    "rollback and reapply",
+    "preserve existing multipart row",
+    "enforce disjoint upload modes",
+    "protect live direct records from rollback"
+  ],
+  "native_regression": {
+    "mp_im": "ok. 924 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 33.65s",
+    "mp-im-gateway": "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "file_multipart_contract": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "file_access_contract": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "file_transfer_contract": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "gateway_startup": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s"
+  },
+  "chromium_private_message_regression": {
+    "passed": 1,
+    "verified": "two-way Chinese text and peer read receipts"
+  },
+  "restricted_postgresql_regression": {
+    "passed": 67,
+    "opt_in_minio_contract_run_separately": true
+  },
+  "legacy_v5_regression": {
+    "passed": 3
+  },
+  "cleanup": {
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0,
+    "remaining_fixture_buckets": 0
+  },
+  "logs_sha256": {
+    "red": "29765bb0dfaede95acf050fd9ad6811e5c2b329ea8e2eb95542e6fddbbcb1d90",
+    "green": "5fe25f6c28b51c9b537641c59c029d2278bfa9771f997dd06844a31b314a423a",
+    "native": "a92c3ccd8ce6d2a7d60fb984956dd106bcac4592845b6fd2496011b62e2c1df6",
+    "browser": "8d8e216a0bd60c2d4c90024e5be33534f1d975a298e1a7865eaa2d914b286113",
+    "browser-dm": "2dd72d9cbda44c832bbdc4079f08dfa40aa53f547d1e06b827ac70f46823a9d3",
+    "migration": "199fcfdf97101b26c98001696567abb71d558d4e95fb2cd632b79f3ea5112c40",
+    "regression": "bf8b41f40eaf8b9ba93f8ebca9d1f2ed24480ad308bf914aa558fe67880213f6",
+    "v5": "b3488e0cc216a22f2d0817418941b784d524224053461055e564796dd4d654f9"
+  },
+  "preexisting_wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "pending": [
+    "production CORS and staging-prefix lifecycle acceptance",
+    "presigned multipart direct uploads",
+    "browser application upload queue and full group/media acceptance"
+  ]
+}

@@ -33,9 +33,11 @@ pub mod message;
 pub mod message_object;
 pub mod noise;
 pub mod prologue;
+pub mod reactions;
 pub mod reason;
 pub mod record;
 pub mod resume;
+pub mod retraction;
 pub mod session;
 pub mod uk;
 

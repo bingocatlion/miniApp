@@ -108,6 +108,9 @@ pub enum Commands {
 #[cfg(feature = "diesel-backend")]
 #[derive(Subcommand, Clone)]
 pub enum SeedCommands {
+    /// Provision an isolated native Web IM host and three local test accounts.
+    #[cfg(feature = "im")]
+    StandaloneWebIm,
     /// Provision the Dimina sample app's tenant, host, and optional sample release.
     SampleApp {
         /// Publish the compiled sample ZIP with its adjacent config.json.

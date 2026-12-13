@@ -1,0 +1,73 @@
+{
+  "checkedAt": "2026-12-05T21:57:25+00:00",
+  "task": "Persist signed device key revisions and wire the independent gateway RPCs",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "gateway": {
+    "nativeCheck": "cargo check --offline --locked -p mp-im --features gateway-bin --bin mp-im-gateway",
+    "outcome": "passed",
+    "runtimeStarted": false,
+    "methods": [
+      {
+        "id": 800022,
+        "name": "p2p.callPublishDeviceKey",
+        "authenticated": true,
+        "mutating": true
+      },
+      {
+        "id": 800023,
+        "name": "p2p.callGetDeviceKey",
+        "authenticated": true,
+        "mutating": false
+      }
+    ],
+    "defaultAuthenticatedMethodCount": 44,
+    "proofPolicy": "Validate current Auth bindings and issuer certificate status before accepting a signed proof or returning a key."
+  },
+  "postgresql": {
+    "version": "local PostgreSQL 17",
+    "environment": "isolated scratch database via a temporary Unix socket",
+    "migrationsAppliedAsMigrator": 123,
+    "migrationHashesChecked": 246,
+    "red": "call device key publication is not implemented",
+    "restrictedRoleChecks": [
+      "publish valid fixture row and replay identical revision",
+      "reject conflicting or skipped revisions",
+      "rotate and read an exact older revision without a peer lease",
+      "latest expiry never falls back",
+      "reject expired publication, wrong Auth key, cross-account and cross-tenant reads",
+      "deny direct table reads and inserts to app role",
+      "reject lookups and publication following Auth device revocation"
+    ],
+    "concurrency": "two sessions attempting distinct revision-1 publications yielded one published, one conflict",
+    "rollback": "empty migration down/up passed; populated table refuses rollback that would erase revision protection",
+    "test": "scripts/test/p2p-call-device-keys.sql"
+  },
+  "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "7418523648",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "7418523648",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "native SDK and browser WASM bindings for the new directory RPCs",
+    "full Wire2 Auth and browser production call acceptance",
+    "production signal cipher and browser rotation workflow",
+    "new Rust WASM build remains paused"
+  ]
+}

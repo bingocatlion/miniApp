@@ -11,8 +11,8 @@ use tokio::{runtime::Handle, sync::Notify};
 use uuid::Uuid;
 
 use super::{
-    conflict, drive, hash_parts, plain_text_envelope, send, unavailable, validate_client_id,
-    AppOutboxStatus, DispatchQueue, Submission,
+    conflict, drive, hash_parts, plain_text_envelope, plain_text_reply_envelope, send, unavailable,
+    validate_client_id, AppOutboxStatus, DispatchQueue, Submission,
 };
 #[cfg(feature = "updates")]
 use crate::im::app_runtime::ImLease;
@@ -82,6 +82,80 @@ impl NativeImOutbox {
                 plain_text_envelope(conversation, self.messages.user_id(), text)?,
             )
             .await
+    }
+
+    /// Queues a PLAIN reply to a committed sequence in a private conversation or basic group.
+    pub async fn queue_text_reply(
+        &self,
+        conversation: &str,
+        id: Uuid,
+        target_sequence: &str,
+        text: String,
+    ) -> SdkResult<()> {
+        let envelope = plain_text_reply_envelope(
+            conversation,
+            self.messages.user_id(),
+            target_sequence,
+            text,
+        )?;
+        self.store.queue(id, envelope).await
+    }
+
+    /// Queues a committed text edit even when the verified account is disconnected.
+    pub async fn queue_text_edit(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        target: im_protocol::protocol::MessageKey,
+        text: String,
+    ) -> SdkResult<()> {
+        let envelope =
+            super::plain_text_edit_envelope(conversation, self.messages.user_id(), target, text)?;
+        self.store.queue(id, envelope).await
+    }
+
+    /// Queues a withdrawal for this account while connected or disconnected.
+    pub async fn queue_retraction(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        target: im_protocol::protocol::MessageKey,
+    ) -> SdkResult<()> {
+        let envelope =
+            super::plain_retraction_envelope(conversation, self.messages.user_id(), target)?;
+        self.store.queue(id, envelope).await
+    }
+
+    /// Persists an explicit reaction change for the authenticated account.
+    pub async fn queue_reaction(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        target: im_protocol::protocol::MessageKey,
+        emoji: String,
+        remove: bool,
+    ) -> SdkResult<()> {
+        let envelope = super::plain_reaction_envelope(
+            conversation,
+            self.messages.user_id(),
+            target,
+            emoji,
+            remove,
+        )?;
+        self.store.queue(id, envelope).await
+    }
+
+    /// Queues a reference to a file verified for the authenticated conversation.
+    pub async fn queue_attachment(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        file_id: Uuid,
+        kind: im_protocol::protocol::MediaType,
+        caption: String,
+    ) -> SdkResult<()> {
+        let envelope = super::plain_attachment_envelope(conversation, file_id, kind, caption)?;
+        self.store.queue(id, envelope).await
     }
 
     /// Reads the retained status for a UUIDv7 sent or queued by this account.

@@ -1,0 +1,92 @@
+{
+  "checkedAt": "2026-12-06T17:17:45+08:00",
+  "bug": "BF-20261206-WEB-252",
+  "openSpec": {
+    "tasks": [
+      "4.4",
+      "5.3"
+    ],
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "The real authenticated attachment fixture requires direct multipart use in private and group conversations. It pauses the second signed PUT, requires a retry of only that part using the same upload ID, and checks the recipient download SHA-256 and one message per file. The new fixture is pending a compatible browser SDK.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-red.log",
+    "sha256": "dfa54176a293d7024d73c78b24d710184b17457dbc2a9c47465f9ba89d25382e"
+  },
+  "preflight": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-preflight.log",
+    "sha256": "593ec09449b8216c726b530031b868e8af68aa8e286f422e5371ec948931f0e2",
+    "passed": 19
+  },
+  "dockerConfiguration": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-config-final.log",
+    "sha256": "4929bbc342c82432586999ffb6b834f3882ae4ed82ff668fcaa8bca87fdd984b",
+    "passed": 39
+  },
+  "browserProbe": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-browser-probe.log",
+    "sha256": "ebd6464c43aeb5fd48f7dea83fa587a60cc40aacb791db869b196daae672f9ef",
+    "chromium": "passed",
+    "playwrightWebKit": "passed",
+    "scope": "The exact routing and retry helper against a controlled local HTTP object endpoint and page. It is not real Auth, Wire2 or MinIO."
+  },
+  "productionBuild": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-build.log",
+    "sha256": "ede3cf2488fd59f96a42be6d9dad560f2cc810a81fe695eb962caf9e84d4d31e",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "verifiedStaticSdkAndArchive": true
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-distribution.log",
+    "sha256": "7f648f8ca521959d51506367b1f8d257c75e86bbd00383db5655e8f815b5c794",
+    "passed": 4
+  },
+  "realAttachmentGate": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-real-gate.log",
+    "sha256": "a4418dec1a3b48aee82521a1910933522fbfc4ef5c4d657b94a798dbc4b1c59c",
+    "missingJavaScript": 7,
+    "missingWasm": 7,
+    "servicesStarted": false
+  },
+  "completeMatrixGate": {
+    "requiredMethodsInEachLayer": 39,
+    "path": "/private/tmp/standalone-web-im-docker-multipart-matrix-gate.log",
+    "sha256": "ff7b42ad98ea32013948701895fff9ffd3fd1a9273362191e80b77ec41b363f6",
+    "missingJavaScript": 28,
+    "missingWasm": 28,
+    "servicesStarted": false
+  },
+  "candidateGate": {
+    "path": "/private/tmp/standalone-web-im-docker-multipart-candidate-gate.log",
+    "sha256": "4df44f371628e318e5f368d4f6db350ff43b312f5ad4028afe152773110fe683",
+    "missingJavaScript": 28,
+    "missingWasm": 28,
+    "servicesStarted": false
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "10327875584",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "10327875584",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "10327875584",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

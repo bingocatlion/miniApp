@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-06",
+  "task": "3.1",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "chromiumInitialFocus": {
+      "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-red.log",
+      "sha256": "05c729d64854ebd55506cc21293ce52ee1b513039fe282d918898ca5a5622888"
+    },
+    "webkitTabSkippedConfirm": {
+      "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-webkit.log",
+      "sha256": "f7aa3a3728711b578b31c783af4010cc014bb2e70050631c690118523d456c75"
+    }
+  },
+  "controlledBrowserRegression": {
+    "chromium": {
+      "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-chromium-final.log",
+      "sha256": "e10fa56d2831c4ba160dee0865cb2a912e348536264e09e0b60212bbbba4d121",
+      "passed": 8,
+      "confirmedSafeInitialFocus": true,
+      "cancellationRestoredFocus": true,
+      "tabConfirmedExactInvitationOnce": true,
+      "revocationDiscardedOldConfirmation": true
+    },
+    "webkit": {
+      "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-webkit-final.log",
+      "sha256": "efe90a8b761b5c4a23920f8df7053b7a31ab30dcbcdc90e2dccbde6dbee53a87",
+      "passed": 8,
+      "confirmedSafeInitialFocus": true,
+      "cancellationRestoredFocus": true,
+      "tabConfirmedExactInvitationOnce": true,
+      "revocationDiscardedOldConfirmation": true
+    }
+  },
+  "webTests": {
+    "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-unit-final.log",
+    "sha256": "bf227df5548b90b6f9180bf19af172e4b1b68398872da8d855f70346777a1561",
+    "passed": 278
+  },
+  "productionBuild": {
+    "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-build.log",
+    "sha256": "871c7f9eb38fecf0d733457706fec76248fcda58140d684867e252fce5cdda2c"
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-distribution.log",
+    "sha256": "b60519d71bd5fc740e8a741ef1d5d19ed0895ab8c9adc94269897d49c7934305",
+    "passed": 4,
+    "manifestSha256": "d5d027b090b7811b56f86a23dbd01b5dfc2af06e1cb28e8e5112e84f95e07c9f",
+    "archiveSha256": "7cffbc7c6fee5f22d63d26a6009b2cb66c6a026cbcd31bffd9824af6e21733a2",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedInputsVerified": [
+      "web/apps/im/src/chat/GroupMembersDialog.tsx",
+      "web/apps/im/scripts/browser-reply-jump.test.mjs",
+      "web/apps/im/README.md"
+    ]
+  },
+  "fullBrowserMatrix": {
+    "file": "/private/tmp/standalone-web-im-roster-confirmation-focus-matrix.log",
+    "sha256": "c6dfe3db732b59a1db245b361035f9b25c2d1ad123e13a4f82935bd9882a5551",
+    "missingWasmExports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "ran": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "18047811584",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "18047811584",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "scope": {
+    "wasmRebuilt": false,
+    "realBrowserGroupMembershipWriteVerified": false
+  }
+}

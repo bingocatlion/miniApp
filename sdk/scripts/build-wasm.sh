@@ -9,6 +9,77 @@ NC='\033[0m' # No Color
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+bindings="$WORKSPACE_DIR/bindings-wasm"
+targets=(web nodejs bundler no-modules)
+packages=(pkg-web pkg-nodejs pkg-bundler pkg-no-modules pkg)
+release_gates=(
+    "$SCRIPT_DIR/check-wasm-history-api-docs.sh"
+    "$SCRIPT_DIR/check-wasm-release-gates.sh"
+    "$SCRIPT_DIR/check-wasm-gzip-size.sh"
+)
+
+missing_gate=0
+for gate in "${release_gates[@]}"; do
+    if [ ! -f "$gate" ] || [ ! -r "$gate" ]; then
+        printf 'Required WASM release check is missing or unreadable: %s\n' "$gate" >&2
+        missing_gate=1
+    fi
+done
+if [ "$missing_gate" -eq 1 ]; then
+    exit 1
+fi
+bash "$SCRIPT_DIR/check-wasm-history-api-docs.sh"
+
+# Serialize full package builds while leaving the current packages available for readers.
+lock="$bindings/.wasm-package.lock"
+if ! mkdir "$lock"; then
+    if [ -d "$lock" ]; then printf 'Another WASM package build holds %s\n' "$lock" >&2; fi
+    exit 1
+fi
+staging=
+promoting=0
+
+# Include symbolic links so a previously installed package can be moved as-is.
+path_exists() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
+
+# Move every prior package back, including those promoted before a later move failed.
+restore_packages() {
+    local target failed=0
+    for target in "${packages[@]}"; do
+        if path_exists "$staging/previous/$target"; then
+            if path_exists "$bindings/$target" && ! mv "$bindings/$target" "$staging/rejected-$target"; then
+                failed=1
+                continue
+            fi
+            mv "$staging/previous/$target" "$bindings/$target" || failed=1
+        elif ! path_exists "$staging/$target" && path_exists "$bindings/$target"; then
+            mv "$bindings/$target" "$staging/rejected-$target" || failed=1
+        fi
+    done
+    return "$failed"
+}
+
+# Keep recovery material available if the filesystem cannot restore the previous packages.
+finish() {
+    local status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    if [ "$promoting" -eq 1 ] && ! restore_packages; then
+        printf 'Could not restore the previous WASM packages. Recovery files are in %s\n' "$staging" >&2
+        exit 1
+    fi
+    if [ -n "$staging" ]; then rm -rf "$staging"; fi
+    rmdir "$lock"
+    exit "$status"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+staging="$(mktemp -d "$bindings/.wasm-build.XXXXXX")"
+staging_name="${staging##*/}"
 
 format_bytes() {
     local bytes="$1"
@@ -44,45 +115,16 @@ fi
 # Add WASM target
 rustup target add wasm32-unknown-unknown
 
-# Navigate to WASM bindings directory
-cd "$WORKSPACE_DIR/bindings-wasm"
-
-echo -e "${GREEN}Building WASM package for web...${NC}"
-# Build for web (ES modules)
-wasm-pack build \
-    --target web \
-    --out-dir pkg-web \
-    --release \
-    --scope mp
-
-echo -e "${GREEN}Building WASM package for Node.js...${NC}"
-# Build for Node.js
-wasm-pack build \
-    --target nodejs \
-    --out-dir pkg-nodejs \
-    --release \
-    --scope mp
-
-echo -e "${GREEN}Building WASM package for bundlers...${NC}"
-# Build for bundlers (webpack, rollup, etc.)
-wasm-pack build \
-    --target bundler \
-    --out-dir pkg-bundler \
-    --release \
-    --scope mp
-
-echo -e "${GREEN}Building WASM package for no-modules...${NC}"
-# Build for no-modules (script tag)
-wasm-pack build \
-    --target no-modules \
-    --out-dir pkg-no-modules \
-    --release \
-    --scope mp
+cd "$bindings"
+for target in "${targets[@]}"; do
+    echo -e "${GREEN}Building WASM package for ${target}...${NC}"
+    wasm-pack build --target "$target" --out-dir "$staging_name/pkg-$target" --release --scope mp
+done
 
 if command -v wasm-opt &> /dev/null; then
     echo -e "${GREEN}Optimizing WASM binaries with wasm-opt -Oz...${NC}"
-    for target in web nodejs bundler no-modules; do
-        wasm_file="pkg-${target}/mp_sdk_wasm_bg.wasm"
+    for target in "${targets[@]}"; do
+        wasm_file="$staging/pkg-${target}/mp_sdk_wasm_bg.wasm"
         if [ -f "$wasm_file" ]; then
             wasm-opt -Oz "$wasm_file" -o "$wasm_file"
         fi
@@ -93,36 +135,44 @@ fi
 
 # Copy comprehensive TypeScript definitions to all targets
 echo -e "${GREEN}Copying TypeScript definitions...${NC}"
-for target in web nodejs bundler no-modules; do
-    if [ -d "pkg-${target}" ]; then
-        rm -f "pkg-${target}/.gitignore"
-        cp types/index.d.ts "pkg-${target}/"
+for target in "${targets[@]}"; do
+    if [ -d "$staging/pkg-${target}" ]; then
+        rm -f "$staging/pkg-${target}/.gitignore"
+        cp README.md types/*.d.ts "$staging/pkg-${target}/"
     fi
 done
 
 # Copy the main build to pkg directory for default export
 # Use the web target so Vite can load wasm without extra plugins.
-rm -rf pkg/*
-cp -r pkg-web/* pkg/
-rm -f pkg/.gitignore
-cp types/index.d.ts pkg/
+mkdir "$staging/pkg"
+cp -R "$staging/pkg-web/"* "$staging/pkg/"
 
 # Copy the main package.json (already created with comprehensive configuration)
 echo -e "${GREEN}Package configuration already set up in package.json${NC}"
 
 # Check bundle sizes
 echo -e "${GREEN}Bundle size analysis:${NC}"
-for target in web nodejs bundler no-modules; do
-    if [ -f "pkg-${target}/mp_sdk_wasm_bg.wasm" ]; then
-        size=$(wc -c < "pkg-${target}/mp_sdk_wasm_bg.wasm")
+for target in "${targets[@]}"; do
+    if [ -f "$staging/pkg-${target}/mp_sdk_wasm_bg.wasm" ]; then
+        size=$(wc -c < "$staging/pkg-${target}/mp_sdk_wasm_bg.wasm")
         size=$(echo "$size" | tr -d '[:space:]')
         echo -e "  ${target}: $(format_bytes "$size")"
     fi
 done
 
 echo -e "${GREEN}Running WASM release gates...${NC}"
-bash "$SCRIPT_DIR/check-wasm-history-api-docs.sh"
-bash "$SCRIPT_DIR/check-wasm-release-gates.sh"
+bash "$SCRIPT_DIR/check-wasm-release-gates.sh" "$staging"
+
+# Both the candidate and prior packages stay on the same filesystem for the moves.
+mkdir "$staging/previous"
+promoting=1
+for target in "${packages[@]}"; do
+    if path_exists "$bindings/$target"; then
+        mv "$bindings/$target" "$staging/previous/$target"
+    fi
+    mv "$staging/$target" "$bindings/$target"
+done
+promoting=0
 
 echo -e "${GREEN}WASM build complete!${NC}"
 echo -e "${YELLOW}Built packages:${NC}"

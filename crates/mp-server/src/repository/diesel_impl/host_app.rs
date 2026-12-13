@@ -72,7 +72,7 @@ struct CurrentHostState {
 }
 
 /// Bind a credential as its real SQL value while masking it in query instrumentation.
-pub(super) struct RedactedBind<'a, T: ?Sized>(pub(super) &'a T);
+pub(crate) struct RedactedBind<'a, T: ?Sized>(pub(crate) &'a T);
 
 impl<T: ?Sized> fmt::Debug for RedactedBind<'_, T> {
     /// Printed by Diesel's query formatter when instrumentation is enabled.

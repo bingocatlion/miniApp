@@ -1,0 +1,62 @@
+{
+  "checked_at": "2026-12-04T12:21:52Z",
+  "scope": "Same-browser Web Push enrollment after closing the chat page and obtaining a newer Auth session",
+  "regressions_before_fix": [
+    "Real Chromium with the earlier migration returned 409 when the newer device session proved the old subscription version; expected 200.",
+    "Client unit regression showed that preparation deleted the original version instead of retaining a disarmed recovery version."
+  ],
+  "browser": {
+    "chromium": {
+      "subscription_and_dispatch_tests_passed": 3,
+      "controlled_https_worker_tests_passed": 1,
+      "native_push_manager_fcm_worker_tests_passed": 1,
+      "original_version_disarmed_on_login": true,
+      "new_version_enrolled_after_user_opt_in": true,
+      "native_unsubscribe_verified": true,
+      "delivered_with_chat_page_closed": true,
+      "focused_original_message": true,
+      "different_account_denied": true
+    },
+    "playwright_webkit": {
+      "subscription_and_dispatch_tests_passed": 3,
+      "successful_transfer_requires_exact_previous_version": true,
+      "previous_session_cannot_replace_or_disable_new_version": true,
+      "delivery_uses_local_https_provider": true
+    }
+  },
+  "postgresql": {
+    "migration": "IM 0157",
+    "restricted_role": "ab_im_app",
+    "assertions_passed": 23,
+    "before_transfer_old_contract_passed_after_down": 19,
+    "assertions_passed_after_reapplying_up": 23,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_auth_or_gateway_roles": 0
+  },
+  "gates": {
+    "web_unit_passed": 223,
+    "same_origin_host_passed": 14,
+    "static_build": "passed",
+    "migration_lock_files": 240,
+    "migration_expand_only": "passed",
+    "openspec_strict": "passed",
+    "git_diff_check": "passed"
+  },
+  "commands": {
+    "browser": "pnpm --filter @mp/im-web test:acceptance:push-subscription",
+    "native_vendor": "MP_TEST_WEB_PUSH_VENDOR=chromium with Node test name filter should enroll from the notification toggle",
+    "web_unit": "pnpm --filter @mp/im-web test",
+    "host": "pnpm --filter @mp/im-web test:host",
+    "configured_fixture_sql": "psql -X \"$TEST_DATABASE_URL\" -f scripts/migrate/fixtures/web-push-subscription-scope.sql"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "package_and_static_copy_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "open_tasks": {
+    "completed": 7,
+    "total": 19,
+    "remaining_in_5_2": "physical Safari push, browser call entry, authenticated encrypted signaling and offline mailbox"
+  },
+  "logs_prefix": "/private/tmp/standalone-web-im-push-reopen-"
+}

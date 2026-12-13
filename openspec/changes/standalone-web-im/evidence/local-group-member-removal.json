@@ -1,0 +1,72 @@
+{
+  "recorded_at": "2026-12-03T09:13:10.423351+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Shared native removal, same-position rejoin, immutable receipts and restricted PostgreSQL. The existing invitation Noise admission check ran in the same suite.",
+  "passed": {
+    "restricted_postgres_and_gateway_contracts": 57,
+    "native_im_library": 923,
+    "native_im_library_ignored": 5,
+    "failed": 0,
+    "migration_lock_files": 206,
+    "member_period_migration_boundaries": true,
+    "remaining_owned_group_fixture_databases": 0,
+    "mp_server_im_library_check": true
+  },
+  "red": [
+    "0141 actual duplicate-key constraint group_member_period_pkey",
+    "runtime removal stub",
+    "runtime stable removal stub"
+  ],
+  "pending": [
+    "independent gateway removal RPC and client entry points",
+    "role writes and group message acceptance"
+  ],
+  "pinned_migrator_0143": {
+    "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-group-member-3defccd66438004b",
+    "sha256": "3defccd66438004b4d49144562518555c2e36c140265ff13a8658dc66b2962cc"
+  },
+  "source_hashes": {
+    "crates/mp-im/src/groups.rs": "9aba3476129eea8a5c0964625fd027e13430bb8c74b36fc924f2bd1857eb3493",
+    "crates/mp-im/src/groups/member_removal.rs": "d41284c399e2b1e7e5eb489df26bdb511c857c3f21ef61cd1055fbc893c6f3c2",
+    "crates/mp-im/src/groups/member_requests.rs": "6ca1604c81a67b89db6e64a9d1709eaab145880f5c7c0c769f26dc5dfb0d3391",
+    "crates/mp-im/src/groups/membership.rs": "fdf00cff37ed0a2fd5afe1192ef894854a2b1dcef7b611f42272e02deb5b7ac4",
+    "crates/mp-im/src/groups/state.rs": "643dd263096892d09fc9b867f3c2eb86dcae1686a07e35e04f3a76b90b342bf5",
+    "crates/mp-im/tests/group_creation_postgres_contract.rs": "3a57a10238eb6a42784ab2295bcbc5719bddb87bec1e5b437e9727777c0292c0",
+    "crates/mp-im/tests/group_creation_postgres_contract/membership.rs": "f9ba50c18272596c71141f6ed01bec487715c166a2b22a6abbc484eba63ee806",
+    "scripts/migrate/group-member-period-contract.py": "faf1f6228a8c36b4ce8d510a2ae85cdf87060c15837e8c83dc12b207419bfc32",
+    "db/migrations.lock.json": "d956d11b82a0e0283bb20274b988e45143a76fb3435069caec475267c6c95c7d"
+  },
+  "logs": {
+    "member-period-first-red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-member-period-first-red.txt",
+      "sha256": "99af820ff0cc76cb38d9702a8c01e9d8f2334175ecbd8440d132debcbce1cc43"
+    },
+    "member-period-boundaries": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-member-period-boundaries.txt",
+      "sha256": "91f01c4360ed590b008558efd287c1ccdee116d8aa4ab30327385c8f3d70004f"
+    },
+    "membership-removal-red-test": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-membership-removal-red-test.txt",
+      "sha256": "6f41020e88ca0ea3f659a6f8e0bb9961479ce3551384ba9ea0428edff7b76535"
+    },
+    "membership-removal-stable-red-test": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-membership-removal-stable-red-test.txt",
+      "sha256": "df7ec0004b45c0587c09cf9d32ba0e2a9599cb0b43123a1268bb9f0147bcd538"
+    },
+    "membership-removal-stable-boundaries-test": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-membership-removal-stable-boundaries-test.txt",
+      "sha256": "4bc93fdc340268b82e2edc8710f8a7d8a79dae78da82b95bb23c7eebeb1c6d40"
+    },
+    "membership-removal-im-lib": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-membership-removal-im-lib.txt",
+      "sha256": "ad32c9449dfad4c11ecd2f6415adf81ec3a58634d0255864a718b6600d438d16"
+    },
+    "mp-server-compatibility": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-member-removal-mp-server-compatibility.txt",
+      "sha256": "b48723593fffe2f7bfd4d3d07bd4f08af3dadda15fc5a6c1fb16b444a3e51fee"
+    }
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "free_bytes": 22045376512
+}

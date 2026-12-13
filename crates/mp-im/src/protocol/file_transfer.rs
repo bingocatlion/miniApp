@@ -34,9 +34,10 @@ pub struct UploadedFile {
     pub storage_path: String,
     pub file_size: i64,
     pub md5: String,
-    pub download_url: String,
+    pub download_url: Option<String>,
     pub storage_mode: FileStorageModeValue,
     pub media: FileTransferMedia,
+    pub verified_mime_type: Option<String>,
 }
 
 /// An inclusive byte range returned by storage.
@@ -50,6 +51,8 @@ pub struct DownloadedRange {
 pub struct DownloadedFile {
     pub data: Vec<u8>,
     pub range: Option<DownloadedRange>,
+    /// Trusted MIME type, when the storage adapter can supply one.
+    pub content_type: Option<String>,
     pub media: FileTransferMedia,
 }
 
@@ -61,6 +64,7 @@ pub trait FileTransferHost: Send + Sync {
     /// Stores an upload and returns the metadata that was persisted.
     fn upload(
         &self,
+        context: &RpcContext,
         actor: FileTransferActor,
         request: FileUploadRequest,
     ) -> ProtocolResult<UploadedFile>;
@@ -68,6 +72,7 @@ pub trait FileTransferHost: Send + Sync {
     /// Downloads a complete file or an inclusive byte range.
     fn download(
         &self,
+        context: &RpcContext,
         actor: FileTransferActor,
         file_id: &str,
         bucket: &str,
@@ -93,17 +98,18 @@ impl RpcHandler for FileUploadHandler {
         let request = FileUploadRequest::decode(params)
             .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
         let actor = self.host.resolve_actor(context)?;
-        let result = self.host.upload(actor, request)?;
+        let result = self.host.upload(context, actor, request)?;
         Ok(FileUploadResponse {
             file_id_meta: file_id_meta(&result.file_id),
             file_id: result.file_id,
             storage_path: result.storage_path,
             file_size: result.file_size,
             md5: result.md5,
-            download_url: Some(result.download_url),
+            download_url: result.download_url,
             storage_mode: result.storage_mode as i32,
             media_metadata: result.media.metadata,
             media_relation: result.media.relation,
+            verified_mime_type: result.verified_mime_type,
         }
         .encode_to_vec())
     }
@@ -148,14 +154,14 @@ impl RpcHandler for FileDownloadHandler {
                 });
             }
         };
-        let downloaded = self
-            .host
-            .download(actor, &request.file_id, bucket, requested_range)?;
+        let downloaded =
+            self.host
+                .download(context, actor, &request.file_id, bucket, requested_range)?;
         let range = downloaded.range.as_ref();
         let saturating = |value| i64::try_from(value).unwrap_or(i64::MAX);
         Ok(FileDownloadResponse {
             data: downloaded.data,
-            content_type: None,
+            content_type: downloaded.content_type,
             is_partial: range.is_some(),
             range_start: range.map(|range| saturating(range.start)),
             range_end: range.map(|range| saturating(range.end)),

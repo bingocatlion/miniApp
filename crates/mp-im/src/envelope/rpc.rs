@@ -8,9 +8,12 @@ use im_protocol::{ProtocolError, ProtocolResult};
 
 use super::difference::EnvelopeQueue;
 
+mod dialog_pin;
+mod dialog_unread;
 mod inbox;
 pub mod read;
 pub mod read_receipt;
+mod search;
 mod send;
 pub mod sync;
 
@@ -53,12 +56,39 @@ pub fn dialog_snapshot_handler(pool: PgPool) -> Box<dyn RpcHandler> {
     Box::new(read::GetDialogs(pool))
 }
 
+/// Creates the authenticated conversation search RPC for an independent listener.
+pub fn message_search_handler(pool: PgPool) -> Box<dyn RpcHandler> {
+    Box::new(search::SearchMessages(pool))
+}
+
 /// Creates the canonical private read receipt RPC with a committed account update publisher.
 pub fn read_receipt_handler(
     pool: PgPool,
     publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
 ) -> Box<dyn RpcHandler> {
     Box::new(read_receipt::ReadHistory { pool, publish })
+}
+
+/// Creates the canonical private pin RPC with the committed account state publisher.
+pub fn dialog_pin_handler(
+    pool: PgPool,
+    publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
+) -> Box<dyn RpcHandler> {
+    Box::new(dialog_pin::TogglePin {
+        pool,
+        publish: std::sync::Arc::new(publish),
+    })
+}
+
+/// Creates the manual unread RPC with the account-only state publisher.
+pub fn dialog_unread_handler(
+    pool: PgPool,
+    publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
+) -> Box<dyn RpcHandler> {
+    Box::new(dialog_unread::MarkUnread {
+        pool,
+        publish: std::sync::Arc::new(publish),
+    })
 }
 
 /// Creates the negotiated v2 baseline and difference RPCs for a standalone registry.

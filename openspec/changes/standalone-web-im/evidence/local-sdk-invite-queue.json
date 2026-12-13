@@ -1,0 +1,68 @@
+{
+  "recorded_at": "2026-12-03T08:59:13.284864+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Native durable invitation queue and AppImSession facade through SQLite and a synthetic transport boundary.",
+  "passed": {
+    "sqlite_and_transport_boundary_contracts": 17,
+    "failed": 0,
+    "ignored": 0,
+    "rustfmt_modified_modules": true,
+    "diff_check": true,
+    "openspec_strict": true,
+    "native_sdk_library": 1130,
+    "native_sdk_library_ignored": 7
+  },
+  "pending": [
+    "actual Auth/WSS durable invite and browser binding",
+    "member removal, role writes and group messages on the serving runtime"
+  ],
+  "pre_facade_tested_sources": {
+    "sdk/core/src/im/group_operations/native.rs": "8f95037cea0b16376c6c4c6b735dd33d44973e2669eb128e26405d2c111fd499",
+    "sdk/core/src/im/group_operations/mod.rs": "35c98b841bac8641d6fc98258c42e207e99e6cd10f8193242cb3c5834725bdd1",
+    "sdk/core/tests/group_operations_storage.rs": "82c3dc2c29f2450085b2d05927f31ade73e4dc414ba4867b1dca62bc5fb87b03"
+  },
+  "red": "runtime explicit queue stub, existing 14 contracts passed",
+  "characterization": [
+    "legacy table upgrade from no discriminator",
+    "same UUID collision across operation types",
+    "malformed invitation receipts remain queued with explicit false and zero accepted"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "first-red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-invite-queue-first-red.txt",
+      "sha256": "05a48a471d078f1833ca32ce81779d68b53e5802ebbf7b616143a06fd0798d6f"
+    },
+    "first-green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-invite-queue-first-green.txt",
+      "sha256": "29ebaec368def3f9590dd4d2ac48712f3a9cbe276147ef7e7d7c8fc366ed5a96"
+    },
+    "migration": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-invite-queue-migration.txt",
+      "sha256": "ebbb4cf99df9c20d5c68093538af2160ef61f6a225a30c9194d6b1626d54ef73"
+    },
+    "receipt": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-invite-queue-receipt.txt",
+      "sha256": "22a40bcde1098b587282b71a4a6c3c5f8dc9fc3c354336914de1f5c60b8eeb65"
+    },
+    "final-regression": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-invite-queue-final-regression.txt",
+      "sha256": "880a6149cc4efa7ad9554316053e78464c9682a9eb8a1d8fbc60f58c72aaa339"
+    },
+    "final-regression-resumed": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-sdk-invite-queue-final-regression-resumed.txt",
+      "sha256": "5876967fa833443762abd491edd6df3339281759ffdeda06bdb3f53ac79c049c"
+    }
+  },
+  "free_bytes": 15956426752,
+  "rechecked_at": "2026-12-03T09:12:45.510425+00:00",
+  "history": [
+    "AppImSession: final post-wiring full library and SQLite regression stopped during compile",
+    "additional invite gateway admission contract did not start below 18 GiB"
+  ],
+  "verified_facade_source": {
+    "path": "sdk/core/src/im/session.rs",
+    "sha256": "9c898a0c76f6e21c001619bb1e0440902abcd71ea083e554e75647cbca027bbe"
+  }
+}

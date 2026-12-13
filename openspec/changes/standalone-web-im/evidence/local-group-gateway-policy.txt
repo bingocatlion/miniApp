@@ -1,0 +1,23 @@
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling tokio-rustls v0.26.6
+   Compiling actix-tls v3.6.1
+   Compiling actix-http v3.20.0
+   Compiling hyper-rustls v0.27.10
+   Compiling mp-migrations v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/infra/migrations)
+   Compiling reqwest v0.12.28
+   Compiling actix-web v4.18.1
+   Compiling mp-kernel v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-kernel)
+   Compiling jsonwebtoken v9.3.1
+   Compiling actix-web-actors v4.3.1+deprecated
+   Compiling mp-im v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im)
+   Compiling awc v3.11.0
+    Finished `test` profile [unoptimized] target(s) in 32.46s
+     Running unittests src/bin/mp-im-gateway.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_im_gateway-b9649c7cbe8b7b62)
+
+running 1 test
+test rpc_policy::tests::should_admit_stable_group_creation_as_an_authenticated_mutation_in_the_serving_catalog ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,60 @@
+{
+  "checked_at": "2026-12-05T10:15:33.748Z",
+  "task": "5.1",
+  "reproduced": {
+    "real_chromium": "The refreshed nickname never appeared while the profile was open with the frozen WASM.",
+    "controlled_chromium": "A confirmed offline status failed to appear after the preceding online status expired and the gateway returned unknown."
+  },
+  "real_auth_wire2": {
+    "environment": "disposable local PostgreSQL and existing loopback Redis, managed Auth, standalone WSS gateway, real static Web IM",
+    "rounds": [
+      {
+        "engine": "chromium",
+        "browser_version": "158.0.8127.108",
+        "nickname_refresh": true,
+        "unavailable_profile_cleared": true
+      },
+      {
+        "engine": "webkit",
+        "browser_version": "27.2",
+        "nickname_refresh": true,
+        "unavailable_profile_cleared": true
+      }
+    ],
+    "keyboard_focus_and_draft_preserved": true,
+    "old_wasm_profile_has_no_live_presence_projection": true,
+    "production_browser_presence_pending": true,
+    "static_test_manifest_sha256": "af2da325a00e1d8b3c592ef6ae46476562d8b26bcd4c096ede5239240f9544df"
+  },
+  "native_runtime_sha256": {
+    "managed_auth": "c49ce339ba743c2c815cd0731500e7ac31845856c0585b5d04febb950e4139db",
+    "standalone_gateway": "cd1fb8797d926a6e37f1176d81dcf88113e673729323efe38cc868991c1a8f8b",
+    "migrator": "255c3d773fb95fd80ba87e6f11d0d1dcd5e205ffc4a127ad98d5b87c8d05b0f1"
+  },
+  "controlled_sdk": {
+    "refresh_unknown_observation": true,
+    "expired_online_stays_unknown_until_confirmation": true,
+    "confirmed_offline_reappears_without_reconnect": true,
+    "disconnect_hides_prior_status": true
+  },
+  "regression": {
+    "browser_compat": {
+      "chromium": 58,
+      "webkit": 58
+    },
+    "first_concurrent_chromium_run": "A separate group-reply scenario timed out. The focused retry and the serialized compatibility rerun passed.",
+    "unit": 256,
+    "distribution": 3,
+    "preflight": 9,
+    "openspec_strict": true
+  },
+  "build": {
+    "delivery_manifest_sha256": "84511fd987031ac14d27e6716e5b1fd9ae4c9fd82fc061ac11ca72c4116cd382",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

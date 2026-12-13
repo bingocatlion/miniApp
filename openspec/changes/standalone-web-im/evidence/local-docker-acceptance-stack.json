@@ -1,0 +1,132 @@
+{
+  "target": "Standalone Web IM local Docker acceptance stack",
+  "verified_at_utc": "2026-12-03T17:43:55.696288+00:00",
+  "git_head": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "sources_sha256": {
+    "deploy/local/web-im/compose.yml": "fd8677ff90059de0bdf5ed6773d22a94cd8d5ba4f6e0d0e09c640939f91317ef",
+    "deploy/local/web-im/Dockerfile": "382bbb1de4345343bb9fe8f4285ebb8ebe7289ebf7d0d5b9f62f97aa5f06ef50",
+    "deploy/local/web-im/Dockerfile.dockerignore": "adb232479adecb7c3c4e140896d0436c3c02eac75b0797f742e1eb6d4fc6d768",
+    "web/apps/im/scripts/docker-acceptance.mjs": "08bd211fe5d508cd6cf30bd9b4351e14aa3a01d2739f9fd3062ba3cca63e9e01",
+    "web/apps/im/scripts/docker-acceptance-build.mjs": "b8be7aa4d0f40089cbc1dbc38e6a3885ef4a494366be4b7a66304097443b2d4b",
+    "web/apps/im/scripts/docker-acceptance-runtime.mjs": "d3d72a1673bcfe3254536e011e518fd1312ff64d5cb7781c900694918fbbb227",
+    "web/apps/im/scripts/docker-acceptance-web.mjs": "db34cefabc63f29841d6e81f1560b820138198387f9a7ab49a2ec028378be270",
+    "web/apps/im/scripts/docker-acceptance-config.test.mjs": "a38860a158775e74a8571ae6a0745bbc6387345ba3b2105bde7f5207f14e7930",
+    "web/apps/im/scripts/docker-acceptance.integration.test.mjs": "8800c44b7b77ac43235a4406cdd2bde26a787c0d037d08427fcd00fdd9748712",
+    "web/apps/im/scripts/local-gateway-runtime.mjs": "881ddfef173ec2a44db786519c1d21d4d066c8e10b44fe600c2b03bc30a45584",
+    "web/apps/im/scripts/preflight.mjs": "02e9ced897f5a29b71e63c42f13c3800d519ac89a2c0b7af70ad76b9ae3dee8f",
+    "web/apps/im/scripts/local-auth-runtime.mjs": "4b640b1143d3f0a1233e672355f83631612dcea43aceef7f1dccd42ac4263e12"
+  },
+  "configuration_red": "Only the runtime placeholder was present before PostgreSQL, Redis and MinIO were defined",
+  "config_and_preflight_passed": 9,
+  "existing_local_runtime_regression_passed": 10,
+  "production_topology_dependency_smoke": {
+    "fresh_postgres_redis_minio": true,
+    "loopback_port_binding": true,
+    "host_receipt_mount_writable": true,
+    "project_containers_and_network_removed": true
+  },
+  "fresh_database_and_browser_smoke": {
+    "topology": "temporary loopback port override on fresh Docker dependencies, host native Auth and Wire2 gateway",
+    "migrations_applied": 113,
+    "roles_and_rls_applied": true,
+    "private_browser_attachment_history": 4,
+    "native_media": [
+      {
+        "bytes": 171,
+        "conversation": "private",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "private",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "a89e60c2eb462ddd8a9dddc353d5a36367b65b6c18f9329176a558aace1fc3fa"
+      },
+      {
+        "bytes": 844,
+        "conversation": "private",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "private",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      },
+      {
+        "bytes": 171,
+        "conversation": "group",
+        "kind": "photo",
+        "mime_type": "image/png",
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "bytes": 1194,
+        "conversation": "group",
+        "kind": "video",
+        "mime_type": "video/mp4",
+        "sha256": "a89e60c2eb462ddd8a9dddc353d5a36367b65b6c18f9329176a558aace1fc3fa"
+      },
+      {
+        "bytes": 844,
+        "conversation": "group",
+        "kind": "audio",
+        "mime_type": "audio/wav",
+        "sha256": "ac1503b3166e29cfdb2cdb57cd3ec08a55ac4049ac4a7f520403e953ea28ab18"
+      },
+      {
+        "bytes": 42,
+        "conversation": "group",
+        "kind": "file",
+        "mime_type": "application/octet-stream",
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "outsider_reads_denied": 8,
+    "project_containers_and_network_removed": true
+  },
+  "retained_wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "linux_image": {
+    "status_at_checkpoint": "passed",
+    "full_runtime_verified": true,
+    "image_id": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "bootstrap_and_login_rounds": [
+      {
+        "project": "standalone-web-im-bc386e12d85b456e",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "accountCount": 3,
+        "delivered": true
+      },
+      {
+        "project": "standalone-web-im-768120f4a83644cb",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "accountCount": 3,
+        "delivered": true
+      }
+    ],
+    "new_credentials_each_round": true,
+    "object_store_health_and_bound_origin": true,
+    "project_resources_and_ephemeral_credentials_cleaned": true,
+    "public_pnpm_command_ctrl_c_cleanup": true,
+    "build_log": "/private/tmp/standalone-web-im-docker-image-locales.log",
+    "acceptance_log": "/private/tmp/standalone-web-im-docker-full-two-deliveries.log"
+  },
+  "disk_available_bytes": 66936741888,
+  "logs_sha256": {
+    "compose_red": "554ef2c5fd28d24fd1234051faf56ef4c9f13dd23a8ec91afc5fb000fb2bb8ab",
+    "unit_and_preflight": "1fbaac304c27ee9d32d7310312009a20c693bbcd502d0d4ff25f3ec602839477",
+    "existing_runtime_contract": "1be140ae6494e5ed9bdd42ef39265b3ff8b01d118b652422c7550435b72e486b",
+    "fresh_docker_dependencies_browser": "de76893dac33b4cebf8b1585f8fa42306850b9ddc51804fdf946ba2bbdcbe707",
+    "linux_two_fresh_runs": "5aea3ee3cc343909914dfe7c06f47d7aafd31b2c8152d1989affc02e50a5c158"
+  },
+  "linux_image_observed_at_utc": "2026-12-03T17:43:55.696288+00:00"
+}

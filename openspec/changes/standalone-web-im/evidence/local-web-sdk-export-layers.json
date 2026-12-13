@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-06",
+  "task": "5.3",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "file": "/private/tmp/standalone-web-im-sdk-export-layer-red.log",
+    "sha256": "1c2e0e21654e44b95747bf750163227eec479cb9d2339b449365e9e29b3664a4"
+  },
+  "browserSdkPreflight": {
+    "file": "/private/tmp/standalone-web-im-sdk-export-layer-preflight.log",
+    "sha256": "c4ec29b87a8ed9c243c38d7f40d3c676e220a0615ae94d8b370068ad7283d454",
+    "passed": 14
+  },
+  "dockerMatrixConfigTests": {
+    "file": "/private/tmp/standalone-web-im-sdk-export-layer-config.log",
+    "sha256": "9573702537f42103d81733c66340c51657974b11447233d52a6ae1205b35e23b",
+    "passed": 25,
+    "distinctBindingAndBinaryGapsReported": true,
+    "malformedWasmRetainedBindingReport": true
+  },
+  "frozenSdk": {
+    "file": "/private/tmp/standalone-web-im-sdk-export-layer-matrix.log",
+    "sha256": "1df3dd4115e50a3f480b6988cd82cddc94240b1cc97391672d38680a7f919ae1",
+    "missingJavaScriptMethods": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "missingWasmFunctions": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment",
+      "queueWire2TextEdit",
+      "queueWire2Reaction",
+      "queueWire2Forward",
+      "queueWire2Retract",
+      "searchWire2Messages",
+      "setWire2DialogPinned",
+      "setWire2DialogUnread",
+      "setWire2Typing"
+    ],
+    "noAcceptancesDispatched": true
+  },
+  "productionBuild": {
+    "file": "/private/tmp/standalone-web-im-sdk-export-layer-build.log",
+    "sha256": "2f2420871d91fc76aa2d10bcc7b613db5fbfd7343a0ae29cd5c414f6af0097aa"
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-sdk-export-layer-distribution.log",
+    "sha256": "3e821e3144425d21bfd3e5422c5c73966b10b65ae02b9f63774d298848d0fe5b",
+    "passed": 4,
+    "manifestSha256": "8a99be6220a5e781fb0129dd0cb83d51e75510ee31fffcd4818f763cd7b1ce1b",
+    "archiveSha256": "5bc7df614476a77ac317a655457c728c920877f170e81c05de79b1b9b2a70f3e",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedInputsVerified": [
+      "web/apps/im/scripts/browser-sdk-requirements.mjs",
+      "web/apps/im/scripts/browser-sdk-requirements.test.mjs",
+      "web/apps/im/scripts/docker-acceptance-config.test.mjs",
+      "web/apps/im/README.md"
+    ]
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "11708428288",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "11708428288",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "scope": {
+    "wasmRebuilt": false,
+    "fullDockerMatrixPassed": false
+  }
+}

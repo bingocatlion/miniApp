@@ -1,0 +1,41 @@
+{
+  "checked_at": "2026-12-05T09:03:19.380Z",
+  "task": "3.3",
+  "reproduced": {
+    "submitted_during_composition": "关键",
+    "conversation": "dm:41:42"
+  },
+  "browser": {
+    "viewport_width": 390,
+    "sdk_boundary": "controlled",
+    "suites_passed": {
+      "chromium": 58,
+      "playwright_webkit": 58
+    },
+    "focused_chromium_rerun_passed": 2,
+    "scenarios": [
+      "no requests during composition or candidate Enter with key code 229",
+      "normal Enter submits once",
+      "empty range continuation",
+      "arrow navigation and exact history focus",
+      "draft and read position unchanged"
+    ],
+    "old_attachment_test": "WebKit initially called the fixture before mount; wait for card and rerun. The concurrent focused Chromium retry timed out; isolated focused retry passed."
+  },
+  "regression": {
+    "web_unit": 250,
+    "web_preflight": 9,
+    "static_distribution": 3
+  },
+  "static_build": {
+    "identical_offline_rebuild_files": 18,
+    "manifest_sha256": "7c800bcdeb89c0c4064693126456b2c4d9ee475113d87b3b1545be0a9451eb7c",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt_wasm": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  },
+  "real_browser_sdk_search_pending": true
+}

@@ -1,0 +1,123 @@
+The files belonging to this database system will be owned by user "mac".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+Data page checksums are disabled.
+
+creating directory /var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T/miniapp-member-period-w2v7sp1x/data ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ... 100
+selecting default "shared_buffers" ... 128MB
+selecting default time zone ... Asia/Shanghai
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    '/opt/homebrew/Cellar/postgresql@17/17.12/bin/pg_ctl' -D /var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T/miniapp-member-period-w2v7sp1x/data -l logfile start
+
+waiting for server to start.... done
+server started
+bootstrap-local ok
+up ok (CoreIm): 101 migrations applied; roles.sql and rls.sql applied
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+SET
+ALTER TABLE
+CREATE SEQUENCE
+ALTER SEQUENCE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+COMMENT
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+CREATE SEQUENCE
+ALTER SEQUENCE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+COMMENT
+SET
+DO
+REVOKE
+REVOKE
+GRANT
+GRANT
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+DO
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+DO
+DO
+DO
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+GRANT
+DO
+DO
+SET
+SET
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+DO
+RESET
+BEGIN
+SET
+              set_config              
+--------------------------------------
+ 11111111-1111-4111-8111-111111111111
+(1 row)
+
+INSERT 0 1
+DO
+COMMIT
+BEGIN
+SET
+              set_config              
+--------------------------------------
+ 11111111-1111-4111-8111-111111111111
+(1 row)
+
+DO
+ROLLBACK
+same-position history and open membership constraint survive rejected rollback
+waiting for server to shut down.... done
+server stopped

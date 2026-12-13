@@ -1,0 +1,124 @@
+{
+  "recorded_at": "2026-12-03T15:02:55.044439+00:00",
+  "branch": "codex/standalone-web-im",
+  "source_sha256": {
+    "crates/mp-im/src/envelope.rs": "707c59b1cef2d091d2f7ac401799ecd6926446e5fbb46c06e5f6d7903f781883",
+    "crates/mp-im/src/envelope/attachment.rs": "8a2098f265f04a784e0cfc539452cf521aabcea358c7679c2c064bacac9d9009",
+    "crates/mp-im/src/envelope/attachment/read.sql": "bd3afdbe57a344ea973ef49c8b14d2059a8b897d55516e9b9559965a20c90a68",
+    "crates/mp-im/src/envelope/send.rs": "6e112c355d3fc75b765303acb96596f52c881e22bf7befc37eadd020a427a0b1",
+    "crates/mp-im/src/envelope/rpc/send.rs": "638b68e8f407c70009c51cac550ebd16a5b3be2a0f4634d1469eabae394ed192",
+    "crates/mp-im/tests/group_creation_postgres_contract/attachment.rs": "863b9a3edb818000d19ab2afc2aefd020c683d3e145772bcadda89ed5553958a",
+    "crates/mp-im/tests/group_creation_postgres_contract/rpc.rs": "f91396954403b1da663270901a4c33888109f9a8cc28c4c9724520f8eb6e1281",
+    "db/migrations/im/2026-12-03-000146_0146_im_plain_attachments/up.sql": "715bfff8027177d236ffc6e64a542762fffcd88732828a11b450b68106bd87a1",
+    "db/migrations/im/2026-12-03-000146_0146_im_plain_attachments/down.sql": "e97271c719d38d486ee32f8d4950acc5b7f0ef53885bb6a1f72580ab7faef32b",
+    "db/migrations.lock.json": "217e8581f225d32772cbcbd41baa55853b55a743084a02cc429de4aa72bb15fd"
+  },
+  "native_runtime_sha256": {
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-plain-attachments": "5693c205fe16f0ea70333b8c3e30f02eef0874cb4a594a995f3ead2549b5b0b6",
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-plain-attachments": "dbd66252dc6c0a0245beb5dc2f957650aa8e14f77774a063cb07eb81a274953d",
+    "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "observed_failures_before_fix": [
+    {
+      "case": "unconfirmed object",
+      "observed": "generic 403 instead of scoped attachment 404"
+    },
+    {
+      "case": "confirmed object",
+      "observed": "message succeeded with NULL attachment_id"
+    },
+    {
+      "case": "recipient metadata",
+      "observed": "authorized attachment read implementation missing"
+    },
+    {
+      "case": "group media policy",
+      "observed": "send_photos restriction still allowed a photo message"
+    }
+  ],
+  "verification": {
+    "postgres_noise_dispatch_contract": {
+      "passed": 67,
+      "failed": 0,
+      "ignored": 0
+    },
+    "postgres_cases": [
+      "nonexistent, unverified, expired, wrong conversation and wrong uploader reject without a message",
+      "trusted size, MIME, filename and persistent linkage commit together and retry replays the same receipt",
+      "private recipient visibility after staging expiry and unrelated account denial",
+      "ordinary group send, current membership, rejoin history windows, uncommitted object, app and tenant boundaries",
+      "photo, video, audio and file rights deny when restricted and permit when cleared"
+    ],
+    "im_library": {
+      "passed": 924,
+      "failed": 0,
+      "ignored": 5
+    },
+    "gateway_unit": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "file_access_protocol": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "file_multipart_protocol": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "file_transfer_protocol": {
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "chromium_private_regression": {
+      "passed": 5,
+      "failed": 0
+    },
+    "migration": "0146 PostgreSQL up/down/up, three RLS policies, scoped FK and populated rollback protection",
+    "migration_lock_files": 218,
+    "openspec_strict": "passed",
+    "rustfmt": "passed",
+    "git_diff_check": "passed",
+    "strict_clippy": {
+      "with_dependencies": {
+        "passed": false,
+        "unchanged_baseline_errors": 1,
+        "files": [
+          "crates/mp-im-protocol/src/server/session_auth.rs"
+        ]
+      },
+      "without_dependency_lints": {
+        "passed": false,
+        "unchanged_baseline_errors": 9,
+        "files": [
+          "crates/mp-im/src/p2p/call/redis.rs",
+          "crates/mp-im/src/p2p/peer/postgres.rs",
+          "crates/mp-im/src/protocol/legacy_upload.rs",
+          "crates/mp-im/src/push/token_registration.rs",
+          "crates/mp-im/src/routing/offline.rs",
+          "crates/mp-im/src/routing/ordering.rs",
+          "crates/mp-im/src/updates/event_bus/authorization_policy.rs"
+        ]
+      }
+    }
+  },
+  "scope_boundary": "Tests stage verified metadata fixture rows and use real PostgreSQL and negotiated Wire2. Chromium regression exercises existing text chats, not object bytes.",
+  "pending": [
+    "standalone file host object-store adapter",
+    "authenticated upload, actual verification and download with ranges",
+    "multipart and presigned access, expired-object recovery and queue",
+    "private and group attachment UI, SDK integration and browser acceptance"
+  ],
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "cleanup": {
+    "owned_ephemeral_databases_remaining": 0,
+    "owned_ephemeral_roles_remaining": 0
+  }
+}

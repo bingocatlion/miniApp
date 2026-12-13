@@ -1,0 +1,63 @@
+{
+  "recorded_at": "2026-12-02T14:30:47.178966+00:00",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "branch": "codex/standalone-web-im",
+  "working_tree_dirty": true,
+  "policy": "one active tab per persistent browser device; no credential sharing or lock stealing",
+  "passed": {
+    "frontend_unit": 94,
+    "frontend_files": 15,
+    "real_browser_regression": 6,
+    "tab_cases": 3,
+    "existing_outbox_session_cases_rerun": 3,
+    "frontend_production_build": true,
+    "typescript": true,
+    "openspec_strict": true
+  },
+  "scenarios": [
+    "Occupied tab creates no second Auth registration or Wire2 socket; normal logout allows another tab to authenticate",
+    "Closing the active page releases the browser lock and allows the same device/account to recover in another tab",
+    "Failed native login releases ownership, allowing another tab to authenticate; failed tab then sees occupancy without more Auth requests",
+    "Original unknown-ack refresh deduplication, cross-account durable queue isolation and logout socket lifecycle remain passing"
+  ],
+  "source_sha256": {
+    "web/apps/im/src/App.tsx": "d4fa0935afb198a5b4f2a3c6eec410fcec8660cfe63a4ef252f063c5a8383632",
+    "web/apps/im/src/auth/LoginScreen.tsx": "7913dba24aadb9b7f5d3c792d67d25d68e9aa5ef93506074b39e133720e691cc",
+    "web/apps/im/src/auth/LoginScreen.test.tsx": "2e565cd74c2d782b5d7da01bd283546a95ec04e2cbd9558dc1bcfb251bd06985",
+    "web/apps/im/src/session/BrowserSessionOwner.ts": "7c0f54f7b1119207ee5762bb0a2b63c6c2d06b882194dd47f97bb8e1d0f8dbfd",
+    "web/apps/im/src/session/BrowserSessionOwner.test.ts": "387d175adf4f12566b07c238bfff064a4a2f7dedca46cc382c031c1bdc124728",
+    "web/apps/im/src/session/browserSessionLease.ts": "e0986f0f46f8e64d8f11ae761641ad1fac1cc712cc02dfd488da38bafc8bc9bd",
+    "web/apps/im/src/session/browserSessionLease.test.ts": "8f9bb3d272eb3023915618816867fdaae43dffaed7b330575f65a61cd52bbe42",
+    "web/apps/im/scripts/browser-tabs.integration.test.mjs": "4cfd7c215b09c1d92a9ee588e0668713d1369c8133dc3592e50ad39aa3117fa7"
+  },
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "new_wasm_build": false,
+  "binary_sha256": {
+    "mp-server": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb",
+    "mp-migrate": "e725d7d18eb37fa3160392585e0b6c003d0e63e51f1a44d42f71a50cf875b5cb",
+    "mp-im-gateway": "1cdd6fda337805821a560f21c9b3a66fbbb8b35398e58e2b8f322954957dce30"
+  },
+  "logs": [
+    "local-tabs-regression.txt",
+    "local-tabs-auth-failure.txt",
+    "local-tabs-frontend.txt"
+  ],
+  "cleanup": {
+    "temporary_databases": 0,
+    "temporary_roles": 0,
+    "docker_version": "29.7.2",
+    "available_gib": 4.92
+  },
+  "remaining": [
+    "Full identity failure and revocation coverage",
+    "OTP/registration host wiring",
+    "Reply, remaining outbox failure/retry cases",
+    "Complete Docker/interactive launch above unchanged 20 GiB gate",
+    "Groups, attachments, notifications and WebKit"
+  ],
+  "notes": [
+    "The previous 10-case browser receipt is a separate earlier checkpoint; this receipt covers the six listed current-source cases.",
+    "No simultaneous online shared view or active tab takeover is provided by the current single-active-tab policy.",
+    "All changes remain local and uncommitted."
+  ]
+}

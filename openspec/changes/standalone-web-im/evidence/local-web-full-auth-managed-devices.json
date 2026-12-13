@@ -1,0 +1,69 @@
+{
+  "generated_at": "2026-12-05T14:52:32+08:00",
+  "scope": "Current static Web IM, full native mp-server Auth process, independent real Wire2 gateway and fresh databases on existing loopback test services.",
+  "auth": {
+    "mode": "full mp-server, MP_ROLE=api,auth",
+    "split_authority": false,
+    "native_rebuilt": false,
+    "binary": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-managed-runtime-c49ce339ba743c2c",
+      "source_cache": "/Users/mac/Documents/miniApp/target/debug/deps/mp_server-7b60202ea268f821",
+      "sha256": "c49ce339ba743c2c815cd0731500e7ac31845856c0585b5d04febb950e4139db",
+      "routes": [
+        "oauth.session.devices",
+        "oauth.session.devices.logout"
+      ],
+      "migrate_path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-full-auth-devices-255c3d773fb95fd8",
+      "migrate_sha256": "255c3d773fb95fd80ba87e6f11d0d1dcd5e205ffc4a127ad98d5b87c8d05b0f1"
+    },
+    "gateway_sha256": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15"
+  },
+  "startup_check": {
+    "first_attempt": "Older pinned migration tool omitted IM 0155-0158. Startup refused to serve.",
+    "recovery": "Use the matching pinned migration tool for the fresh database."
+  },
+  "rounds": {
+    "chromium": {
+      "engine": "chromium",
+      "devicesBefore": 2,
+      "originalTargetClosed": true,
+      "callerWire2Preserved": true,
+      "otherAccountPreserved": true,
+      "afterLogoutDeliveryAndRead": true,
+      "staleRevisionStatus": 409,
+      "reauthenticatedHistory": true
+    },
+    "webkit": {
+      "engine": "webkit",
+      "devicesBefore": 2,
+      "originalTargetClosed": true,
+      "callerWire2Preserved": true,
+      "otherAccountPreserved": true,
+      "afterLogoutDeliveryAndRead": true,
+      "staleRevisionStatus": 409,
+      "reauthenticatedHistory": true
+    }
+  },
+  "test": "pnpm --filter @mp/im-web test:acceptance:devices",
+  "cleanup": {
+    "test_databases_remaining": 0,
+    "auth_and_gateway_roles_remaining": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Docker Linux image using the full device-management Auth routes",
+    "Full Web write and browser matrix"
+  ],
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  },
+  "logs_sha256": {
+    "chromium": "a67816dfb262d6d30d46d13ce09d546294d6d05659790ca572d86201fe3a2482",
+    "webkit": "4e59eac481e94d48f432bb849100bd95e59577e504d9d47ec46e11c0d473e535",
+    "initial_startup": "1cd06ad9a77d07a87cb48a20b70e87e9e4ea55fe0045e1a7c0d2d2b4e577d1b3"
+  }
+}

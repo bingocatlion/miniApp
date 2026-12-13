@@ -1,0 +1,23 @@
+
+running 9 tests
+test should_accept_the_full_unicode_title_and_normalized_basic_group_capacity ... ok
+test should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction ... ok
+test should_create_independent_app_scoped_groups_when_reusing_a_connection_across_tenants ... ok
+test should_reject_invalid_group_titles_without_writing_group_metadata ... ok
+test should_reject_invalid_or_over_capacity_rosters_before_persisting_a_group ... ok
+test should_reject_invisible_initial_members_without_persisting_partial_group_rows ... ok
+test should_reject_mismatched_scope_or_invisible_creator_without_leaking_the_tenant_setting ... ok
+test should_roll_back_metadata_roster_and_periods_when_the_final_commit_is_rejected ... ok
+test should_roll_back_the_whole_group_when_any_of_its_three_storage_writes_fails ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+✔ should_enforce_atomic_group_storage_under_the_real_restricted_postgres_role (1325.151667ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1374.288042

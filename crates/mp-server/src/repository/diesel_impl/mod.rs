@@ -3,6 +3,13 @@
 //! - `diesel-backend`：PostgreSQL Diesel 实现
 //! - `sqlite-backend` / `mysql-backend`：使用同一套 Diesel 仓储实现（非 runtime 适配）
 
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod native_login;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod native_otp;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod native_signup;
+
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod admin_log;
 #[cfg(feature = "diesel-backend")]
@@ -38,10 +45,6 @@ mod document;
 pub mod envelope_difference;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod envelope_inbox;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub(crate) mod envelope_send;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod envelope_state;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod envelope_sync;
 #[cfg(feature = "diesel-backend")]

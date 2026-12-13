@@ -1,0 +1,133 @@
+{
+  "checkedAt": "2026-12-06T07:02:15+08:00",
+  "openSpec": {
+    "task": "5.2",
+    "completed": 7,
+    "total": 19
+  },
+  "command": "pnpm --filter @mp/im-web test:acceptance:native-call-directory",
+  "fixture": {
+    "postgres": "17.12, isolated loopback",
+    "redis": "8.12.0, isolated loopback",
+    "auth": "native Auth/Dist with actual signature, start/readiness and device logout",
+    "gateway": "standalone Wire2 WSS, restricted PostgreSQL role and pinned TLS certificate",
+    "deviceCount": 3,
+    "accountCount": 2,
+    "signalScope": "opaque fixed-byte frames carrying the old and new signed revisions",
+    "actualBrowserWasmWire2Verified": false
+  },
+  "assembly": {
+    "priorGateway": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-web-push-cd1fb8797d926a6e",
+      "sha256": "cd1fb8797d926a6e37f1176d81dcf88113e673729323efe38cc868991c1a8f8b"
+    },
+    "auth": {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server-managed-runtime-c49ce339ba743c2c",
+      "sha256": "c49ce339ba743c2c815cd0731500e7ac31845856c0585b5d04febb950e4139db"
+    },
+    "currentGateway": {
+      "path": "/private/tmp/standalone-web-im-call-wire2.5xvBC5/gateway",
+      "sha256": "8f1cdcacacd1c63a86acce4295080ddb61c2b1cfa134ac2caf94e6b671e0a35d"
+    },
+    "currentMigrate": {
+      "path": "/private/tmp/standalone-web-im-call-wire2.5xvBC5/migrate",
+      "sha256": "cbd0921e8a7f104a89283800b35f6111c42847a44d439604db19357b76fbf8bf"
+    },
+    "currentProbe": {
+      "path": "/private/tmp/standalone-web-im-call-wire2.5xvBC5/probe",
+      "sha256": "950f6e157c1184da7b535e058c85e4a0435c22e88bac1181d870e1c84416d16d"
+    },
+    "gatewayBuild": {
+      "path": "/private/tmp/standalone-web-im-real-call-key-gateway-rebuild.log",
+      "sha256": "5568fc63504fcf1604619af92b33976b3c4d65366b2900625e357b76869a3d38"
+    },
+    "probeBuild": {
+      "path": "/private/tmp/standalone-web-im-real-call-key-probe-build.log",
+      "sha256": "d8afe9ed5e27cf0fc03b86e722bfca99d84a5496fb446dc96fe9582dac337e7f"
+    },
+    "migrateBuild": {
+      "path": "/private/tmp/standalone-web-im-real-call-key-migrate-build.log",
+      "sha256": "92a3e470c2f66b6038e4776a7070ace474acf4e0f464cb52b5e201cfcbd27772"
+    }
+  },
+  "red": {
+    "path": "/private/tmp/standalone-web-im-real-call-key-red-v2.log",
+    "sha256": "e1701a6238cb7af80816a6712b41368b5814021cf0a1ab6ea5cc75e1f8d3d655"
+  },
+  "green": {
+    "path": "/private/tmp/standalone-web-im-real-call-key-green.log",
+    "sha256": "92f496a9369c04b9d552c99d08819f9dfd194d633eb659a574793894c6f49b1c"
+  },
+  "observed": {
+    "bothSignalKeysVerified": true,
+    "expiryRetainsSequence": true,
+    "firstRevision": 1,
+    "historicalKeyRead": true,
+    "idempotentPublication": true,
+    "offlineSignalPreservedAndAcknowledged": true,
+    "onlineSignalPreserved": true,
+    "otherApplicationDenied": true,
+    "otherEnrollmentUnaffected": true,
+    "ownerSequenceIsolated": true,
+    "probe": "wire2-p2p-call-keys",
+    "realAuthLogoutDeniedKeyAndSequence": true,
+    "retiredDirectoryDenied": true,
+    "rotatedRevision": 2,
+    "siblingMailboxIsolated": true,
+    "wrongDeviceProofDenied": true,
+    "migrations": 124,
+    "transport": "native Wire2 WSS"
+  },
+  "cleanup": {
+    "ownedTempDirectoriesRemaining": 0,
+    "ownedProcessesRemaining": 0
+  },
+  "staticDelivery": {
+    "build": {
+      "path": "/private/tmp/standalone-web-im-real-call-key-web-build.log",
+      "sha256": "8f70362113328a1d32b480c8e098215c04a59196755eb03b6dcb8e641881fdca"
+    },
+    "distributionTests": {
+      "path": "/private/tmp/standalone-web-im-real-call-key-web-dist.log",
+      "sha256": "ce056d1e027716fdcad1695a0cd06257215366afb47893e9c755d4270593530a"
+    },
+    "runtimeTests": {
+      "path": "/private/tmp/standalone-web-im-real-call-key-runtime-tests.log",
+      "sha256": "7364878a0f428e3140bbb2b42a2a6b30865622ca0568a6c701f4086a670e0c27"
+    },
+    "sourceArchive": {
+      "path": "web/apps/im/dist/WEB-IM-SOURCES.tar.gz",
+      "sha256": "67c5a339d0fa999b33504067bb200e31f52dbfd094f20710e6f16769c3878e2c"
+    },
+    "manifest": {
+      "path": "web/apps/im/dist/SHA256SUMS",
+      "sha256": "a3994464d2d0a9b9f143f6a12979fc254bb5cc85bbee8e2e4008a76cda9698eb"
+    },
+    "frozenWasm": {
+      "path": "sdk/bindings-wasm/pkg-web/mp_sdk_wasm_bg.wasm",
+      "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+    },
+    "wasmRebuilt": false
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "11790462976",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "11790458880",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "real browser HPKE with the production Wire2 SDK and device mailbox",
+    "full Docker matrix"
+  ]
+}

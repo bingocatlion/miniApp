@@ -426,6 +426,8 @@ enum ApiMethodId {
   API_P2P_CALLSENDSIGNAL = 800019; // p2p.callSendSignal
   API_P2P_CALLGETSTATE = 800020; // p2p.callGetState
   API_P2P_CALLGETICESERVERS = 800021; // p2p.callGetIceServers
+  API_P2P_CALLPUBLISHDEVICEKEY = 800022; // p2p.callPublishDeviceKey
+  API_P2P_CALLGETDEVICEKEY = 800023; // p2p.callGetDeviceKey
 
   // Message envelope v2 RPC shapes are defined in message_envelope.proto.
   API_MESSAGES_SEND = 820001; // messages.send
@@ -963,6 +965,7 @@ message FileUploadRequest {
   string client_file_id = 8; // SDK生成的文件ID（48B Base64URL，含bucket指纹）
   optional FileMediaMetadata media_metadata = 9;
   optional FileMediaRelation media_relation = 10;
+  optional ConversationRef conversation = 11; // Required for standalone PLAIN attachments.
 }
 
 // 中文说明：FileUploadResponse消息。
@@ -976,6 +979,7 @@ message FileUploadResponse {
   optional FileIdMeta file_id_meta = 7; // 中文说明：字段 file_id_meta。
   optional FileMediaMetadata media_metadata = 8;
   optional FileMediaRelation media_relation = 9;
+  optional string verified_mime_type = 10; // Canonical MIME of the verified attachment bytes.
 }
 
 // API_FILE_DOWNLOAD (563)
@@ -1011,6 +1015,8 @@ message FileMultipartInitRequest {
   string client_file_id = 7; // SDK生成的文件ID（48B Base64URL，含bucket指纹）
   optional FileMediaMetadata media_metadata = 8;
   optional FileMediaRelation media_relation = 9;
+  optional ConversationRef conversation = 10; // Required for standalone PLAIN attachments.
+  optional bytes sha256 = 11; // Expected full object SHA-256 for standalone attachments.
 }
 
 // 中文说明：FileMultipartInitResponse消息。
@@ -1051,6 +1057,7 @@ message FileMultipartCompleteResponse {
   string file_id = 1; // 中文说明：字段 file_id。
   string storage_path = 2; // 中文说明：字段 storage_path。
   FileStorageModeValue storage_mode = 3; // 中文说明：字段 storage_mode。
+  optional string verified_mime_type = 4; // Canonical MIME of the verified attachment bytes.
 }
 
 // API_FILE_MULTIPART_ABORT (567)
@@ -1079,6 +1086,8 @@ message FilePresignedUploadRequest {
   string client_file_id = 8; // SDK生成的文件ID（48B Base64URL，含bucket指纹）
   optional FileMediaMetadata media_metadata = 9;
   optional FileMediaRelation media_relation = 10;
+  optional ConversationRef conversation = 11; // Required for standalone PLAIN attachments.
+  optional bytes sha256 = 12; // Required full object SHA-256 for standalone attachments.
 }
 
 // 中文说明：FilePresignedUploadResponse消息。
@@ -1087,6 +1096,7 @@ message FilePresignedUploadResponse {
   string upload_url = 2; // 中文说明：字段 upload_url。
   int64 expires_at = 3; // 中文说明：字段 expires_at。
   string method = 4; // PUT
+  map<string, string> required_headers = 5; // Signed upload headers. User agents may generate Content-Length.
 }
 
 // API_FILE_PRESIGNED_DOWNLOAD (569)
@@ -1119,6 +1129,9 @@ message FilePresignedMultipartInitRequest {
   string client_file_id = 8; // SDK生成的文件ID（48B Base64URL，含bucket指纹）
   optional FileMediaMetadata media_metadata = 9;
   optional FileMediaRelation media_relation = 10;
+  // Required by standalone IM when binding uploaded bytes to a conversation.
+  optional bytes sha256 = 11;
+  optional ConversationRef conversation = 12;
 }
 
 // 中文说明：FilePresignedMultipartInitResponse消息。
@@ -1162,6 +1175,7 @@ message FileConfirmUploadResponse {
   string file_id = 1; // 中文说明：字段 file_id。
   string status = 2; // 中文说明：字段 status。
   optional string message = 3; // 中文说明：字段 message。
+  optional string verified_mime_type = 4; // Canonical MIME of the verified attachment bytes.
 }
 
 // API_FILE_CONFIRM_MULTIPART (572)
@@ -1180,6 +1194,7 @@ message FileConfirmMultipartResponse {
   string file_id = 1; // 中文说明：字段 file_id。
   string status = 2; // 中文说明：字段 status。
   optional string message = 3; // 中文说明：字段 message。
+  optional string verified_mime_type = 4; // Canonical MIME of the verified attachment bytes.
 }
 
 // --------- Feed API ---------
@@ -1367,6 +1382,39 @@ message P2pPeerGetEndpointResponse {
   bool online = 2;
   int64 last_seen_at = 3;
   bool same_user = 4; // Whether this online peer belongs to the authenticated account.
+}
+
+// Signed encryption key independent of the online peer registration lease.
+message P2pCallDeviceKeyProof {
+  int64 app_id = 1;
+  int64 account_id = 2;
+  int64 device_id = 3;
+  int64 revision = 4;
+  int64 expires_at = 5; // Unix seconds.
+  bytes public_key = 6; // Raw X25519 key.
+  bytes signature = 7; // Ed25519 device signature of the canonical statement.
+  string device_cert = 8;
+}
+
+message P2pCallPublishDeviceKeyRequest {
+  P2pCallDeviceKeyProof key = 1;
+}
+message P2pCallPublishDeviceKeyResponse {
+  int64 revision = 1;
+  bool replayed = 2;
+}
+
+message P2pCallGetDeviceKeyRequest {
+  int64 app_id = 1;
+  int64 account_id = 2;
+  int64 device_id = 3;
+  optional int64 revision = 4; // Absent selects only the current revision.
+}
+message P2pCallGetDeviceKeyResponse {
+  P2pCallDeviceKeyProof key = 1;
+  string device_key_ref = 2;
+  bytes signing_public_key = 3; // From the certificate after checking its current Auth status.
+  optional int64 owner_last_revision = 4; // Current-device query only. Zero before first publication; retained after expiry.
 }
 
 // API_P2P_PEERGETPROFILE (800005)
@@ -1669,6 +1717,7 @@ message MessagesGetDialogsRequest {
   int32 limit = 6; // 中文说明：字段 limit。
   int64 hash = 7; // 中文说明：字段 hash。
   string cursor = 10; // Message envelope v2 continuation; empty starts at the first page.
+  bool include_basic_groups = 11; // Opt into membership-only CHAT entries in the v2 page.
 }
 
 // 中文说明：MessagesGetDialogsResponse消息。
@@ -1725,11 +1774,17 @@ message MessagesSearchRequest {
   int32 max_id = 13; // 中文说明：字段 max_id。
   int32 min_id = 14; // 中文说明：字段 min_id。
   int64 hash = 15; // 中文说明：字段 hash。
+  // Negotiated Wire2 PLAIN history. Do not combine with legacy selectors or offsets.
+  ConversationRef conversation = 16;
+  int64 before_conv_seq = 17; // Exclusive. Zero begins at the latest visible message.
 }
 
 // 中文说明：MessagesSearchResponse消息。
 message MessagesSearchResponse {
   MessagesMessages result = 1; // 中文说明：字段 result。
+  repeated StoredMessage messages = 10;
+  // The last scanned sequence. A page can have this cursor and no matches.
+  int64 next_before_conv_seq = 11;
 }
 
 // UK: messages.readHistory#e306d3a = messages.AffectedMessages
@@ -1949,6 +2004,9 @@ message MessagesGetFullChatRequest {
 // 中文说明：MessagesGetFullChatResponse消息。
 message MessagesGetFullChatResponse {
   MessagesChatFull result = 1; // 中文说明：字段 result。
+  // Wire2: exact current metadata and roster revisions; legacy int32 versions are projections only.
+  optional int64 revision = 100;
+  optional int64 member_revision = 101;
 }
 
 // UK: messages.editChatTitle#73783ffd = Updates
@@ -1981,11 +2039,18 @@ message MessagesAddChatUserRequest {
   int64 chat_id = 1; // 中文说明：字段 chat_id。
   InputUser user_id = 2; // 中文说明：字段 user_id。
   int32 fwd_limit = 3; // 中文说明：字段 fwd_limit。
+  // Wire2: persist this non-nil UUID and reuse it for an unknown invitation result.
+  optional string operation_id = 100;
 }
 
 // 中文说明：MessagesAddChatUserResponse消息。
 message MessagesAddChatUserResponse {
   MessagesInvitedUsers result = 1; // 中文说明：字段 result。
+  ConversationRef conversation = 100;
+  optional bool replayed = 101;
+  optional bool changed = 102;
+  // Exact roster version at the original commit, not necessarily the current view.
+  optional int64 member_revision = 103;
 }
 
 // UK: messages.deleteChatUser#a2185cab = Updates
@@ -1994,11 +2059,18 @@ message MessagesDeleteChatUserRequest {
   optional bool revoke_history = 1; // optional (flags.0)
   int64 chat_id = 2; // 中文说明：字段 chat_id。
   InputUser user_id = 3; // 中文说明：字段 user_id。
+  // Wire2: persist this non-nil UUID and reuse it for an unknown removal result.
+  optional string operation_id = 100;
 }
 
 // 中文说明：MessagesDeleteChatUserResponse消息。
 message MessagesDeleteChatUserResponse {
   UkUpdates result = 1; // 中文说明：字段 result。
+  ConversationRef conversation = 100;
+  optional bool replayed = 101;
+  optional bool changed = 102;
+  // Exact roster version at the original commit, not necessarily the current view.
+  optional int64 member_revision = 103;
 }
 
 // UK: messages.createChat#92ceddd4 = messages.InvitedUsers
@@ -2007,11 +2079,16 @@ message MessagesCreateChatRequest {
   repeated InputUser users = 1; // 中文说明：字段 users。
   string title = 2; // 中文说明：字段 title。
   optional int32 ttl_period = 3; // optional (flags.0)
+  // Wire2: persist this non-nil UUID before sending and reuse it after an unknown result.
+  optional string operation_id = 100;
 }
 
 // 中文说明：MessagesCreateChatResponse消息。
 message MessagesCreateChatResponse {
   MessagesInvitedUsers result = 1; // 中文说明：字段 result。
+  // Wire2: stable original group identity, including when the create acknowledgement was lost.
+  ConversationRef conversation = 100;
+  optional bool replayed = 101;
 }
 
 // UK: messages.getDhConfig#26cf8950 = messages.DhConfig
@@ -2316,11 +2393,18 @@ message MessagesEditChatAdminRequest {
   int64 chat_id = 1; // 中文说明：字段 chat_id。
   InputUser user_id = 2; // 中文说明：字段 user_id。
   bool is_admin = 3; // 中文说明：字段 is_admin。
+  // Wire2: persist this non-nil UUID and reuse it for an unknown role-change result.
+  optional string operation_id = 100;
 }
 
 // 中文说明：MessagesEditChatAdminResponse消息。
 message MessagesEditChatAdminResponse {
   bool result = 1; // 中文说明：字段 result。
+  ConversationRef conversation = 100;
+  optional bool replayed = 101;
+  optional bool changed = 102;
+  // Exact roster version at the original commit, not necessarily the current view.
+  optional int64 member_revision = 103;
 }
 
 // UK: messages.migrateChat#a2875319 = Updates

@@ -1,0 +1,69 @@
+{
+  "recorded_at": "2026-12-03T09:36:22.633951+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Production login shell, IndexedDB device key lifecycle, generated WASM boundary and narrow private chat through a fixture SDK port.",
+  "webkit": {
+    "version_observed": "27.2",
+    "cache_revision": "2370",
+    "passed": 8
+  },
+  "chromium": {
+    "version_installed": "158.0.8127.91",
+    "passed": 8
+  },
+  "web_unit_tests": 120,
+  "typescript_and_static_build": true,
+  "test_command": "pnpm --filter @mp/im-web test:browser:compat",
+  "webkit_test_environment": {
+    "MP_BROWSER_ENGINE": "webkit",
+    "MP_WEBKIT_PATH": "/Users/mac/Library/Caches/ms-playwright/webkit-2370/pw_run.sh"
+  },
+  "native_removal_sdk_test": "deferred below 18 GiB",
+  "docker_preflight_minimum_bytes": 21474836480,
+  "pending": [
+    "clean Docker Auth/WSS communication across browsers",
+    "physical mobile keyboard"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "source_hashes": {
+    "web/apps/im/src/App.tsx": "711488e19629a73d9c1234f2863552662ca141831ea9a85b2681beb7cf46d8fc",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "905d47b6d0a29ae7ed177de37ded5834a8285fc3a7c1f73a2abb378c43ade18c",
+    "web/apps/im/scripts/browser-test-engine.mjs": "330af686399c8a2150e64b8f5d37f9e4274077aa10f98cdd63d12e17775b08e0",
+    "web/apps/im/scripts/browser-shell.test.mjs": "4a5e2d8192d29dfe6c7a74bba834fe335f02d0dada65a5aebefd36f14c9bab34",
+    "web/apps/im/scripts/browser-device.test.mjs": "75aea0db122a7c77e47f9a336f9e4641e4dd809a5a21d6a39fc19b85c3c1511a",
+    "web/apps/im/scripts/browser-sdk.test.mjs": "bc189de9a48076a622749f8c4fd18fae4fb93ba858c14ab498cb4fe9b2289224",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "baf1aaf0774cabe455d686901f70379a7e83bdac7b808462823fc2c83a15b93b",
+    "web/apps/im/package.json": "a321666e1ef74bad51eb31c0380b5c103e023a289cd0cc46995a130c93665bb5"
+  },
+  "logs": {
+    "webkit-shell-red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-webkit-shell-red.txt",
+      "sha256": "5833bac935c0fee39c6973e5ae5d465f71b88350ba08a81bccff18664710e492"
+    },
+    "webkit-chat-red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-webkit-chat-red.txt",
+      "sha256": "e966f27791f72847e200e54750d26d2d0920f4b2df8f4e99cc01402288a46ee9"
+    },
+    "webkit-green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-webkit-green.txt",
+      "sha256": "3e312a0e6629a0f9f09a18d888930257b428f4ca08d513172498506fedac32cf"
+    },
+    "chromium-green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-chromium-green.txt",
+      "sha256": "cbcec3cb404ae8b9cfcc23154abc449aca92c2796eedeba81e8004ce0aabb80c"
+    },
+    "vitest": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-vitest.txt",
+      "sha256": "15dedaf32c5c4c19c17e5166ef7816fc213d52cb5ca751402ea0a2ed80588d5b"
+    },
+    "web-build": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-web-build.txt",
+      "sha256": "5b7f18c295b4bf40547f0c8cec4a007a01b00dd134870f00cf38212ebf80b209"
+    },
+    "docker-preflight": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-browser-keyboard-compatibility-docker-preflight.txt",
+      "sha256": "087638e83a9bdf2759a7f26a7e700f1e6c34b4cb667a74a6d9095255c2d141d4"
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-05T13:48:16.288696+00:00",
+  "tasks": [
+    "2.2"
+  ],
+  "red": {
+    "chromium": "The native Cancel button was disabled with a real gateway response held.",
+    "webkit": "After enabling cancellation, click from New chat did not restore focus to that opener."
+  },
+  "browser_results": [
+    {
+      "browserEngine": "chromium",
+      "realAuthAndWire2": true,
+      "cancelledBy": [
+        "escape",
+        "button"
+      ],
+      "originalConversationRetained": true,
+      "originalDraftRetained": true,
+      "originalMessageRead": true,
+      "laterSelectionSucceeded": true
+    },
+    {
+      "browserEngine": "webkit",
+      "realAuthAndWire2": true,
+      "cancelledBy": [
+        "escape",
+        "button"
+      ],
+      "originalConversationRetained": true,
+      "originalDraftRetained": true,
+      "originalMessageRead": true,
+      "laterSelectionSucceeded": true
+    }
+  ],
+  "checks": {
+    "web_unit_passed": 271,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "fixtures": {
+    "accounts_per_engine": 3,
+    "remaining_databases": 0,
+    "remaining_roles": 0,
+    "used_existing_loopback_dependencies": true
+  },
+  "disk_preflight": {
+    "available_bytes": 21495324672,
+    "minimum_bytes": 21474836480,
+    "passed": true,
+    "docker_server": "29.7.2"
+  },
+  "static_distribution": {
+    "entry_sha256": "c2b10fe34b2e2d9805e4e67c5acb6267f18cbc2d7bec78f13ddc84748aba614b",
+    "manifest_sha256": "e1b6650e59ab82433531904ef605025c677f1f3160cc8dbe6c3f68dbcf017de8",
+    "source_archive_sha256": "187121063916e973beb09d7a4a93d1f58716db5d18df5dab9258927db7f8099b",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "log_sha256": {
+    "red": "6531f2e8900a1bd22069bfdf7923751ef94528226053eab5ada7ff4be7981ec0",
+    "focus-webkit": "1dcec16a15746547e158fcae86da8c4dfc28928ec77f3d52cfa44f352d54ecc3",
+    "final-chromium": "7bd5d7c0be3de700cb7b193df10d1f458c010a405b3973faf08c2b4d256a3b06",
+    "final-webkit": "52a4835e0e2bb5a7c4eca61a2576ead1daee9611293b7e639fd4c8b2a61a6b88",
+    "unit": "95f1671dc026b618e25f13440953c70a0979f191f30436a5d7d6ccbb42bd562c"
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

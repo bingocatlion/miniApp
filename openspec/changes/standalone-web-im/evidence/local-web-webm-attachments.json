@@ -1,0 +1,141 @@
+{
+  "checkedAt": "2026-12-06T10:42:58+08:00",
+  "bug": "BF-20261206-WEB-236",
+  "openSpec": {
+    "task": "4.3",
+    "completed": 7,
+    "total": 19
+  },
+  "sharedClassifier": {
+    "path": "crates/mp-im-protocol/src/attachment_media.rs",
+    "sha256": "8cfbcde8de4185aa7d23c7f519df99c5481f5c077fbe8f9ffa63332279a832fc",
+    "red": {
+      "path": "/private/tmp/standalone-web-im-webm-red.log",
+      "sha256": "b7d8795eee677537dc60ae32bc52baeeaf72ac46a5208fbd7207ff5b5fba9cd0"
+    },
+    "unitPasses": 3,
+    "green": {
+      "path": "/private/tmp/standalone-web-im-webm-green.log",
+      "sha256": "114970018322cec41d76a56013b40c010de4050a1e230ffa1c87f464c454da97"
+    },
+    "actualRecordedBytes": [
+      {
+        "kind": "photo",
+        "mime": "image/png",
+        "bytes": 171,
+        "sha256": "1c1d3d47f9dd19c846cc398748b0d5fcff476042c53994c8aa85814e5344e911"
+      },
+      {
+        "kind": "video",
+        "mime": "video/webm",
+        "bytes": 938,
+        "sha256": "ae3ed689cf901287b6ce215391aadd1c3f72c35e0d4dad553391564e5a737a06"
+      },
+      {
+        "kind": "audio",
+        "mime": "audio/webm",
+        "bytes": 1412,
+        "sha256": "e7f2d8745e5303beaf2b54f34d89e4c41db18254a837f09b643858d340965cee"
+      },
+      {
+        "kind": "file",
+        "mime": "application/octet-stream",
+        "bytes": 42,
+        "sha256": "9ac9cbaba83ff654ebc90aa55d67d48465607c35b78de0de46f19b87b944a380"
+      }
+    ],
+    "actualRecordedBytesLog": {
+      "path": "/private/tmp/standalone-web-im-webm-recorded-bytes.log",
+      "sha256": "45ced5c5becd4a4e04e7bae83c4d1e79b4ad7594fdad9a23fc16be30d44937ec"
+    }
+  },
+  "browserPlayer": {
+    "scope": "Production viewer with a controlled SDK read supplying actual Chrome-recorded VP8 and Opus. Both downloads preserve original bytes.",
+    "engines": {
+      "chromium": {
+        "passed": 2,
+        "engine": "chromium",
+        "played": [
+          "video/webm",
+          "audio/webm"
+        ],
+        "downloadOnly": [],
+        "path": "/private/tmp/standalone-web-im-webm-playback-chromium.log",
+        "sha256": "2e0585071bf45728ed759de554211a3c2a000c403284f092b79e66f85fbc2643"
+      },
+      "webkit": {
+        "passed": 2,
+        "engine": "webkit",
+        "played": [
+          "video/webm",
+          "audio/webm"
+        ],
+        "downloadOnly": [],
+        "path": "/private/tmp/standalone-web-im-webm-playback-webkit.log",
+        "sha256": "a26b9db44dd413aedae60619c3e2e1ed93434a1b27b9bcf8af3d7ca272a6820a"
+      }
+    }
+  },
+  "nativeBinaries": {
+    "gateway": {
+      "name": "mp-im-gateway-webm-a3a27877254a00fd",
+      "sha256": "a3a27877254a00fd2e8bce8313dc602ee11be16b7f9b65c8ebcd627f8fcb6d31",
+      "build": {
+        "path": "/private/tmp/standalone-web-im-webm-gateway-build.log",
+        "sha256": "7beaed3cf7b70a47de67cd92677b4bb779067277ed264602766b92505acfbccd"
+      }
+    },
+    "sdk": {
+      "name": "mp-sdk-core-webm-ad3fabea2fc01e4d",
+      "sha256": "ad3fabea2fc01e4d01bb86a112ed5d068e201c0b959e00e4251f91b7513af877",
+      "build": {
+        "path": "/private/tmp/standalone-web-im-webm-sdk-build.log",
+        "sha256": "94c77fccbcb76deb5fce03ea4b975ae45958cc9fdf848c1151f34524039baba0"
+      }
+    }
+  },
+  "liveWebm": {
+    "outcome": "interrupted_by_storage_guard",
+    "attempt": {
+      "path": "/private/tmp/standalone-web-im-webm-received-chromium.log",
+      "sha256": "2d376b2676abbd5d29a49c69baf10dcc16dc58e070a75d7f4579db7e13f56c8e"
+    },
+    "notes": "The old-format case reached its assertions before Node reported a callback-shape failure. Callback corrected. The WebM case was stopped by disk monitoring before a success receipt.",
+    "remainingFixtureDatabases": 0,
+    "remainingFixtureServiceRoles": 0,
+    "remainingFixtureBuckets": 0
+  },
+  "storagePreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "13465915392",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "13465915392",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "13465915392",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "release": {
+    "wasmRebuilt": false,
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "staticBuild": {
+      "path": "/private/tmp/standalone-web-im-webm-static-build.log",
+      "sha256": "97ae1a493bad4e448f1f3f59434fc3075882328fa09ae1e0aed1fc874ad9a4af"
+    },
+    "browserAssetsUnchanged": true,
+    "archiveSha256": "d1931c8818792ccd8a4ba75bf6f09b9e381644b700603643c4993540e98fcaec"
+  }
+}

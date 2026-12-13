@@ -1,0 +1,117 @@
+{
+  "generated_at": "2026-12-05T14:41:27+08:00",
+  "scope": "Real stand-alone Web IM browser and local Docker runtime. The second device signs itself out; its actual successful Auth response is dropped by the browser test.",
+  "commands": {
+    "chromium": "pnpm --filter @mp/im-web test:acceptance:docker",
+    "webkit": "MP_BROWSER_ENGINE=webkit pnpm --filter @mp/im-web test:acceptance:docker"
+  },
+  "rounds": {
+    "chromium": [
+      {
+        "project": "standalone-web-im-1f7b27386d5b40f7",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "chromium",
+        "browserVersion": "158.0.8127.108",
+        "accountCount": 3,
+        "staticManifestSha256": "70afd7f76061f4d2ade4be95d3f4b8414ed24e2a609c917a7ed6cd0df54ba60c",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "contactProfileVerified": true,
+        "bidirectionalText": true,
+        "readReceipts": true,
+        "consecutiveSendCount": 3,
+        "mobileReloginRestoredHistory": true,
+        "unauthorizedLinkDenied": true,
+        "secondDeviceAuthRevokedAfterLostResponse": true,
+        "primaryDeviceDeliveryAndReadPreserved": true,
+        "accountSwitchOnSameDeviceIsolated": true
+      },
+      {
+        "project": "standalone-web-im-1d4a58c499454572",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "chromium",
+        "browserVersion": "158.0.8127.108",
+        "accountCount": 3,
+        "staticManifestSha256": "70afd7f76061f4d2ade4be95d3f4b8414ed24e2a609c917a7ed6cd0df54ba60c",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "contactProfileVerified": true,
+        "bidirectionalText": true,
+        "readReceipts": true,
+        "consecutiveSendCount": 3,
+        "mobileReloginRestoredHistory": true,
+        "unauthorizedLinkDenied": true,
+        "secondDeviceAuthRevokedAfterLostResponse": true,
+        "primaryDeviceDeliveryAndReadPreserved": true,
+        "accountSwitchOnSameDeviceIsolated": true
+      }
+    ],
+    "webkit": [
+      {
+        "project": "standalone-web-im-b32096190e974077",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "webkit",
+        "browserVersion": "27.2",
+        "accountCount": 3,
+        "staticManifestSha256": "70afd7f76061f4d2ade4be95d3f4b8414ed24e2a609c917a7ed6cd0df54ba60c",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "contactProfileVerified": true,
+        "bidirectionalText": true,
+        "readReceipts": true,
+        "consecutiveSendCount": 3,
+        "mobileReloginRestoredHistory": true,
+        "unauthorizedLinkDenied": true,
+        "secondDeviceAuthRevokedAfterLostResponse": true,
+        "primaryDeviceDeliveryAndReadPreserved": true,
+        "accountSwitchOnSameDeviceIsolated": true
+      },
+      {
+        "project": "standalone-web-im-24ac536ec1e34764",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "webkit",
+        "browserVersion": "27.2",
+        "accountCount": 3,
+        "staticManifestSha256": "70afd7f76061f4d2ade4be95d3f4b8414ed24e2a609c917a7ed6cd0df54ba60c",
+        "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "contactProfileVerified": true,
+        "bidirectionalText": true,
+        "readReceipts": true,
+        "consecutiveSendCount": 3,
+        "mobileReloginRestoredHistory": true,
+        "unauthorizedLinkDenied": true,
+        "secondDeviceAuthRevokedAfterLostResponse": true,
+        "primaryDeviceDeliveryAndReadPreserved": true,
+        "accountSwitchOnSameDeviceIsolated": true
+      }
+    ]
+  },
+  "contract": [
+    "Two independent browser contexts use the same account. The second context can read the original history and compose a draft.",
+    "Auth commits the second device logout. The browser receives a network error, confirms the actual 401 and closes the old socket.",
+    "The first device and its conversation peer continue delivery and authoritative read receipts.",
+    "The second device uses the same device key reference with a fresh credential for a third account. Its original history link is denied, and a new conversation with the original peer has no inherited history or draft."
+  ],
+  "docker": {
+    "image_rebuilt": false,
+    "platform": "linux/arm64",
+    "image_id": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "minimum_disk_bytes": 21474836480,
+    "workspace_available_bytes_at_verification": 22732509184,
+    "remaining_test_resources": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": [
+    "Remote device logout through the current full Auth image",
+    "Full Safari and Web write acceptance"
+  ],
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  },
+  "test_sha256": "30e0138aa80a02eba0f4eaadad4cff8fb3be018e6604f84cd5747214c7057d5d",
+  "log_sha256": {
+    "chromium": "262621efcf742d7f323283dbf4867d1953b9ccae31fcbb9da591e79cac34ceae",
+    "webkit": "fae0110268a5972c51fcf1f42b886ff7194f19458ed731d8c2a6a7640b966bef"
+  }
+}

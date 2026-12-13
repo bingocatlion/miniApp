@@ -1,0 +1,31 @@
+5:33:26 PM [vite] (client) Re-optimizing dependencies because vite config has changed
+✖ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1080.861542ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1357.457083
+
+✖ failing tests:
+
+test at web/apps/im/scripts/browser-reply-jump.test.mjs:37:1
+✖ should_scroll_the_active_mobile_timeline_and_focus_the_exact_quoted_message_by_keyboard (1080.861542ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im/scripts/browser-reply-jump.test.mjs:59:12)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processImmediate (node:internal/timers:541:9)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

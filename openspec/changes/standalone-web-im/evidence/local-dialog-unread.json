@@ -1,0 +1,77 @@
+{
+  "checked_at": "2026-12-03T18:34:41.142168+00:00",
+  "scope": "manual unread marks for standalone PLAIN private and basic-group dialogs",
+  "rpc": "messages.markDialogUnread",
+  "sdk_api": "MessagingClient.setWire2DialogUnread",
+  "auth_wire2_private": {
+    "count_and_read_positions_unchanged": true,
+    "duplicate_seq_unchanged": true,
+    "live_second_device": true,
+    "offline_clear_recovered": true,
+    "other_account_unchanged": true,
+    "outsider_denied": true,
+    "probe": "native-dialog-unread",
+    "foreign_app_denied": true
+  },
+  "auth_wire2_group": {
+    "manual_unread_membership_verified": true
+  },
+  "chromium_frozen_wasm_readback": {
+    "legacy_and_current_marks_visible": true,
+    "numeric_read_receipt_preserves_mark": true,
+    "relogin_mark_visible": true,
+    "disabled_mutation_explains_unavailable_sdk": true
+  },
+  "browser_ui_with_controlled_sdk": [
+    "Chromium",
+    "WebKit"
+  ],
+  "web_unit_tests": 168,
+  "gateway_catalog_tests": 10,
+  "web_static_build": "passed",
+  "previous_search_wire2_regression": "passed",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "live_browser_mark_and_clear": "pending a generated SDK with setWire2DialogUnread"
+  },
+  "test_logs_sha256": {
+    "gateway-red": "3566f73f4e4b001b097b0649a389045ccf3e9a338196caeda5ced21b33f85c9d",
+    "gateway-green": "a7f9a453c22556d9d025a2a215faf73033d8d1847a0c7ea0377acab2e5fc3519",
+    "web-red": "eb921146f70d27bdc0bd423b1e123089d99ba43ebf7277debaa048b844ce4b2b",
+    "web-green": "e02f7cc902b2bc48c60d65f5c990306bf286951138f78d57671143772a694df4",
+    "web-build": "0879d04e1019c9121e3d2e3efd273a583a48da7d8070ff4863c8bae8c56fbb09",
+    "chromium": "52071bea12eb0fe8d20c9169357f9e926f86f4027def328740ad6a463a884bab",
+    "webkit": "8487295a13e050e6a75cb3055880ad399d56cb199df9009b11c7faaaafb89bb9",
+    "early-native": "2bd90b6964b34cb9743edc3db427f24b30baafd61e1133d05d18b8319b9218a6",
+    "early-browser": "76becb03316488df9f366fc9c47706f9fe07d847562f39c85bc7dabfaf948d3b",
+    "search-regression": "0bfdee66d86139c88d29b2e7313e80b5e4085fc22aec898a6f00995dc8303c3c",
+    "bindings-native": "678bdb71b896cc846529896019b39b284d9067cf9026126cdf5d57d3cd1c393c",
+    "end-to-end": "e9ab8933fbf32a9df0eb5697670a5eccf298ab9a62466facd41ad88ed53eede3",
+    "end-to-end-verified": "0159e376123bf0ead66effc36b0676148e126f3c0e1d3fe5f72d48ad8c6f975b",
+    "end-to-end-final": "bf8038097bb3e9a97ffa3e85166df01b9b161953072c42ad55e54e1470cf1f76",
+    "web-final": "4f7df30d9d677d7a9c80869820f1c0ed46a2053e734798416d38d2f414245718",
+    "web-build-final": "af9f202ac929a776fe143be7a7b82ef577fc07f74cfe75da7941f1cf1fc0a7a2",
+    "webkit-final": "309b5a28126c59fd3f747dc7079b553584d83b2ad0405c7aba525035cb7d87ea",
+    "sdk-receipt-test": "f56248d16aa423c00bfba527876690989b31b366e73c63e4fbd684b5cc837ecd",
+    "bindings-final": "876188766a0389426c4bbdca49faea33529207c8fd332e21bd028c80109c9897",
+    "browser-regression": "2f5c7a545fb1478c013479e59ac5e01d49eb1402c75a3e7412abec04b30e5e06",
+    "sdk-full": "6f0a4c447254e42bd818234c03525eb84688df37342052270309e0f03994c8a8"
+  },
+  "native_binding_check": "passed on macOS host, with an existing js_sys deprecation warning",
+  "fixture_cleanup": {
+    "remaining_databases": 0,
+    "remaining_roles": 0
+  },
+  "binaries_sha256": {
+    "gateway": "99bc474d0df191816cfed2d75fd21ed0e0d95ea2e68f474474549adc73bade59",
+    "native_probe": "f8a9e632c36b8fed2b1b0a960503b8a11c4131b6fdcd94dc837d056759834f56"
+  },
+  "native_receipt_regression": "passed, preserves the snapshot mark when an inbox receipt advances",
+  "chromium_chat_regression_passed": 9,
+  "native_sdk_lib_tests": {
+    "passed": 1149,
+    "failed": 0,
+    "ignored": 7
+  }
+}

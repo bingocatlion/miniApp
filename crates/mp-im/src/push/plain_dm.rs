@@ -7,6 +7,14 @@ use im_protocol::protocol::{
 
 use super::external_push_failure_store::CANONICAL_DM_RETRY_PREFIX as RETRY_PREFIX;
 
+/// Result of revalidating a persisted message and, where eligible, contacting a push provider.
+#[cfg(feature = "gateway-bin")]
+pub(crate) enum PlainDmPushResult {
+    Sent,
+    Terminal(&'static str),
+    Transient(String),
+}
+
 /// Identifies a committed account update, with endpoint-specific fencing added by the store.
 #[cfg(feature = "postgres")]
 pub fn retry_event_id(pts: i64) -> String {
@@ -89,7 +97,7 @@ pub use postgres::{read_route, PlainDmRoute};
 #[cfg(feature = "postgres")]
 mod postgres {
     use diesel::{
-        sql_types::{Array, BigInt, Binary, Text, Uuid as SqlUuid},
+        sql_types::{Array, BigInt, Binary, Bool, Text, Uuid as SqlUuid},
         OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
     };
     use mp_kernel::ids::PublicIdKind;
@@ -116,6 +124,8 @@ mod postgres {
         unread_count: i64,
         #[diesel(sql_type = Array<BigInt>)]
         device_ids: Vec<i64>,
+        #[diesel(sql_type = Bool)]
+        web_push_eligible: bool,
     }
 
     /// Ready-to-send metadata and the verified owner scope of its endpoint addresses.
@@ -123,6 +133,11 @@ mod postgres {
         pub tenant_id: Uuid,
         pub device_ids: Vec<i64>,
         pub payload: PushPayload,
+        pub sequence: i64,
+        pub web_push_eligible: bool,
+        /// Opaque address understood by the independently deployed Web IM router.
+        #[cfg(feature = "gateway-bin")]
+        pub web_conversation_link: String,
     }
 
     /// Loads the same routing data for first delivery and retries after a process restart.
@@ -183,7 +198,9 @@ mod postgres {
             incoming.conversation.user_lo, incoming.conversation.user_hi
         );
         let route = diesel::sql_query(
-            "SELECT c.push_ref, d.unread_count, ARRAY(
+            "SELECT c.push_ref, d.unread_count,
+               (m.retracted_at_conv_seq = 0 AND m.date >= statement_timestamp() - INTERVAL '5 minutes') AS web_push_eligible,
+               ARRAY(
                  SELECT DISTINCT o.device_id FROM ab_im.device_token_endpoint_owners o
                   WHERE o.tenant_id = $1 AND o.app_id = $2 AND o.user_id = $3
                   ORDER BY o.device_id
@@ -198,7 +215,7 @@ mod postgres {
         .bind::<SqlUuid, _>(tenant)
         .bind::<BigInt, _>(app_id)
         .bind::<BigInt, _>(user_id)
-        .bind::<Text, _>(conversation)
+        .bind::<Text, _>(conversation.as_str())
         .bind::<BigInt, _>(incoming.conv_seq)
         .bind::<BigInt, _>(incoming.sender)
         .get_result::<DialogRoute>(tx)
@@ -206,6 +223,10 @@ mod postgres {
         Ok(route.map(|route| PlainDmRoute {
             tenant_id: tenant,
             device_ids: route.device_ids,
+            sequence: incoming.conv_seq,
+            web_push_eligible: route.web_push_eligible,
+            #[cfg(feature = "gateway-bin")]
+            web_conversation_link: web_conversation_link(app_id, &conversation),
             payload: PushPayload {
                 title: None,
                 body: Some("New message".into()),
@@ -222,5 +243,14 @@ mod postgres {
                 sound: Some("default".into()),
             },
         }))
+    }
+
+    /// Uses the stable Web IM route encoding without exposing the participant IDs to the worker.
+    #[cfg(feature = "gateway-bin")]
+    fn web_conversation_link(app_id: i64, conversation: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let coordinates =
+            serde_json::json!(["web-im-conversation-v1", app_id.to_string(), conversation]);
+        format!("conv_{:x}", Sha256::digest(coordinates.to_string()))
     }
 }

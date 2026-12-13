@@ -8,6 +8,8 @@ pub mod client;
 pub mod credentials;
 pub mod dialog;
 pub mod group;
+pub mod group_operations;
+pub mod group_view;
 pub mod outbox;
 #[cfg(feature = "updates")]
 pub mod session;
@@ -20,7 +22,6 @@ pub mod transport;
 pub use session as app_runtime;
 
 /// Parses a canonical DM reference and requires the authenticated account to be a member.
-#[cfg(any(feature = "updates", not(target_arch = "wasm32")))]
 fn private_conversation(
     conversation: &str,
     user_id: i64,
@@ -54,6 +55,73 @@ fn private_conversation(
         user_hi,
         id: 0,
     })
+}
+
+/// Parses a canonical PLAIN conversation. Basic-group access is checked by the gateway.
+fn plain_conversation(
+    conversation: &str,
+    user_id: i64,
+) -> crate::SdkResult<im_protocol::protocol::ConversationRef> {
+    use im_protocol::protocol::{ConversationKind, ConversationRef};
+
+    let Some(raw_id) = conversation.strip_prefix("chat:") else {
+        return private_conversation(conversation, user_id);
+    };
+    let id = raw_id
+        .parse::<i64>()
+        .ok()
+        .filter(|id| user_id > 0 && *id > 0 && id.to_string() == raw_id)
+        .ok_or_else(|| crate::SdkError::InvalidInput("invalid basic group reference".into()))?;
+    Ok(ConversationRef {
+        kind: ConversationKind::Chat as i32,
+        id,
+        ..Default::default()
+    })
+}
+
+#[cfg(all(test, feature = "updates"))]
+mod history_conversation_tests {
+    use super::plain_conversation;
+    use im_protocol::protocol::{ConversationKind, ConversationRef};
+
+    /// Keeps decimal group coordinates exact while preserving the private owner check.
+    #[test]
+    fn should_resolve_application_history_references_without_narrowing_group_ids() {
+        for (reference, expected) in [
+            (
+                "chat:9223372036854775807",
+                ConversationRef {
+                    kind: ConversationKind::Chat as i32,
+                    id: i64::MAX,
+                    ..Default::default()
+                },
+            ),
+            (
+                "dm:3:8",
+                ConversationRef {
+                    kind: ConversationKind::Dm as i32,
+                    user_lo: 3,
+                    user_hi: 8,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            assert_eq!(plain_conversation(reference, 8).unwrap(), expected);
+        }
+        for invalid in [
+            "chat:0",
+            "chat:01",
+            "chat:+1",
+            "chat:-1",
+            "chat:9223372036854775808",
+            "chat:2:3",
+            "channel:5",
+            "dm:2:3",
+        ] {
+            assert!(plain_conversation(invalid, 8).is_err(), "{invalid}");
+        }
+        assert!(plain_conversation("chat:1", 0).is_err());
+    }
 }
 
 /// Requested encryption mode for an application IM channel.

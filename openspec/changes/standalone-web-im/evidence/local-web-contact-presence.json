@@ -1,0 +1,58 @@
+{
+  "checked_at": "2026-12-04T10:03:00.888669+00:00",
+  "scope": "App-scoped contact presence in users.getFullUser and the private chat profile dialog",
+  "gateway": {
+    "command": "cargo check --locked --offline -p mp-im --features gateway-bin --bin mp-im-gateway",
+    "check_passed": true,
+    "model": [
+      "authorize profile before presence",
+      "shared Redis membership and device query",
+      "confirmed empty view is offline",
+      "incomplete view remains unknown"
+    ],
+    "standalone_wire2_two_node_assertions_added": true,
+    "standalone_wire2_two_node_run": "not run at this checkpoint",
+    "standalone_wire2_two_node_follow_up": "local-web-contact-presence-gateway.json"
+  },
+  "rust_projection_tests": {
+    "method": "Compiles the two source projection functions and their original Rust unit tests against cached native protocol dependencies",
+    "passed": 2
+  },
+  "browser_sdk_boundary": {
+    "initial_failure": "The contact modal never showed online when a verified SDK observation was supplied",
+    "scenarios": [
+      "confirmed online",
+      "expiry with unknown replacement",
+      "explicit offline after reconnect",
+      "hide profile status while disconnected",
+      "legacy window shows names and preserves the draft"
+    ],
+    "compat_chromium_passed": 41,
+    "compat_webkit_passed": 41,
+    "web_unit_passed": 219,
+    "declaration_and_app_typecheck_passed": true,
+    "static_build_passed": true,
+    "distribution_passed": 2
+  },
+  "wasm": {
+    "rebuilt": false,
+    "source_and_distribution_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "real_browser_presence": "awaiting the generated binding"
+  },
+  "openspec": {
+    "strict_validation_passed": true,
+    "completed_tasks": 7,
+    "total_tasks": 19,
+    "task_5_1": "open"
+  },
+  "log_sha256": {
+    "gateway-check": "ef9e955901257b945469090de7309bc2b9cb86e9d0d5fe7a6eccbae37eed7c6b",
+    "rust-projections": "74b491fa3841f715ff855e1073280c0a47847f39bce26d4786c2c44dc73f62e0",
+    "browser-red": "294e64d0dcf249b2232441b53be578eec63c6bfaadeaaefb9f3505fe74240271",
+    "web-unit": "74c912c9f7d4dea630458f0b3d8526a5351e00ec29d631d7e6a1c734c73ff9cb",
+    "compat-chromium": "acb30605a3acf15a512bbedbfe3b3239812d2f3b2c7aec1d804805abca094eaa",
+    "compat-webkit": "f7437fdd0a8d8ce9c626af58e3374a35efc3df6c456e5ce313e39ab356d3c6c8",
+    "web-build": "6e8cc64e8eddfcb51a06ee886dcf8ae52ab2d3277f17d7c559768fded0555519",
+    "distribution": "9c95df0265a509cadf22d5fcb91dc61f62beccb6a693acb57a37cc5b55b174f4"
+  }
+}

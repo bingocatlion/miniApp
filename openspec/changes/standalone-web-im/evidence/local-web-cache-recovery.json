@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-04",
+  "scope": "committed history after isolated browser outbox loss with device retained, and independent Web release documentation audit",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "completed_open_spec_items": 7,
+  "total_open_spec_items": 19,
+  "commands": [
+    "MP_BROWSER_ENGINE=chromium node --test web/apps/im/scripts/browser-cache-recovery.integration.test.mjs",
+    "MP_BROWSER_ENGINE=webkit node --test web/apps/im/scripts/browser-cache-recovery.integration.test.mjs"
+  ],
+  "runs": {
+    "chromium": {
+      "result": {
+        "browserEngine": "chromium",
+        "removedSettledOutbox": true,
+        "reusedDevice": true,
+        "restoredPrivateAttachments": 4,
+        "restoredSentMessageWithoutDuplicate": true,
+        "committedAttachmentObjects": 8,
+        "nativeFilesVerified": 8,
+        "unavailableSearchDisclosed": true
+      },
+      "log_sha256": "325cec1c1ee7c05c5b82db69ec3e4eef103ffb5832e67c39c304e97a98ccbc57"
+    },
+    "webkit": {
+      "result": {
+        "browserEngine": "webkit",
+        "removedSettledOutbox": true,
+        "reusedDevice": true,
+        "restoredPrivateAttachments": 4,
+        "restoredSentMessageWithoutDuplicate": true,
+        "committedAttachmentObjects": 8,
+        "nativeFilesVerified": 8,
+        "unavailableSearchDisclosed": true
+      },
+      "log_sha256": "897bcb8486cf703d95f56935d93a421bdea500634f7c385f193b786bbaea1af4"
+    }
+  },
+  "google_chrome_version": "Google Chrome 158.0.8127.91",
+  "playwright_webkit_package_manifest": {
+    "revision": "2388",
+    "browser_version": "27.2"
+  },
+  "static_assets_sha256": {
+    "index.html": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6",
+    "assets/Tooltip-DTlXxKnl.js": "c5df9817b633f7e41c02fd2579869ff7e10d5f4698a6cca8ea6e0ea12c38ce09",
+    "assets/index-4x96HmZp.js": "d2de300f4331862db6c8e7ecc04c31650c56719fc8bb9543081be9e093719875",
+    "assets/index-Cmo1xoTs.css": "c30d784cff9cb403f9206ff5b89d6368b426efd72d9a97ee832b06e7e6c4b959",
+    "assets/mp_sdk_wasm-WyUC3pbI.js": "55358193787648ccacd29d73f9ba28e65409e2da3d61caede8516ce81ee0bfeb",
+    "assets/mp_sdk_wasm_bg-CllhYsbW.wasm": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "native_fixture_sha256": {
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "mp-sdk-core-native-media-sync": "e0b2410879abfab031eee51ded875ef335ccc69c376da16effe1ad30ceb086d6"
+  },
+  "existing_loopback_container_images": {
+    "standalone-web-im-pg": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+    "standalone-web-im-redis": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+    "standalone-web-im-minio": "sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a"
+  },
+  "cleanup": {
+    "browser_databases_remaining": 0,
+    "temporary_auth_and_gateway_roles_remaining": 0,
+    "attachment_buckets_remaining": 0
+  },
+  "distribution_tests_passed": 1,
+  "auth_host_tests_passed": 12,
+  "typescript_checked": true,
+  "source_sha256": {
+    "web/apps/im/scripts/browser-cache-recovery.integration.test.mjs": "c21004595d15bd6aa1c48e9f44524329fde3a16d2d19f2f556c0db3e682ebff8",
+    "web/apps/im/README.md": "ce93dc4c73801c71181809626bf14a648a8f85921b3199bfa88a2c807898d790",
+    "docs/architecture/standalone-web-im-capabilities.md": "10786050a40cf72eb02b17c5f3fc2a26076922af08404ff8bb29a4cfd65806fc",
+    "crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs": "73ec8a4f0c1bf6be5ce8d6e4c3609ac7a386d8bfcfe387c511635f60943ea580"
+  },
+  "remaining_verification": [
+    "upgrade and rollback between distinct static builds",
+    "file bytes through authorized browser downloads with updated WASM",
+    "full clean Docker feature matrix",
+    "Safari device accessibility"
+  ],
+  "operational_limits": [
+    "used already-running labeled loopback services",
+    "no container restart or new image",
+    "no new WASM build"
+  ]
+}

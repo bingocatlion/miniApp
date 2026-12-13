@@ -1,0 +1,196 @@
+{
+  "errors": 115,
+  "new_group_view_or_session_diagnostics": 0,
+  "baseline": [
+    {
+      "path": "sdk/core/src/file.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_cache_access.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_disk_cache.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_init.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_media_tasks.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_multipart.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_prepare_upload.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_transfers.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file/manager_upload_video.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_client.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_client_enhanced.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_manager.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_models.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/file_transfer.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/client.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/group/account_session.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/group/common.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/sync_manager.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/migration.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/native_storage.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/pending_queue.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/redb_storage.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/sync_manager.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/types.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/sync/updates/update_applier.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/transport/manager.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/im/transport/ws_native.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/media/composition.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/mini_updates/events/send.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/mini_updates/launch_cache.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/platform_adapter_im.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/sdk_api.rs",
+      "identical_to_HEAD": false,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/sdk_client.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage/memory_impl.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage/redb_impl.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage_legacy.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/storage_manager.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    },
+    {
+      "path": "sdk/core/src/utils.rs",
+      "identical_to_HEAD": true,
+      "diagnostic_lines_in_HEAD": true
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "generated_at": "2026-12-05T14:34:31+08:00",
+  "scope": "Local browser integration through native Auth, restricted PostgreSQL, Notify mail worker, loopback SMTP receiver and standalone Wire2 gateway.",
+  "scenarios_by_browser": {
+    "chromium": [
+      {
+        "browserEngine": "chromium",
+        "smtpDelivered": true,
+        "queueScrubbed": true,
+        "tabLeaseChecked": true,
+        "usernameLength": 16,
+        "mixedAsciiUsername": true,
+        "foundByUsername": true,
+        "realMessageAndRead": true,
+        "sameUsernameAfterRelogin": true
+      },
+      {
+        "browserEngine": "chromium",
+        "directOtp": true,
+        "smtpDelivered": true,
+        "queueScrubbed": true,
+        "proofReused": true,
+        "sameAccountConnected": true
+      },
+      {
+        "browserEngine": "chromium",
+        "passwordChallenge": true,
+        "smtpDelivered": true,
+        "proofReused": true,
+        "throttleCleared": true,
+        "queueScrubbed": true,
+        "sameAccountConnected": true
+      }
+    ],
+    "webkit": [
+      {
+        "browserEngine": "webkit",
+        "directOtp": true,
+        "smtpDelivered": true,
+        "queueScrubbed": true,
+        "proofReused": true,
+        "sameAccountConnected": true
+      },
+      {
+        "browserEngine": "webkit",
+        "passwordChallenge": true,
+        "smtpDelivered": true,
+        "proofReused": true,
+        "throttleCleared": true,
+        "queueScrubbed": true,
+        "sameAccountConnected": true
+      },
+      {
+        "browserEngine": "webkit",
+        "smtpDelivered": true,
+        "queueScrubbed": true,
+        "tabLeaseChecked": true,
+        "usernameLength": 16,
+        "mixedAsciiUsername": true,
+        "foundByUsername": true,
+        "realMessageAndRead": true,
+        "sameUsernameAfterRelogin": true
+      }
+    ]
+  },
+  "smtp": {
+    "real_transport": true,
+    "loopback_only": true,
+    "worker_role": "worker",
+    "database_roles": [
+      "mp_platform_app",
+      "mp_notify_worker"
+    ],
+    "test_codes_persisted_in_report": false
+  },
+  "checks": {
+    "host_passed": 14,
+    "auth_unit_passed": 29,
+    "browser_integration_passed": 6
+  },
+  "cleanup": {
+    "owned_browser_databases_remaining": 0,
+    "owned_mail_roles_remaining": 0
+  },
+  "remaining": [
+    "Production external SMTP delivery",
+    "SMS OTP",
+    "Full Web IM acceptance with the required WASM exports"
+  ],
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  },
+  "native_sha256": {
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "mp-im-gateway-attachment-send": "c868620a0864624ed14743fed83021835b54ddcb62204d4153c2ed8cd53d66ad",
+    "mp-migrate-attachment-direct": "60b3bad91e3bf1f700cf0dc0e67bc386123720b380ac55e9d55547f58a0c385c"
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/local-mail-fixture.mjs": "d521039e9fc20acf5ee653b0df2a328f7ca022a87a7c9b36e8b8be16dfcb627e",
+    "web/apps/im/scripts/browser-registration.integration.test.mjs": "2cb0e7894ad60f4c6a49834d0f6c7337e612356a35cf52343f57e4bed114e85f",
+    "web/apps/im/scripts/browser-login-otp.integration.test.mjs": "9c352679d08b2dba4cf1f33baf2f1e922f230f84c08221e60ad089f2eeb5da42"
+  },
+  "log_sha256": {
+    "chromium_registration": "795971bec3e688022ae16e46869129db30071e1c0d0b12f1398acd2d9985726a",
+    "chromium_login": "ed0e067c668c383db454d008fe47ac500db5a02de3538ba132a53ec8329113e2",
+    "webkit": "274129f62c445ad1d452c92dfe2b11dd57e476369c987204cb2967537901cbba",
+    "host": "82b6a0ca5cef50daf23374c41d68c3370e4e62409d9033b565ed3ba2a953d5d9",
+    "auth_units": "36a94b123f3edc7d6a71cde9b370e1cdec43ac6f7526873a230cd6c3c9f07937"
+  }
+}

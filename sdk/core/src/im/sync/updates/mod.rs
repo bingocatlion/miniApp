@@ -13,10 +13,12 @@ pub mod channel_poller;
 pub mod config;
 mod dialog_pin;
 mod dialog_snapshot;
+mod dialog_unread;
 mod envelope_history;
 mod envelope_reset;
 mod envelope_sync;
 pub mod factory;
+mod group_timeline;
 pub mod hole_manager;
 pub mod migration;
 #[cfg(not(target_arch = "wasm32"))]

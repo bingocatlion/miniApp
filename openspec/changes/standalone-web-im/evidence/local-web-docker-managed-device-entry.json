@@ -1,0 +1,67 @@
+{
+  "checked_at": "2026-12-05T07:18:29.769219+00:00",
+  "tasks": [
+    "5.1",
+    "5.3"
+  ],
+  "docker_command": "pnpm --filter @mp/im-web test:acceptance:docker:devices",
+  "linux_old_image": {
+    "image": "standalone-web-im:local",
+    "image_id": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "os": "linux",
+    "architecture": "arm64",
+    "project": "standalone-web-im-2217cff8ce5545db",
+    "outcome": "expected_failure",
+    "gate": "The Linux Auth binary must register oauth.session.devices",
+    "compose_resources_remaining": 0,
+    "log_sha256": "1b077a6a9a89ab5a7cf88e614c7b14954fce801950c9473e925edfdaadc34a00"
+  },
+  "linux_candidate_build": {
+    "attempted_tag": "standalone-web-im:devices-auth-20261205",
+    "outcome": "insufficient_disk_space",
+    "stopped_during": "Debian package index acquisition",
+    "threshold_bytes": 21474836480,
+    "available_bytes_at_initial_preflight": 25678970880,
+    "available_bytes_after_attempt": 16253620224,
+    "log_sha256": "c51c53a735bbceec091fb562e8b18f4bad36767d923912549d52547e3f85e7ad"
+  },
+  "native_full_auth_regression": {
+    "platform": "macOS",
+    "browsers": {
+      "chromium": {
+        "engine": "chromium",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true,
+        "log_sha256": "963ff0cc8f632ae8c2dcf66c0ecb8e9de6784f5039cc84ea7310c44adba83eb8"
+      },
+      "webkit": {
+        "engine": "webkit",
+        "devicesBefore": 2,
+        "originalTargetClosed": true,
+        "callerWire2Preserved": true,
+        "otherAccountPreserved": true,
+        "afterLogoutDeliveryAndRead": true,
+        "staleRevisionStatus": 409,
+        "reauthenticatedHistory": true,
+        "log_sha256": "ba275461a8e931b1ac0adbe8f6a8504df1caa0658b6bb211d2d6279f7480df99"
+      }
+    },
+    "static_manifest_sha256": "3552e32e5e0e721b32dc91f741daeb07cf25cd16a0f01107bee671eb96f18c06"
+  },
+  "verification": {
+    "web_unit_passed": 249,
+    "distribution_passed": 3,
+    "preflight_passed": 8,
+    "fixture_databases_remaining": 0
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "remaining": "Positive Chromium and Playwright WebKit acceptance on a clean Linux Docker stack containing the current Auth binary."
+}

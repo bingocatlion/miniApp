@@ -1,0 +1,17 @@
+
+> @mp/im-web@0.1.0 build /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> tsc -b && vite build
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 1157 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                0.53 kB │ gzip:     0.34 kB
+dist/assets/mp_sdk_wasm_bg-CllhYsbW.wasm  28,903.03 kB │ gzip: 6,934.97 kB
+dist/assets/index-niG2uo0u.css               323.56 kB │ gzip:    51.28 kB
+dist/assets/Tooltip-PoPLmb6H.js                2.03 kB │ gzip:     0.93 kB
+dist/assets/mp_sdk_wasm-WyUC3pbI.js          161.29 kB │ gzip:    22.47 kB
+dist/assets/index-CJ0gupd-.js                442.11 kB │ gzip:   140.93 kB
+
+✓ built in 461ms

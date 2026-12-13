@@ -20,6 +20,8 @@ mod i18n;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod idempotency;
 #[cfg(feature = "diesel-backend")]
+mod mail_sender;
+#[cfg(feature = "diesel-backend")]
 mod oauth_revocation;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -809,6 +811,13 @@ async fn main() -> std::io::Result<()> {
                 .with_analytics_outbox_policy(analytics_outbox),
             ),
         ];
+        if role_set.workers().contains(mail_sender::LEASE_NAME) {
+            let sender = mail_sender::MailSender::from_environment(kms_run_mode)
+                .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
+            if let Some(sender) = sender {
+                available.push(Arc::new(sender));
+            }
+        }
         im_bootstrap::ImHost::extend_workers(&mut available);
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {

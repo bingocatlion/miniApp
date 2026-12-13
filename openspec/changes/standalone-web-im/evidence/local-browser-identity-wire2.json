@@ -1,0 +1,56 @@
+{
+  "recorded_at": "2026-12-02T10:09:03.917622+00:00",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "working_tree_dirty": true,
+  "runtime": {
+    "postgres": "Docker pgvector/pgvector:pg17, standalone-web-im-pg",
+    "redis": "Docker redis:7, standalone-web-im-redis",
+    "auth_dist": "native isolated process, api/auth roles",
+    "gateway": "native standalone mp-im-gateway, WSS",
+    "migration": "fresh database through mp-migrate up --set core,im",
+    "service_roles": "NOSUPERUSER NOBYPASSRLS, no schema ownership",
+    "browser": "real installed Google Chrome, per-fixture leaf SPKI only",
+    "keys": "independent random KMS/JWT/device certificate/Noise/offline root; local fixture files only"
+  },
+  "passed": {
+    "seed_cli_and_sample_regressions": 5,
+    "frontend_unit": 30,
+    "auth_host_node": 6,
+    "runtime_keys_node": 1,
+    "browser_auth_three_accounts": 1,
+    "browser_wire2_three_accounts_and_scope_isolation": 2,
+    "browser_react_ready_logout_reload": 1,
+    "browser_wasm_reserved_mode_and_unconfigured_scope": 2
+  },
+  "scenarios": [
+    "Alice/Bob/Carol native password login through real browser device registration/challenge/proof/session",
+    "same-origin SDK credential forwarding retains Device/proof and Auth envelope",
+    "Wire2 v2 configure through real generated WASM",
+    "confirmed scope uses decimal strings and matches PostgreSQL user_map",
+    "another client instance has null scope; disconnected instance has null scope",
+    "React ready appears only after real WSS connection; logout closes socket; reload does not retain auth",
+    "session service closes a late opening after logout and sanitizes connection failures"
+  ],
+  "not_proven": [
+    "full Docker Auth/gateway/frontend packaging and repeat full-stack startup/cleanup",
+    "text DM, read receipts, outbox recovery, multi-tab IM coordination",
+    "group, attachments, WebKit, browser notification/media acceptance",
+    "native login OTP verification and remaining revocation/tenant/race boundaries"
+  ],
+  "source_sha256": {
+    "crates/mp-server/src/cli/seed/web_im.rs": "2ea94cfe22e63db5736fc9a4bbc8314cb86d4d7b37d76516fe57137b4a4201e0",
+    "web/apps/im/scripts/local-auth-runtime.mjs": "cd44666990149711be03c642d3bcc5ef3dc500a4aa364d20265eea3c81ffa0f8",
+    "web/apps/im/scripts/local-gateway-runtime.mjs": "f9bc9ecad547a195953427c88bf2d8ace7c8c3dc34108100195b1c03f0c6fa3b",
+    "web/apps/im/scripts/browser-auth.integration.test.mjs": "6c64c19fb41b81d14ebd14cef623d005a0691789640003a8704827daef0ccd80",
+    "web/apps/im/scripts/browser-wire.integration.test.mjs": "3301799a841d9f581f1114b933505d84eca07a23f25bbc5e6403de18e1b4a393",
+    "web/apps/im/scripts/browser-session.integration.test.mjs": "dc61093f1e8c3ee59aa12b9c9b41d9b84d39676a8b4153dc84b1800d4fc4cb52",
+    "sdk/bindings-wasm/src/messaging_impl/client.rs": "f51d7aac4855dcfb6b9fe0e545a4abe46ef9bb52ae05940792920880e58ca641",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "2607cdd64590504a6a94b8f2a831a685f22c277339e5c178a8e60d33254e6320",
+    "web/apps/im/src/session/ImSessionService.ts": "54ad813267cf11e6fae13699ae278e89a08481799acfdb1cc85c6155641eaff6"
+  },
+  "pinned_binaries": {
+    "mp-server": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb",
+    "mp-im-gateway": "6a78643cdad5fcf19fa15ff2a4dfe5280140e662ba5bc9c986d23ba6893998e0",
+    "mp-migrate": "574fc6cd914a7b2323e2a50a8f4507d5054a9edb672dca33d0040caa8e4e456e"
+  }
+}

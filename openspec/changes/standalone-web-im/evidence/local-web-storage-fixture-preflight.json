@@ -1,0 +1,88 @@
+{
+  "checkedAt": "2026-12-06T12:02:34+08:00",
+  "bug": "BF-20261206-WEB-239",
+  "openSpec": {
+    "task": "5.3",
+    "completed": 7,
+    "total": 19
+  },
+  "red": {
+    "observed": "MinIO attempted docker inspect on a simulated 19 GiB workspace.",
+    "path": "/private/tmp/standalone-web-im-storage-fixture-preflight-red.log",
+    "sha256": "89a7c801e3dccc3462ed3109815dd27d6798c2358ebbbe7d7f51dc7cf04edbb1"
+  },
+  "green": {
+    "passed": 57,
+    "failed": 0,
+    "startupGuardFixtures": [
+      "MinIO",
+      "PostgreSQL"
+    ],
+    "runtimeContractStopped": true,
+    "ownDatabaseCleanupVerified": true,
+    "path": "/private/tmp/standalone-web-im-storage-fixture-full-acceptance-tests.log",
+    "sha256": "45557ef0d2fc6bcd338fdfe9cb812792ec71d8cf6c98fcf4122b199e836b009d"
+  },
+  "realLowStorage": {
+    "startupBlocked": true,
+    "storeJobRan": false,
+    "volumeCheck": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "12325224448",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "12325224448",
+          "ok": false
+        },
+        {
+          "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+          "minimumBytes": "1073741824",
+          "availableBytes": "12325224448",
+          "ok": true
+        }
+      ],
+      "minimumBytes": "21474836480"
+    },
+    "path": "/private/tmp/standalone-web-im-storage-fixture-real-low.log",
+    "sha256": "c4d113ba17c826b827d30cfb79b0561eb77256590a7087d213eb42a691b54104"
+  },
+  "observedResourcesAfterLastRun": {
+    "fixtureDatabases": 0,
+    "attachmentBuckets": 0
+  },
+  "cleanup": {
+    "steps": [
+      {
+        "cache": "/private/tmp/mantis-stage-commit-proof/go-cache",
+        "cacheKiBBefore": 2718120,
+        "freeBytesBefore": 16228118528,
+        "freeBytesAfter": 18986795008,
+        "kind": "go-build"
+      },
+      {
+        "cache": "/Users/mac/Documents/zymi/zymi-services-rs/target/fixtures/aarch64-apple-darwin/release/deps",
+        "cacheKiBBefore": 1160160,
+        "freeBytesBefore": 18965782528,
+        "freeBytesAfter": 19547910144,
+        "kind": "rust-fixture-dependencies"
+      }
+    ],
+    "freeBytesRecovered": 3340804096
+  },
+  "sourceSha256": {
+    "web/apps/im/scripts/preflight.mjs": "8b39dce05a30098320b7742024feb86238c663afefd4a219dbec746f2acb6be9",
+    "web/apps/im/scripts/preflight.test.mjs": "59ef75a3832cd29bc7844f068ff8e3532c1be516210f637aec2f0d39f0f2116b",
+    "web/apps/im/scripts/local-minio-fixture.mjs": "b9e37c403ecaf4ccc73231cd80ab477b7229d9987de159f59d21d836316b0220",
+    "web/apps/im/scripts/group-storage.integration.test.mjs": "46a9921f8f614cc32fb204b8a4f2babf270c4613634cd9145900ff41731387c5"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  }
+}

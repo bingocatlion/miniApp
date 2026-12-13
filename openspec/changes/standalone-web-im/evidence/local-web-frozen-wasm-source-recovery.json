@@ -1,0 +1,81 @@
+{
+  "checked_at": "2026-12-05T04:12:55.235873+00:00",
+  "task": "5.4",
+  "openspec": "7/19",
+  "scope": "Source reconstruction from recorded changes and static release reconstruction using the existing binary",
+  "first_party_candidate": {
+    "baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+    "patch": "frozen-wasm-first-party-source-candidate.patch",
+    "patch_sha256": "a40ca735c2654d55a275fda2d5cf2465c12fa51bcfbd718337f7000c82ad138a",
+    "files": {
+      "sdk/bindings-wasm/src/messaging_impl/client.rs": "b034350ffc7e21876243fba3d46f193101a384495b23f747636f9ea68abab8fe",
+      "sdk/bindings-wasm/src/messaging_impl/messaging_queries_b.rs": "9ec2c939cab7ddf3b38490b2f1ca82a8b390eefe9cbd6ee928a993eb9894c59e",
+      "sdk/bindings-wasm/src/messaging_impl/mod.rs": "735fdeb0bf708840dd8dd43476652ddf8e2f69c3d83e7a9e7d5e69eebdf043ab",
+      "sdk/bindings-wasm/src/messaging_impl/public_users.rs": "c13132e840d589ad0ecb5f7624f6f89fc1b9a959f85964414918dc82affcb127"
+    },
+    "historical_checkpoint": {
+      "path": "sdk/bindings-wasm/src/messaging_impl/client.rs",
+      "recorded_sha256": "f51d7aac4855dcfb6b9fe0e545a4abe46ef9bb52ae05940792920880e58ca641",
+      "recovered_sha256": "f51d7aac4855dcfb6b9fe0e545a4abe46ef9bb52ae05940792920880e58ca641",
+      "matches": true
+    },
+    "independent_clean_apply_matched": true,
+    "observed_source_and_binary_markers": [
+      "this client has no confirmed IM connection",
+      "confirmed user scope does not match this client",
+      "user search response is missing",
+      "user profile does not match the requested identity"
+    ]
+  },
+  "generated_artifact": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false,
+    "exact_rust_source_verified": false,
+    "observed_build": {
+      "startedAt": "2026-12-02T12:28:53.845Z",
+      "command": "wasm-pack build sdk/bindings-wasm --dev --target web --out-dir pkg-web --no-default-features --features im,indexeddb,js,client-storage-indexeddb --locked",
+      "rustc": "1.96.0 (ac68faa20 2026-05-25)",
+      "clang": "23.1.4",
+      "wasmBindgen": "0.2.130",
+      "walrus": "0.27.3",
+      "cargoEnvironment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_BUILD_JOBS": "2",
+        "CARGO_INCREMENTAL": "0",
+        "CARGO_PROFILE_DEV_DEBUG": "0"
+      },
+      "exactRustSourceVerified": false
+    }
+  },
+  "dependency_resolution": {
+    "registry_packages": 169,
+    "workspace_packages": 6,
+    "matches_existing_notice_manifest": true,
+    "lock_sha256": "74e65fb0090453aa6a0cfe178eabd51c93265d4a8bc898edd12c71f39121c079"
+  },
+  "static_delivery": {
+    "distribution_tests_passed": 3,
+    "byte_identical_files_rebuilt": 18,
+    "offline_after_prefetching_locked_packages": true,
+    "source_archive_sha256": "d84db500cfea4ab5399c62ed8fc1f200b39c5fb40e084fa80c00836dbd3c32dd",
+    "checksum_manifest_sha256": "e9ffdc33eaa48a32de5caf077b1aaa8d80dd419c0d76a0694c4c087f4aea5efd"
+  },
+  "checks": {
+    "openspec_strict": true,
+    "migration_lock_files": 244,
+    "git_diff_check": true
+  },
+  "remaining": [
+    "Verify the candidate against the frozen WASM by rebuilding in the recorded toolchain.",
+    "Complete the separately tracked protocol rights confirmation AB-P0-13."
+  ],
+  "log_sha256": {
+    "recovery": "f885ba91aae861fc2ebea8c70a0e00b8f3355c82c6a4efbfcd8ce2fc7861e60e",
+    "dependency_resolution": "30e7bc4d7ae1fa55a43fede9d907205e198a294b1e7bf5392f0f1fe49aa0ae1a",
+    "distribution_red": "0885ad006092558770c801ebbc6c205ca465be74a1e4d9d3b7fbba96240186c7",
+    "distribution": "d5329d5cdf9c64281bfb9de7d8891e3f610a367a718add60e1fa5503948907f7",
+    "web_build": "e00db300b46337934449aa6a71287a5c67dad2792217707e371d771b8cd74255",
+    "offline_web_rebuild": "92be714e7d44216b6a497276599be20c02eb474b60f2aa46b443a5843209b938",
+    "rebuild_comparison": "4e207efe8064e77ffbda5494cc523d87a8cbb65c29989ca9a31559a97826867c"
+  }
+}

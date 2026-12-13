@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-06",
+  "task": "5.1",
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "red": {
+    "browserWaitingIndefinitely": {
+      "file": "/private/tmp/standalone-web-im-device-request-timeout-browser-red.log",
+      "sha256": "d5bb50101e4915bbdcb120c385b829dfb66711f9336d05483743d0f790889d09"
+    },
+    "adapterWithoutAbortSignal": {
+      "file": "/private/tmp/standalone-web-im-device-request-timeout-auth-red.log",
+      "sha256": "65c5c58d48a66a42d07da65d653561a59d16bf1a66f549ea9ce2c4e3775a5ae5"
+    }
+  },
+  "deadlineMsPerManagedDeviceRequest": 10000,
+  "browserWithControlledAuthHttp": {
+    "chromium": {
+      "file": "/private/tmp/standalone-web-im-device-request-timeout-chromium.log",
+      "sha256": "85305233cbeb0ccce42b5795f7d4869ebd1fbc70254219f5bf4342c4a5b55a97",
+      "passed": 5,
+      "logoutDeadlineAndListDeadlineObserved": true,
+      "manualListRetryRecovered": true,
+      "logoutOnlySubmittedOnce": true
+    },
+    "webkit": {
+      "file": "/private/tmp/standalone-web-im-device-request-timeout-webkit.log",
+      "sha256": "1f11582fcc0be47310c7c443e6122f68c4cf614e99768a491cf44564d6226752",
+      "passed": 5,
+      "logoutDeadlineAndListDeadlineObserved": true,
+      "manualListRetryRecovered": true,
+      "logoutOnlySubmittedOnce": true
+    }
+  },
+  "webTests": {
+    "file": "/private/tmp/standalone-web-im-device-request-timeout-unit-final.log",
+    "sha256": "55c7a72bdb8644c2896c7dd8a68c6bf436e91bf44c128692a08a2c35373c085d",
+    "passed": 280,
+    "bodyTimeoutObserved": true
+  },
+  "productionBuild": {
+    "file": "/private/tmp/standalone-web-im-device-request-timeout-build-final.log",
+    "sha256": "972c3fea634a7709ff0dc1f178e34e701e5bcf388adc986cab7996d92ceec0e4"
+  },
+  "distribution": {
+    "file": "/private/tmp/standalone-web-im-device-request-timeout-static.log",
+    "sha256": "77e3bf11d9fb681156d4bbd1bc704a4c1605561a14425c883efd9b1300bf0349",
+    "passed": 4,
+    "manifestSha256": "fa4f5840d92c841996ff58ff46558b5ddc425945a53b3920e76a7d6e7067588f",
+    "archiveSha256": "6cc04b098a7628e781b2056ff72a5ad1c31f088ef5ebf2be0d8edaaf7c7584a1",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedInputsVerified": [
+      "web/apps/im/src/auth/httpAuthDeviceSessionHost.ts",
+      "web/apps/im/src/auth/httpAuthDeviceSessionHost.test.ts",
+      "web/apps/im/scripts/browser-reply-jump.test.mjs",
+      "web/apps/im/README.md"
+    ]
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "11442601984",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "11442601984",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "scope": {
+    "realAuthWire2Rerun": false,
+    "wasmRebuilt": false
+  }
+}

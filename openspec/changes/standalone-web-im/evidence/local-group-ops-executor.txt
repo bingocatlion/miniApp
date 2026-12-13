@@ -1,0 +1,18 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+error[E0560]: struct `ReplyTransport` has no field named `bytes`
+  --> sdk/core/tests/group_operations_storage.rs:34:38
+   |
+34 |     let transport = ReplyTransport { bytes: reply(false), calls: std::sync::atomic::AtomicUsize::new(0) };
+   |                                      ^^^^^ `ReplyTransport` does not have this field
+   |
+   = note: available fields are: `replies`
+
+error[E0425]: cannot find function `reply` in this scope
+  --> sdk/core/tests/group_operations_storage.rs:34:45
+   |
+34 |     let transport = ReplyTransport { bytes: reply(false), calls: std::sync::atomic::AtomicUsize::new(0) };
+   |                                             ^^^^^ not found in this scope
+
+Some errors have detailed explanations: E0425, E0560.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `mp-sdk-core` (test "group_operations_storage") due to 2 previous errors

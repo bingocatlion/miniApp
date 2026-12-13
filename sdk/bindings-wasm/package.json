@@ -89,7 +89,7 @@
     "build:nodejs": "wasm-pack build --target nodejs --out-dir pkg-nodejs --release --scope mp",
     "build:bundler": "wasm-pack build --target bundler --out-dir pkg-bundler --release --scope mp",
     "build:no-modules": "wasm-pack build --target no-modules --out-dir pkg-no-modules --release --scope mp",
-    "build:all": "npm run build:web && npm run build:nodejs && npm run build:bundler && npm run build:no-modules",
+    "build:all": "npm run build",
     "test": "wasm-pack test --headless --firefox",
     "test:node": "wasm-pack test --node",
     "test:chrome": "wasm-pack test --headless --chrome",

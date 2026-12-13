@@ -1,0 +1,85 @@
+{
+  "scope": "Invited basic-group dialog projection and browser source integration",
+  "recorded_at": "2026-12-03T11:31:28.549855+00:00",
+  "branch": "codex/standalone-web-im",
+  "native_sdk": {
+    "passed": 1137,
+    "failed": 0,
+    "existing_ignored": 7
+  },
+  "web_tests": {
+    "passed": 133,
+    "failed": 0,
+    "group_sdk_boundary_in_component_tests": "fixture"
+  },
+  "original_wasm_browser_private_regression": {
+    "passed": 4,
+    "failed": 0
+  },
+  "real_native_group": {
+    "passed": 1,
+    "accounts": 3,
+    "receipt": "output/standalone-web-im/native-group-dialog-history-receipt.json",
+    "receipt_sha256": "7901da80d2002a04dda1d1711d84232b08f660136cb70f3a5432d61a485743c3",
+    "result": {
+      "group_id": "1",
+      "history": {
+        "around": [
+          "3",
+          "1"
+        ],
+        "disconnected_replay": [
+          "3",
+          "2",
+          "1"
+        ],
+        "empty_group_visible": true,
+        "hidden": "2",
+        "initial": [
+          "1"
+        ],
+        "online_push": "1",
+        "rejoined": [
+          "3",
+          "1"
+        ],
+        "removed_status": 404
+      },
+      "transport": "Actual Auth, Noise, WSS and PostgreSQL with three fixture accounts",
+      "checked_at": "2026-12-03T11:29:43.680Z"
+    }
+  },
+  "ordinary_web_build": "passed",
+  "wasm": {
+    "rebuilt": false,
+    "hash": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "dist_matches_original": true
+  },
+  "logs": {
+    "native_sdk": "/private/tmp/standalone-im-group-dialog-green.log",
+    "native_invitation_red": "/private/tmp/standalone-im-invited-group-dialog-red.log",
+    "web_build": "/private/tmp/standalone-im-group-dialog-web-final-build.log",
+    "web_tests": "/private/tmp/standalone-im-group-dialog-web-final-test.log",
+    "real_group": "/private/tmp/standalone-im-group-dialog-real.log",
+    "old_wasm_private_browser": "/private/tmp/standalone-im-group-dialog-private-browser.log"
+  },
+  "source_sha256": {
+    "sdk/core/src/im/sync/updates/group_timeline.rs": "01aa25797b467349746929311dfa97799da044a3b2235c4a505f2516f75550cf",
+    "sdk/core/src/im/sync/updates/dialog_pin.rs": "2ffbbd60daf503982bd4f47b709eaa19c441d4a7b959dc0efcda7fbd9cd00f7b",
+    "sdk/core/src/im/sync/updates/storage.rs": "ce19e08b8fd52f5b6f583731e8eafceccb2cb79311d92f4755405a6c1f5350b1",
+    "sdk/core/src/im/sync/updates/update_applier.rs": "89d34528edde8a94fe35b020fd780849e0e8b4d9cfcd0ed39a353295c9832779",
+    "sdk/bindings-wasm/src/messaging_impl/client.rs": "ed051c348dc278266cb02824032ffc535ffcb07fc577d814afec3e02b8d323bb",
+    "sdk/bindings-wasm/src/messaging_impl/envelope_history.rs": "12354e27c07370cc1fea56ab157f39cefb82e11cfcc615723eb601e8838e94b4",
+    "sdk/bindings-wasm/src/messaging_impl/runtime_state.rs": "0cf8b25d9b25c73a626b5f3e74f70fa64235e2c066336fe2bb2e765261c7567c",
+    "web/apps/im/src/sdk/privateMessaging.ts": "e4fab6bf4f842953a8ff257d636711b191fd5bc79a9a1fc27e3c35fa73a3b9bc",
+    "web/apps/im/src/chat/PrivateChatService.ts": "54c5c0f53ee25cd8ffbd14ae19a59284c2455e7032e134b6fb5a2c48cf812bc2",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "74638e972a69f892608eef03e4ca20fcd2a63a721b769478b8e3ee47c4df7005",
+    "sdk/core/examples/group_operations_native.rs": "439dcb3bbd8fd378215ef966203792ab7e39d97a703ca6a3547ceeb58551b4bb",
+    "web/apps/im/scripts/native-group-history.integration.test.mjs": "919d7e4d8fc42126b1a81a4fc8e80eb05193b5c59270bff7fdecb4c34811656c"
+  },
+  "pending": [
+    "WASM regeneration and actual browser group delivery",
+    "Existing group recovery from an empty cache on a fresh device",
+    "Web group creation, member actions and group read receipts"
+  ]
+}

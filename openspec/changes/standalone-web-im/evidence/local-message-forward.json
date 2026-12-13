@@ -1,0 +1,80 @@
+{
+  "checked_at": "2026-12-04T02:10:16.238342+00:00",
+  "scope": "message forwarding for standalone PLAIN private and basic-group dialogs",
+  "rpc": "messages.send",
+  "sdk_api": "MessagingClient.queueWire2Forward",
+  "local_migration": {
+    "id": "0151",
+    "applied_in_acceptance": true,
+    "lock_verified": true
+  },
+  "auth_wire2_native": {
+    "anonymous_and_caption_removed": true,
+    "attachment_acl_follows_destination": true,
+    "attachment_sha256": "32a92d95cc525e929a0c06da28d5dca6f84ab8856a312a3da4899c7a7344de55",
+    "changed_retry_rejected": true,
+    "online_sdk_attachment_sync": true,
+    "probe": "native-forward",
+    "protected_denied": true,
+    "text_replay_idempotent": true,
+    "unrelated_source_denied": true,
+    "stored_objects": 1,
+    "destination_references": 1
+  },
+  "auth_wire2_group": {
+    "forward_membership_verified": true
+  },
+  "chromium_frozen_wasm_readback": {
+    "live_text_received": true,
+    "attachment_received_after_same_device_relogin": true,
+    "live_attachment_received": false
+  },
+  "browser_ui_with_controlled_sdk": [
+    "Chromium",
+    "WebKit"
+  ],
+  "web_unit_tests": 169,
+  "native_im_lib_tests": {
+    "passed": 928,
+    "failed": 0,
+    "ignored": 5
+  },
+  "native_sdk_lib_tests": {
+    "passed": 1150,
+    "failed": 0,
+    "ignored": 7
+  },
+  "native_binding_check": "passed on macOS host with an existing js_sys deprecation warning",
+  "web_static_build": "passed",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "live_browser_forward": "pending a generated SDK with queueWire2Forward"
+  },
+  "fixture_cleanup": {
+    "remaining_databases": 0,
+    "remaining_roles": 0,
+    "remaining_buckets": 0
+  },
+  "binaries_sha256": {
+    "gateway": "a5c1ae07d451e001eac4c76b5b0b7158d53f2a48a2d4243eba63770963c4b697",
+    "native_probe": "a56325293feba2f9129da18edc24742ea7705849d1c1d2c968b1694c74e01408",
+    "migrate": "b4f3a1da55723998b87f3abb666ce5ecd07803f243cf317f02d0e9f5ff5563b7",
+    "auth": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0"
+  },
+  "test_logs_sha256": {
+    "gateway-red": "9f76b96f2252c468c9c84792fae0044a19425647962a879e159da664a1aba1fe",
+    "gateway-green": "7a7d11f2345af029b684df054817bc774a8b0bb63b0b5aeb3b713cb4b82116fe",
+    "web-red": "2f6d6c08b0bccb4b6e074896438a711f50fdd3ed171e5a7b10e62b31e6b375cd",
+    "sdk-unit": "cfc47de3248b264d1b90ab3f98a2f68a41aabd7649a8e6a1fc3b36714244ed1f",
+    "im-lib": "2e02287fcaf3c61b5b333c487c78d37f9e2bf643504858e07fd1af112ebb9a3d",
+    "sdk-full": "b5e09ee4318df1d7f8a1d2fb10dd3c90d2f61a88e19869fea9c822a9aa7268fd",
+    "sdk-host-verified": "b6865a1761fb281e158c416bac3b5722039a1b2ac09d0deffb44cd5ec3f4aa6a",
+    "web-final": "e8722b81d9c998b82d329786c6d59e9579f6b558da651bd8b4c39691a4656a15",
+    "web-build-final": "183476aa37d9f5e1d2c737cc974491856194a6b058fe047c36e09ce7a1f03b55",
+    "chromium": "1008e5d4a86def8b039371ba8388e302de9c18f5e7859934334b4f74b0c9c4fa",
+    "webkit": "de313dd56b2d6693151dee2ea605fce1bdf5306e2fac941d865fdb59687ca19d",
+    "acceptance-debug": "d1b0323951c0664df444b1d3e49b5afb2c9f0fa2bc42fe62c891fbbd78f19b30",
+    "acceptance-verified": "b5acecf0023ec8cf5284f21deedfdd676a6f539d8faaaeb516b5f014f892dc68"
+  }
+}

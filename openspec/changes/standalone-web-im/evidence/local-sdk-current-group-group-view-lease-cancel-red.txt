@@ -1,0 +1,38 @@
+    Blocking waiting for file lock on build directory
+   Compiling ring v0.17.14
+   Compiling rustls v0.22.4
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling rustls-webpki v0.102.8
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling zstd-safe v7.3.0
+   Compiling tungstenite v0.21.0
+   Compiling tokio-rustls v0.26.6
+   Compiling libsqlite3-sys v0.28.0
+   Compiling tokio-rustls v0.25.0
+   Compiling tokio-tungstenite v0.21.0
+   Compiling hyper-rustls v0.27.10
+   Compiling zstd v0.13.3
+   Compiling mp-im-protocol v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-im-protocol)
+   Compiling rusqlite v0.31.0
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+   Compiling mp-kernel v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/crates/mp-kernel)
+   Compiling reqwest v0.12.28
+    Finished `test` profile [unoptimized] target(s) in 1m 51s
+     Running unittests src/lib.rs (/Users/mac/Documents/miniApp/target/debug/deps/mp_sdk_core-64c84c1b3a53a51d)
+
+running 1 test
+
+thread 'im::session::tests::should_cancel_a_pending_current_group_query_when_the_original_launch_ends' (72663422) panicked at sdk/core/src/im/session.rs:1158:56:
+closed launch must cancel a blocked group read
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test im::session::tests::should_cancel_a_pending_current_group_query_when_the_original_launch_ends ... FAILED
+
+failures:
+
+failures:
+    im::session::tests::should_cancel_a_pending_current_group_query_when_the_original_launch_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1135 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-sdk-core --lib`

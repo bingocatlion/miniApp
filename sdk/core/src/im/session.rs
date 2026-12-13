@@ -32,6 +32,11 @@ use super::credentials::{
 };
 use super::encryption_disabled;
 use super::group::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport};
+#[cfg(not(target_arch = "wasm32"))]
+use super::group_operations::{
+    GroupCreationStatus, GroupInvitationStatus, GroupRemovalStatus, GroupRoleStatus,
+    NativeGroupOperations,
+};
 use super::outbox::plain_text_envelope;
 #[cfg(not(target_arch = "wasm32"))]
 use super::outbox::AppOutbox;
@@ -119,6 +124,8 @@ pub struct AppImSession {
     device_gate: Arc<Mutex<()>>,
     #[cfg(not(target_arch = "wasm32"))]
     outbox: AppOutbox,
+    #[cfg(not(target_arch = "wasm32"))]
+    group_operations: NativeGroupOperations,
     #[cfg(target_arch = "wasm32")]
     outbox: Arc<BrowserImOutbox>,
     lease: ImLease,
@@ -141,6 +148,129 @@ impl AppImSession {
     pub fn user_id(&self) -> SdkResult<i64> {
         self.lease.check()?;
         Ok(self.messages.user_id())
+    }
+
+    /// Persists a stable native group creation operation for replay, including while disconnected.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn queue_group_creation(
+        &self,
+        operation: uuid::Uuid,
+        title: &str,
+        invited_users: &[i64],
+    ) -> SdkResult<()> {
+        self.lease.check()?;
+        self.group_operations
+            .queue(operation, title, invited_users)
+            .await
+    }
+
+    /// Reads the retained native group result without treating a transport ID as confirmation.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn group_creation_status(
+        &self,
+        operation: uuid::Uuid,
+    ) -> SdkResult<Option<GroupCreationStatus>> {
+        self.lease.check()?;
+        self.group_operations.status(operation).await
+    }
+
+    /// Persists one native group invitation for replay on this authenticated app session.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn queue_group_invitation(
+        &self,
+        operation: uuid::Uuid,
+        group_id: i64,
+        invited_user: i64,
+    ) -> SdkResult<()> {
+        self.lease.check()?;
+        let outcome = self
+            .group_operations
+            .queue_invitation(operation, group_id, invited_user)
+            .await;
+        self.lease.check()?;
+        outcome
+    }
+
+    /// Reads the original invitation result while this launch remains authorized.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn group_invitation_status(
+        &self,
+        operation: uuid::Uuid,
+    ) -> SdkResult<Option<GroupInvitationStatus>> {
+        self.lease.check()?;
+        let outcome = self.group_operations.invitation_status(operation).await;
+        self.lease.check()?;
+        outcome
+    }
+
+    /// Persists one native group removal for replay on this authenticated app session.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn queue_group_removal(
+        &self,
+        operation: uuid::Uuid,
+        group_id: i64,
+        removed_user: i64,
+    ) -> SdkResult<()> {
+        self.lease.check()?;
+        let outcome = self
+            .group_operations
+            .queue_removal(operation, group_id, removed_user)
+            .await;
+        self.lease.check()?;
+        outcome
+    }
+
+    /// Reads the original removal result while this launch remains authorized.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn group_removal_status(
+        &self,
+        operation: uuid::Uuid,
+    ) -> SdkResult<Option<GroupRemovalStatus>> {
+        self.lease.check()?;
+        let outcome = self.group_operations.removal_status(operation).await;
+        self.lease.check()?;
+        outcome
+    }
+
+    /// Persists an administrator role change for replay on this authenticated app session.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn queue_group_role_change(
+        &self,
+        operation: uuid::Uuid,
+        group_id: i64,
+        target_user: i64,
+        is_admin: bool,
+    ) -> SdkResult<()> {
+        self.lease.check()?;
+        let outcome = self
+            .group_operations
+            .queue_role_change(operation, group_id, target_user, is_admin)
+            .await;
+        self.lease.check()?;
+        outcome
+    }
+
+    /// Reads the original administrator operation receipt while this launch remains authorized.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn group_role_status(
+        &self,
+        operation: uuid::Uuid,
+    ) -> SdkResult<Option<GroupRoleStatus>> {
+        self.lease.check()?;
+        let outcome = self.group_operations.role_status(operation).await;
+        self.lease.check()?;
+        outcome
+    }
+
+    /// Reads fresh authorized group metadata and roles under this session's original launch lease.
+    pub async fn current_group_view(
+        &self,
+        group_id: i64,
+    ) -> SdkResult<super::group_view::CurrentGroupView> {
+        let transport = ProtocolClientRpcTransport::from_runtime(self.runtime()?);
+        self.lease
+            .guard_read(super::group_view::fetch_current_group(&transport, group_id))
+            .await
     }
 
     /// Queues a private PLAIN text message under this application's authenticated account.
@@ -225,15 +355,23 @@ impl AppImSession {
         Ok(response)
     }
 
-    /// Reads PLAIN history from the verified cache or the active gateway.
+    /// Reads PLAIN private history from verified coverage and group history from the active gateway.
     pub async fn history(
         &self,
         request: MessagesGetHistoryRequest,
     ) -> SdkResult<MessagesGetHistoryResponse> {
+        self.lease
+            .guard_read(async { Ok(self.updates.get_envelope_history(request).await?) })
+            .await
+    }
+
+    /// Resolves an owned private history reference or an online-authorized basic-group target.
+    pub fn history_conversation(
+        &self,
+        conversation: &str,
+    ) -> SdkResult<im_protocol::protocol::ConversationRef> {
         self.lease.check()?;
-        let response = self.updates.get_envelope_history(request).await?;
-        self.lease.check()?;
-        Ok(response)
+        super::plain_conversation(conversation, self.messages.user_id())
     }
 
     /// Resolves a private conversation owned by this authenticated application account.
@@ -298,7 +436,26 @@ impl AppImSession {
 impl AccountSendQueue for AppImSession {
     /// Runs native outbox replay on the account runtime's local executor.
     async fn drive(&self) {
-        self.outbox.drive(&self.messages).await;
+        drive_app_queues(
+            &self.lease,
+            self.outbox.drive(&self.messages),
+            self.group_operations.drive(&self.runtime),
+        )
+        .await;
+    }
+}
+
+/// Runs independent account queues until their original admitted launch ends.
+#[cfg(not(target_arch = "wasm32"))]
+async fn drive_app_queues(
+    lease: &ImLease,
+    messages: impl std::future::Future<Output = ()>,
+    groups: impl std::future::Future<Output = ()>,
+) {
+    tokio::select! {
+        biased;
+        () = lease.ended() => {},
+        () = async move { tokio::join!(messages, groups); } => {},
     }
 }
 
@@ -652,6 +809,8 @@ async fn attach_account(
     let storage = open_account_storage(sdk, namespace, slot, &scope)?;
     #[cfg(not(target_arch = "wasm32"))]
     let outbox = open_account_outbox(sdk, namespace, lease, &scope).await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let group_operations = open_account_group_operations(sdk, namespace, lease, &scope).await?;
     #[cfg(target_arch = "wasm32")]
     let outbox = {
         let storage_root = sdk.storage_root().to_string_lossy();
@@ -689,6 +848,8 @@ async fn attach_account(
         updates,
         device_gate: sdk.bindings.device_gate(),
         outbox,
+        #[cfg(not(target_arch = "wasm32"))]
+        group_operations,
         lease: lease.clone(),
         renewals,
         #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
@@ -772,6 +933,30 @@ async fn open_account_outbox(
     let owned_lease = lease.clone();
     open_native_app_db(sdk, namespace, lease, file, move |path| {
         AppOutbox::open_app(&path, handle, app_files, owned_lease)
+    })
+    .await
+}
+
+/// Keeps stable group operations across tickets while isolating authorities, apps and accounts.
+#[cfg(not(target_arch = "wasm32"))]
+async fn open_account_group_operations(
+    sdk: &MpSdk,
+    namespace: &AppNamespace,
+    lease: &ImLease,
+    scope: &EnvelopeSyncScope,
+) -> SdkResult<NativeGroupOperations> {
+    let mut digest = Sha256::new();
+    let issuer = sdk.auth_issuer().as_str();
+    digest.update((issuer.len() as u64).to_be_bytes());
+    digest.update(issuer.as_bytes());
+    update_account_digest(&mut digest, scope);
+    let file = format!("img-v1-{}.sqlite", hex::encode(digest.finalize()));
+    let handle = sdk.runtime().clone();
+    let app_files = sdk.bindings.device_gate();
+    let owned_lease = lease.clone();
+    let scope = scope.clone();
+    open_native_app_db(sdk, namespace, lease, file, move |path| {
+        NativeGroupOperations::open_app(&path, scope, handle, app_files, owned_lease)
     })
     .await
 }
@@ -904,10 +1089,7 @@ impl ImSlot {
         watches: Arc<crate::bridge::BridgeWatches>,
     ) -> Self {
         Self {
-            lease: ImLease {
-                lifetime: AppLifetime::new(app, ticket, expires),
-                container,
-            },
+            lease: ImLease::new(app, ticket, expires, container),
             connect: Mutex::new(()),
             opening: AtomicBool::new(false),
             owned: crate::lock::Mutex::new(None),
@@ -1002,6 +1184,34 @@ pub(super) struct ImLease {
 }
 
 impl ImLease {
+    /// Keeps a read bound to its original launch, including asynchronous completion.
+    async fn guard_read<T>(
+        &self,
+        read: impl std::future::Future<Output = SdkResult<T>>,
+    ) -> SdkResult<T> {
+        self.check()?;
+        let result = tokio::select! {
+            biased;
+            () = self.ended() => Err(crate::mini_updates::launch::ticket_mismatch()),
+            result = read => result,
+        };
+        self.check()?;
+        result
+    }
+
+    /// Records the independent app binding, ticket cancellation and original deadline.
+    pub(super) fn new(
+        app: CancellationToken,
+        ticket: CancellationToken,
+        expires: DateTime<Utc>,
+        container: [u8; 32],
+    ) -> Self {
+        Self {
+            lifetime: AppLifetime::new(app, ticket, expires),
+            container,
+        }
+    }
+
     /// Detects invalidation before attempting to use or renew the channel.
     pub(super) fn check(&self) -> SdkResult<()> {
         self.lifetime.check()
@@ -1034,6 +1244,202 @@ pub(crate) fn surface_disabled() -> SdkError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Completion-time closure discards both a successful view and an old server denial.
+    #[tokio::test]
+    async fn should_preserve_current_group_outcomes_only_under_the_original_live_lease() {
+        use crate::im::group_view::{CurrentGroupView, GroupMember, GroupMemberRole};
+        // given: the future is the boundary after the independently tested group decoder.
+        let expected = CurrentGroupView {
+            app_id: 901,
+            caller_id: 7,
+            conversation: im_protocol::protocol::ConversationRef {
+                kind: im_protocol::protocol::ConversationKind::Chat as i32,
+                id: 12,
+                ..Default::default()
+            },
+            title: "current group".into(),
+            about: String::new(),
+            created_at_seconds: 0,
+            revision: 0,
+            member_revision: 0,
+            members: vec![GroupMember {
+                user_id: 7,
+                role: GroupMemberRole::Creator,
+                inviter_id: None,
+                joined_at_seconds: None,
+            }],
+            self_role: GroupMemberRole::Creator,
+            admin_rights: None,
+            default_banned_rights: None,
+        };
+        for close in [None, Some(false), Some(true)] {
+            for success in [true, false] {
+                let app = CancellationToken::new();
+                let ticket = CancellationToken::new();
+                let lease = ImLease::new(
+                    app.clone(),
+                    ticket.clone(),
+                    crate::time::utc_now() + chrono::Duration::minutes(1),
+                    [0; 32],
+                );
+                let view = expected.clone();
+                let read = async {
+                    if let Some(close_app) = close {
+                        if close_app {
+                            app.cancel();
+                        } else {
+                            ticket.cancel();
+                        }
+                    }
+                    if success {
+                        Ok(view)
+                    } else {
+                        Err(SdkError::Api {
+                            code: 404,
+                            message: "old denial".into(),
+                        })
+                    }
+                };
+                // when
+                let result = lease.guard_read(read).await;
+                // then
+                match close {
+                    Some(false) => assert_eq!(result.unwrap_err().error_code(), 1302),
+                    Some(true) => assert_eq!(result.unwrap_err().error_code(), 9010),
+                    None if success => assert_eq!(result.unwrap(), expected),
+                    None => assert!(
+                        matches!(result, Err(SdkError::Api { code: 404, message }) if message == "old denial")
+                    ),
+                }
+            }
+        }
+    }
+
+    /// Closing the original launch cancels a blocked read without waiting for the server.
+    #[tokio::test]
+    async fn should_cancel_a_pending_current_group_query_when_the_original_launch_ends() {
+        use futures::FutureExt;
+        // given / when / then
+        for (close_app, code) in [(false, 1302), (true, 9010)] {
+            let app = CancellationToken::new();
+            let ticket = CancellationToken::new();
+            let lease = ImLease::new(
+                app.clone(),
+                ticket.clone(),
+                crate::time::utc_now() + chrono::Duration::minutes(1),
+                [0; 32],
+            );
+            let query = lease.guard_read(std::future::pending::<SdkResult<()>>());
+            tokio::pin!(query);
+            assert!(query.as_mut().now_or_never().is_none());
+            if close_app {
+                app.cancel();
+            } else {
+                ticket.cancel();
+            }
+            let result = query
+                .as_mut()
+                .now_or_never()
+                .expect("closed launch must cancel a blocked group read");
+            assert_eq!(result.unwrap_err().error_code(), code);
+        }
+    }
+
+    /// An expired original ticket must not even poll the current group network future.
+    #[tokio::test]
+    async fn should_refuse_a_current_group_read_before_polling_when_the_original_ticket_expired() {
+        use std::cell::Cell;
+        // given
+        let lease = ImLease::new(
+            CancellationToken::new(),
+            CancellationToken::new(),
+            DateTime::<Utc>::MIN_UTC,
+            [0; 32],
+        );
+        let polled = Cell::new(false);
+        let read = async {
+            polled.set(true);
+            Err::<(), _>(SdkError::Api {
+                code: 404,
+                message: "old group".into(),
+            })
+        };
+        // when
+        let error = lease.guard_read(read).await.unwrap_err();
+        // then
+        assert_eq!(error.error_code(), 1302);
+        assert!(!polled.get());
+    }
+
+    /// An expired original ticket must not poll either queue even once.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_not_start_either_queue_for_an_already_expired_launch() {
+        use std::cell::Cell;
+        // given
+        let lease = ImLease::new(
+            CancellationToken::new(),
+            CancellationToken::new(),
+            DateTime::<Utc>::MIN_UTC,
+            [0; 32],
+        );
+        let calls = Cell::new(0);
+        let messages = async {
+            calls.set(calls.get() + 1);
+        };
+        let groups = async {
+            calls.set(calls.get() + 1);
+        };
+        // when
+        drive_app_queues(&lease, messages, groups).await;
+        // then
+        assert_eq!(calls.get(), 0);
+    }
+
+    /// A waiting group cannot hold private sends, and launch closure drops both queue drivers.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_keep_private_sends_independent_of_groups_and_cancel_both_on_launch_closure() {
+        use futures::FutureExt;
+        use std::cell::Cell;
+        // given
+        let ticket = CancellationToken::new();
+        let lease = ImLease::new(
+            CancellationToken::new(),
+            ticket.clone(),
+            crate::time::utc_now() + chrono::Duration::minutes(1),
+            [0; 32],
+        );
+        let sent = Cell::new(false);
+        let group_polled = Cell::new(false);
+        let messages_dropped = CancellationToken::new();
+        let groups_dropped = CancellationToken::new();
+        let message_guard = messages_dropped.clone().drop_guard();
+        let group_guard = groups_dropped.clone().drop_guard();
+        let messages = async {
+            let _guard = message_guard;
+            sent.set(true);
+            std::future::pending::<()>().await;
+        };
+        let groups = async {
+            let _guard = group_guard;
+            group_polled.set(true);
+            std::future::pending::<()>().await;
+        };
+        let queues = drive_app_queues(&lease, messages, groups);
+        tokio::pin!(queues);
+        // when / then
+        assert!(queues.as_mut().now_or_never().is_none());
+        assert!(group_polled.get());
+        assert!(sent.get());
+        assert!(!messages_dropped.is_cancelled());
+        assert!(!groups_dropped.is_cancelled());
+        ticket.cancel();
+        queues.await;
+        assert!(messages_dropped.is_cancelled());
+        assert!(groups_dropped.is_cancelled());
+    }
 
     /// Dropping an incomplete connection attempt cancels its reader and wakes subscribers.
     #[test]

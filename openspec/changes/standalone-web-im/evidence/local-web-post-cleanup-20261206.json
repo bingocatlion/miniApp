@@ -1,0 +1,186 @@
+{
+  "checkedAt": "2026-12-05T17:59:22.298263+00:00",
+  "action": "go clean -cache",
+  "cachePath": "/Users/mac/Library/Caches/go-build",
+  "priorActiveGoProcesses": 0,
+  "priorOpenFileHandlesObserved": false,
+  "before": {
+    "volumeAvailableBytes": 22233358336,
+    "cacheAllocatedBytes": 4860981248
+  },
+  "after": {
+    "volumeAvailableBytes": 27107389440,
+    "cacheAllocatedBytes": 8192
+  },
+  "volumeAvailableBytesDelta": 4874031104,
+  "retainedDevices": [
+    {
+      "name": "Zymi Thread Media D188",
+      "platform": "iOS 27.2",
+      "observedState": "booted"
+    },
+    {
+      "name": "zymi_api34",
+      "platform": "Android API 34",
+      "observedState": "recently used"
+    }
+  ],
+  "unavailableIosDevices": 0,
+  "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "wasmBuilt": false,
+  "dockerPreflightAfterCleanup": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "26541510656",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "26541510656",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "privateDockerAcceptance": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-post-cleanup-chromium-20261206.log",
+      "sha256": "8b457ad2342e55272b76f93753bafb326a64f10272b9d0f47a3543d7ada9f91a",
+      "attempts": [
+        {
+          "project": "standalone-web-im-7845dcf340134b91",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "f8be88e42f7881e430035ddc4d8e24105efc60f926944cab7be9482d25f20c66",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingProjectResources": {
+            "container": 0,
+            "network": 0,
+            "volume": 0
+          }
+        },
+        {
+          "project": "standalone-web-im-e9a365dc49994f09",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "f8be88e42f7881e430035ddc4d8e24105efc60f926944cab7be9482d25f20c66",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingProjectResources": {
+            "container": 0,
+            "network": 0,
+            "volume": 0
+          }
+        }
+      ]
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-post-cleanup-webkit-20261206.log",
+      "sha256": "7a94c367dfb3e7be77e92be1c91ef4f817158799212d7ef5e1b7577f49b731f1",
+      "attempts": [
+        {
+          "project": "standalone-web-im-74ce7a3d41214e17",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "f8be88e42f7881e430035ddc4d8e24105efc60f926944cab7be9482d25f20c66",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingProjectResources": {
+            "container": 0,
+            "network": 0,
+            "volume": 0
+          }
+        },
+        {
+          "project": "standalone-web-im-559c602608e54afb",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "f8be88e42f7881e430035ddc4d8e24105efc60f926944cab7be9482d25f20c66",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true,
+          "remainingProjectResources": {
+            "container": 0,
+            "network": 0,
+            "volume": 0
+          }
+        }
+      ]
+    }
+  },
+  "finalDiskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "27567386624",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "27567386624",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  },
+  "nativeSafari": {
+    "path": "/private/tmp/standalone-web-im-post-cleanup-safari-20261206.log",
+    "sha256": "2b31aeec02dc7f020de0a07bfb583e4b07c309ca1443dac4b58cff1d3bc2cc83",
+    "request": "POST /session",
+    "outcome": "remote automation permission disabled"
+  },
+  "simulatorDevicesDeleted": 0,
+  "wasmBuildPaused": true,
+  "fullBrowserMatrixVerified": false
+}

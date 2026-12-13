@@ -715,6 +715,7 @@ fn file_upload_and_download_rpc_return_persisted_v5_media_metadata() {
                     cover_file_id: None,
                     cover_params_json: None,
                 }),
+                conversation: None,
             }
             .encode_to_vec(),
         )

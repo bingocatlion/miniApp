@@ -1,0 +1,30 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 2.46s
+     Running tests/group_operations_storage.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_operations_storage-766322ffaf60b1f9)
+
+running 9 tests
+test should_not_send_an_old_accounts_group_if_identity_changes_while_waiting_for_storage ... ok
+test should_keep_a_late_group_ack_unknown_after_identity_changes_until_the_original_account_returns ... FAILED
+test should_reuse_identical_group_operations_and_reject_changed_content_without_overwriting ... ok
+test should_replay_original_group_bytes_after_a_lost_ack_and_reopen_without_creating_another_operation ... ok
+test should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening ... ok
+test should_isolate_group_records_and_refuse_dispatch_after_the_verified_transport_scope_changes ... ok
+test should_keep_group_outcomes_unknown_without_a_valid_canonical_receipt ... ok
+test should_keep_transient_group_failures_queued_and_retry_the_same_operation_after_reopening ... ok
+test should_retain_a_terminal_group_denial_and_advance_other_operations ... ok
+
+failures:
+
+---- should_keep_a_late_group_ack_unknown_after_identity_changes_until_the_original_account_returns stdout ----
+
+thread 'should_keep_a_late_group_ack_unknown_after_identity_changes_until_the_original_account_returns' (71713321) panicked at sdk/core/tests/group_operations_storage.rs:263:5:
+assertion failed: matches!(dispatch.await, Err(mp_sdk_core::SdkError::AuthenticationError(_)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_keep_a_late_group_ack_unknown_after_identity_changes_until_the_original_account_returns
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p mp-sdk-core --test group_operations_storage`

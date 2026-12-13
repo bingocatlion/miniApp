@@ -125,7 +125,7 @@ impl WasmAppImClient {
         .await
     }
 
-    /// Reads a page of the bound account's verified private history.
+    /// Reads private history or an authorized basic-group history page for the bound account.
     #[wasm_bindgen(unchecked_return_type = "Wire2HistoryPage")]
     pub async fn history(
         &self,
@@ -134,10 +134,11 @@ impl WasmAppImClient {
     ) -> Result<JsValue, JsValue> {
         let host = self.host.upgrade().ok_or_else(stopped)?;
         host.run(|_sdk| async move {
-            self.session
-                .private_conversation(&conversation)
+            let target = self
+                .session
+                .history_conversation(&conversation)
                 .map_err(sdk_failure)?;
-            let request = envelope_history::request(&conversation, query)?;
+            let request = envelope_history::request_for_conversation(target, query)?;
             let page = self.session.history(request).await.map_err(sdk_failure)?;
             envelope_history::response(&conversation, page)
         })

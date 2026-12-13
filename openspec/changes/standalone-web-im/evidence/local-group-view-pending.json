@@ -1,0 +1,19 @@
+{
+  "recorded_at": "2026-12-03T04:01:46.374362+00:00",
+  "stage": "current group RPC implemented and native verified",
+  "runtime_red_observed": true,
+  "implementation_added": true,
+  "test_execution": "protocol 25, native 42, library 923, policy 2, SDK 87, browser DM 4 passed; Clippy baseline remains",
+  "test_source_sha256": "11f971fa590ecbc2592b02d55e9b4986cc14c6b91e2ff5a7255eee9a0470a280",
+  "available_gib": 87.72,
+  "last_verified_checkpoint": "local-group-gateway.json",
+  "new_wasm_build": false,
+  "additional_cache_deleted": false,
+  "goal_status": "active",
+  "blocking_condition": null,
+  "goal_complete": false,
+  "latest_evidence": "local-group-view.json",
+  "authorized_cache_cleanups_completed": true,
+  "previous_blocked_at": "2026-12-03T03:34:49.005835+00:00",
+  "initial_test_source_sha256": "7e6b949129ac0260fac01425ca33a5092d5074a6c800ac9918167be302b07bd2"
+}

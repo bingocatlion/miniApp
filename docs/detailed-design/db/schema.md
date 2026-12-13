@@ -26,6 +26,38 @@
 
 `migrations.lock.json` 记录每个 `up.sql` 的 sha256，CI 校验 expand-only [搬]。
 
+独立 Web IM 的新增 IM 0140 为共享普通群引入 `ab_im.group_create_requests`：主键 `(tenant_id, app_id, creator_id, operation_id)`，保存规范化标题、初始成员数组和原群 ID。操作 UUID 非零；标题 1–255 字符、成员 1–200 个正 i64；租户/应用外键连映射表，群复合外键连新增 `(tenant_id, app_id, id)` 唯一索引。回执与资料/成员 SEQ 同事务提交，未配置级联删除，软删除不丢弃重试身份。表自动进入现有租户 RLS 与 ab_im 角色授予流程，不另设 Web 专属数据库域。接口及重放授权策略见 `web/apps/im/docs/group-storage-api.md`；协议与浏览器接线仍在实施。
+
+IM 0141 增加 `ab_im.group_member_requests`，主键为租户、应用、调用者和非零操作 UUID。成员操作回执保留动作、实际群和目标、首次执行是否改变名册与提交时的完整成员版本。0141 引用 0140 建立的群复合唯一键，回滚时先移除 0141。表接入既有租户 RLS 与授予流程。
+
+IM 0142 在 `ab_im.group_member_period` 主键中增加 `interval_ordinal`，原有成员区间为 0，新增区间使用从 1 开始的数据库序列。按 `joined_pts DESC, interval_ordinal DESC` 查询最新区间。同一成员可以在同一消息位置多次离开和加入，既有部分唯一索引继续限制只能存在一个开放区间。迁移降级无法在旧主键下保存重复位置时会原子失败并保留历史。租户 RLS 与消息位置语义沿用原约束。
+
+IM 0143 将 `ab_im.group_member_requests.operation_kind` 扩展至 `invite` 和 `remove`。动作、群与目标必须与原请求相同。移除回执与成员区间、名册版本及各账户状态一起提交。存在移除回执时，降级恢复邀请专用约束会失败，已提交回执仍可使用。
+
+IM 0144 增加 `promote` 和 `demote`。角色回执与角色掩码、新名册版本以及成员账户状态一起提交。存在角色回执时，降级会因约束校验失败而回滚，回执和新版约束继续可用。
+
+IM 0145 为 `ab_im.im_conversations` 增加普通群分支。规范 ID 为 `chat:<id>`，由 `(tenant_id, app_id, chat_id)` 外键绑定群资料。普通群 PLAIN 会话的两个私聊参与者字段为 0。私聊沿用 `dm:<lo>:<hi>` 和原参与者约束，`chat_id` 为空。普通群的 `ab_im.im_messages.group_pts` 为群内唯一正整数；私聊该列为空。既有私聊行原样保留。存在群会话时，降级先校验原 DM 约束并回滚，避免丢失群位置。 [受限角色合同](../../../scripts/migrate/fixtures/group-envelope-conversations.sql)
+
+IM 0146 新增 `ab_im.im_attachment_objects`，登记租户、宿主、上传者、目标会话、大小、MIME 类型、名称及确认摘要。PLAIN 消息的可选 `attachment_id` 通过复合外键与对象的同一范围相连。按暂存期限扫描未提交对象时，须检查是否仍有消息引用。迁移回滚会拒绝删除含对象的附件目录。 [迁移定义](../../../db/migrations/im/2026-12-03-000146_0146_im_plain_attachments/up.sql)
+
+IM 0147 在对象写入前记录 `expected_sha256`。确认摘要必须与待写摘要一致，存在仍待确认的上传时拒绝回滚。已经确认的对象保留原确认摘要和消息外键。 [上传意图迁移](../../../db/migrations/im/2026-12-03-000147_0147_im_attachment_upload_intent/up.sql)
+
+IM 0148 增加按租户和宿主唯一的 `upload_request_id`。存量代理上传回填为原对象 UUID，新上传独立生成对象 UUID。按租户、宿主及过期时间建立代理暂存的部分索引。存在使用独立上传键的对象时拒绝回滚，以保护已返回的上传回执。 [附件回收迁移](../../../db/migrations/im/2026-12-03-000148_0148_im_attachment_expiry/up.sql)
+
+IM 0149 在附件目录保存分片上传句柄、取消状态和可选 MD5。`ab_im.im_attachment_parts` 以租户、宿主、对象和分片序号为键，保存分片长度、SHA-256 和待确认字节。确认后仅保留分片回执，取消时删除分片。附件目录删除时级联删除相关分片。 [附件分片迁移](../../../db/migrations/im/2026-12-03-000149_0149_im_attachment_multipart/up.sql)
+
+IM 0150 在附件目录登记独立直传模式、可选 MD5 及暂存回收标记。直传对象沿用现有上传键与预期摘要，待回收记录按租户、宿主和过期时间索引。存在直传对象时保护迁移回滚。 [附件直传迁移](../../../db/migrations/im/2026-12-04-000150_0150_im_attachment_direct_upload/up.sql)
+
+IM 0154 在 `ab_im.im_messages` 保存独立的 `reaction_as_of_conv_seq`。旧消息默认为 0，最后一项回应被移除后仍保存本次变更位置。`ab_im.im_message_reactions` 以租户、应用、会话、原消息位置、表情和账号为主键，通过复合外键绑定原消息。撤回在同一事务清除回应和版本，表接入既有 `ab_im` 角色及租户 RLS。 [回应迁移](../../../db/migrations/im/2026-12-04-000154_0154_im_plain_reactions/up.sql)
+
+IM 0155 增加 `ab_im.web_push_subscriptions`，以租户、应用、账号和设备为主键。密文绑定精确的 Auth 设备会话和订阅版本。停用后将密文字段置空，保留版本用于拒绝原启用请求的重放。`ab_im_app` 在租户事务内更新与读取，投递候选通过现有 Wire2 设备权限函数检查。 [订阅迁移](../../../db/migrations/im/2026-12-04-000155_0155_im_web_push_subscriptions/up.sql)
+
+IM 0156 增加 `mp_im.read_web_push_browser`。该函数按现有 Device 凭据摘要查询 Web 设备会话，复核租户、应用、账号和设备映射，返回调用设备的订阅版本和状态。仅向 `ab_im_app` 授予执行权限，函数的返回字段不含令牌摘要、端点或密文。 [浏览器授权迁移](../../../db/migrations/im/2026-12-04-000156_0156_im_web_push_browser_authority/up.sql)
+
+IM 0157 增加 `mp_im.can_transfer_web_push_session`。同一 Web 设备重新登录时，`ab_im.bind_web_push_subscription` 在冲突写入中复核原版本和新旧 Auth 会话的签发顺序。原版本匹配且当前授权有效的较新会话可转移绑定，按新会话及版本写入密文。 [浏览器复登迁移](../../../db/migrations/im/2026-12-04-000157_0157_im_web_push_reopen/up.sql)
+
+IM 0158 在 `ab_im.im_attachment_objects` 增加 `direct_multipart`、`direct_multipart_stage_reclaimed` 和存储服务的 `s3_multipart_upload_id`。分片直传与单对象直传各自保留暂存回收标记，应用使用目录中的 UUID 作为上传句柄。S3 上传 ID 由网关持有，与授权目录行和暂存键绑定。 [分片直传迁移](../../../db/migrations/im/2026-12-04-000158_0158_im_attachment_direct_multipart/up.sql)
+
 ## 1. 沿用表的改动
 
 ```sql

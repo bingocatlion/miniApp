@@ -7740,7 +7740,8 @@ async fn apply_typed_update_falls_back_to_realtime_typing_mapping() {
         SdkUpdate::UserTyping {
             peer_type: 3,
             peer_id: 9901,
-            user_id: 77
+            user_id: 77,
+            is_typing: None
         }
     )));
 }
@@ -7787,9 +7788,51 @@ async fn apply_realtime_update_maps_user_typing_event() {
         SdkUpdate::UserTyping {
             peer_type: 1,
             peer_id: 8801,
-            user_id: 8801
+            user_id: 8801,
+            is_typing: None
         }
     )));
+}
+
+/// Keeps start and cancellation distinct on the real-time event path.
+#[tokio::test]
+async fn apply_realtime_update_preserves_private_typing_actions() {
+    use im_protocol::protocol::{
+        send_message_action::Kind, SendMessageAction, SendMessageCancelActionCtor,
+        SendMessageTypingActionCtor,
+    };
+
+    const USER: i64 = 9_007_199_254_740_993;
+    for (action, expected) in [
+        (
+            Kind::SendMessageTypingAction(SendMessageTypingActionCtor {}),
+            true,
+        ),
+        (
+            Kind::SendMessageCancelAction(SendMessageCancelActionCtor {}),
+            false,
+        ),
+    ] {
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
+                user_id: USER,
+                top_msg_id: None,
+                action: Some(SendMessageAction { kind: Some(action) }),
+            })),
+        };
+        let events = apply_realtime_update(&update)
+            .await
+            .expect("apply typing update");
+        assert!(
+            matches!(
+                events.as_slice(),
+                [SdkUpdate::UserTyping {
+                    peer_type: 1, peer_id: USER, user_id: USER, is_typing: Some(active)
+                }] if *active == expected
+            ),
+            "expected typing state {expected}: {events:?}"
+        );
+    }
 }
 
 #[tokio::test]

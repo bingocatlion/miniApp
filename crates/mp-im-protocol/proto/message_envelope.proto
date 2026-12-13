@@ -12,6 +12,11 @@ message DialogPinnedState {
   int32 order = 2;  // zero when unpinned
 }
 
+// StateEntry.data for dialog:<conversation_id>:unread. Independent of read positions.
+message DialogUnreadState {
+  bool unread = 1;
+}
+
 // StateEntry.data for dialogs:<folder_id>:pinned_order (ARCH A.6).
 message PinnedOrderState {
   repeated string conversation_ids = 1;  // canonical conversation IDs, first displayed first

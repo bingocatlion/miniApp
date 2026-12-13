@@ -1,0 +1,30 @@
+
+running 16 tests
+test should_accept_the_full_unicode_title_and_normalized_basic_group_capacity ... ok
+test should_commit_recipient_specific_group_snapshots_in_the_same_transaction_as_creation ... ok
+test should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction ... ok
+test should_create_independent_app_scoped_groups_when_reusing_a_connection_across_tenants ... ok
+test should_preserve_existing_full_width_state_heads_and_isolate_nonmembers_during_group_creation ... ok
+test should_reject_invalid_group_titles_without_writing_group_metadata ... ok
+test should_reject_invalid_or_over_capacity_rosters_before_persisting_a_group ... ok
+test should_reject_invisible_initial_members_without_persisting_partial_group_rows ... ok
+test should_reject_mismatched_scope_or_invisible_creator_without_leaking_the_tenant_setting ... ok
+test should_replay_the_same_group_creation_after_reconnect_without_allocating_more_member_state ... ok
+test should_roll_back_group_and_all_recipient_states_when_any_state_write_or_final_commit_fails ... ok
+test should_roll_back_metadata_roster_and_periods_when_the_final_commit_is_rejected ... ok
+test should_roll_back_pending_group_snapshots_when_the_callers_outer_transaction_aborts ... ok
+test should_roll_back_the_whole_group_when_any_of_its_three_storage_writes_fails ... ok
+test should_serialize_concurrent_group_state_allocations_in_normalized_member_order ... ok
+test should_write_initial_group_states_in_only_the_authenticated_app_and_tenant_on_connection_reuse ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+✔ should_enforce_atomic_group_storage_under_the_real_restricted_postgres_role (2189.652ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2239.625542

@@ -3,7 +3,7 @@
 pub mod relay;
 pub mod search;
 
-use crate::repository::RepositoryError;
+use crate::repository::{diesel_impl::host_app::RedactedBind, RepositoryError};
 use chrono::{DateTime, Utc};
 use diesel::pg::PgConnection;
 use diesel::sql_types::{BigInt, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid};
@@ -189,10 +189,10 @@ impl OutboxWriter for PostgresOutboxWriter {
         tracing::debug!(target: "outbox.writer", tenant_id = %tx.tenant_id(), template = %item.template, locale = %item.locale, "write mail outbox intent");
         sql_query("INSERT INTO mp_notify.mail_queue (tenant_id, to_addr, template, locale, params) VALUES ($1, $2, $3, $4, $5)")
             .bind::<SqlUuid, _>(tx.tenant_id())
-            .bind::<Text, _>(item.to_addr)
+            .bind::<Text, _>(RedactedBind(item.to_addr.as_str()))
             .bind::<Text, _>(item.template)
             .bind::<Text, _>(item.locale)
-            .bind::<Jsonb, _>(item.params)
+            .bind::<Jsonb, _>(RedactedBind(&item.params))
             .execute(tx.connection())?;
         Ok(())
     }

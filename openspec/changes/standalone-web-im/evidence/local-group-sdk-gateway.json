@@ -1,0 +1,412 @@
+{
+  "recorded_at": "2026-12-03T06:32:10.619032+00:00",
+  "goal_status": "active",
+  "branch": "codex/standalone-web-im",
+  "base_commit": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "committed": false,
+  "pushed": false,
+  "deployed": false,
+  "scope": "Actual native low-level durable group SDK with three real synthetic native accounts, HostSignature/Ed25519/Auth credentials, negotiated Noise and verified WSS, production gateway and restricted PostgreSQL roles.",
+  "passed": {
+    "native_group_gateway": 1,
+    "failed": 0,
+    "ignored": 0,
+    "new_probe_build": true,
+    "rustfmt_example": true,
+    "node_syntax": true,
+    "git_diff_check": true,
+    "openspec_strict": true
+  },
+  "fault_injection": "An observer delegates to the real awaited RPC, then discards one actual committed response before the store can persist it. No fake business handler and no claim of encrypted-frame loss.",
+  "observed": {
+    "ack_fault": "after actual RPC response and before local persistence",
+    "app_id": "2",
+    "creator_id": "549755813888",
+    "group_id": "1",
+    "operation": "0d522802-09e1-496d-8769-c78c59cb503c",
+    "probe": "native-group-operations",
+    "replay_markers": [
+      false,
+      true
+    ],
+    "views": [
+      {
+        "member_revision": "1",
+        "members": 3,
+        "revision": "0",
+        "user_id": "549755813888"
+      },
+      {
+        "member_revision": "1",
+        "members": 3,
+        "revision": "0",
+        "user_id": "549755813889"
+      },
+      {
+        "member_revision": "1",
+        "members": 3,
+        "revision": "0",
+        "user_id": "549755813890"
+      }
+    ],
+    "database": {
+      "groups": 1,
+      "requests": 1,
+      "members": 3,
+      "creator": "549755813888",
+      "revision": "0",
+      "member_revision": "1"
+    },
+    "transport": "actual Auth, Ed25519, Noise and pinned WSS; one injected post-RPC/pre-store ACK loss",
+    "checked_at": "2026-12-03T06:19:16.389Z"
+  },
+  "observed_assertions": [
+    "durable request bytes exist before each actual RPC",
+    "first local status Queued after the injected ACK loss",
+    "full original bearer retirement and new Auth credential/Noise/WSS connection",
+    "same verified scope and operation after store reopen",
+    "actual server receipts false/true for the same canonical group",
+    "retained Created outcome prevents another dispatch",
+    "three unique accounts read current group/roster with database-matching full-width version fields",
+    "one physical group, one operation receipt and three members"
+  ],
+  "sdk_business_sources_unchanged_since_previous_checkpoint": true,
+  "previous_sdk_checkpoint": {
+    "path": "openspec/changes/standalone-web-im/evidence/local-group-ops.json",
+    "sha256": "a1a54d0875893371c89153dfd82d5dea4b77d6592fe935e87f2c7b3bd9be7ff2",
+    "library_passed": 1117,
+    "library_existing_ignored": 7,
+    "sqlite_contracts_passed": 14,
+    "note": "Separate prior checkpoint. SDK business and contract source hashes revalidated; no claim of rerunning all library tests for example-only additions."
+  },
+  "commands": {
+    "build": [
+      "cargo",
+      "build",
+      "--offline",
+      "--locked",
+      "-p",
+      "mp-sdk-core",
+      "--no-default-features",
+      "--features",
+      "im,updates,request,rustls-tls",
+      "--example",
+      "group_operations_native"
+    ],
+    "test": [
+      "node",
+      "--test",
+      "web/apps/im/scripts/native-group-operations.integration.test.mjs"
+    ],
+    "clippy": [
+      "cargo",
+      "clippy",
+      "--offline",
+      "--locked",
+      "-p",
+      "mp-sdk-core",
+      "--no-default-features",
+      "--features",
+      "im,updates,request,rustls-tls",
+      "--example",
+      "group_operations_native",
+      "--message-format=json"
+    ],
+    "static": [
+      {
+        "check": "format",
+        "command": [
+          "rustfmt",
+          "--check",
+          "--edition",
+          "2021",
+          "sdk/core/examples/group_operations_native.rs"
+        ],
+        "exit_code": 0,
+        "log": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-format.txt"
+      },
+      {
+        "check": "syntax",
+        "command": [
+          "node",
+          "--check",
+          "web/apps/im/scripts/native-group-operations.integration.test.mjs"
+        ],
+        "exit_code": 0,
+        "log": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-syntax.txt"
+      },
+      {
+        "check": "diff",
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "exit_code": 0,
+        "log": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-diff.txt"
+      },
+      {
+        "check": "openspec",
+        "command": [
+          "openspec",
+          "validate",
+          "standalone-web-im",
+          "--strict"
+        ],
+        "exit_code": 0,
+        "log": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-openspec.txt"
+      }
+    ]
+  },
+  "clippy": {
+    "passed": false,
+    "example_reached": false,
+    "preexisting_library_errors": [
+      {
+        "level": "error",
+        "path": "sdk/core/src/im/group/common.rs",
+        "line": 850,
+        "message": "this loop never actually loops"
+      }
+    ],
+    "preexisting_library_warnings": 114,
+    "error_source_identical_to_HEAD": true,
+    "diagnostics": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-clippy.json",
+      "sha256": "c884d255f41b3d9ce41e678d9257450e44196e64711016c19071d6d22406bc4c",
+      "bytes": 20951
+    }
+  },
+  "preliminary_failures_not_red": [
+    "probe key coercion/old StorageError enum compilation fixes",
+    "missing node:test fixture import before any actual test ran"
+  ],
+  "environment": {
+    "at": "2026-12-03T06:23:55.866976+00:00",
+    "free_bytes": 71905083392,
+    "fixture_databases": 0,
+    "fixture_roles": 0,
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "docker_version": "29.7.2",
+    "free_bytes_at_recording": 70186901504
+  },
+  "new_wasm_build": false,
+  "browser_group_ui_tested": false,
+  "full_AppImSession_lifecycle_tested": false,
+  "unverified": [
+    "physical encrypted-frame ACK truncation for group creation",
+    "full AppImSession unbind/revocation/storage lifecycle on the real gateway",
+    "SDK current group domain projection and independent resource/version domains",
+    "membership/roles, group messages and remaining attachment/notification/P2P/WebKit criteria",
+    "IndexedDB, new WASM exports and browser group UI; new WASM builds paused"
+  ],
+  "main_tasks_completed": 2,
+  "main_tasks_total": 19,
+  "binaries": [
+    {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/group-operations-native-ab55f7eedbff6518",
+      "sha256": "ab55f7eedbff6518fb71b299d40cc6b1cde0b9f7dcbfd487a45b75f366889296"
+    },
+    {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-server",
+      "sha256": "131a2a0973c26687427b300565b2905489414eddde770cef5aa5316fd64929fb"
+    },
+    {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-migrate-group-requests",
+      "sha256": "5baa51902ac13904ac5bf4c40cb9f7c553f3c5fb4dea9a8f7884d6c8da5011a5"
+    },
+    {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/runtime/bin/mp-im-gateway-group-view",
+      "sha256": "bbcf7e652f438cbad44add8f20e91ea28925585193ca9b164e685e462fc46a69"
+    }
+  ],
+  "sources": [
+    {
+      "path": "sdk/core/src/im/mod.rs",
+      "sha256": "73bf2cc5f7c9ba3dc0c2211c1e38009329af411c88409fcf51b60a2d09842e81",
+      "bytes": 2714
+    },
+    {
+      "path": "sdk/core/src/im/session.rs",
+      "sha256": "da8acee40b918524a4005cb8cb4a052be70db35ae47fa76e60609731687e876f",
+      "bytes": 44029
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/mod.rs",
+      "sha256": "8af4e98bedd26c77222a6afa5520ac86aef360dbc3af792db829e0a70dcdc46c",
+      "bytes": 1373
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/native.rs",
+      "sha256": "2bcbe768a6d687ada36eb8050b92a8583929b04a357ab3d7e9b110f1d8bb7086",
+      "bytes": 12907
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/native/binding.rs",
+      "sha256": "dbd375fe63cc31f84b39a18f3d01144fd788d3b971fb8247e11d944cf2177d06",
+      "bytes": 2842
+    },
+    {
+      "path": "sdk/core/src/im/group_operations/native/dispatch.rs",
+      "sha256": "a1e1c90338ffcccb8d95e8d2c6cdd5e0af8723cf27c3fc71a6bd233b649444e8",
+      "bytes": 4771
+    },
+    {
+      "path": "sdk/core/tests/group_operations_storage.rs",
+      "sha256": "fcbf79674b24ed94677e7e3f60d33ad0ff449d471ebd8f9943ddaa4bf3ef4106",
+      "bytes": 42879
+    },
+    {
+      "path": "sdk/core/Cargo.toml",
+      "sha256": "6be12931d3d0a1558c970aa1cceb76896311758a002fe581c99c6ecf88e9cab4",
+      "bytes": 6263
+    },
+    {
+      "path": "sdk/core/examples/group_operations_native.rs",
+      "sha256": "f7207e46ae2464e082a649c8d423154179b032081282b00ea9ac5a3a5984dab1",
+      "bytes": 16263
+    },
+    {
+      "path": "sdk/core/src/im/credentials.rs",
+      "sha256": "b1328ccce7c75d9247aac7ed2a18705bbef594bf37cf7c73cc05e31846200bf5",
+      "bytes": 25316
+    },
+    {
+      "path": "sdk/core/src/im/session_rpc.rs",
+      "sha256": "050f1046acb896b6fb80f433ce3c9379e24eef50bd9d1785862de3eba9098cfb",
+      "bytes": 13130
+    },
+    {
+      "path": "web/apps/im/scripts/native-group-operations.integration.test.mjs",
+      "sha256": "6261bd8e871042eea2bf5c61a681997fa09b9c4e478a47f4f6f88f8c7f790797",
+      "bytes": 9199
+    },
+    {
+      "path": "web/apps/im/scripts/local-browser-fixture.mjs",
+      "sha256": "ce3b188e8fc53ec91078158b1474184cb1735f85484a3a31d19aa29cf5d1f74d",
+      "bytes": 4420
+    },
+    {
+      "path": "web/apps/im/scripts/local-auth-runtime.mjs",
+      "sha256": "cd44666990149711be03c642d3bcc5ef3dc500a4aa364d20265eea3c81ffa0f8",
+      "bytes": 5869
+    },
+    {
+      "path": "web/apps/im/scripts/local-gateway-runtime.mjs",
+      "sha256": "f9bc9ecad547a195953427c88bf2d8ace7c8c3dc34108100195b1c03f0c6fa3b",
+      "bytes": 4169
+    },
+    {
+      "path": "web/apps/im/scripts/local-dependencies.mjs",
+      "sha256": "1ebb425b1160e67f4cbbea617b5367f39d0b68e8bc40f00395fa774eb34202e1",
+      "bytes": 820
+    },
+    {
+      "path": "web/apps/im/host/server.mjs",
+      "sha256": "4dc2ef1cdbae080a6d87b659ddf45632cbc239b5be5bc5d2d3a50d2ee2fca371",
+      "bytes": 11733
+    },
+    {
+      "path": "web/apps/im/docs/group-operations-sdk-api.md",
+      "sha256": "fe1756a1de90216e429335f805a803ab30b53c6c34b61700509fd654e5dc85af",
+      "bytes": 7256
+    },
+    {
+      "path": "web/apps/im/docs/group-storage-api.md",
+      "sha256": "0f8e70fb4734800c9abeba684207c7ddb0c9b67642a3675f95bae5b9ab4904da",
+      "bytes": 15185
+    },
+    {
+      "path": "web/apps/im/README.md",
+      "sha256": "2b28c5359178228e7c1653a7bfacb6fdbd98b77a7bae792293c7e274877488d8",
+      "bytes": 8682
+    },
+    {
+      "path": "docs/architecture/standalone-web-im.md",
+      "sha256": "db7b75ff9622b500bfcb02d041f0f19762c9707ccc0bc7e6ebb17666259b0955",
+      "bytes": 21733
+    },
+    {
+      "path": "docs/bugfix/BugFix-20261203-web-im-sdk-group-operations.md",
+      "sha256": "2309974ccbaadc5bcfecb9cc6d6c13af040779c9510f07d40ecb5701f9358e0a",
+      "bytes": 2817
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/progress.md",
+      "sha256": "c8f27c47aca0b1eec5a480b6456dfbfb24c0de281044826c33e8571ce0627cdd",
+      "bytes": 24194
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/development-notes.md",
+      "sha256": "497205130f482a0b1fc17e06bdc61eb89dd3eb0b92fe29e24fc94f397eaddbd7",
+      "bytes": 38125
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/design.md",
+      "sha256": "8da5f33179226c4e6ceb9f3494f7cf82d11188bc2364d5ad92ab2d5df09e254f",
+      "bytes": 25435
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/tasks.md",
+      "sha256": "3717d96e8594dd6a6fada94d2c826a74592e650ca9a4764880ad6ab6b795515f",
+      "bytes": 5193
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "74e65fb0090453aa6a0cfe178eabd51c93265d4a8bc898edd12c71f39121c079",
+      "bytes": 262267
+    },
+    {
+      "path": "db/migrations.lock.json",
+      "sha256": "a3204d271466ddaaeb282d7102466c0c13a393c7ddf6fb37bb7c9ca30a600217",
+      "bytes": 26724
+    }
+  ],
+  "public_receipt": {
+    "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-public.json",
+    "sha256": "5692e0b6d428009fddc4f33d7301224e010270e59ad03df1886d03c720d2a1c6",
+    "bytes": 955
+  },
+  "logs": [
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-build.txt",
+      "sha256": "0e0c79c529b79ba4f2972f01f43665e5ce96843cae9b94c09b9da2a123182d10",
+      "bytes": 157
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-build-preliminary.txt",
+      "sha256": "9a4a74ba62d606abcaaccadab08eeab2ace865d8ecc92e6a58a55181fba64f02",
+      "bytes": 4885
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-test.txt",
+      "sha256": "b827ddf4e1dd0d1d5375a171026fe506ae3ae9e53b073bf09e0f65c6893c7205",
+      "bytes": 236
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-clippy.txt",
+      "sha256": "715447baeda63c06332905ce296ea9bebfc6253b08ee18f4327eafaf3351a501",
+      "bytes": 610755
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-format.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-syntax.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-diff.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "openspec/changes/standalone-web-im/evidence/local-group-sdk-gateway-openspec.txt",
+      "sha256": "d1b8c67203af8021c1899e18c27906f776f0994f6efecc8dac48f36cb5cd35b0",
+      "bytes": 36
+    }
+  ]
+}

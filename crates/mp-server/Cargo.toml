@@ -14,7 +14,7 @@ publish = false
 default = ["miniapp-distribution", "miniapp-sdk-oauth", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
 database = []
-diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
+diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:lettre", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
 # Platform manifest and launch serving backed by PostgreSQL release snapshots.
 miniapp-distribution = ["diesel-backend", "dep:mp-miniapp", "dep:zip", "uuid/v5"]
 # Platform SDK authorization, token exchange, and refresh.
@@ -137,6 +137,7 @@ clap = { version = "4.4", features = ["derive", "env"] }
 # HTTP client for Quickwit
 # rustls only (deny.toml bans openssl-sys; reqwest default-tls is native-tls → openssl-sys on Linux).
 reqwest = { version = "0.12", default-features = false, features = ["json", "blocking", "rustls-tls", "charset", "http2"] }
+lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"], optional = true }
 
 # Tracing and logging
 tracing = "0.1.44"
@@ -218,6 +219,10 @@ serde_json = "1.0"
 
 # Test gating per docs/migration/test-inventory.md (backend-copy-plan §6). `p2p_*` use `im` (ADR-0001);
 # `otel_tempo_*` also need `im` because they drive the IM RPC handler.
+
+[[example]]
+name = "standalone_web_device_authority"
+required-features = ["diesel-backend"]
 
 # IM-only examples (protocol client / updates harnesses): built only with feature `im` (f2 task 3.5).
 [[example]]

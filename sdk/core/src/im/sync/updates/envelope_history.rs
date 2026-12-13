@@ -1,6 +1,6 @@
-//! Durable history and verified range coverage for canonical Wire2 private messages.
+//! Validated canonical Wire2 history and durable range coverage for private messages.
 
-use super::envelope_sync::private_peer;
+use super::envelope_sync::{basic_chat_id, private_peer};
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use crate::errors::SdkError;
 use crate::wire2_config::EnvelopeSyncScope;
@@ -130,23 +130,32 @@ impl Window {
 pub(super) struct HistoryQuery<'a> {
     owner_id: i64,
     conversation: &'a ConversationRef,
-    pub peer_id: i64,
+    target: HistoryTarget,
     position: Position,
     limit: usize,
 }
 
+enum HistoryTarget {
+    Private(i64),
+    BasicGroup(i64),
+}
+
 impl<'a> HistoryQuery<'a> {
-    /// Uses the same exclusive anchors and limits as the server's PLAIN DM history query.
+    /// Uses the same full-width anchors and limits as the gateway's PLAIN history query.
     pub fn new(request: &'a MessagesGetHistoryRequest, owner_id: i64) -> Result<Self> {
         let conversation = request
             .conversation
             .as_ref()
             .ok_or_else(|| SdkError::invalid_input("canonical history requires a conversation"))?;
-        let peer_id = private_peer(conversation, owner_id).ok_or_else(|| {
-            SdkError::invalid_input(
-                "canonical history requires a private conversation owned by the current user",
-            )
-        })?;
+        let target = if let Some(peer_id) = private_peer(conversation, owner_id) {
+            HistoryTarget::Private(peer_id)
+        } else if let Some(group_id) = basic_chat_id(conversation).filter(|_| owner_id > 0) {
+            HistoryTarget::BasicGroup(group_id)
+        } else {
+            return Err(SdkError::invalid_input(
+                "canonical history requires an owned private conversation or a basic group",
+            ));
+        };
         if request.peer.is_some()
             || request.offset_id != 0
             || request.offset_date != 0
@@ -186,10 +195,33 @@ impl<'a> HistoryQuery<'a> {
         Ok(Self {
             owner_id,
             conversation,
-            peer_id,
+            target,
             position,
             limit,
         })
+    }
+
+    /// Selects the online group history path for this query.
+    pub(super) fn group_id(&self) -> Option<i64> {
+        match self.target {
+            HistoryTarget::BasicGroup(id) => Some(id),
+            HistoryTarget::Private(_) => None,
+        }
+    }
+
+    /// Restricts range reads and writes to private history.
+    fn private_id(&self) -> Result<i64> {
+        match self.target {
+            HistoryTarget::Private(id) => Ok(id),
+            HistoryTarget::BasicGroup(_) => Err(SdkError::Config(
+                "group history requires a fresh gateway response".into(),
+            )),
+        }
+    }
+
+    /// Validates the gateway page without retaining coverage across membership changes.
+    pub(super) fn verify_group_page(&self, page: &MessagesGetHistoryResponse) -> Result<()> {
+        self.verified_ranges(page).map(drop)
     }
 
     /// Describes the two possible scans in their final descending response order.
@@ -250,11 +282,12 @@ impl<'a> HistoryQuery<'a> {
         storage: &dyn UpdatesStorage,
         scope: &EnvelopeSyncScope,
     ) -> Result<Option<MessagesGetHistoryResponse>> {
-        let Some(meta) = load_meta(storage, scope, self.peer_id).await? else {
+        let peer_id = self.private_id()?;
+        let Some(meta) = load_meta(storage, scope, peer_id).await? else {
             return Ok(None);
         };
         let dialog_head = storage
-            .get_envelope_dialog_record(scope, self.peer_id)
+            .get_envelope_dialog_record(scope, peer_id)
             .await?
             .and_then(|record| record.item)
             .map_or(0, |item| item.top_conv_seq);
@@ -267,7 +300,7 @@ impl<'a> HistoryQuery<'a> {
             let mut rows = storage
                 .read_envelope_history_records(
                     scope,
-                    self.peer_id,
+                    peer_id,
                     positions,
                     window.limit,
                     window.ascending,
@@ -294,7 +327,7 @@ impl<'a> HistoryQuery<'a> {
         scope: &EnvelopeSyncScope,
         generation: u64,
     ) -> Result<HistoryRevision> {
-        let unresolved_reply_seq = load_meta(storage, scope, self.peer_id)
+        let unresolved_reply_seq = load_meta(storage, scope, self.private_id()?)
             .await?
             .map_or(0, |meta| meta.unresolved_reply_seq);
         Ok(HistoryRevision {
@@ -325,7 +358,7 @@ fn response(messages: Vec<StoredMessage>, head: i64) -> MessagesGetHistoryRespon
 
 /// Creates a stable serialization error without including the received message body.
 fn invalid_page() -> SdkError {
-    SdkError::Serialization("invalid Wire2 private history page or message".into())
+    SdkError::Serialization("invalid Wire2 history page or message".into())
 }
 
 /// Checks that a message belongs to this PLAIN conversation and the active reader.
@@ -336,20 +369,34 @@ fn verified_position(
 ) -> Result<i64> {
     let key = message.key.as_ref().ok_or_else(invalid_page)?;
     let envelope = message.envelope.as_ref().ok_or_else(invalid_page)?;
+    let author_matches = if basic_chat_id(conversation).is_some() {
+        key.author_user_id > 0
+    } else {
+        private_peer(conversation, key.author_user_id).is_some()
+    };
     if key.conv_seq <= 0
         || key.random_id == 0
         || key.random_id != envelope.random_id
         || message.date_ms <= 0
         || envelope.version != 1
         || key.author_user_id != envelope.sender_user_id
-        || private_peer(conversation, key.author_user_id).is_none()
+        || !author_matches
         || message.out != (reader == key.author_user_id)
         || envelope.conversation.as_ref() != Some(conversation)
         || !matches!(envelope.payload, Some(message_envelope::Payload::Plain(_)))
-        || message
-            .annotations
-            .as_ref()
-            .is_some_and(|annotations| annotations.as_of_conv_seq < 0)
+        || message.annotations.as_ref().is_some_and(|annotations| {
+            annotations.as_of_conv_seq < 0
+                || annotations
+                    .reaction_revision
+                    .as_ref()
+                    .is_some_and(|revision| {
+                        !annotations.reactions.is_empty()
+                            || !im_protocol::wire2::reactions::valid_revision(
+                                revision,
+                                key.conv_seq,
+                            )
+                    })
+        })
     {
         return Err(invalid_page());
     }
@@ -383,7 +430,22 @@ fn annotation_position(message: &StoredMessage) -> i64 {
         .map_or(0, |annotations| annotations.as_of_conv_seq)
 }
 
-/// Preserves message identity and keeps the annotations with the newer conversation position.
+/// Checks any withdrawal marker before persisting a typed history row.
+fn checked_withdrawal(message: &StoredMessage) -> Result<bool> {
+    if message
+        .annotations
+        .as_ref()
+        .is_some_and(|value| value.retracted_at_conv_seq != 0)
+    {
+        im_protocol::wire2::retraction::withdrawal_position(message)
+            .map(|_| true)
+            .ok_or_else(invalid_page)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Preserves message identity across edits and makes a scrubbed withdrawal terminal.
 async fn upsert_message(
     storage: &dyn UpdatesStorage,
     scope: &EnvelopeSyncScope,
@@ -391,22 +453,80 @@ async fn upsert_message(
     position: i64,
     mut message: StoredMessage,
 ) -> Result<StoredMessage> {
+    let incoming_withdrawal = checked_withdrawal(&message)?;
     let previous = storage
         .read_envelope_history_records(scope, peer_id, position..=position, 1, true)
         .await?;
     if let Some(row) = previous.first() {
         let saved: StoredMessage = decode(row)?;
-        if saved.key != message.key
-            || saved.envelope != message.envelope
-            || saved.date_ms != message.date_ms
-        {
+        if saved.key != message.key || saved.date_ms != message.date_ms {
             return Err(invalid_page());
         }
+        let saved_withdrawal = checked_withdrawal(&saved)?;
+        if saved.envelope != message.envelope {
+            use im_protocol::wire2::retraction::withdrawn_envelope;
+            let same_original = if saved_withdrawal && !incoming_withdrawal {
+                message.envelope.as_ref().map(withdrawn_envelope) == saved.envelope
+            } else if incoming_withdrawal && !saved_withdrawal {
+                saved.envelope.as_ref().map(withdrawn_envelope) == message.envelope
+            } else {
+                false
+            };
+            if !same_original {
+                return Err(invalid_page());
+            }
+        }
+        if saved_withdrawal {
+            return Ok(saved);
+        }
+        if incoming_withdrawal {
+            storage
+                .save_envelope_history_record(scope, peer_id, position, &message.encode_to_vec())
+                .await?;
+            return Ok(message);
+        }
+        let saved_revision = saved.annotations.as_ref().map_or(0, |value| value.revision);
+        let incoming_revision = message
+            .annotations
+            .as_ref()
+            .map_or(0, |value| value.revision);
+        let newest_edit = if saved_revision > incoming_revision {
+            saved.annotations.as_ref()
+        } else {
+            message.annotations.as_ref()
+        }
+        .filter(|value| value.revision > 0)
+        .map(|value| {
+            (
+                value.revision,
+                value.edit_date_ms,
+                value.edited_content.clone(),
+            )
+        });
+        let newest_reaction = [message.annotations.as_ref(), saved.annotations.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.reaction_revision.as_ref())
+            .max_by_key(|revision| revision.as_of_conv_seq)
+            .cloned();
+
         if annotation_position(&saved) > annotation_position(&message)
             || (annotation_position(&saved) == annotation_position(&message)
                 && message.annotations.is_none())
         {
             message.annotations = saved.annotations;
+        }
+        if let Some((revision, edit_date_ms, edited_content)) = newest_edit {
+            let annotations = message.annotations.get_or_insert_with(Default::default);
+            annotations.revision = revision;
+            annotations.edit_date_ms = edit_date_ms;
+            annotations.edited_content = edited_content;
+        }
+        if let Some(reaction_revision) = newest_reaction {
+            message
+                .annotations
+                .get_or_insert_with(Default::default)
+                .reaction_revision = Some(reaction_revision);
         }
     }
     storage
@@ -434,6 +554,9 @@ async fn apply_reply_to_target(
     if original.key.as_ref() != Some(target) {
         return Err(invalid_page());
     }
+    if checked_withdrawal(&original)? {
+        return Ok(true);
+    }
     if reply_seq > annotation_position(&original) {
         let annotations = original.annotations.get_or_insert_with(Default::default);
         annotations.reply_count = annotations
@@ -452,7 +575,7 @@ async fn apply_reply_to_target(
     Ok(true)
 }
 
-/// Stages one verified push or bootstrap message without filling any intervening gap.
+/// Stages one verified message and returns the merged record without filling intervening gaps.
 pub(super) async fn apply_point(
     storage: &dyn UpdatesStorage,
     scope: &EnvelopeSyncScope,
@@ -460,9 +583,9 @@ pub(super) async fn apply_point(
     reader: i64,
     message: &StoredMessage,
     reply_target: Option<&MessageKey>,
-) -> Result<()> {
+) -> Result<StoredMessage> {
     if !storage.supports_envelope_history() {
-        return Ok(());
+        return Ok(message.clone());
     }
     let conversation = message
         .envelope
@@ -476,7 +599,7 @@ pub(super) async fn apply_point(
     let mut meta = load_meta(storage, scope, peer_id)
         .await?
         .unwrap_or_default();
-    upsert_message(storage, scope, peer_id, position, message.clone()).await?;
+    let message = upsert_message(storage, scope, peer_id, position, message.clone()).await?;
     if let Some(target) = reply_target {
         if !apply_reply_to_target(storage, scope, peer_id, target, position).await? {
             meta.unresolved_reply_seq = meta.unresolved_reply_seq.max(position);
@@ -491,7 +614,55 @@ pub(super) async fn apply_point(
     );
     storage
         .save_envelope_history_record(scope, peer_id, META_POSITION, &meta.encode_to_vec())
-        .await
+        .await?;
+    Ok(message)
+}
+
+/// Retains a validated group update without inferring coverage for any adjacent positions.
+pub(super) async fn apply_group_point(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    message: &super::types::LocalMessage,
+    stored: &StoredMessage,
+) -> Result<()> {
+    if !storage.supports_envelope_history() {
+        return Ok(());
+    }
+    // Positive scoped keys are the existing private namespace. Basic-group IDs are positive
+    // on the wire, so negation preserves every group ID and cannot collide with a private peer.
+    upsert_message(
+        storage,
+        scope,
+        -message.peer_id,
+        message.message_id,
+        stored.clone(),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Merges a revision with the scoped record without recounting replies or holes.
+pub(super) async fn apply_message_revision(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    edit: &super::envelope_sync::CanonicalMessage,
+) -> Result<StoredMessage> {
+    if !storage.supports_envelope_history() {
+        return Ok(edit.stored.clone());
+    }
+    let key = if edit.local.peer_type == super::types::CHAT_PEER_TYPE {
+        -edit.local.peer_id
+    } else {
+        edit.local.peer_id
+    };
+    upsert_message(
+        storage,
+        scope,
+        key,
+        edit.local.message_id,
+        edit.stored.clone(),
+    )
+    .await
 }
 
 pub(super) struct HistoryBatch {
@@ -513,7 +684,7 @@ impl HistoryBatch {
         let spans = query.verified_ranges(&page)?;
         Ok(Self {
             scope: scope.clone(),
-            peer_id: query.peer_id,
+            peer_id: query.private_id()?,
             spans,
             page,
             revision,
@@ -753,6 +924,146 @@ mod tests {
             query.read(&store, &scope).await.unwrap().unwrap().messages[1],
             newest
         );
+    }
+
+    /// An overlapping history page must never put the original plaintext back after withdrawal.
+    #[tokio::test]
+    async fn should_preserve_a_full_width_withdrawal_over_late_history() {
+        let position = HEAD - 4;
+        let original = message(position, 0);
+        let mut withdrawn = original.clone();
+        withdrawn.envelope = withdrawn
+            .envelope
+            .as_ref()
+            .map(im_protocol::wire2::retraction::withdrawn_envelope);
+        withdrawn.annotations = Some(MessageAnnotations {
+            retracted_at_conv_seq: HEAD,
+            ..Default::default()
+        });
+        let (store, scope) = cache().await;
+        upsert_message(&store, &scope, 3, position, original.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            upsert_message(&store, &scope, 3, position, withdrawn.clone())
+                .await
+                .unwrap(),
+            withdrawn
+        );
+        assert_eq!(
+            upsert_message(&store, &scope, 3, position, original)
+                .await
+                .unwrap(),
+            withdrawn
+        );
+    }
+
+    /// A cached reply can be ahead of an in-flight edit and must not erase its content revision.
+    #[tokio::test]
+    async fn should_merge_newer_text_edit_and_newer_reply_annotations_in_both_orders() {
+        let target = HEAD - 4;
+        let edit_content = im_protocol::protocol::MessageContent {
+            kind: Some(im_protocol::protocol::message_content::Kind::Text(
+                im_protocol::protocol::TextContent {
+                    text: "corrected".into(),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        };
+        let mut edited = message(target, HEAD - 2);
+        let annotations = edited.annotations.as_mut().unwrap();
+        annotations.edited_content = Some(edit_content.clone());
+        annotations.edit_date_ms = 20;
+        annotations.revision = 1;
+        let mut replied = message(target, HEAD);
+        replied.annotations.as_mut().unwrap().reply_count = 1;
+
+        for peer_id in [3, -3] {
+            for (first, second) in [(&edited, &replied), (&replied, &edited)] {
+                let (store, scope) = cache().await;
+                upsert_message(&store, &scope, peer_id, target, first.clone())
+                    .await
+                    .unwrap();
+                let merged = upsert_message(&store, &scope, peer_id, target, second.clone())
+                    .await
+                    .unwrap();
+                let annotations = merged.annotations.unwrap();
+                assert_eq!(annotations.edited_content.as_ref(), Some(&edit_content));
+                assert_eq!(annotations.edit_date_ms, 20);
+                assert_eq!(annotations.revision, 1);
+                assert_eq!(annotations.as_of_conv_seq, HEAD);
+                assert_eq!(annotations.reply_count, 1);
+            }
+        }
+    }
+
+    /// Removes the last reaction and keeps that revision when separately ordered history arrives.
+    #[tokio::test]
+    async fn should_preserve_the_newest_reaction_snapshot_across_history_merges() {
+        use im_protocol::protocol::{
+            message_content, MessageContent, MessageReactionRevision, ReactionSummary, TextContent,
+        };
+        let target = HEAD - 5;
+        let original = |as_of| {
+            let mut message = message(target, as_of);
+            message.envelope.as_mut().unwrap().payload =
+                Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Text(TextContent {
+                        text: "原消息".into(),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                }));
+            message
+        };
+        let mut added = original(0);
+        added
+            .annotations
+            .get_or_insert_with(Default::default)
+            .reaction_revision = Some(MessageReactionRevision {
+            as_of_conv_seq: HEAD - 3,
+            results: vec![ReactionSummary {
+                emoji: "👍".into(),
+                count: 1,
+                chosen: true,
+                recent_user_ids: vec![3],
+            }],
+        });
+        let mut removed = original(0);
+        removed
+            .annotations
+            .get_or_insert_with(Default::default)
+            .reaction_revision = Some(MessageReactionRevision {
+            as_of_conv_seq: HEAD - 2,
+            results: Vec::new(),
+        });
+        let mut reply = original(HEAD);
+        reply.annotations.as_mut().unwrap().reply_count = 1;
+
+        for order in [[&added, &reply, &removed], [&removed, &reply, &added]] {
+            let (store, scope) = cache().await;
+            for update in &order[..2] {
+                upsert_message(&store, &scope, 3, target, (*update).clone())
+                    .await
+                    .unwrap();
+            }
+            let row = upsert_message(&store, &scope, 3, target, order[2].clone())
+                .await
+                .unwrap();
+            let local =
+                super::super::envelope_sync::decode_plain_content(&row, scope.app_id, Some(8))
+                    .expect("the merged view remains eligible for live account PTS");
+            assert_eq!(local.message_text.as_deref(), Some("原消息"));
+            let merged = row.annotations.unwrap();
+            assert_eq!(merged.reply_count, 1);
+            assert_eq!(merged.as_of_conv_seq, HEAD);
+            let reactions = merged
+                .reaction_revision
+                .expect("the last removal remains versioned");
+            assert_eq!(reactions.as_of_conv_seq, HEAD - 2);
+            assert!(reactions.results.is_empty());
+        }
     }
 
     /// Counts a reply once when a snapshot and the live update arrive in either order.

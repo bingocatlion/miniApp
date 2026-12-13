@@ -1,0 +1,85 @@
+{
+  "checkedAt": "2026-12-06T17:25:17+08:00",
+  "openSpec": {
+    "tasks": [
+      "5.3",
+      "5.4"
+    ],
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "browserCompatibility": {
+    "command": "pnpm --filter @mp/im-web test:browser:compat",
+    "scope": "Browser UI, two static shell/worker checks, and mixed controlled SDK and shipped SDK checks. No real compose matrix or native Safari used for this suite.",
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-current-compat-chromium.log",
+      "sha256": "fc36d0396a06cab1a9617ee26758779bcdbd011b5c926bfbb130fbb0743162a9",
+      "passed": 126,
+      "failed": 0,
+      "skipped": 0
+    },
+    "playwrightWebKit": {
+      "path": "/private/tmp/standalone-web-im-current-compat-webkit.log",
+      "sha256": "655664773babc3b7ef3afe775978505ab5469836243e04ee3c695c6d7d78d77f",
+      "passed": 126,
+      "failed": 0,
+      "skipped": 0
+    },
+    "identicalTestNames": true
+  },
+  "nativeSafari": {
+    "path": "/private/tmp/standalone-web-im-current-native-safari.log",
+    "sha256": "ee0d7c0e84cb0868b0c0abcfd7d88132306bde21a124e897063c429dab838065",
+    "version": "27.2 (22625.2.8.11.9)",
+    "blockedAt": "WebDriver session creation requires Allow remote automation",
+    "authReached": false
+  },
+  "identityHost": {
+    "path": "/private/tmp/standalone-web-im-current-host.log",
+    "sha256": "d8ed0149afe4892ea44982e7d2e5a611c3a8859163b745df251dab34b56cf77b",
+    "passed": 14
+  },
+  "offlinedSourceRebuild": {
+    "path": "/private/tmp/standalone-web-im-current-source-rebuild-documented.log",
+    "sha256": "bf1c2e6487ee95051b8d5886c35e1d745d1126fc4c020c86efe47ddeb2a374c3",
+    "runs": 2,
+    "manifestFilesMatchedPerRun": 20,
+    "packagesReusedPerRun": 156,
+    "packagesDownloaded": 0,
+    "modifiedMtimesAndPermissionsOnSecondRun": true,
+    "nodeVersion": "26.7.0",
+    "pnpmVersion": "10.22.0",
+    "manifestSha256": "2581801b8b7abeb43ce30b5d0c5301950bed00801e5bdb5bb3f38525f51c6fc7",
+    "sourceArchiveSha256": "7eab6f10e1ab2aa49da7c1030ed26658babb885b19e6538ecde5c03497294d9d"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "fullMatrixRequired": 39,
+    "missingInEachLayer": 28
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "9445933056",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "9445933056",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "9445933056",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

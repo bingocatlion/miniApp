@@ -1,0 +1,2 @@
+  not yet implemented: close basic-group membership and invalidate removed account state
+test result: FAILED. 50 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.86s

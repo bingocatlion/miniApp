@@ -1,0 +1,55 @@
+{
+  "checked_at": "2026-12-05T10:55:34.408Z",
+  "task": "5.2",
+  "before_fix": [
+    "A superseded subscription still routed to the page after an awaited window focus.",
+    "A delayed notification could remain visible after the subscription changed.",
+    "The latest authorized history appeared after a withdrawal, but the address retained the withdrawn sequence."
+  ],
+  "worker_regression": {
+    "passed": 5,
+    "superseded_version_cannot_route_after_focus": true,
+    "expired_version_cannot_open_a_new_window_after_lookup": true,
+    "delayed_show_closes_only_the_superseded_tag": true
+  },
+  "browser_compatibility": {
+    "chromium_passed": 60,
+    "playwright_webkit_passed": 60,
+    "withdrawal_fallback_uses_latest_same_conversation_and_clears_fragment": true,
+    "visible_original_retains_exact_message_location": true,
+    "notification_location_sdk_boundary": "controlled adapter in actual browser engines"
+  },
+  "native_chromium_integration": {
+    "passed": 1,
+    "auth_and_standalone_wire2_gateway": "local real services",
+    "delivery": "Encrypted gateway request to local HTTPS push fixture, delivered to native Chromium Service Worker through CDP.",
+    "displays_without_message_body_when_chat_page_closed": true,
+    "session_renewal_and_old_subscription_retirement": true,
+    "opens_exact_authorized_message_after_sign_in": true,
+    "rejects_third_account": true,
+    "vendor_delivery_reverified_in_this_receipt": false
+  },
+  "storage": {
+    "first_native_attempt": "rejected before fixture startup by the 20 GiB preflight",
+    "first_attempt_available_bytes": "20800933888",
+    "retry": "passed",
+    "later_preflight_available_bytes": "29273681920",
+    "minimum_bytes": "21474836480",
+    "docker_reported_version": "29.7.2"
+  },
+  "static_distribution": {
+    "build": "passed",
+    "distribution_tests_passed": 3,
+    "sdk_and_assets_verified": true,
+    "manifest_sha256": "9bbca7dcf04910eea1489c2e8204a7bee40397978fa0e41f245e8eeed45fa8d7",
+    "archived_sources_sha256": "e7fd34c027f47b7e48f989c87fa360a654611a59f833a7694ab972211e0deeda",
+    "worker_sha256": "209bfb9fdb434ebecc325b41943c0f98de0fa1788de75f17617844273bdfc758",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "web_unit_passed": 257,
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

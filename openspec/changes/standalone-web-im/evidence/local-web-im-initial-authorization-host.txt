@@ -1,0 +1,19 @@
+
+> @mp/im-web@0.1.0 test:host /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> node --test host/server.test.mjs
+
+✔ should_match_the_shared_host_signature_vector (5.483ms)
+✔ should_inspect_the_native_device_session_using_the_existing_auth_contract_without_host_secrets_in_the_response (12.334375ms)
+✔ should_map_browser_device_auth_to_signed_auth_calls_and_device_scoped_account_calls (9.398042ms)
+✔ should_reject_foreign_origins_before_contacting_auth (0.525458ms)
+✔ should_address_the_configured_issuer_when_auth_uses_a_loopback_transport (3.247125ms)
+✔ should_preserve_the_sdk_credential_envelope_and_device_proof_headers (1.195167ms)
+✔ should_return_only_public_wire_configuration_to_the_browser (0.503875ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 92.746958

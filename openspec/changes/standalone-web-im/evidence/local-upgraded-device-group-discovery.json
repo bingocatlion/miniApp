@@ -1,0 +1,100 @@
+{
+  "scope": "Durable basic-group dialog backfill for devices with a private-only checkpoint",
+  "recorded_at": "2026-12-03T12:06:01.362461+00:00",
+  "branch": "codex/standalone-web-im",
+  "capability": "im.dialogs.basic_groups.v1",
+  "regression": {
+    "red": "No dialogs RPC issued with a completed legacy checkpoint",
+    "green": "Completed and partial private cursors restart at page one, without discarding the private cache. The mixed cursor resumes after reopening SQLite."
+  },
+  "gateway_library": {
+    "passed": 924,
+    "failed": 0,
+    "existing_ignored": 5
+  },
+  "gateway_postgres_noise": {
+    "passed": 63,
+    "failed": 0
+  },
+  "native_sdk_library": {
+    "passed": 1139,
+    "failed": 0,
+    "existing_ignored": 7
+  },
+  "real_auth_wss": {
+    "accounts": 3,
+    "additional_devices": 2,
+    "passed": 1,
+    "receipt": "output/standalone-web-im/native-upgraded-group-discovery-receipt.json",
+    "receipt_sha256": "919a6e7dc31f0b4731d9172d627c5ada15cb4ec3ae9eb3e8a416063954bbef41",
+    "result": {
+      "group_id": "1",
+      "history": {
+        "around": [
+          "3",
+          "1"
+        ],
+        "disconnected_replay": [
+          "3",
+          "2",
+          "1"
+        ],
+        "empty_group_visible": true,
+        "fresh_device_discovered_group": true,
+        "hidden": "2",
+        "initial": [
+          "1"
+        ],
+        "legacy_device_discovered_group": true,
+        "online_push": "1",
+        "rejoined": [
+          "3",
+          "1"
+        ],
+        "removed_status": 404
+      },
+      "transport": "Actual Auth, Noise, WSS and PostgreSQL with three fixture accounts",
+      "checked_at": "2026-12-03T12:00:53.167Z"
+    }
+  },
+  "old_wasm_private_browser": {
+    "initial_passed": 3,
+    "initial_failed": 1,
+    "confirmed_suite_after_explicit_tail_setup": {
+      "passed": 4,
+      "failed": 0
+    },
+    "focused_result_after_explicit_tail_setup": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "existing_wasm_rebuilt": false,
+  "existing_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "sdk_red": "/private/tmp/standalone-im-warm-group-red-retry.log",
+    "sdk_green": "/private/tmp/standalone-im-warm-group-sdk-green.log",
+    "postgres_noise": "/private/tmp/standalone-im-warm-group-rpc.log",
+    "real_auth_wss": "/private/tmp/standalone-im-warm-group-live-group.log",
+    "old_browser": "/private/tmp/standalone-im-warm-group-live-private.log",
+    "old_browser_initial": "/private/tmp/standalone-im-warm-group-live-private-initial.log",
+    "old_browser_focused": "/private/tmp/standalone-im-warm-group-live-private-focused.log",
+    "gateway_library": "/private/tmp/standalone-im-warm-group-gateway-library.log"
+  },
+  "source_sha256": {
+    "crates/mp-im-protocol/src/wire2/control.rs": "9b8d9dc5e41a28d264f69ec047d6df965b6271270697991c92c150906e15c022",
+    "crates/mp-im/src/protocol.rs": "40f73243483c71dde1ebbb03d4b7da45b17ecfb3a278986f8f16d310d697f127",
+    "sdk/core/src/im/credentials.rs": "8da23e4550aa79dbbe0a88cf7fe145098038a4eee13335226c21b8512ad72e00",
+    "sdk/core/src/im/sync/updates/types.rs": "69da9d73f1489f5fdf20fb88da3c2d75003100e5050ed2a5ce3c0177a41888be",
+    "sdk/core/src/im/sync/updates/dialog_snapshot.rs": "bd7b06aa1087b15e0e93077e67e4032c302ba8f727a52017ad785c4ae1d70f4c",
+    "sdk/core/src/im/sync/updates/sync_manager.rs": "bbef8c2a6df5d97ec77dc5c4f51b5588569469ec7ac42cd9eb8213b456aeb2e7",
+    "sdk/bindings-wasm/src/messaging_impl/runtime_state.rs": "9da8fe1fe1d562dc2ca8095e09c873055d5cec0d71816b4b93eac357a7db654c",
+    "sdk/core/examples/group_operations_native.rs": "aaf8b31f5cf44d58eb8d2b5322a07e890e499fa4469ca7a2835b61847b574556",
+    "web/apps/im/scripts/native-group-history.integration.test.mjs": "9cd2bd715e5bbc0809cedde84ebfb61e8e933f300d87cf6fac11719a39a774a0",
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "e5fa33c3ffc1b45d9e0ea0d8748d98bfa4d8939ae1dd09bc16890faead181ded"
+  },
+  "pending": [
+    "WASM regeneration and browser group validation",
+    "Browser group creation and member actions"
+  ]
+}

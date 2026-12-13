@@ -33,8 +33,8 @@ use im_protocol::protocol::{
     UsersGetFullUserRequest, UsersGetFullUserResponse,
 };
 use im_protocol::protocol::{
-    send_message_action, MessagesSetTypingRequest, MessagesSetTypingResponse, SendMessageAction,
-    SendMessageTypingActionCtor,
+    send_message_action, user_status, MessagesSetTypingRequest, MessagesSetTypingResponse,
+    SendMessageAction, SendMessageTypingActionCtor,
 };
 use im_protocol::wire2::control::{
     error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2,
@@ -43,6 +43,7 @@ use im_protocol::wire2::{
     keys::x25519_public, uk, ClientHandshakeConfig, Fields, PinnedServerKey, SessionHandle,
     TransportKind, WireMessage,
 };
+use mp_im::cluster::{ClusterRegistry, RedisClusterRegistry};
 use mp_im::push::{
     cluster::PUSH_CHANNEL,
     endpoint_contract::{
@@ -1539,8 +1540,8 @@ async fn exercise_separate_im_processes(
         )
         .await;
     }
-    let cache =
-        CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let keyspace = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+    let cache = CacheClient::open(&redis, keyspace.clone()).unwrap();
     let presence = probe_peer_presence(&cache, APP_ID, receiver_id, 2).await;
     let online: HashSet<_> = presence
         .values()
@@ -1557,6 +1558,27 @@ async fn exercise_separate_im_processes(
     let other_app_presence = probe_peer_presence(&cache, APP_ID + 1, receiver_id, 2).await;
     assert!(other_app_presence.values().all(HashSet::is_empty));
 
+    let profile_request = |user_id| {
+        UsersGetFullUserRequest {
+            id: Some(InputUser {
+                kind: Some(input_user::Kind::InputUser(InputUserCtor {
+                    user_id,
+                    ..Default::default()
+                })),
+            }),
+        }
+        .encode_to_vec()
+    };
+    let receiver_profile = |profile: UsersGetFullUserResponse| {
+        let Some(users_user_full::Kind::UsersUserFull(full)) = profile.result.unwrap().kind else {
+            panic!("expected an on-demand IM profile");
+        };
+        let Some(user::Kind::User(display)) = full.users.into_iter().next().unwrap().kind else {
+            panic!("expected a mapped user");
+        };
+        assert_eq!(display.id, receiver_id);
+        display
+    };
     let token = "standalone-process-fcm-fixture";
     let register_request = AccountRegisterDeviceRequest {
         token_type: 2,
@@ -1856,6 +1878,30 @@ async fn exercise_separate_im_processes(
     .await;
     assert!(matches!(denied.result, Some(api_response::Result::Error(error)) if error.code == 403));
 
+    let online_profile = receiver_profile(
+        rpc(
+            &mut send_socket,
+            &send_wire,
+            18,
+            ApiMethodId::ApiUsersGetfulluser,
+            profile_request(receiver_id),
+        )
+        .await,
+    );
+    let receiver_username = online_profile
+        .username
+        .expect("a registered contact has a public username");
+    assert_eq!(receiver_username.len(), 16);
+    assert!(receiver_username
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric()));
+    let now = chrono::Utc::now().timestamp();
+    assert!(
+        matches!(online_profile.status.and_then(|status| status.kind),
+        Some(user_status::Kind::UserStatusOnline(status))
+            if (now + 1..=now + 30).contains(&i64::from(status.expires)))
+    );
+
     if p2p_enabled {
         for (socket, wire, account, certificate, signer, endpoint) in [
             (
@@ -2013,7 +2059,57 @@ async fn exercise_separate_im_processes(
     right.stop().await;
     let disconnected = probe_peer_presence(&cache, APP_ID, receiver_id, 1).await;
     assert!(disconnected.values().all(HashSet::is_empty));
-    println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1");
+    let offline_profile = receiver_profile(
+        rpc(
+            &mut send_socket,
+            &send_wire,
+            24,
+            ApiMethodId::ApiUsersGetfulluser,
+            profile_request(receiver_id),
+        )
+        .await,
+    );
+    assert_eq!(
+        offline_profile.username.as_deref(),
+        Some(receiver_username.as_str())
+    );
+    assert!(
+        matches!(offline_profile.status.and_then(|status| status.kind),
+        Some(user_status::Kind::UserStatusOffline(status)) if status.was_online == 0)
+    );
+
+    // A registered node without a presence subscriber must prevent an offline claim.
+    let unresponsive_node_id = u64::MAX;
+    let registry_key = keyspace.key("mp:im:cluster").unwrap();
+    let unresponsive_node = RedisClusterRegistry::new(
+        &redis,
+        registry_key.as_str(),
+        unresponsive_node_id,
+        "http://127.0.0.1:0".into(),
+        2,
+    )
+    .unwrap();
+    assert!(unresponsive_node
+        .push_presence_members()
+        .unwrap()
+        .contains(&unresponsive_node_id));
+    let unknown_profile = receiver_profile(
+        rpc(
+            &mut send_socket,
+            &send_wire,
+            25,
+            ApiMethodId::ApiUsersGetfulluser,
+            profile_request(receiver_id),
+        )
+        .await,
+    );
+    unresponsive_node.unregister_node(unresponsive_node_id);
+    assert_eq!(
+        unknown_profile.username.as_deref(),
+        Some(receiver_username.as_str())
+    );
+    assert!(unknown_profile.status.is_none());
+    println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1 unanswered=1");
     let offline_mailbox = mailbox_item(
         "p2p-offline-after-node-shutdown",
         (sender_id, sender_device),
@@ -2808,17 +2904,6 @@ async fn exercise_separate_im_processes(
     .await;
     assert!(unaffected.sync_state.is_some());
 
-    let profile_request = |user_id| {
-        UsersGetFullUserRequest {
-            id: Some(InputUser {
-                kind: Some(input_user::Kind::InputUser(InputUserCtor {
-                    user_id,
-                    ..Default::default()
-                })),
-            }),
-        }
-        .encode_to_vec()
-    };
     for (request_id, nickname) in [(38, "First Display"), (39, "Updated Display")] {
         diesel::sql_query(
             "UPDATE mp_auth.mp_user AS u SET nickname = $1 FROM mp_im.user_map AS m
@@ -2839,19 +2924,16 @@ async fn exercise_separate_im_processes(
             profile_request(receiver_id),
         )
         .await;
-        let Some(users_user_full::Kind::UsersUserFull(full)) = profile.result.unwrap().kind else {
-            panic!("expected an on-demand IM profile");
-        };
-        let Some(user::Kind::User(display)) = &full.users[0].kind else {
-            panic!("expected a mapped user");
-        };
-        assert_eq!(display.id, receiver_id);
+        let display = receiver_profile(profile);
         assert_eq!(
             display.first_name.as_deref(),
             nickname.split_whitespace().next()
         );
         assert_eq!(display.last_name.as_deref(), Some("Display"));
-        assert!(display.username.is_none());
+        assert_eq!(
+            display.username.as_deref(),
+            Some(receiver_username.as_str())
+        );
     }
     let private_host = Uuid::now_v7();
     let private_user = Uuid::now_v7();

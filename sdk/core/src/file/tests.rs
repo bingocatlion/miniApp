@@ -489,6 +489,7 @@ impl SessionRpcTransport for MockFileTransport {
                     file_id_meta: None,
                     media_metadata: None,
                     media_relation: None,
+                    verified_mime_type: None,
                 }
                 .encode_to_vec())
             }
@@ -528,6 +529,7 @@ impl SessionRpcTransport for MockFileTransport {
                     upload_url: self.presigned_upload_url.clone(),
                     expires_at: 0,
                     method: "PUT".to_string(),
+                    ..Default::default()
                 }
                 .encode_to_vec())
             }
@@ -590,6 +592,7 @@ impl SessionRpcTransport for MockFileTransport {
                     file_id: "fid-multipart".to_string(),
                     storage_path: "/tmp/fid-multipart".to_string(),
                     storage_mode: self.storage_mode,
+                    verified_mime_type: None,
                 }
                 .encode_to_vec())
             }
@@ -644,6 +647,7 @@ impl SessionRpcTransport for MockFileTransport {
                     file_id: "fid-direct".to_string(),
                     status: "completed".to_string(),
                     message: None,
+                    verified_mime_type: None,
                 }
                 .encode_to_vec())
             }
@@ -652,6 +656,7 @@ impl SessionRpcTransport for MockFileTransport {
                     file_id: "fid-direct-multipart".to_string(),
                     status: "completed".to_string(),
                     message: None,
+                    verified_mime_type: None,
                 }
                 .encode_to_vec())
             }

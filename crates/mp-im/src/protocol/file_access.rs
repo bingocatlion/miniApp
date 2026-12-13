@@ -12,7 +12,7 @@ use im_protocol::protocol::{
     FilePresignedMultipartRefreshResponse, FilePresignedUploadRequest, FilePresignedUploadResponse,
     FileStorageModeValue,
 };
-use im_protocol::server::rpc::RpcHandler;
+use im_protocol::server::rpc::{RpcHandler, RpcServer};
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
 
@@ -35,13 +35,31 @@ pub struct MatchingFile {
 pub struct ConfirmedFile {
     pub file_id: String,
     pub storage_path: String,
+    pub verified_mime_type: Option<String>,
 }
 
-/// Provides filesystem capabilities, scoped metadata and signed object operations.
-pub trait FileAccessHost: Send + Sync {
+/// Provides the single-object direct upload and confirmation contract.
+pub trait FileDirectUploadHost: Send + Sync {
     /// Returns whether metadata lookup and upload confirmation are available.
     fn supports_persisted_files(&self) -> bool;
 
+    /// Prepares a signed single-file upload.
+    fn presign_upload(
+        &self,
+        context: &RpcContext,
+        request: FilePresignedUploadRequest,
+    ) -> ProtocolResult<FilePresignedUploadResponse>;
+
+    /// Confirms an object uploaded directly to storage.
+    fn confirm_upload(
+        &self,
+        context: &RpcContext,
+        request: FileConfirmUploadRequest,
+    ) -> ProtocolResult<ConfirmedFile>;
+}
+
+/// Provides filesystem capabilities, scoped metadata and the full signed file protocol.
+pub trait FileAccessHost: FileDirectMultipartUploadHost {
     /// Reports the storage setup visible to the authenticated caller.
     fn file_capabilities(&self, context: &RpcContext) -> ProtocolResult<FileCapabilities>;
 
@@ -52,20 +70,16 @@ pub trait FileAccessHost: Send + Sync {
         request: FileCheckMd5Request,
     ) -> ProtocolResult<Option<MatchingFile>>;
 
-    /// Prepares a signed single-file upload.
-    fn presign_upload(
-        &self,
-        context: &RpcContext,
-        request: FilePresignedUploadRequest,
-    ) -> ProtocolResult<FilePresignedUploadResponse>;
-
     /// Prepares authenticated access to an existing object.
     fn presign_download(
         &self,
         context: &RpcContext,
         request: FilePresignedDownloadRequest,
     ) -> ProtocolResult<FilePresignedDownloadResponse>;
+}
 
+/// Provides direct multipart upload on hosts that also offer single-object direct upload.
+pub trait FileDirectMultipartUploadHost: FileDirectUploadHost {
     /// Creates an upload session with signed part URLs.
     fn presign_multipart_init(
         &self,
@@ -80,13 +94,6 @@ pub trait FileAccessHost: Send + Sync {
         request: FilePresignedMultipartRefreshRequest,
     ) -> ProtocolResult<FilePresignedMultipartRefreshResponse>;
 
-    /// Confirms an object uploaded directly to storage.
-    fn confirm_upload(
-        &self,
-        context: &RpcContext,
-        request: FileConfirmUploadRequest,
-    ) -> ProtocolResult<ConfirmedFile>;
-
     /// Finalizes a multipart object uploaded directly to storage.
     fn confirm_multipart(
         &self,
@@ -98,14 +105,17 @@ pub trait FileAccessHost: Send + Sync {
 /// Connects the typed operation to its compatibility Wire2 method and deadline.
 macro_rules! file_handler {
     ($(#[$doc:meta])* $handler:ident, $method:ident, $timeout:literal, $operation:ident) => {
+        file_handler!($(#[$doc])* $handler, $method, $timeout, $operation, FileAccessHost);
+    };
+    ($(#[$doc:meta])* $handler:ident, $method:ident, $timeout:literal, $operation:ident, $host:ident) => {
         $(#[$doc])*
         pub struct $handler {
-            host: Arc<dyn FileAccessHost>,
+            host: Arc<dyn $host>,
         }
 
         impl $handler {
             /// Uses the configured file service for this method.
-            pub fn new(host: Arc<dyn FileAccessHost>) -> Self {
+            pub fn new(host: Arc<dyn $host>) -> Self {
                 Self { host }
             }
         }
@@ -141,7 +151,7 @@ file_handler!(
 
 file_handler!(
     /// Prepares a direct single-file upload.
-    FilePresignedUploadHandler, ApiFilePresignedUpload, 30, presign_upload
+    FilePresignedUploadHandler, ApiFilePresignedUpload, 30, presign_upload, FileDirectUploadHost
 );
 
 file_handler!(
@@ -151,23 +161,39 @@ file_handler!(
 
 file_handler!(
     /// Initializes a direct multipart upload.
-    FilePresignedMultipartInitHandler, ApiFilePresignedMultipartInit, 30, presign_multipart_init
+    FilePresignedMultipartInitHandler, ApiFilePresignedMultipartInit, 30, presign_multipart_init, FileDirectMultipartUploadHost
 );
 
 file_handler!(
     /// Refreshes direct multipart URLs.
-    FilePresignedMultipartRefreshHandler, ApiFilePresignedMultipartRefresh, 30, presign_multipart_refresh
+    FilePresignedMultipartRefreshHandler, ApiFilePresignedMultipartRefresh, 30, presign_multipart_refresh, FileDirectMultipartUploadHost
 );
 
 file_handler!(
     /// Confirms a direct single-file upload.
-    FileConfirmUploadHandler, ApiFileConfirmUpload, 30, confirm_upload
+    FileConfirmUploadHandler, ApiFileConfirmUpload, 30, confirm_upload, FileDirectUploadHost
 );
 
 file_handler!(
     /// Confirms a direct multipart upload.
-    FileConfirmMultipartHandler, ApiFileConfirmMultipart, 30, confirm_multipart
+    FileConfirmMultipartHandler, ApiFileConfirmMultipart, 30, confirm_multipart, FileDirectMultipartUploadHost
 );
+
+/// Registers direct upload methods only on configured file dispatchers.
+pub fn register_direct_upload_handlers(
+    rpc: &mut RpcServer,
+    host: Arc<dyn FileDirectMultipartUploadHost>,
+) {
+    rpc.register_handler(Box::new(FilePresignedUploadHandler::new(host.clone())));
+    rpc.register_handler(Box::new(FileConfirmUploadHandler::new(host.clone())));
+    rpc.register_handler(Box::new(FilePresignedMultipartInitHandler::new(
+        host.clone(),
+    )));
+    rpc.register_handler(Box::new(FilePresignedMultipartRefreshHandler::new(
+        host.clone(),
+    )));
+    rpc.register_handler(Box::new(FileConfirmMultipartHandler::new(host)));
+}
 
 /// Reports the legacy ID format alongside the host storage capabilities.
 fn get_fs_config(
@@ -211,7 +237,7 @@ fn check_md5(
 
 /// Encodes the signed upload receipt supplied by the host.
 fn presign_upload(
-    host: &dyn FileAccessHost,
+    host: &dyn FileDirectUploadHost,
     context: &RpcContext,
     params: &[u8],
 ) -> ProtocolResult<Vec<u8>> {
@@ -229,7 +255,7 @@ fn presign_download(
 
 /// Encodes the host multipart session and its initial signed URLs.
 fn presign_multipart_init(
-    host: &dyn FileAccessHost,
+    host: &dyn FileDirectMultipartUploadHost,
     context: &RpcContext,
     params: &[u8],
 ) -> ProtocolResult<Vec<u8>> {
@@ -240,7 +266,7 @@ fn presign_multipart_init(
 
 /// Encodes the renewed part URLs in the order supplied by the host.
 fn presign_multipart_refresh(
-    host: &dyn FileAccessHost,
+    host: &dyn FileDirectMultipartUploadHost,
     context: &RpcContext,
     params: &[u8],
 ) -> ProtocolResult<Vec<u8>> {
@@ -251,7 +277,7 @@ fn presign_multipart_refresh(
 
 /// Returns a completed receipt only after the host confirms the object.
 fn confirm_upload(
-    host: &dyn FileAccessHost,
+    host: &dyn FileDirectUploadHost,
     context: &RpcContext,
     params: &[u8],
 ) -> ProtocolResult<Vec<u8>> {
@@ -267,13 +293,14 @@ fn confirm_upload(
             file_id: file.file_id,
             status: "completed".into(),
             message: Some(file.storage_path),
+            verified_mime_type: file.verified_mime_type,
         })
     })
 }
 
 /// Returns a completed receipt after the host finalizes the parts.
 fn confirm_multipart(
-    host: &dyn FileAccessHost,
+    host: &dyn FileDirectMultipartUploadHost,
     context: &RpcContext,
     params: &[u8],
 ) -> ProtocolResult<Vec<u8>> {
@@ -289,6 +316,7 @@ fn confirm_multipart(
             file_id: file.file_id,
             status: "completed".into(),
             message: Some(file.storage_path),
+            verified_mime_type: file.verified_mime_type,
         })
     })
 }

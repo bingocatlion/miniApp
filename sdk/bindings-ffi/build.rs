@@ -396,7 +396,7 @@ fn get_git_sha() -> Option<String> {
 
     // Try short SHA first
     if let Ok(output) = Command::new("git")
-        .args(&["rev-parse", "--short", "HEAD"])
+        .args(["rev-parse", "--short", "HEAD"])
         .output()
     {
         if output.status.success() {
@@ -407,7 +407,7 @@ fn get_git_sha() -> Option<String> {
     }
 
     // Fallback to full SHA
-    if let Ok(output) = Command::new("git").args(&["rev-parse", "HEAD"]).output() {
+    if let Ok(output) = Command::new("git").args(["rev-parse", "HEAD"]).output() {
         if output.status.success() {
             if let Ok(sha) = String::from_utf8(output.stdout) {
                 let short_sha = sha.trim().chars().take(8).collect();

@@ -31,7 +31,7 @@ use prost::Message;
 
 use super::group::SessionRpcTransport;
 use super::sync::update_state::{attach_state_sync_handler, UpdateStateMachine};
-use super::sync::updates::types::extract_update_list;
+use super::sync::updates::types::{extract_update_list, realtime_typing_push};
 use super::transport::{
     manager::{TransportConfig, TransportManager, TransportState},
     wire2::EnvelopeSyncScope,
@@ -209,6 +209,10 @@ pub struct ProtocolClientRuntime {
     inbox_gap_wakeup: Arc<Notify>,
     envelope_pushes: Arc<Mutex<mpsc::Receiver<AccountPush>>>,
     envelope_push_overflow: Arc<AtomicBool>,
+    #[cfg(feature = "p2p")]
+    call_push_events: crate::p2p::CallPushEvents,
+    #[cfg(feature = "p2p")]
+    call_connection_changes: watch::Sender<()>,
     reader_started: Arc<AtomicBool>,
     reader_stop: CancellationToken,
     resume: Arc<ParkingMutex<Option<WireResumeState>>>,
@@ -288,6 +292,8 @@ struct AccountPushRouter {
     handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     pending: mpsc::Sender<AccountPush>,
     overflow: Arc<AtomicBool>,
+    #[cfg(feature = "p2p")]
+    call_push_events: crate::p2p::CallPushEvents,
 }
 
 /// A decoded packet bound to the account and device authenticated when it arrived.
@@ -305,41 +311,57 @@ impl EnvelopePushHandler for AccountPushRouter {
         account_ref: String,
         device_ref: String,
     ) -> bool {
-        let Some(handler) = self.handler.borrow().as_ref().and_then(Weak::upgrade) else {
-            return false;
-        };
-        if !extract_update_list(updates).iter().any(|update| {
-            update.is_canonical_read_receipt()
-                || matches!(
-                    &update.kind,
-                    Some(
-                        uk_update::Kind::UpdateMessage(_)
-                            | uk_update::Kind::UpdateState(_)
-                            | uk_update::Kind::UpdateQts(_)
-                    )
-                )
-        }) {
-            return false;
-        }
         let scope = EnvelopeSyncScope {
             app_id,
             account_ref,
             device_ref,
         };
-        if let Some(session) = self
-            .client
-            .upgrade()
-            .and_then(|client| client.session_handle())
+        let active_session = || {
+            self.client
+                .upgrade()
+                .and_then(|client| client.session_handle())
+        };
+        #[cfg(feature = "p2p")]
+        if let Some(session) = active_session() {
+            self.call_push_events.observe(&scope, &session, updates);
+        }
+        let Some(handler) = self.handler.borrow().as_ref().and_then(Weak::upgrade) else {
+            return false;
+        };
+        let typing = realtime_typing_push(updates, app_id).is_some();
+        if !typing
+            && !extract_update_list(updates).iter().any(|update| {
+                update.is_canonical_read_receipt()
+                    || matches!(
+                        &update.kind,
+                        Some(
+                            uk_update::Kind::UpdateMessage(_)
+                                | uk_update::Kind::UpdateState(_)
+                                | uk_update::Kind::UpdateQts(_)
+                        )
+                    )
+            })
         {
-            handler.observe_envelope_push(&scope, &session, updates);
+            return false;
+        }
+        // Preserve queue capacity for position-bearing pushes. Typing cannot be replayed.
+        if typing && self.pending.capacity() <= self.pending.max_capacity() / 2 {
+            return true;
+        }
+        if !typing {
+            if let Some(session) = active_session() {
+                handler.observe_envelope_push(&scope, &session, updates);
+            }
         }
         let push = AccountPush {
             scope,
             updates: updates.clone(),
         };
         if let Err(error) = self.pending.try_send(push) {
-            self.overflow.store(true, Ordering::Release);
-            tracing::debug!(reason = %error, "account PUSH queued for difference recovery");
+            if !typing {
+                self.overflow.store(true, Ordering::Release);
+                tracing::debug!(reason = %error, "account PUSH queued for difference recovery");
+            }
         }
         true
     }
@@ -391,6 +413,10 @@ impl ProtocolClientRuntime {
         let storage = Arc::new(InMemoryClientStorage::new());
         let state_manager = Arc::new(InMemoryStateManager::new());
         let mut client = MessageClient::new(connection, storage, state_manager, client_config);
+        #[cfg(feature = "p2p")]
+        let call_connection_changes = readiness.unwrap_or_else(|| watch::channel(()).0);
+        #[cfg(feature = "p2p")]
+        let readiness = Some(call_connection_changes.clone());
         if let Some(signal) = readiness {
             client.register_connection_state_handler(Box::new(TransportReadiness(signal)));
         }
@@ -399,11 +425,15 @@ impl ProtocolClientRuntime {
         let account_wakeup_handler = watch::Sender::new(None);
         let envelope_push_overflow = Arc::new(AtomicBool::new(false));
         let (push_sender, push_receiver) = mpsc::channel(256);
+        #[cfg(feature = "p2p")]
+        let call_push_events = crate::p2p::CallPushEvents::new();
         client.register_envelope_push_handler(Box::new(AccountPushRouter {
             client: Arc::downgrade(&client),
             handler: account_wakeup_handler.clone(),
             pending: push_sender,
             overflow: envelope_push_overflow.clone(),
+            #[cfg(feature = "p2p")]
+            call_push_events: call_push_events.clone(),
         }));
 
         let update_state = {
@@ -427,6 +457,10 @@ impl ProtocolClientRuntime {
             inbox_gap_wakeup: Arc::new(Notify::new()),
             envelope_pushes: Arc::new(Mutex::new(push_receiver)),
             envelope_push_overflow,
+            #[cfg(feature = "p2p")]
+            call_push_events,
+            #[cfg(feature = "p2p")]
+            call_connection_changes,
             reader_started: Arc::new(AtomicBool::new(false)),
             reader_stop: CancellationToken::new(),
             resume: Arc::new(ParkingMutex::new(None)),
@@ -483,6 +517,17 @@ impl ProtocolClientRuntime {
     pub fn drain_received_updates(&self) -> Vec<UkUpdates> {
         let mut queue = self.received_updates.lock();
         queue.drain(..).collect()
+    }
+
+    /// Subscribes to online call events for this authenticated device.
+    #[cfg(feature = "p2p")]
+    pub fn subscribe_wire2_p2p_calls(&self) -> Result<crate::p2p::Wire2P2pCallEvents> {
+        let rpc = Arc::new(super::session_rpc::ProtocolClientRpcTransport::from_runtime(self));
+        self.call_push_events.subscribe(
+            rpc,
+            self.reader_stop.clone(),
+            self.call_connection_changes.subscribe(),
+        )
     }
 
     /// Bind the identity of an external (gateway token) authentication to this runtime's wire2 channel;

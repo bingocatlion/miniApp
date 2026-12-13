@@ -10,8 +10,8 @@ use uuid::Uuid;
 use wasm_bindgen::JsValue;
 
 use super::{
-    conflict, drive, hash_parts, send, status, unavailable, validate_client_id, AppOutboxStatus,
-    DispatchQueue, Submission,
+    conflict, drive, hash_parts, plain_text_reply_envelope, send, status, unavailable,
+    validate_client_id, AppOutboxStatus, DispatchQueue, Submission,
 };
 use crate::{
     group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
@@ -123,6 +123,67 @@ impl BrowserImOutbox {
             return Ok(Some(guard));
         }
         Ok(None)
+    }
+
+    /// Queues a private or basic-group reply through the same durable transaction used for text.
+    pub async fn queue_text_reply(
+        &self,
+        conversation: &str,
+        id: Uuid,
+        target_sequence: &str,
+        text: String,
+    ) -> SdkResult<()> {
+        let envelope = plain_text_reply_envelope(
+            conversation,
+            self.messages.user_id(),
+            target_sequence,
+            text,
+        )?;
+        self.queue(id, envelope).await
+    }
+
+    /// Queues an edit using the account that owns this outbox and the exact original key.
+    pub async fn queue_text_edit(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        target: im_protocol::protocol::MessageKey,
+        text: String,
+    ) -> SdkResult<()> {
+        let envelope =
+            super::plain_text_edit_envelope(conversation, self.messages.user_id(), target, text)?;
+        self.queue(id, envelope).await
+    }
+
+    /// Stores a withdrawal against the authored row for this verified account and device.
+    pub async fn queue_retraction(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        target: im_protocol::protocol::MessageKey,
+    ) -> SdkResult<()> {
+        let envelope =
+            super::plain_retraction_envelope(conversation, self.messages.user_id(), target)?;
+        self.queue(id, envelope).await
+    }
+
+    /// Persists an explicit reaction change for the authenticated account.
+    pub async fn queue_reaction(
+        &self,
+        conversation: im_protocol::protocol::ConversationRef,
+        id: Uuid,
+        target: im_protocol::protocol::MessageKey,
+        emoji: String,
+        remove: bool,
+    ) -> SdkResult<()> {
+        let envelope = super::plain_reaction_envelope(
+            conversation,
+            self.messages.user_id(),
+            target,
+            emoji,
+            remove,
+        )?;
+        self.queue(id, envelope).await
     }
 
     /// Commits a PLAIN submission or verifies that its UUIDv7 names the same content.

@@ -1,0 +1,33 @@
+{
+  "recorded_at": "2026-12-03T09:30:39.281814+00:00",
+  "branch": "codex/standalone-web-im",
+  "scope": "Attachment selection component paste default handling. Chromium rerun covers shell and private workspace with fixture SDK, independently from the clipboard component.",
+  "passed": {
+    "web_unit_tests": 120,
+    "typescript_and_static_build": true,
+    "chromium_regression": 2
+  },
+  "pending": [
+    "production file host and attachment transfer in private chats and groups"
+  ],
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "red": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-attachment-paste-red.txt",
+      "sha256": "04e9cf98ccf2ece14089b658b92c25c9fc6979e00495ffbe2cb59e0ee8943aab"
+    },
+    "green": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-attachment-paste-green.txt",
+      "sha256": "08fa76c827efc8904d8cd0bb294394a719f1e631b666c3c3fbdd88bfac9bca89"
+    },
+    "build": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-attachment-paste-build.txt",
+      "sha256": "27730f39bf9ae6e422bed2a0030f2bdbf2ce6e4cf3723a1a556e75c9ea163086"
+    },
+    "chromium": {
+      "path": "openspec/changes/standalone-web-im/evidence/local-attachment-paste-chromium.txt",
+      "sha256": "124dd65216ea6c3a7e3fe087b0743e7199e061d74638a4cdd283d5ee5e641d66"
+    }
+  }
+}

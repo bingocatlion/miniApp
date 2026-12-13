@@ -1,0 +1,138 @@
+{
+  "checked_at": "2026-12-04T07:02:51.872977+00:00",
+  "scope": "Real Auth, independent Wire2 WSS, and two-account private chat on macOS Chromium and Playwright WebKit",
+  "browser": {
+    "chromium": "158.0.8127.91",
+    "webkit": "27.2",
+    "webkit_revision": "2388"
+  },
+  "real_auth_wire2": {
+    "chromium": {
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "webkit": {
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0
+    }
+  },
+  "verified": [
+    "same-origin native Auth",
+    "peer search and profile",
+    "two-way Chinese text",
+    "both server read receipts",
+    "active device expiry",
+    "on-session revocation with actual WSS close",
+    "mid-admission revocation",
+    "other account remains connected",
+    "explicit reauthentication and history recovery"
+  ],
+  "chromium_identity_regression": {
+    "auth": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "wire": {
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "session": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "tabs": {
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0
+    }
+  },
+  "other_checks": {
+    "web_units": 191,
+    "typescript": "passed",
+    "host_contracts": 11,
+    "openspec_strict": "passed"
+  },
+  "browser_compatibility_rerun": {
+    "chromium": {
+      "tests": 34,
+      "pass": 34,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "webkit": {
+      "tests": 34,
+      "pass": 34,
+      "fail": 0,
+      "cancelled": 0
+    }
+  },
+  "outbox_cross_account_rerun": {
+    "status": "not_started",
+    "reason": "free disk fell below 20 GiB",
+    "earlier_pass": "openspec/changes/standalone-web-im/evidence/local-browser-identity-acceptance.json"
+  },
+  "trust": {
+    "chromium": "fixed per-run loopback gateway SPKI",
+    "webkit": "ephemeral context permits the test-only loopback certificate",
+    "endpoints": "real loopback Vite host and independent WSS gateway"
+  },
+  "cleanup": {
+    "remaining_owned_browser_databases": 0,
+    "remaining_owned_auth_and_gateway_roles": 0
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/browser-test-engine.mjs": "e5318642bb735f25f8e1c4cdcffa8048063adf40ed7ef152e2bc428f5c16ba7b",
+    "web/apps/im/scripts/local-browser-fixture.mjs": "cf60b6904e5442139c80f6cbe1cea620c3b5582b1eca69930aa340eefa0a49e7",
+    "web/apps/im/scripts/browser-revocation.integration.test.mjs": "91484f3ddcead9afbf38ccd51b582d36b8274cd8fbd91d6ca8feb7c533bc547e",
+    "web/apps/im/scripts/browser-auth.integration.test.mjs": "6c64c19fb41b81d14ebd14cef623d005a0691789640003a8704827daef0ccd80",
+    "web/apps/im/scripts/browser-wire.integration.test.mjs": "5987c4207fe7cd8fd9be3e7fd87f535f751f7770adfe3af222ad9ed320960947",
+    "web/apps/im/scripts/browser-session.integration.test.mjs": "dc61093f1e8c3ee59aa12b9c9b41d9b84d39676a8b4153dc84b1800d4fc4cb52",
+    "web/apps/im/scripts/browser-tabs.integration.test.mjs": "4cfd7c215b09c1d92a9ee588e0668713d1369c8133dc3592e50ad39aa3117fa7"
+  },
+  "owned_native_binaries_sha256": {
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "mp-server-login-otp-acceptance-71e208ee1ae4ebd3": "71e208ee1ae4ebd3607fa53472d085ba51aa8807feb9b6b1fa21d05e2afb00e0",
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15"
+  },
+  "images_sha256": {
+    "output/standalone-web-im/authorization-expired.png": "81f376118491a39124302059b96d99474b05d2cf5b58125af9dfe7bdab472e87",
+    "output/standalone-web-im/authorization-expired-webkit.png": "2af3cf9c61009affea0184d18ea44f1e5ae514663f34d4a7d6fb97d599f447cc"
+  },
+  "logs_sha256": {
+    "standalone-web-im-webkit-chromium-live-final.log": "848883e81b1bbda4145732515899619c035d31cc09a6ceff715f7d5ec0b79a43",
+    "standalone-web-im-webkit-live-final.log": "a9e82b2a9a8958126a367bfabb0228f04eafbfe7b366db917201695104d6ea84",
+    "standalone-web-im-webkit-live-red.log": "71c613c8929fb2505ad36e927a75548c28202b364f43dd5271a738bcad7c209a",
+    "standalone-web-im-webkit-live-transport.log": "c13bc58e36019bf235caa4a28ecad5c3edcee8f46efcc56b58b299c951a227ed",
+    "standalone-web-im-webkit-identity-auth.log": "848bad6e7b65e5a07c9a2cf2d376550e7f9e7cbde70223bd6af2b42593e79295",
+    "standalone-web-im-webkit-identity-wire.log": "e808777f0888354e42001ef746998c3324f1c8c237164794cda028adb9e5a91c",
+    "standalone-web-im-webkit-identity-session.log": "46adc4f616d135058aafe3f8946e82dd8616828c7653cfbc23fbf518ecde1b09",
+    "standalone-web-im-webkit-identity-tabs.log": "442892b554fb68bcb79537edbc954365a7f11f1b7dccb5387d46e4f2851b17f6",
+    "standalone-web-im-webkit-compat-chromium.log": "aa0bdd7447eea422bbdada5f24500c4d7bd44ff808dcd39bcd1e1f41c1401dd6",
+    "standalone-web-im-webkit-compat-webkit.log": "d4d591f7550d6fb4eaa36ba51de121a43f469a024d70cc0f6e9a71dc0154d55a"
+  },
+  "test_failures_used_to_fix_acceptance": [
+    "configured WebKit launched Chromium",
+    "Playwright waitForEvent(close) rejected on prior socket error"
+  ],
+  "frozen_wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "storage_after_bytes": 13569359872,
+  "remaining": [
+    "Safari app and mobile device verification",
+    "full feature matrix in clean Docker",
+    "cross-account outbox rerun after disk recovers"
+  ]
+}

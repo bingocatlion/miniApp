@@ -1,0 +1,114 @@
+{
+  "checked_at": "2026-12-05T16:25:45.160928+00:00",
+  "tasks": [
+    "2.2",
+    "5.1",
+    "5.4"
+  ],
+  "red": {
+    "search_button_submission_lost_query_focus": true,
+    "log_sha256": "ca8ed375800c79434c7f480ec28160854a3347ada9f7294c7b400507eb7b3e14"
+  },
+  "controlled_browser_cases": {
+    "engines": {
+      "chromium": {
+        "passed": 2,
+        "log_sha256": "045064f678a62e52f1d62297009d05156607e5860422dbe9a71b0a30b557a566"
+      },
+      "webkit": {
+        "passed": 2,
+        "log_sha256": "fc8f02bc2b107fa18dc4fda6ccde2c25cd75b8e11f9be240654fc1009ddb67d5"
+      }
+    },
+    "status_and_result_count": true,
+    "duplicate_submission_suppressed": true,
+    "late_result_discarded": true,
+    "at_prefixed_username_preserved": true
+  },
+  "real_auth_and_wire2": {
+    "chromium": {
+      "browserEngine": "chromium",
+      "browserVersion": "158.0.8127.108",
+      "uniquePublicUsernames": 3,
+      "matchingNicknames": 2,
+      "exactUsernameResults": 1,
+      "queryFocusRetained": true,
+      "keyboardSelected": true,
+      "intendedRecipientDelivered": true,
+      "sameNameContactExcluded": true,
+      "readReceipt": true,
+      "log_sha256": "565839b59ea4b0a9a48767c3cdff174769ec924d9b6f22c674af45f7356aa4d1"
+    },
+    "webkit": {
+      "browserEngine": "webkit",
+      "browserVersion": "27.2",
+      "uniquePublicUsernames": 3,
+      "matchingNicknames": 2,
+      "exactUsernameResults": 1,
+      "queryFocusRetained": true,
+      "keyboardSelected": true,
+      "intendedRecipientDelivered": true,
+      "sameNameContactExcluded": true,
+      "readReceipt": true,
+      "log_sha256": "29c568db1ad2c8d6cebd27823cd3a0bf7b6fb80ce3c873e125a497744cffe59d"
+    }
+  },
+  "compatibility": {
+    "chromium": {
+      "passed": 82,
+      "log_sha256": "a9ac9f20b64e0f92d4c6cd7d1ecbd1f254817eb466231b9386a44ce914fd5ed2"
+    },
+    "webkit": {
+      "passed": 82,
+      "log_sha256": "ee0b1aa3ac685253cd31618e417b4c8ed7b3d0fd9dcac60b8ed2ade14a78e134"
+    }
+  },
+  "postgres_contract": {
+    "passed": 5,
+    "existing_users_backfilled": 20000,
+    "scope_and_constraint_assertions": true,
+    "log_sha256": "255911db9660990e2e4c18614d227e9c5877feb82bf46c8449969dd5ebd4e52d"
+  },
+  "cleanup": {
+    "remaining_disposable_databases": 0,
+    "remaining_gateway_roles": 0
+  },
+  "checks": {
+    "web_unit_passed": 272,
+    "typecheck_passed": true,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "source_archive_matches": true,
+    "openspec_valid": true
+  },
+  "static_distribution": {
+    "manifest_sha256": "ad41bce3828a4f3f84c394797d4187bdfc122bc531bba04c887a5c765cd3b2e8",
+    "entry_sha256": "0cdc8fe33fe3f36108e1ac34b64fc76aa5f84dee9c4e1627d247307a70a16776",
+    "source_archive_sha256": "a6abf0167e251f266dfc759b3274efa497902fc85d5e7fc7c9d32173831749ff",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "disk_preflight": {
+    "available_bytes": 27001159680,
+    "minimum_bytes": 21474836480,
+    "docker_server": "29.7.2"
+  },
+  "complete_matrix": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  }
+}

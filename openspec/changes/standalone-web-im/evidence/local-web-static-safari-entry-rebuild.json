@@ -1,0 +1,20 @@
+{
+  "checked_at": "2026-12-05T08:03:49.273497+00:00",
+  "task": "5.4",
+  "scope": "Offline rebuild of the actual static package containing the Safari acceptance command",
+  "rounds": [
+    {
+      "source_time": null,
+      "source_files": 206,
+      "matching_static_files": 18
+    },
+    {
+      "source_time": 1748649600,
+      "source_files": 206,
+      "matching_static_files": 18
+    }
+  ],
+  "archive_sha256": "9ce657830bf155e02f5c61d7b224e40255b045bb59b473cd3831a96d02777ebc",
+  "manifest_sha256": "63f0d8c0fb10c307cd367b1d735f5caa5353a7577fbe90ba8ece9dc2d479630f",
+  "frozen_wasm_rebuilt": false
+}

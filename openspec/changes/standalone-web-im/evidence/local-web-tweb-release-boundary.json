@@ -1,0 +1,145 @@
+{
+  "checkedAt": "2026-12-06T07:26:06+08:00",
+  "openSpec": {
+    "tasks": [
+      "1.2",
+      "5.4"
+    ],
+    "completed": 7,
+    "total": 19
+  },
+  "upstream": {
+    "repository": "https://github.com/morethanwords/tweb",
+    "verified_revision": "1372e66ca53a15d2ce95b7f2b92cbe19889ba5a5",
+    "raw_file_digests_sha256": {
+      "src/components/chat/inputEditor/selectionVisibility.ts": "8f00ddc21718e9e25985adb4550d3a14bc55697e37eb78ee364d60b46f8a598e",
+      "src/helpers/clipboard.ts": "559c8e954b0e10ee1737e8ce3bcc6a9aa2a5496c939922d00dd7a837c5c70c61",
+      "src/components/chat/inputEditor/mediaPaste.ts": "217d62b9f466b84db06eb28a00a8afb458a4c66e267628013dd10e5f317b2835",
+      "src/components/chat/dragAndDrop.ts": "eb0f864dab50226207385ce5c27d6777034208b6a47c578564aa858b17343dda",
+      "src/components/mediaViewer/viewerFocusTrap.ts": "81d322385d45f38e30370e3ba843899431cd7b037580132806cb4c9eaaa4dbb6",
+      "e2e/sendFlightApp.spec.ts": "e8c6c0311b47d61ca589cfd5413cb3dafbe73198ada2de237e2001a309ef60eb",
+      "src/scss/variables.scss": "5aab6564952d3a32ef7032756e7acba54c9fef5aa42ed6a1fdff894029eddc8c",
+      "src/scss/partials/pages/_chats.scss": "f1e74747080e697a04934572ebc21ad2b9858ab323aef37800510d694bf1ede3",
+      "src/scss/partials/_chatTopbar.scss": "edc904857e1a7cf11606ea9051bca92b4568ae9465fe9af25896c1990f64646a",
+      "src/scss/partials/_chatVariables.scss": "e9d0bf4eeba452cadc1b9a0c5c8105e250eea9507b1d8cf5b7eb370eab9d0f99",
+      "src/scss/partials/_chat.scss": "6ce688f6c536626a1a04e599460b2d13e906d51e7af2c032bd5ae7354c6b5591",
+      "src/scss/partials/_chatlist.scss": "0d3b33e29a44f952d6c9401fd8d4a124cea5e4ff4226d81ec88bc4b08bc3294c",
+      "src/scss/partials/_sidebar.scss": "2348f8ac8335f984c793bd56e5ccad635da234992a1a23f5fe07881fe53092bd",
+      "src/components/chat/input.ts": "92cfabb343b3e5e5ce983b955d2efcbf66f7c4d57758fb380577f45d685f28ea"
+    },
+    "package_license": "GPL-3.0-only",
+    "matching_license_sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "scope": "The fourteen documented source files and shipped GPL license text. The full origin of the local folder is unresolved.",
+    "distributed_provenance_sha256": "855ff850ba5f864bf777b95ce9e7fa6ede6f292b7da6977319eaebd1c04586b2",
+    "package_version": "1.0.0",
+    "filesRechecked": 14,
+    "comparisonSources": [
+      "immutable upstream raw revision",
+      "local tweb reference",
+      "recorded digests"
+    ]
+  },
+  "distribution": {
+    "checks": [
+      "reject changed served provenance after its inventory digest is recomputed",
+      "reject changed archived provenance after its archive digest is recomputed",
+      "reject a Telegram runtime endpoint in a rehashed service worker"
+    ],
+    "red": {
+      "path": "/private/tmp/standalone-web-im-tweb-release-red.log",
+      "sha256": "183d75774bf9b1e7de5a35d327d191e9adaa533fedc3226d68ef0f9f59018ee8"
+    },
+    "matrixConfiguration": {
+      "passed": 34,
+      "path": "/private/tmp/standalone-web-im-tweb-release-config.log",
+      "sha256": "4c505cc4c3c2d704889642715a9180627975a5799a0adc221811e196c046981b"
+    },
+    "staticTests": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-tweb-release-dist-tests.log",
+      "sha256": "5c585ad754046f34ed4a7d94326a4f14bd03dc67d2b01cb4eb8280e311984c29"
+    },
+    "build": {
+      "path": "/private/tmp/standalone-web-im-tweb-release-build.log",
+      "sha256": "eaf2869bc68666c606841349c9efeaed3dbdc94d95f979568c4ab474a343659d"
+    },
+    "offlineRebuild": {
+      "path": "/private/tmp/standalone-web-im-tweb-release-offline.log",
+      "sha256": "f9d65177815ba64a0bd4afb1e6b800e1c117d905bb3c37ccfda68a59f74f03ea",
+      "lockfileFrozen": true,
+      "storePrefilled": true,
+      "matchingInventoryEntries": 19,
+      "identicalManifest": true
+    },
+    "sourceArchiveSha256": "101529438d7db325224ab2f8f9eb71ff4c0419f786c403668f5410236b06ed25",
+    "manifestSha256": "7c12ae3fe0cafe077d709a5e164e513abcb3f0967df7a5a096afdb1b054a1f4e"
+  },
+  "authHost": {
+    "browserRed": {
+      "path": "/private/tmp/standalone-web-im-auth-origin-red-browser.log",
+      "sha256": "c2b20b219ea13f15a8ad1207387d6a53da47b5559f6472b53a51ace2eeae0f92"
+    },
+    "unitRed": {
+      "path": "/private/tmp/standalone-web-im-auth-origin-red-unit.log",
+      "sha256": "7bc929dd99f7b07d8bbbb5f31b8b5a1ea3d7a77e0b2fcb7f08ada01cdb4a8cd8"
+    },
+    "unit": {
+      "passed": 289,
+      "path": "/private/tmp/standalone-web-im-auth-origin-unit.log",
+      "sha256": "7e65b8803bc4b1816fc54e06629c4701e14472dba5858222c9e809ea76eb63b1"
+    },
+    "chromium": {
+      "passed": 5,
+      "path": "/private/tmp/standalone-web-im-auth-origin-chromium.log",
+      "sha256": "bdcd2601f40fceb3e3c1db8e135bd38bf341e455464f5b32cfcf81e816fc4864"
+    },
+    "playwrightWebKit": {
+      "passed": 5,
+      "path": "/private/tmp/standalone-web-im-auth-origin-webkit.log",
+      "sha256": "bf77935237fb768b215c2cbb3c2dbf86916b550f9f7c3e63b5e83e4729dadad9"
+    },
+    "sameOrigin307PreservesPost": true,
+    "crossOriginRequestsObserved": 0,
+    "scope": "Real local HTTP origins with synthetic identity input."
+  },
+  "attachmentInteractions": {
+    "chromium": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-tweb-release-attachments-chromium.log",
+      "sha256": "748d0a306167dc64194d62ff9fae3cb7b3b0be3ce60de6f143ce4c434a9987e1"
+    },
+    "playwrightWebKit": {
+      "passed": 4,
+      "path": "/private/tmp/standalone-web-im-tweb-release-attachments-webkit.log",
+      "sha256": "74dcc322920e3f6e4a46cf8e7402617ea820fd27ee7ad9debec3959554062df2"
+    },
+    "scope": "Controlled SDK for select, paste, drag and drop, recovery and preview keyboard focus."
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "15707963392",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "15707963392",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "full real Web attachment upload/send/download",
+    "full Docker dual-engine matrix",
+    "native Safari and screen-reader acceptance",
+    "frozen WASM corresponding-source and license closure"
+  ]
+}

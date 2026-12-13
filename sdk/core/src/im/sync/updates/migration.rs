@@ -70,6 +70,11 @@ impl MigrationManager {
             description: "Confirmed Wire2 device inbox positions",
             up_sql: include_str!("../migrations/v009_envelope_acked_qts.sql"),
         });
+        self.migrations.push(Migration {
+            version: 10,
+            description: "Scoped basic-group history keys",
+            up_sql: include_str!("../migrations/v010_envelope_group_history_keys.sql"),
+        });
     }
 
     /// 执行所有待执行的迁移

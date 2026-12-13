@@ -1,0 +1,61 @@
+{
+  "checkedAt": "2026-12-05T21:00:42.491885+00:00",
+  "archive": "web-frozen-wasm-offline-cargo-supplement.tar.gz",
+  "archiveBytes": 14117471,
+  "archiveSha256": "757af5c95bb3561e1a4346fbbba9224c441917fa8cb80101c7ee6b61271b2b92",
+  "manifestSha256": "af8ecb9a584e10ba18578aeb2c321542be821b33110a45ae6f47c12603de250b",
+  "baseCrateArchiveSha256": "6e634e52206f6a2528a6482e215694cf3139978074f25d85843b4044815d10f7",
+  "registryNamesIndexed": 817,
+  "additionalResolutionArchives": 76,
+  "crateArchivesInIsolatedCargoHome": 296,
+  "resolvedRegistryCoordinates": 220,
+  "resolvedLocalCoordinates": 6,
+  "replayLog": "/private/tmp/standalone-web-im-cargo-isolated-packaged-replay.log",
+  "replayLogSha256": "b99f37c0f1bd4a6646a5b43d7a8a1343051abdc5abd243d82d51c78433953e83",
+  "startedWithNoSourceCache": true,
+  "cargoRanOfflineAndLocked": true,
+  "resolvedGraphMatchedBuildInputBundle": true,
+  "wasmCompiled": false,
+  "workspaceSourcesIncluded": false,
+  "rightsConfirmation": {
+    "ref": "AB-P0-13",
+    "complete": false
+  },
+  "tasks": [
+    "5.4"
+  ],
+  "openSpec": {
+    "complete": 7,
+    "total": 19,
+    "strictValidationPassed": true
+  },
+  "candidateBaseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "candidatePatchSha256": "a40ca735c2654d55a275fda2d5cf2465c12fa51bcfbd718337f7000c82ad138a",
+  "historicalCargoLockSha256": "74e65fb0090453aa6a0cfe178eabd51c93265d4a8bc898edd12c71f39121c079",
+  "withoutWorkspaceIndex": {
+    "log": "/private/tmp/standalone-web-im-cargo-isolated-selected-index.log",
+    "logSha256": "e6b95b4bc797061e66d0d0eec038edde44cf6edf1fd6e8dd35c0a9513937e64c"
+  },
+  "withoutWorkspaceResolutionArchives": {
+    "log": "/private/tmp/standalone-web-im-cargo-isolated-complete-index.log",
+    "logSha256": "054a49d7662b78bf43131d3f7d19f9cbb566ddca369c00ca0c87f57e89c3a379"
+  },
+  "publicStaticDirectoryIncludesSupplement": false,
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "9803276288",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "9803276288",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

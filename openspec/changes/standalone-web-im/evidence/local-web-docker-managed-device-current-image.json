@@ -1,0 +1,157 @@
+{
+  "checked_at": "2026-12-05T08:15:03.007149+00:00",
+  "tasks": [
+    "5.1",
+    "5.3"
+  ],
+  "scope": "Fresh isolated Linux Docker stacks using current Auth, gateway, migration tools and frozen browser SDK",
+  "build": {
+    "image_alias": "standalone-web-im:devices-auth-20261205",
+    "image_id": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+    "runtime_base": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+    "os": "linux",
+    "architecture": "arm64",
+    "native_cargo_offline": true,
+    "cargo_lock_sha256": "135644a99c2ce42ae0962dc7a7ec43d80a6483aaaf0d583e417dee201331e43e",
+    "dockerfile_sha256": "d5bd814f7b2ae6c17aaaa6072114e76c0b66c45db5c76860fe7376b238fbeeff",
+    "log_sha256": "52b1dcee64862058e2b36b43af906e8d6da24771cb5a24432333b5825a1c2cf9",
+    "minimum_disk_bytes": 21474836480
+  },
+  "browsers": {
+    "chromium": {
+      "project": "standalone-web-im-05beea0180824732",
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "deviceRoutes": [
+        "oauth.session.devices",
+        "oauth.session.devices.logout"
+      ],
+      "browserVersion": "158.0.8127.108",
+      "engine": "chromium",
+      "devicesBefore": 2,
+      "originalTargetClosed": true,
+      "callerWire2Preserved": true,
+      "otherAccountPreserved": true,
+      "afterLogoutDeliveryAndRead": true,
+      "staleRevisionStatus": 409,
+      "reauthenticatedHistory": true,
+      "composition_resources_remaining": 0,
+      "log_sha256": "eafebb54c13a5702750a96b3562e66d663052dd17b04998554b44e691a1a5bb8"
+    },
+    "webkit": {
+      "project": "standalone-web-im-7e8ceebb934c4953",
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "deviceRoutes": [
+        "oauth.session.devices",
+        "oauth.session.devices.logout"
+      ],
+      "browserVersion": "27.2",
+      "engine": "webkit",
+      "devicesBefore": 2,
+      "originalTargetClosed": true,
+      "callerWire2Preserved": true,
+      "otherAccountPreserved": true,
+      "afterLogoutDeliveryAndRead": true,
+      "staleRevisionStatus": 409,
+      "reauthenticatedHistory": true,
+      "composition_resources_remaining": 0,
+      "log_sha256": "78e535e543aeac7de26c8e6ce90e4acb3dec7d512c116975c98dcf859ff13b9a"
+    }
+  },
+  "static_manifest_sha256": "63f0d8c0fb10c307cd367b1d735f5caa5353a7577fbe90ba8ece9dc2d479630f",
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "remaining": "Native Safari and full browser matrix including WASM-dependent writes remain pending.",
+  "baseline_private_acceptance": {
+    "chromium": {
+      "rounds": [
+        {
+          "project": "standalone-web-im-8438bec7254a416c",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "63f0d8c0fb10c307cd367b1d735f5caa5353a7577fbe90ba8ece9dc2d479630f",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        },
+        {
+          "project": "standalone-web-im-afb3f74cbf4f4f02",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "chromium",
+          "browserVersion": "158.0.8127.108",
+          "accountCount": 3,
+          "staticManifestSha256": "63f0d8c0fb10c307cd367b1d735f5caa5353a7577fbe90ba8ece9dc2d479630f",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        }
+      ],
+      "remaining_compose_resources": 0,
+      "log_sha256": "e4cdcd24bfd3269d8c81dcc3cd851f29e8fd802b193a9c32f697ea2a3bb8a575"
+    },
+    "webkit": {
+      "rounds": [
+        {
+          "project": "standalone-web-im-96395b112590426d",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "63f0d8c0fb10c307cd367b1d735f5caa5353a7577fbe90ba8ece9dc2d479630f",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        },
+        {
+          "project": "standalone-web-im-97bb5f70e47d427e",
+          "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+          "browserEngine": "webkit",
+          "browserVersion": "27.2",
+          "accountCount": 3,
+          "staticManifestSha256": "63f0d8c0fb10c307cd367b1d735f5caa5353a7577fbe90ba8ece9dc2d479630f",
+          "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+          "contactProfileVerified": true,
+          "bidirectionalText": true,
+          "readReceipts": true,
+          "consecutiveSendCount": 3,
+          "mobileReloginRestoredHistory": true,
+          "unauthorizedLinkDenied": true,
+          "secondDeviceAuthRevokedAfterLostResponse": true,
+          "primaryDeviceDeliveryAndReadPreserved": true,
+          "accountSwitchOnSameDeviceIsolated": true
+        }
+      ],
+      "remaining_compose_resources": 0,
+      "log_sha256": "ed747660df0a7c68a00c25b3cf3a34af69b6f7611e57b3ff67a458cfdd8c633b"
+    }
+  },
+  "tests": {
+    "web_unit_passed": 249,
+    "preflight_passed": 8,
+    "distribution_passed": 3
+  }
+}

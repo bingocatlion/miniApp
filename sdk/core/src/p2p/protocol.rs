@@ -615,7 +615,9 @@ pub(super) fn map_protocol_call_targets(
         .collect()
 }
 
-fn map_protocol_call_signal(signal: &ProtocolP2pCallSignal) -> Result<P2pCallSignalRecord> {
+pub(super) fn map_protocol_call_signal(
+    signal: &ProtocolP2pCallSignal,
+) -> Result<P2pCallSignalRecord> {
     if signal.app_id < 0
         || signal.call_id.is_empty()
         || signal.sender_account_id <= 0

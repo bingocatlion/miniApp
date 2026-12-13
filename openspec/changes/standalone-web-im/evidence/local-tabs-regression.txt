@@ -1,0 +1,13 @@
+✔ should_replay_the_same_durable_message_once_after_refresh_when_the_server_acknowledgement_was_lost (25435.563584ms)
+✔ should_leave_another_accounts_durable_queue_untouched_until_its_owner_signs_back_in (18497.297208ms)
+✔ should_show_connected_only_after_real_wire2_and_close_the_socket_on_logout (14803.610417ms)
+✔ should_keep_one_active_device_session_across_tabs_and_allow_login_after_the_owner_logs_out (15058.713333ms)
+✔ should_release_device_ownership_when_the_active_page_closes_and_recover_the_same_account_in_another_tab (14988.608334ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89616.522125

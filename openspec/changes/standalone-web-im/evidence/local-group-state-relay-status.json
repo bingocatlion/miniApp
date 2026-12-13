@@ -1,0 +1,37 @@
+{
+  "recorded_at": "2026-12-03T03:30:59.925010+00:00",
+  "status": "native verified; SDK and browser group capability pending",
+  "receiver_checkpoint": {
+    "library_passed": 921,
+    "failed": 0,
+    "existing_ignored": 5,
+    "scope": "incoming UpdateState, structural validation; before sender implementation"
+  },
+  "sender": {
+    "runtime_red": true,
+    "implementation_added": true,
+    "green": true,
+    "library_passed": 922,
+    "library_existing_ignored": 5
+  },
+  "current_source_sha256": "9073de323580e417d3e0abe9a55dd9b63651a09c667042ea9948972fc123f813",
+  "current_source_fully_verified": false,
+  "production_group_registration": true,
+  "redis_network_acceptance": true,
+  "available_gib": 5.02,
+  "new_wasm_build": false,
+  "additional_cache_deletion": false,
+  "logs": [
+    "local-group-state-peer-red.txt",
+    "local-group-state-peer-green.txt",
+    "local-group-state-validation-red.txt",
+    "local-group-state-validation-green.txt",
+    "local-group-state-publisher-red.txt",
+    "local-group-state-publisher-build-interrupted.txt"
+  ],
+  "goal_complete": false,
+  "current_source_native_tests_passed": true,
+  "verification_limits": "Strict Clippy baseline remains, full browser group and SDK not implemented",
+  "latest_evidence": "local-group-gateway.json",
+  "previous_blocked_at": "2026-12-02T19:01:25.540315+00:00"
+}

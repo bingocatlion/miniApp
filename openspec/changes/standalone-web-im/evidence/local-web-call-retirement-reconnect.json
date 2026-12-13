@@ -1,0 +1,79 @@
+{
+  "checkedAt": "2026-12-06T17:53:28+08:00",
+  "bug": "BF-20261206-WEB-256",
+  "openSpec": {
+    "task": "5.2",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Same-device reconnect publishes the verified connection before old call deregistration settles. Retirement only addresses the original endpoint, the handle is freed after a five-second wait, and logout releases any remaining client before freeing Auth.",
+  "red": {
+    "runtime": {
+      "path": "/private/tmp/standalone-web-im-call-retirement-runtime-red.log",
+      "sha256": "aafb5b29f57c2d01cf60bf069a6c33a3f4fe26505ce756cfbaa9f3f7571c5f97"
+    },
+    "endpoint": {
+      "path": "/private/tmp/standalone-web-im-call-retirement-lease-red.log",
+      "sha256": "9597bc9ba0c4953dfb3b0336473bbdb175429ece87d94b4ca2b3dfa6dbc65bd5"
+    }
+  },
+  "unit": {
+    "path": "/private/tmp/standalone-web-im-call-retirement-unit-final.log",
+    "sha256": "d5bd114289230b50b365a95dfdd0a278b68e371cb52f24b50867faaeec69fdfd",
+    "passed": 309
+  },
+  "browserRelay": {
+    "scope": "Real loopback Coturn media and browser HPKE with controlled call signaling and device directory.",
+    "chromiumRun": {
+      "path": "/private/tmp/standalone-web-im-call-retirement-chromium.log",
+      "sha256": "7ff7d9bdbc0b1baf4462ee59cc9c0211c31a8dbc40785236e3158b6291a7659d",
+      "passed": 5,
+      "relayMediaUsesSelectedEngine": true,
+      "syntheticCaptureCaseUsesChromium": true
+    },
+    "playwrightWebKitRun": {
+      "path": "/private/tmp/standalone-web-im-call-retirement-webkit.log",
+      "sha256": "7a3b18f45bc9c258bb1e4c3858fdd3bcff8273e3caae35601e31c310cc751caa",
+      "passed": 5,
+      "relayMediaUsesSelectedEngine": true,
+      "syntheticCaptureCaseUsesChromium": true
+    }
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-call-retirement-build.log",
+    "sha256": "ee03824e7d6be8ff237b3aa95de0cb4fa3ea535cfcc481e81f4709f6dc67f0dc",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasmRebuilt": false,
+    "staticSdkVerified": true
+  },
+  "distribution": {
+    "path": "/private/tmp/standalone-web-im-call-retirement-distribution.log",
+    "sha256": "0623a422914ee4250481588c730b9165cc036437aa07825fc3fa598c01b68f35",
+    "passed": 4
+  },
+  "realBrowserWire2Calls": "pending a compatible WASM build and Docker disk headroom",
+  "dockerPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "7092793344",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "7092793344",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "7092793344",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

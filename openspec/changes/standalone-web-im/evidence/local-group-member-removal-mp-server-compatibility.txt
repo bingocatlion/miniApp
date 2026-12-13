@@ -1,0 +1,2 @@
+cargo check --offline --locked -p mp-server --features im --lib
+Finished `dev` profile [unoptimized] target(s) in 1m 51s

@@ -1,0 +1,111 @@
+{
+  "checkedAt": "2026-12-10T12:36:25+08:00",
+  "bug": "BF-20261210-WEB-271",
+  "openSpec": {
+    "task": "2.1",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Startup configuration retries after a partial HTTP response in real browsers, using controlled Auth and SDK responses. The configured host prefix is checked at the runtime fetch boundary.",
+  "red": {
+    "stalledBody": {
+      "path": "/private/tmp/standalone-web-im-dec10-public-config-timeout-red.log",
+      "sha256": "b0b80a1b22c4d393fdb2e8a51e3f68c9839401c650cbee571ae994a0a1b6f3a3",
+      "assertion": "The session was still connecting after the public configuration timeout."
+    },
+    "customPrefix": {
+      "path": "/private/tmp/standalone-web-im-dec10-public-config-prefix-red.log",
+      "sha256": "d558ea48d7ddf503351ae173f75a23736897aae035015f17e3a839c668ba5da3",
+      "assertion": "Configuration used the default prefix despite a configured Auth prefix."
+    }
+  },
+  "configurationTimeoutMs": 10000,
+  "browsers": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-dec10-public-config-chromium.log",
+      "sha256": "7cfbc4fe4007664e7251fe4178403184cc8c643547d11106359f76c9ae93b68d",
+      "passed": 12
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-dec10-public-config-webkit.log",
+      "sha256": "cf59bcd9a60fd5032ce500c4e3d50888b026cd8c1aeb8c8e2175c9968397219d",
+      "passed": 12
+    }
+  },
+  "covered": [
+    "Bound configuration response body and prevent SDK creation on timeout",
+    "Retry connection with the original authenticated device",
+    "Verify current Auth authority before workspace admission",
+    "Use the same configured prefix for public configuration and current session queries"
+  ],
+  "webTests": {
+    "path": "/private/tmp/standalone-web-im-dec10-public-config-unit.log",
+    "sha256": "dc448e8a17af303f9b238dd987fa9cdd65126c8048eae09928883c5d0a83d7bd",
+    "passed": 317
+  },
+  "staticDistribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-public-config-distribution.log",
+    "sha256": "6f37893244823c09b774d9c9b3dce241d72a33a857d2fb2be961fff7bd8ac873",
+    "passed": 4
+  },
+  "staticBuild": {
+    "path": "/private/tmp/standalone-web-im-dec10-public-config-build.log",
+    "sha256": "84454d4539a31475a53e7d1e655e775aede570fc80691101737e9e8c4237735a",
+    "manifestFilesVerified": 20,
+    "archiveRuntimeAndAuthDocumentationMatches": true,
+    "wasmRebuilt": false,
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "realAuthWire2Gate": {
+    "path": "/private/tmp/standalone-web-im-dec10-public-config-real-auth-gate.log",
+    "sha256": "27e8264ccbe5d86d4d3fe0feb4a0a42f1a74772a7033f46b7073326ce252e9f3",
+    "ranProductCases": false,
+    "preflight": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "10477735936",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "10477735936",
+          "ok": false
+        },
+        {
+          "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+          "minimumBytes": "1073741824",
+          "availableBytes": "10477735936",
+          "ok": true
+        }
+      ],
+      "minimumBytes": "21474836480"
+    }
+  },
+  "livePreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "10470150144",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "10470150144",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "10470150144",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  }
+}

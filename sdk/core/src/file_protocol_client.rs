@@ -24,7 +24,210 @@ use crate::im_protocol_adapter::{
     FileProtocolRuntime, FileRuntimeDiagnostic, ProtocolClientRuntime,
 };
 
+mod attachment_upload;
+pub use attachment_upload::{AttachmentMultipartCheckpoint, AttachmentMultipartPut};
+
 const FILE_RPC_TIMEOUT_SECS: i32 = 300;
+const ATTACHMENT_RANGE_BYTES: i64 = 256 * 1024;
+const MAX_ATTACHMENT_BYTES: i64 = 32 * 1024 * 1024;
+
+#[cfg(test)]
+mod attachment_contract {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct Ranges {
+        requests: Mutex<Vec<FileDownloadRequest>>,
+        incorrect: bool,
+        total_size: i64,
+        denied_start: Option<i64>,
+    }
+
+    impl Default for Ranges {
+        /// Provides the original two-chunk fixture with uninterrupted access.
+        fn default() -> Self {
+            Self {
+                requests: Mutex::new(Vec::new()),
+                incorrect: false,
+                total_size: 262_145,
+                denied_start: None,
+            }
+        }
+    }
+
+    #[async_trait::async_trait(?Send)]
+    impl SessionRpcTransport for Ranges {
+        /// Records range RPCs and returns controlled storage responses.
+        async fn call(&self, _: i32, _: Vec<u8>) -> Result<i64> {
+            Err(SdkError::Config("unexpected fire-and-forget call".into()))
+        }
+
+        /// Returns the fixture's policy result and bytes for the requested range.
+        async fn call_api_request_with_response(&self, request: ApiRequest) -> Result<Vec<u8>> {
+            assert_eq!(request.method_id, ApiMethodId::ApiFileDownload as i32);
+            assert_eq!(
+                request.invoke_mode,
+                ApiInvokeModeValue::ApiInvokeModeWithoutUpdates as i32
+            );
+            let decoded = FileDownloadRequest::decode(request.params.as_slice()).unwrap();
+            let (start, end) = (decoded.range_start.unwrap(), decoded.range_end.unwrap());
+            self.requests.lock().unwrap().push(decoded);
+            if self.denied_start == Some(start) {
+                return Err(SdkError::Api {
+                    code: 404,
+                    message: "ATTACHMENT_NOT_AVAILABLE".into(),
+                });
+            }
+            Ok(FileDownloadResponse {
+                data: (start..=end)
+                    .map(|position| (position % 251) as u8)
+                    .collect(),
+                content_type: Some("audio/wav".into()),
+                range_start: Some(start),
+                range_end: Some(end - i64::from(self.incorrect)),
+                total_size: Some(self.total_size),
+                is_partial: true,
+                ..Default::default()
+            }
+            .encode_to_vec())
+        }
+    }
+
+    /// Uses the file-only bearer and checks both inclusive boundaries at the transport threshold.
+    #[tokio::test]
+    async fn should_assemble_a_message_attachment_from_exact_authorized_ranges() {
+        let mock = Arc::new(Ranges::default());
+        let file = FileProtocolClient::with_transport(mock.clone());
+        let bytes = file
+            .download_attachment("7f68b841-9d19-4773-8dd3-d2117967f4e9", 262_145, "audio/wav")
+            .await
+            .unwrap();
+        assert_eq!(
+            bytes,
+            (0..262_145).map(|n| (n % 251) as u8).collect::<Vec<_>>()
+        );
+        let requests = mock.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            (requests[0].range_start, requests[0].range_end),
+            (Some(0), Some(262_143))
+        );
+        assert_eq!(
+            (requests[1].range_start, requests[1].range_end),
+            (Some(262_144), Some(262_144))
+        );
+        assert_eq!(requests[0].bucket.as_deref(), Some("private"));
+    }
+
+    /// A changed range is a failed download and does not request the next range.
+    #[tokio::test]
+    async fn should_reject_a_changed_attachment_range_without_returning_partial_bytes() {
+        let mock = Arc::new(Ranges {
+            incorrect: true,
+            ..Ranges::default()
+        });
+        let file = FileProtocolClient::with_transport(mock.clone());
+        let result = file
+            .download_attachment("7f68b841-9d19-4773-8dd3-d2117967f4e9", 262_145, "audio/wav")
+            .await;
+        assert!(matches!(result, Err(SdkError::Serialization(_))));
+        assert_eq!(mock.requests.lock().unwrap().len(), 1);
+    }
+
+    /// Requests only the byte interval needed by a reader seeking within a message attachment.
+    #[tokio::test]
+    async fn should_download_only_the_requested_attachment_interval() {
+        let mock = Arc::new(Ranges::default());
+        let file = FileProtocolClient::with_transport(mock.clone());
+        let bytes = file
+            .download_attachment_range(
+                "7f68b841-9d19-4773-8dd3-d2117967f4e9",
+                262_145,
+                "audio/wav",
+                262_142..=262_144,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            bytes,
+            (262_142..=262_144)
+                .map(|n| (n % 251) as u8)
+                .collect::<Vec<_>>()
+        );
+        let requests = mock.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            (
+                requests[0].range_start,
+                requests[0].range_end,
+                requests[0].bucket.as_deref()
+            ),
+            (Some(262_142), Some(262_144), Some("private"))
+        );
+    }
+
+    /// A browser read batch uses one file transport and preserves authorization at each wire chunk.
+    #[tokio::test]
+    async fn should_recheck_access_for_each_chunk_of_a_media_batch() {
+        let start = 762_267;
+        let size = 2_097_196;
+        let end = start + 4 * ATTACHMENT_RANGE_BYTES - 1;
+        let file_id = "7f68b841-9d19-4773-8dd3-d2117967f4e9";
+        for denied_start in [None, Some(start + 2 * ATTACHMENT_RANGE_BYTES)] {
+            let mock = Arc::new(Ranges {
+                total_size: size,
+                denied_start,
+                ..Ranges::default()
+            });
+            let file = FileProtocolClient::with_transport(mock.clone());
+            let result = file
+                .download_attachment_range(file_id, size, "audio/wav", start..=end)
+                .await;
+            let expected_chunks = if denied_start.is_some() {
+                assert!(matches!(result, Err(SdkError::Api { code: 404, .. })));
+                3
+            } else {
+                let bytes = result.unwrap();
+                assert!(bytes
+                    .iter()
+                    .copied()
+                    .eq((start..=end).map(|position| (position % 251) as u8)));
+                4
+            };
+            let requests = mock.requests.lock().unwrap();
+            assert_eq!(requests.len(), expected_chunks);
+            for (index, request) in requests.iter().enumerate() {
+                let first = start + index as i64 * ATTACHMENT_RANGE_BYTES;
+                assert_eq!(request.file_id, file_id);
+                assert_eq!(request.bucket.as_deref(), Some("private"));
+                assert_eq!(request.range_start, Some(first));
+                assert_eq!(request.range_end, Some(first + ATTACHMENT_RANGE_BYTES - 1));
+            }
+        }
+    }
+
+    /// Rejects out-of-bounds and empty requests before starting a transfer.
+    #[tokio::test]
+    async fn should_reject_invalid_attachment_intervals_without_requesting_file_bytes() {
+        let mock = Arc::new(Ranges::default());
+        let file = FileProtocolClient::with_transport(mock.clone());
+        let mut exhausted = 3..=3;
+        assert_eq!(exhausted.next(), Some(3));
+        let reversed = std::ops::RangeInclusive::new(3, 2);
+        for requested in [-1..=0, reversed, 262_144..=262_145, exhausted] {
+            let result = file
+                .download_attachment_range(
+                    "7f68b841-9d19-4773-8dd3-d2117967f4e9",
+                    262_145,
+                    "audio/wav",
+                    requested,
+                )
+                .await;
+            assert!(matches!(result, Err(SdkError::Config(_))));
+        }
+        assert!(mock.requests.lock().unwrap().is_empty());
+    }
+}
 
 /// 协议文件客户端
 #[derive(Clone)]
@@ -120,6 +323,74 @@ impl FileProtocolClient {
     pub async fn download(&self, request: FileDownloadRequest) -> Result<FileDownloadResponse> {
         self.call_with_response(ApiMethodId::ApiFileDownload, request)
             .await
+    }
+
+    /// Reads a private message attachment and validates every inclusive range against its metadata.
+    pub async fn download_attachment(
+        &self,
+        file_id: &str,
+        size: i64,
+        mime: &str,
+    ) -> Result<Vec<u8>> {
+        self.download_attachment_range(file_id, size, mime, 0..=size.saturating_sub(1))
+            .await
+    }
+
+    /// Reads an inclusive byte interval and verifies every authorized response against message metadata.
+    pub async fn download_attachment_range(
+        &self,
+        file_id: &str,
+        size: i64,
+        mime: &str,
+        requested: std::ops::RangeInclusive<i64>,
+    ) -> Result<Vec<u8>> {
+        if uuid::Uuid::parse_str(file_id).map_or(true, |id| id.is_nil())
+            || !(1..=MAX_ATTACHMENT_BYTES).contains(&size)
+            || mime.is_empty()
+        {
+            return Err(SdkError::Config(
+                "invalid message attachment metadata".into(),
+            ));
+        }
+        if requested.is_empty() || *requested.start() < 0 || *requested.end() >= size {
+            return Err(SdkError::Config("range outside message attachment".into()));
+        }
+        let (mut start, last) = requested.into_inner();
+        let length = last - start + 1;
+        tracing::debug!(
+            size,
+            start,
+            last,
+            "reading private IM attachment in bounded ranges"
+        );
+        let mut bytes = Vec::with_capacity(length as usize);
+        while start <= last {
+            let end = (start + ATTACHMENT_RANGE_BYTES - 1).min(last);
+            let range = self
+                .download(FileDownloadRequest {
+                    file_id: file_id.to_owned(),
+                    bucket: Some("private".into()),
+                    range_start: Some(start),
+                    range_end: Some(end),
+                    ..Default::default()
+                })
+                .await?;
+            if !range.is_partial
+                || range.range_start != Some(start)
+                || range.range_end != Some(end)
+                || range.total_size != Some(size)
+                || range.content_type.as_deref() != Some(mime)
+                || range.data.len() as i64 != end - start + 1
+            {
+                return Err(SdkError::Serialization(
+                    "attachment response does not match its requested range or metadata".into(),
+                ));
+            }
+            bytes.extend(range.data);
+            start = end + 1;
+        }
+        tracing::debug!(length, "validated private IM attachment interval");
+        Ok(bytes)
     }
 
     pub async fn multipart_init(

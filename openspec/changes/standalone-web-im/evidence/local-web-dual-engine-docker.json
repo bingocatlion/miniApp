@@ -1,0 +1,104 @@
+{
+  "checked_at": "2026-12-04T07:30:46.717489+00:00",
+  "scope": "Chromium and Playwright WebKit; real static private conversation URLs and fresh Docker private-chat smoke tests",
+  "open_spec_progress": {
+    "completed": 6,
+    "total": 19,
+    "5.3": "in_progress"
+  },
+  "static_private_link": {
+    "chromium": 1,
+    "webkit": 1,
+    "participants_reopened": 2,
+    "third_account_denied": true,
+    "wire_sequence": "9007199254741001",
+    "peer_read_receipt": true
+  },
+  "docker_rounds": {
+    "chromium": [
+      {
+        "project": "standalone-web-im-7cd2d004501a4a66",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "chromium",
+        "browserVersion": "158.0.8127.91",
+        "accountCount": 3,
+        "contactProfileVerified": true,
+        "delivered": true,
+        "resources_removed": true
+      },
+      {
+        "project": "standalone-web-im-c8ecffbcba6d4abf",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "chromium",
+        "browserVersion": "158.0.8127.91",
+        "accountCount": 3,
+        "contactProfileVerified": true,
+        "delivered": true,
+        "resources_removed": true
+      }
+    ],
+    "webkit": [
+      {
+        "project": "standalone-web-im-315362a7f76d4632",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "webkit",
+        "browserVersion": "27.2",
+        "accountCount": 3,
+        "contactProfileVerified": true,
+        "delivered": true,
+        "resources_removed": true
+      },
+      {
+        "project": "standalone-web-im-086f1ac787a54d2f",
+        "imageId": "sha256:23ffa24a0af5566f9d0d6f27aa4f32d5dfddd3eb1c8d2fbb63adefffad1b71d9",
+        "browserEngine": "webkit",
+        "browserVersion": "27.2",
+        "accountCount": 3,
+        "contactProfileVerified": true,
+        "delivered": true,
+        "resources_removed": true
+      }
+    ]
+  },
+  "docker_image_rebuilt": false,
+  "docker_storage_guard_bytes": 21474836480,
+  "other_checks": {
+    "webkit_real_revocation": 2,
+    "host_contract": 12,
+    "docker_configuration": 5,
+    "openspec_strict": "passed"
+  },
+  "native_fixture_cleanup": {
+    "browser_databases_remaining": 0,
+    "auth_and_gateway_roles_remaining": 0
+  },
+  "frozen_wasm": {
+    "source_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "static_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false
+  },
+  "static_index_sha256": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6",
+  "source_sha256": {
+    "web/apps/im/scripts/browser-test-engine.mjs": "45961553d4565be2d66348983536ad0e7db7737a9f8b47a6d97fd53fe1f5413f",
+    "web/apps/im/scripts/browser-conversation-link.integration.test.mjs": "a82f04c606d42a0fb4181a69cab23bd12bfee97a234d42329be59b18f3931e05",
+    "web/apps/im/scripts/browser-revocation.integration.test.mjs": "cc7b8c6355815e816fd7122c6c13a9a870a4288f1442e4ffb5489ac547040a77",
+    "web/apps/im/scripts/docker-acceptance.integration.test.mjs": "505b76c8405344e65d8b283497ca946a47130560aeae3d0e732fc29cb4a3d7f1",
+    "web/apps/im/scripts/docker-acceptance-web.mjs": "0a0c445436ee424e945e5e99784a4b54e8d889673393d3bd84a4937565dabad5"
+  },
+  "logs_sha256": {
+    "chromium_docker": "6ed2446d6d7c574569e0c04e5ab348313f237402e9320d3da7e2253e1eff0c80",
+    "webkit_docker": "2043d84d6c53fff035e783a995f2b05f385c0c8aa67a0bbe4ec5f3606af31f7f",
+    "chromium_static_link": "3644521146a9bbeee74338cebcf3302c1d071c8689f822bb939e17f86319eb85",
+    "webkit_static_link": "6197b12679c1da28169f444d478682ec90acf4845188ee27aacb25ef5ad6b2e7",
+    "webkit_engine_red": "5efd3cf944e0c1afbdb953953377cff605deeae5331353530d66c509e039e9db",
+    "webkit_device_revocation": "1eed6f77329f0a466fa893289eb93fc660936c86cb3e2eda85a46153620568b0",
+    "host_contract": "23dcaa1b3a80751b550d8e4ed5fdfa82000f9def4324263571da8629bbb227fa",
+    "docker_configuration": "78f5e9c7874695428b22c8974834fb9ea211b6f048e83c1bd0c1923e4ed41c2d"
+  },
+  "storage_after_bytes": 27802865664,
+  "remaining": [
+    "Safari app and mobile-device checks",
+    "full browser feature matrix in Docker",
+    "new WASM browser acceptance"
+  ]
+}

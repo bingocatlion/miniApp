@@ -1,0 +1,76 @@
+{
+  "checked_at": "2026-12-03T17:32:03.963253+00:00",
+  "scope": "standalone Web IM private typing",
+  "source": {
+    "gateway_rpc": "messages.setTyping",
+    "browser_api": "MessagingClient.setWire2Typing",
+    "ttl_ms": 5000,
+    "idle_cancel_ms": 4000,
+    "refresh_ms": 2500,
+    "durable_account_positions_changed": false,
+    "receive_event_ids": "decimal strings"
+  },
+  "verification": {
+    "sdk_core_library": {
+      "passed": 941,
+      "ignored": 6,
+      "failed": 0
+    },
+    "web_unit": {
+      "passed": 162,
+      "failed": 0
+    },
+    "chromium_compatibility": {
+      "passed": 14,
+      "failed": 0
+    },
+    "narrow_typing_at_controlled_sdk_boundary": {
+      "Chromium": "passed",
+      "WebKit": "passed"
+    },
+    "sdk_wire2_red": "zero-SEQ typing incorrectly requested durable recovery",
+    "sdk_action_red": "typing action was absent from the realtime event",
+    "real_browser_frozen_wasm": {
+      "both_accounts_authenticated": true,
+      "both_private_conversations_opened": true,
+      "status": "failed waiting for the recipient typing indicator",
+      "full_typing_acceptance": "pending regenerated WASM"
+    },
+    "native_auth_wire2": {
+      "status": "passed",
+      "gateway": "real local standalone WSS with actual platform Auth and enrolled Ed25519 devices",
+      "received_by_recipient": [
+        true,
+        false
+      ],
+      "sender_user_id": "9007199254740993",
+      "recipient_user_id": "9007199254740994",
+      "observer_received": false,
+      "receiver_pts_qts_seq_unchanged": true,
+      "red": "real gateway acknowledged typing, native receiver timed out before the SDK PUSH router accepted typing"
+    },
+    "native_source_checks": {
+      "packages": [
+        "mp-sdk-wasm",
+        "mp-sdk-ffi"
+      ],
+      "target": "native host",
+      "status": "passed"
+    }
+  },
+  "wasm": {
+    "rebuild_paused": true,
+    "existing_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "test_log_sha256": {
+    "core_realtime_red": "af2c052dab9e440666286a6e0070d59e585648e4703dabd8b63473c8b9e07f2a",
+    "core_wire2_red": "3c5e3a666728d0e2675234f6f28568ff68d630889d0de88b197b5a85cc9084d1",
+    "core_and_push_router": "890c332ed5a937274e9f03953cf839a4607fe476af3a0a72970f4e01b838b0ba",
+    "native_link_red": "fb8cac8934e107bc2853b3d89f24f34c9a01d31c4204a9cc37d5071ed27c58bd",
+    "native_link": "c1612ee065181be0e1a5cd3043c596940b7164f8ab9f98446ef8d2b2fd64f4f6",
+    "bindings_native_check": "db861420416cc223b919056c1df50dd5db0bcc3b9ee872beeb08074256b08a40",
+    "web_tests": "da47a1def77778a885a95ce72a7afa95166782f8ab232533e1c116bc8dcb9bb0",
+    "browser_compatibility": "0ada1de87f6768b200c306357e68703ecdf0c794e2769a6f6ee3467aa70afeda",
+    "browser_with_frozen_wasm": "712b630646835fca791ff9a3c5ad35dd456b49970e7ebf267e8b21fc7d96fce7"
+  }
+}

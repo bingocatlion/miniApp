@@ -295,6 +295,21 @@ Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成�
 - `oauth.native.login{login_id, password | otp}`：`sign_in_throttle(subject="native:{tenant}:{login_id}")`，5 次失败要求 OTP，10 次锁 15 分钟 [搬: 控制台登录限流语义]；成功绑定设备。
 - `oauth.session.logout`：解绑 `device_key.user_id` → R4 的子集（只吊销该设备族，不吊销设备公钥）。
 
+`oauth.session.devices` 使用当前设备会话列出同一原生账号在本宿主绑定的设备。响应包含公开设备引用、当前设备标记、平台、末次登记时间和原样回传的 `revision`，并由 Auth 验证当前绑定。同一台设备返回一项，仍占用账号设备名额的离线设备也可管理。
+
+`oauth.session.devices.logout` 接收 `{device_key_ref, revision}`。请求设备与目标必须属于同一原生账号、租户和宿主，目标不能是当前设备。事务按 ID 锁定两台设备并复核请求凭据和目标版本，通过后沿用单设备登出的解绑及撤销流程。目标超出范围或已经退出时返回 404，设备版本更新时返回 409。浏览器应刷新列表后让用户重新确认。 [合约示例](../../../crates/mp-server/tests/native_login_postgres_contract_test.rs)
+
+邮箱用 `native:otp{login_id,purpose}` 请求验证码，支持 `register` 与 `login`，公开回执为 `{queued:true, expires_in:600}`。真实邮件任务与 `mfa_challenge` 同事务写入。登录目的对未知账号保留相同回执和发码额度。租户内以大小写不敏感的邮箱为单位，注册、登录及不同设备共享每分钟和滚动 24 小时额度。验证码绑定租户、宿主、设备和用途，登录验证码还绑定发码时的账号。
+
+`native:register` 消费有效验证码，创建账号、绑定设备与当前会话并返回 `{user_ref, username}`。`username` 由数据库分配，为同时包含字母和数字的随机 16 位公共用户名。`native:login` 接收密码或邮箱验证码之一，验证码登录保留原生账号锁定和设备额度，成功后清除累计失败次数。短信派发待实现。
+
+```sh
+curl --request POST --header "Authorization: Device ${DEVICE_SESSION}" \
+  --header 'Content-Type: application/json' \
+  --data '{"login_id":"new@example.test","purpose":"register"}' \
+  "${AUTH_ORIGIN}/oauth2/native:otp"
+```
+
 `POST /oauth2/session:logout` 接收已绑定原生用户的设备凭据与空 JSON 对象。Auth 将设备解绑、该设备的 `mpdv_` 及 OAuth 刷新族和所属访问令牌的撤销放在同一租户事务，写入已完成的 `device_logout` 记录。设备公钥和清单令牌保留，可用于后续设备登记或重新登录。映射宿主的设备凭据返回 1103，已经失效的设备凭据返回 3414。
 
 ```sh

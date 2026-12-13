@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-04T15:22:20.359028+00:00",
+  "scope": "Basic-group realtime typing on the standalone Web IM platform",
+  "openspec": "7/19",
+  "red": {
+    "web": "An authenticated group conversation could not display a typed actor",
+    "wire2": "400 direct typing peer is required"
+  },
+  "live_gateway": {
+    "auth": "real local Auth",
+    "transport": "two independent Wire2 WSS listeners and their Redis cluster channel",
+    "store": "restricted PostgreSQL",
+    "tested_accounts": 3,
+    "tested_nodes": 2,
+    "private_and_group_cases_passed": 2,
+    "group": {
+      "cross_app_denied": true,
+      "group_id": "9007199254740993",
+      "nonmember_denied": true,
+      "positions_unchanged": true,
+      "probe": "native-group-typing",
+      "received": [
+        true,
+        false
+      ],
+      "relayed_across_nodes": true,
+      "removed_member_denied": true,
+      "second_recipient_after_invite": true,
+      "thread_selector_denied": true
+    },
+    "fixture_databases_remaining": 0,
+    "fixture_roles_remaining": 0
+  },
+  "browser": {
+    "sdk_boundary": "controlled",
+    "chromium_passed": 2,
+    "playwright_webkit_passed": 2,
+    "checks": [
+      "isolated current group and actor",
+      "multiple typists with independent cancellation",
+      "draft after returning to the group",
+      "revoked conversation clears its indicator"
+    ]
+  },
+  "checks": {
+    "web_unit_passed": 231,
+    "static_distribution_passed": 3,
+    "native_host_binding": true,
+    "gateway_unit_passed": 939,
+    "gateway_unit_failed": 0,
+    "gateway_unit_ignored": 5,
+    "migration_lock_files": 244,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_group_write_still_pending": true
+  },
+  "static_manifest_sha256": "5eac581c7ff6d17e04fee05eaa649a8b62775509bd844ee598ad1c1bcc86d75e",
+  "log_sha256": {
+    "web-red": "637d25c1fda9c3a830bf9912f625002da8cd413e9500997454efce02a2a23fdd",
+    "rpc-red": "1bfcb22a85fffd69d003ef0e5a22f4a5f54180c252d8190434f2d0f01cde0bd0",
+    "rpc-green": "844e1661f76e586a58ba93912cbc454d412a8facb7ddcb75fbc430b411817e8a",
+    "gateway-unit": "0195b0a7232dcf0f23ceb1e692f75e48d9395cab9768bd23418d1945a95d66c7",
+    "native-binding": "031ab873e2c15a74a3125f60305aba8e99760e7d0a27d7f583ef6617c910192f",
+    "chromium": "a4fede8241e1b19c398fd4ca10aa0b586a53b92895a606bf3217f1d1c6367dc0",
+    "webkit": "675efe554cce83ef96790ebdc5f1258f07a89e797c1f33de7506b85361bd847d",
+    "final-web-build": "f639231d0d172cb8acae1748671cd7cc1656665e2d1ebefafcfde7d7c835ba7b",
+    "final-distribution": "7c49baf673e0b36924ac1c5df1c56e9ff0b050bd239d4ad978594e0014f136e6"
+  }
+}

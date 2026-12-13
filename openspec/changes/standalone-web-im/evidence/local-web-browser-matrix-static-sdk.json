@@ -1,0 +1,67 @@
+{
+  "checked_at": "2026-12-05T10:42:54.515Z",
+  "task": "5.3",
+  "test_before_fix": {
+    "same_wasm_with_stale_archived_bindings_dispatched_browser_tests": true,
+    "emitted_script_replaced_after_packaging_dispatched_browser_tests": true
+  },
+  "preflight": {
+    "frozen_wasm_digest_checked": true,
+    "app_source_archive_digest_checked": true,
+    "archived_sdk_javascript_compared_byte_for_byte": true,
+    "index_scripts_worker_verified_against_manifest": true,
+    "rejects_stale_binding_before_dispatch": true,
+    "rejects_replaced_asset_before_dispatch": true,
+    "matching_fixture_dispatched_expected_scripts": true
+  },
+  "actual_static_release": {
+    "verification": "passed",
+    "manifest_sha256": "2708d3bc72428715974952f61b5e6d45f938edbe75568f56a5e85f18c349462a",
+    "source_archive_sha256": "5f282267ebc178ca0d79fc2ab140ae9d7535e81ad9155a675dee7d63976cebd8",
+    "sdk_js_sha256": "294b25b8f4ab6389c137db505cb68741b4bb8921dc3988c0518640925cfec9b3",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "actual_matrix": {
+    "compose_started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ],
+    "wasm_rebuilt": false
+  },
+  "storage": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "20072325120",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "20072325120",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "regression": {
+    "docker_configuration_and_storage": 19,
+    "web_unit": 257,
+    "distribution": 3,
+    "preflight": 9,
+    "openspec_strict": true
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

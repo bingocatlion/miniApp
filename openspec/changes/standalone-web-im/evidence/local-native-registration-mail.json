@@ -1,0 +1,61 @@
+{
+  "recorded_at": "2026-12-03T13:38:22.001336+00:00",
+  "branch": "codex/standalone-web-im",
+  "source_sha256": {
+    "Cargo.lock": "1b4a85a7a68d023dd76269751cbcab3c797e7c14099c5cd84aca2976ff260f1e",
+    "crates/mp-server/Cargo.toml": "0d622098206c0dec9f5d5128271dad382cb604f2dfa8c2792b8a1aabfc60681b",
+    "crates/mp-server/src/main.rs": "4ed4040a64cdfe9b01aaa2185755d92fe833e3e41419d3879ba2d0ab441c1ac0",
+    "crates/mp-server/src/mail_sender.rs": "0305cd7c55967b37129289afddefe173dfe00526e08afc14508ae03161579858",
+    "crates/mp-server/tests/mail_sender_postgres_contract_test.rs": "e317950df080a7145d2acca0b72a847a04a93709e28300a4306fbdd4c6921a6b",
+    "db/migrations/core/2026-12-03-000060_0060_native_registration_mail/up.sql": "7b70bf497bb1a2d0e17128fd4596776d036234a9b0c1631db13e716d724ecd57",
+    "db/migrations/core/2026-12-03-000060_0060_native_registration_mail/down.sql": "7e6328fcb51a99d549599c2833fd806417093d4faa144083bbbdfacb87178a5a"
+  },
+  "red": "runtime placeholder triggered during leased registration OTP SMTP test",
+  "verification": {
+    "native_mail_sender": {
+      "passed": 5,
+      "failed": 0,
+      "smtp": "actual TCP SMTP on loopback with fixture addresses only",
+      "database_role": "NOSUPERUSER NOBYPASSRLS, mp_platform_app, mp_notify_worker",
+      "scenarios": [
+        "should_require_tls_outside_an_unauthenticated_loopback_fixture",
+        "should_deliver_due_registration_mail_and_remove_the_queued_secret_after_smtp_acceptance",
+        "should_schedule_a_temporary_rejection_then_scrub_a_permanent_rejection_with_the_same_message_id",
+        "should_scrub_expired_mail_without_opening_an_smtp_connection",
+        "should_select_the_configured_worker_through_the_native_process_role"
+      ]
+    },
+    "native_login_postgres": {
+      "passed": 13,
+      "failed": 0
+    },
+    "outbox_relay": {
+      "passed": 5,
+      "failed": 0
+    },
+    "core_0060_round_trip": "index and two system templates removed by down and restored by up in isolated PostgreSQL",
+    "migration_lock_files": 214,
+    "migration_lock": "passed",
+    "openspec_strict": "passed",
+    "rustfmt": "passed",
+    "git_diff_check": "passed",
+    "lettre_version": "0.11.24",
+    "smtp_crypto_features": "tokio1-rustls, ring, webpki-roots"
+  },
+  "pending": [
+    "production SMTP credentials and external delivery",
+    "SMS registration",
+    "login OTP",
+    "full standalone Web IM acceptance"
+  ],
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "cleanup": {
+    "owned_fixture_databases_removed": 3,
+    "owned_fixture_roles_removed": 13,
+    "older_role_baseline_preserved": 72,
+    "smtp_red_fixture_already_removed": true
+  }
+}

@@ -1,0 +1,2 @@
+called `Result::unwrap()` on an `Err` value: InvalidConstructorId(-1575461717)
+test result: FAILED. 57 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.49s

@@ -23,6 +23,42 @@ pub(super) fn decode_envelope_dialog_record(bytes: &[u8]) -> Result<EnvelopeDial
     EnvelopeDialogRecord::decode(bytes).map_err(|error| SdkError::Serialization(error.to_string()))
 }
 
+/// Creates a typed local dialog on its first message or verified membership event.
+pub(super) async fn ensure_dialog_exists_for_peer(
+    storage: &dyn UpdatesStorage,
+    peer_type: i32,
+    peer_id: i64,
+    date: i64,
+) -> Result<()> {
+    if storage.get_dialog(peer_type, peer_id).await?.is_some() {
+        return Ok(());
+    }
+
+    storage
+        .upsert_dialog(&LocalDialog {
+            app_id: storage.app_id(),
+            peer_type,
+            peer_id,
+            top_message: 0,
+            read_inbox_max: 0,
+            read_outbox_max: 0,
+            unread_count: 0,
+            unread_mentions: 0,
+            unread_reactions: 0,
+            pts: 0,
+            folder_id: 0,
+            ttl_period: None,
+            has_draft: false,
+            pinned_order: 0,
+            is_pinned: false,
+            is_unread_mark: false,
+            notify_mute_until: None,
+            notify_settings: None,
+            updated_at: date,
+        })
+        .await
+}
+
 /// Storage-only operations performed against one transaction's view of the updates store.
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -201,6 +237,14 @@ pub trait UpdatesStorage: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Lists the device's private and basic-group pins before computing the mixed page order.
+    async fn get_envelope_dialog_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
+        self.get_envelope_dm_pin_entries(scope).await
+    }
+
     /// Saves an incoming entry when it is newer, in the current batch if one is open.
     async fn save_envelope_state_entry(
         &self,
@@ -283,6 +327,20 @@ pub trait UpdatesStorage: Send + Sync {
         Err(SdkError::Config(
             "storage does not support envelope history".into(),
         ))
+    }
+
+    /// Lists basic groups with canonical points belonging to the active account and device.
+    async fn envelope_group_history_ids(&self, _scope: &EnvelopeSyncScope) -> Result<Vec<i64>> {
+        Ok(Vec::new())
+    }
+
+    /// Drops one basic group's exact canonical points from the active partition.
+    async fn delete_envelope_group_history(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _group_id: i64,
+    ) -> Result<()> {
+        Ok(())
     }
 
     /// 获取指定频道的本地 PTS

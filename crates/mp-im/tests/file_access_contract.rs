@@ -12,11 +12,37 @@ struct Storage {
     persisted_files: bool,
 }
 
-impl FileAccessHost for Storage {
+impl FileDirectUploadHost for Storage {
     fn supports_persisted_files(&self) -> bool {
         self.persisted_files
     }
 
+    fn presign_upload(
+        &self,
+        _: &RpcContext,
+        request: FilePresignedUploadRequest,
+    ) -> ProtocolResult<FilePresignedUploadResponse> {
+        assert_eq!(request.expires_in, Some(60));
+        Ok(FilePresignedUploadResponse {
+            file_id: request.client_file_id,
+            upload_url: "/put".into(),
+            expires_at: 1234,
+            method: "PUT".into(),
+            ..Default::default()
+        })
+    }
+
+    fn confirm_upload(
+        &self,
+        _: &RpcContext,
+        request: FileConfirmUploadRequest,
+    ) -> ProtocolResult<ConfirmedFile> {
+        assert_eq!(request.etag.as_deref(), Some("test-etag"));
+        Ok(confirmed_file(request.file_id))
+    }
+}
+
+impl FileAccessHost for Storage {
     fn file_capabilities(&self, context: &RpcContext) -> ProtocolResult<FileCapabilities> {
         assert_eq!(context.app_id(), Some(42));
         Ok(FileCapabilities {
@@ -44,20 +70,6 @@ impl FileAccessHost for Storage {
         }))
     }
 
-    fn presign_upload(
-        &self,
-        _: &RpcContext,
-        request: FilePresignedUploadRequest,
-    ) -> ProtocolResult<FilePresignedUploadResponse> {
-        assert_eq!(request.expires_in, Some(60));
-        Ok(FilePresignedUploadResponse {
-            file_id: request.client_file_id,
-            upload_url: "/put".into(),
-            expires_at: 1234,
-            method: "PUT".into(),
-        })
-    }
-
     fn presign_download(
         &self,
         _: &RpcContext,
@@ -71,7 +83,9 @@ impl FileAccessHost for Storage {
             direct_url: None,
         })
     }
+}
 
+impl mp_im::protocol::file_access::FileDirectMultipartUploadHost for Storage {
     fn presign_multipart_init(
         &self,
         _: &RpcContext,
@@ -99,15 +113,6 @@ impl FileAccessHost for Storage {
         })
     }
 
-    fn confirm_upload(
-        &self,
-        _: &RpcContext,
-        request: FileConfirmUploadRequest,
-    ) -> ProtocolResult<ConfirmedFile> {
-        assert_eq!(request.etag.as_deref(), Some("test-etag"));
-        Ok(confirmed_file(request.file_id))
-    }
-
     fn confirm_multipart(
         &self,
         _: &RpcContext,
@@ -133,6 +138,7 @@ fn confirmed_file(file_id: String) -> ConfirmedFile {
     ConfirmedFile {
         storage_path: format!("videos/{file_id}"),
         file_id,
+        verified_mime_type: Some("audio/webm".into()),
     }
 }
 
@@ -248,6 +254,7 @@ fn file_access_handlers_keep_storage_receipts_and_database_fallbacks() {
     );
     assert_eq!(single.status, "completed");
     assert_eq!(single.message.as_deref(), Some("videos/single"));
+    assert_eq!(single.verified_mime_type.as_deref(), Some("audio/webm"));
     let multi: FileConfirmMultipartResponse = call(
         FileConfirmMultipartHandler::new(host),
         FileConfirmMultipartRequest {
@@ -263,6 +270,7 @@ fn file_access_handlers_keep_storage_receipts_and_database_fallbacks() {
     );
     assert_eq!(multi.status, "completed");
     assert_eq!(multi.message.as_deref(), Some("videos/multi"));
+    assert_eq!(multi.verified_mime_type.as_deref(), Some("audio/webm"));
 
     let host = Arc::new(Storage {
         persisted_files: false,

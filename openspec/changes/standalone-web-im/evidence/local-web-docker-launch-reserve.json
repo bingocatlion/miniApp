@@ -1,0 +1,81 @@
+{
+  "checked_at": "2026-12-05T16:40:05.523683+00:00",
+  "tasks": [
+    "5.3"
+  ],
+  "red": {
+    "docker_image_build_started_after_reserve_dropped": true,
+    "compose_up_completed_after_reserve_dropped": true,
+    "log_sha256": "4d0bb4bcb1a05ec3499cbec9569793ec7dfd85d02ed5cbb8fcc4a98a06409fdb"
+  },
+  "controlled_cases": {
+    "start_capacity_gib": 21,
+    "low_capacity_gib": 19,
+    "threshold_gib": 20,
+    "build_rechecked_after_frontend": true,
+    "compose_rechecked_after_image_inspection": true,
+    "compose_and_child_interrupted_before_owned_cleanup": true,
+    "passed": 3,
+    "log_sha256": "f9d225b72592a7752cb3bc9407725398bebd701cc79e9cebd9d084881fe3b492"
+  },
+  "real_local_cli_fixture": {
+    "actualDockerCli": true,
+    "fixturePluginReceivedTerm": true,
+    "fixturePluginGoneBeforeReturning": true,
+    "log_sha256": "79e13f6fd460d08c4f94df74347386aa7bc540c98d0c8039b68300a48af1a4d5"
+  },
+  "real_docker_private_acceptance": {
+    "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "staticManifestSha256": "6f031d1391dd24019b7539f428f985ce34c6f15d7575772fe7cbfc66d9357d70",
+    "project": "standalone-web-im-dab527458797470e",
+    "browserVersion": "158.0.8127.108",
+    "browserEngine": "chromium",
+    "fullWidthSequence": "9007199254741101",
+    "loginLocatorPreserved": true,
+    "selectedMessageFocused": true,
+    "desktopListFocus": true,
+    "composerFocus": true,
+    "returnTextReceived": true,
+    "remaining_containers_networks_and_volumes": 0,
+    "image_rebuilt": false,
+    "log_sha256": "84800b03450c4fd6a3e06ca1f6ef1b64b7bb5b579654357f3969a2033e7a02e1"
+  },
+  "checks": {
+    "docker_config_native_runtime_and_preflight_passed": 40,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "source_archive_matches": true,
+    "openspec_valid": true
+  },
+  "static_distribution": {
+    "manifest_sha256": "6f031d1391dd24019b7539f428f985ce34c6f15d7575772fe7cbfc66d9357d70",
+    "entry_sha256": "0cdc8fe33fe3f36108e1ac34b64fc76aa5f84dee9c4e1627d247307a70a16776",
+    "source_archive_sha256": "b0693bd3e7eff63da8b38a85c404c260f6e81bb61ee1dc852cf4200c16d5bfcf",
+    "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "disk_preflight": {
+    "available_bytes": 22347534336,
+    "minimum_bytes": 21474836480,
+    "docker_server": "29.7.2"
+  },
+  "complete_matrix": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19
+  }
+}

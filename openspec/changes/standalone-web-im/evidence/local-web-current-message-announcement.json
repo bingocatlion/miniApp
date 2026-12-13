@@ -1,0 +1,95 @@
+{
+  "checked_at": "2026-12-04T14:30:32.751712+00:00",
+  "scope": "Accessible current conversation arrival count and independent scroll/read semantics",
+  "red": "The historical log exposed aria-live polite instead of a passive history container.",
+  "current_conversation_contract": [
+    "Uses a dedicated live region for counts instead of announcing the history log.",
+    "Excludes loaded history, ascending or reordered duplicates, self, other conversations or applications.",
+    "Clears pending status on leaving the active conversation and keeps the current draft and focus.",
+    "The active status and sidebar unread status do not announce the same current-chat increase twice."
+  ],
+  "browsers": {
+    "chromium": {
+      "announcement_cases_passed": 3,
+      "compatibility_suite_passed": 43,
+      "real_auth_wire2": {
+        "browserEngine": "chromium",
+        "viewportWidth": 390,
+        "scrollBackPixels": 24,
+        "readingAnchorRetained": true,
+        "liveAnnouncements": 1,
+        "cursorUnchangedWithModal": true,
+        "realReadAfterScrollAndClose": true,
+        "finalReadSequence": "9007199254741046"
+      }
+    },
+    "webkit": {
+      "announcement_cases_passed": 3,
+      "compatibility_suite_passed": 43,
+      "real_auth_wire2": {
+        "browserEngine": "webkit",
+        "viewportWidth": 390,
+        "scrollBackPixels": 24,
+        "readingAnchorRetained": true,
+        "liveAnnouncements": 1,
+        "cursorUnchangedWithModal": true,
+        "realReadAfterScrollAndClose": true,
+        "finalReadSequence": "9007199254741046"
+      }
+    }
+  },
+  "isolated_retry": {
+    "first_chromium_full_suite": "42 passed and 1 attachment decoder timeout",
+    "focused_decoder_retry_passed": true,
+    "chromium_full_suite_retry_passed": true
+  },
+  "checks": {
+    "web_unit_passed": 227,
+    "web_distribution_passed": 2,
+    "production_build_passed": true,
+    "openspec_strict_passed": true,
+    "migration_lock_files": 242,
+    "git_diff_check_passed": true
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "static_manifest_sha256": "1d6ad2f48c2461040d613ca4daddbd5e0b00a8955a52b17929324beac8c91955",
+  "cleanup": {
+    "fixture_databases": 0,
+    "fixture_roles": 0,
+    "available_disk_gib": 11.3
+  },
+  "pending": [
+    "Actual assistive technology speech",
+    "Physical Safari keyboard and accessibility checks",
+    "Full clean-Docker acceptance"
+  ],
+  "openspec": {
+    "completed_tasks": 7,
+    "total_tasks": 19
+  },
+  "source_sha256": {
+    "web/apps/im/src/chat/PrivateChatService.ts": "2b424b198ce0ff7573edbd7a54f94981e51481b0d9e89e43b24f2e134d58a2cf",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "b9546a01f1b3e94f0115dfef150e9cf296ca9ff2a489260a9306723cf53bfe35",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "1ea0b7611eb38c51c5aa86e24ab831f2726518e11c45ee773ecc1f0311fb9d65",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "0c87014c61dba4e91302c1e2f08f3ecb14719843560950eea1a4d70467cf402b",
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "18466c0c8d4e7d68e53fc4ad02b0fe26ffa77fc1fe58aba1577f7d0f3ae10fb4"
+  },
+  "log_sha256": {
+    "red": "d3e15c57df81de36ee9d422d42f9e74dc6a2826902096e91622425ea7172ef85",
+    "controlled-recheck": "cf33d991df567ec286f2ba81cafd8c122fbd8cbd2882193d2ec4783a4590a4c9",
+    "final-chromium": "7e1663854558dfcd65bc6a380ce434a58feb89fb77431250979edbbe61a26204",
+    "final-webkit": "0816c00b07108f6d8042713942363bc8c4f036b7ab9cee1d0e0936ff02e37720",
+    "final-live-chromium": "6afef3fe43fdfd1baf004740fc403e1eb7bb8873a71b208529ec0b173d91f48d",
+    "final-live-webkit": "346cbafbf701be9d6c4ab9e5663ad441e0bca8b4073e3bf6720288f70a36192c",
+    "compat-chromium": "f77e77e617bfff441b93c655c960cd3e5bfec1d67396599a9f4bbfe5928c368b",
+    "compat-webkit": "2402e0cfd1ae1bd00f080bab06249386d98f18e16bfe0424c8133a524705fbd4",
+    "compat-chromium-retry": "7b69a2c87aaa4e4c5ac0722796cfdeb9d1f860184b53babb2f63532ae44837c6",
+    "decoder-retry": "76382a8a1841aac96245b96eed9b6977e894551266587089edc5af40f45257dd",
+    "final-unit": "75bc430e4c5493ee7db7cd491beec420ec7bc4c546b3d881e6026eee60f97bae",
+    "build": "3d4165cd89f7a80d75e16828f789ec2d2d13561f298c7663178b33dc2cf953b0",
+    "distribution": "b55a1595e65faa1b4b8c813363da2d09b5476b00355a497a6030de236669ec42"
+  }
+}

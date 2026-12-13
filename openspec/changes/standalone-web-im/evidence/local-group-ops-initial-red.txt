@@ -1,0 +1,22 @@
+   Compiling mp-sdk-core v0.1.0 (/Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/core)
+    Finished `test` profile [unoptimized] target(s) in 26.08s
+     Running tests/group_operations_storage.rs (/Users/mac/Documents/miniApp/target/debug/deps/group_operations_storage-766322ffaf60b1f9)
+
+running 1 test
+test should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening ... FAILED
+
+failures:
+
+---- should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening stdout ----
+
+thread 'should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening' (71647742) panicked at sdk/core/src/im/group_operations/native.rs:20:9:
+not implemented: native durable group operation storage
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    should_commit_a_stable_group_request_before_dispatch_and_retain_its_reference_after_reopening
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p mp-sdk-core --test group_operations_storage`

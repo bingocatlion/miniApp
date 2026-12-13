@@ -1,0 +1,24 @@
+
+> @mp/im-web@0.1.0 preflight /Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im
+> node scripts/preflight.mjs
+
+{
+  "ok": false,
+  "reason": "insufficient_disk_space",
+  "volumes": [
+    {
+      "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+      "availableBytes": "14576824320",
+      "ok": false
+    },
+    {
+      "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+      "availableBytes": "14576824320",
+      "ok": false
+    }
+  ],
+  "minimumBytes": "21474836480"
+}
+/Users/mac/.codex/worktrees/standalone-web-im/miniApp/web/apps/im:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @mp/im-web@0.1.0 preflight: `node scripts/preflight.mjs`
+Exit status 1

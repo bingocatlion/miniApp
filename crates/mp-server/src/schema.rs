@@ -467,6 +467,16 @@ pub mod mp_auth {
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
             avatar_url -> Nullable<Text>,
+            username -> Text,
+        }
+    }
+
+    diesel::table! {
+        mp_auth.native_user_host (tenant_id, host_app_id, user_id) {
+            tenant_id -> Uuid,
+            host_app_id -> Uuid,
+            user_id -> Uuid,
+            created_at -> Timestamptz,
         }
     }
 
@@ -598,6 +608,7 @@ pub mod mp_auth {
 
     diesel::joinable!(consent -> mp_user (user_id));
     diesel::joinable!(device_session -> device_key (device_key_id));
+    diesel::joinable!(native_user_host -> mp_user (user_id));
     diesel::joinable!(openid_mapping -> mp_user (user_id));
     diesel::joinable!(refresh_token -> refresh_family (family_id));
 
@@ -609,6 +620,7 @@ pub mod mp_auth {
         device_session,
         mfa_challenge,
         mp_user,
+        native_user_host,
         oauth_client,
         openid_mapping,
         refresh_family,

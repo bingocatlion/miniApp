@@ -1,0 +1,59 @@
+{
+  "checked_at": "2026-12-04T12:12:59Z",
+  "scope": "Authenticated independent Auth and Wire2 gateway TURN configuration and browser relay allocation",
+  "fixture": {
+    "database": "disposable migrated PostgreSQL with restricted gateway role",
+    "authenticated_rpc": "signed device proof, pinned WSS and Noise, p2p.callGetIceServers",
+    "turn": "Coturn 4.19.0 bound to 127.0.0.1",
+    "credential_delivery": "native probe compared gateway response with the ephemeral relay fixture and reported only the expiry and comparison result",
+    "browser_grant": "same in-memory relay configuration and the expiry returned by the gateway",
+    "probe_sha256": "6fcefc02db5fe67ce140cd4f1f6c44a6d0c33707e6bed1d3484ab45afdc5e040"
+  },
+  "commands": {
+    "native_probe": "cargo build --offline -p mp-sdk-core --no-default-features --features p2p,updates --example wire2_turn_grant_native",
+    "native_tests": "cargo test --offline -p mp-sdk-core --no-default-features --features p2p,updates --lib --test wire2_turn_grant --test p2p_call_signal_tests",
+    "native_binding_check": "cargo check --offline -p mp-sdk-wasm --features p2p",
+    "browser_grant": "pnpm --filter @mp/im-web test:acceptance:turn-grant",
+    "browser_media": "pnpm --filter @mp/im-web test:acceptance:relay",
+    "web_unit": "pnpm --filter @mp/im-web test"
+  },
+  "results": {
+    "red_grant": "not yet implemented: obtain TURN grant from the confirmed Wire2 device",
+    "red_turn_scheme": "should_reject_gateway_stun_misconfigured_as_a_turn_url failed before scheme validation",
+    "turn_contract_passed": 5,
+    "p2p_signaling_regressions_passed": 15,
+    "native_core_passed": 951,
+    "native_core_existing_ignored": 6,
+    "web_unit_passed": 222,
+    "binding_native_check": "passed with existing js_sys::Object::has_own_property deprecation warning",
+    "chromium": {
+      "version": "158.0.8127.91",
+      "gateway_configuration_matched": true,
+      "allocated_relay_candidate": true,
+      "media_audio_bytes": 95,
+      "media_video_bytes": 63,
+      "release_passed": true
+    },
+    "playwright_webkit": {
+      "version": "27.2",
+      "gateway_configuration_matched": true,
+      "allocated_relay_candidate": true,
+      "media_audio_bytes": 416,
+      "media_video_bytes": 160,
+      "release_passed": true
+    },
+    "migration_lock_files": 238,
+    "openspec_strict": "passed",
+    "temporary_browser_databases": 0,
+    "temporary_browser_gateway_and_auth_roles": 0,
+    "available_disk_gib": 17
+  },
+  "frozen_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "pending": [
+    "Build the updated WASM package when the user resumes WASM builds.",
+    "Use the browser SDK to acquire a grant through its own authenticated runtime.",
+    "Connect the browser call UI, device-authenticated encrypted signaling, and offline mailbox.",
+    "Run the complete Docker browser acceptance matrix and physical-device Safari acceptance."
+  ],
+  "log_prefix": "/private/tmp/standalone-web-im-sdk-turn-"
+}

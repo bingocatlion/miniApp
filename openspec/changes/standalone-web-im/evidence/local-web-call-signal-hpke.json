@@ -1,0 +1,212 @@
+{
+  "checkedAt": "2026-12-05T22:17:46+00:00",
+  "task": "Encrypt device-addressed browser call signals using published peer keys and HPKE Auth",
+  "openSpec": {
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "cipher": {
+    "mode": "RFC 9180 Auth HPKE",
+    "suite": "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM",
+    "vector": "https://www.rfc-editor.org/rfc/rfc9180.html#appendix-A.1.3.1",
+    "packages": [
+      {
+        "name": "@hpke/common",
+        "version": "1.13.0",
+        "license": "MIT"
+      },
+      {
+        "name": "@hpke/core",
+        "version": "1.10.1",
+        "license": "MIT"
+      }
+    ],
+    "availableThroughHost": "createPublishedDeviceCallCipher",
+    "red": [
+      "Call HPKE open is not implemented",
+      "Call signal framing is not implemented"
+    ],
+    "checks": [
+      "independent encapsulation per message",
+      "tampered ciphertext, wrong device, wrong call, wrong signal kind and revision rejected",
+      "old key handles reject after logout",
+      "nonextractable private keys",
+      "published local public key matched to live handle"
+    ]
+  },
+  "browserVerification": {
+    "media": "real loopback Coturn",
+    "directory": "controlled signed public key registry",
+    "keys": "generated separately in browser contexts",
+    "engines": {
+      "chromium": {
+        "deviceTestsPassed": 9,
+        "relayTestsPassed": 5,
+        "workspace": {
+          "browser": "158.0.8127.108",
+          "received": [
+            {
+              "audio": 17250,
+              "video": 2430,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            },
+            {
+              "audio": 17277,
+              "video": 2428,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            }
+          ],
+          "cleanup": [
+            {
+              "opened": 4,
+              "freed": 4,
+              "tracksEnded": true,
+              "socketsClosed": true
+            },
+            {
+              "opened": 5,
+              "freed": 5,
+              "tracksEnded": true,
+              "socketsClosed": true
+            }
+          ],
+          "incomingIceBeforeAccept": true,
+          "usedAuthenticatedHpkeWithSeparateDeviceKeys": true,
+          "unauthenticatedOfferHidden": true,
+          "authenticatedBeforeRingingWithoutMedia": true,
+          "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+          "remoteTracksStoppedWhileIceDecryptionHeld": true,
+          "mediaStoppedBeforeDelayedOffer": true,
+          "delayedOfferThenTerminal": [
+            "offer",
+            "terminal"
+          ],
+          "lostReceiptCallEvents": [
+            "offer",
+            "terminal"
+          ],
+          "deniedCameraRetriedOnSameController": true,
+          "didNotDecryptOfferAgain": true,
+          "retriedMedia": [
+            "audio"
+          ],
+          "retryAudioReceivedOverTurn": true
+        }
+      },
+      "webkit": {
+        "deviceTestsPassed": 9,
+        "relayTestsPassed": 5,
+        "workspace": {
+          "browser": "27.2",
+          "received": [
+            {
+              "audio": 18001,
+              "video": 5236,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            },
+            {
+              "audio": 17963,
+              "video": 5146,
+              "selected": [
+                "relay",
+                "relay"
+              ],
+              "attached": [
+                "audio",
+                "video"
+              ]
+            }
+          ],
+          "cleanup": [
+            {
+              "opened": 4,
+              "freed": 4,
+              "tracksEnded": true,
+              "socketsClosed": true
+            },
+            {
+              "opened": 5,
+              "freed": 5,
+              "tracksEnded": true,
+              "socketsClosed": true
+            }
+          ],
+          "incomingIceBeforeAccept": true,
+          "usedAuthenticatedHpkeWithSeparateDeviceKeys": true,
+          "unauthenticatedOfferHidden": true,
+          "authenticatedBeforeRingingWithoutMedia": true,
+          "repeatedAnswerAndIceAcknowledgedWithoutSecondDecryption": true,
+          "remoteTracksStoppedWhileIceDecryptionHeld": true,
+          "mediaStoppedBeforeDelayedOffer": true,
+          "delayedOfferThenTerminal": [
+            "offer",
+            "terminal"
+          ],
+          "lostReceiptCallEvents": [
+            "offer",
+            "terminal"
+          ],
+          "deniedCameraRetriedOnSameController": true,
+          "didNotDecryptOfferAgain": true,
+          "retriedMedia": [
+            "audio"
+          ],
+          "retryAudioReceivedOverTurn": true
+        }
+      }
+    }
+  },
+  "staticDelivery": {
+    "build": "passed",
+    "webUnitTestsPassed": 286,
+    "distributionTestsPassed": 4,
+    "verifyStaticSdk": "passed",
+    "sourceAndLockComparedWithArchive": true,
+    "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "manifestSha256": "bb3d4b81802215ee1fca9465035b4c7022aa0516297cfc03278006f222b68c1d"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "7055908864",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "7055908864",
+        "ok": false
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "pending": [
+    "automatic key publication, renewal and rotation from the default standalone entry point",
+    "real Wire2 device key lookup, online and offline trial with a regenerated SDK",
+    "new Rust WASM build remains paused"
+  ]
+}

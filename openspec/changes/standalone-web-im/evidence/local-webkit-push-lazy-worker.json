@@ -1,0 +1,182 @@
+{
+  "checked_at": "2026-12-04T11:58:31.713624+00:00",
+  "scope": "WebKit worker registration deferred until the notification opt-in gesture",
+  "webkit_login_ab": {
+    "without_web_push": {
+      "indexes": {
+        "currentIndex": "f678d5851445c84b14815ae7fb3d42ed2efbe9871af1a48d8ac620ac431b351f",
+        "baselineIndex": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6"
+      },
+      "versions": [
+        {
+          "label": "baseline",
+          "ready": true,
+          "wire2": [
+            {
+              "path": "/ws/integrated",
+              "sent": 6,
+              "received": 6,
+              "closed": false
+            }
+          ],
+          "http_creds": 200,
+          "http_inspection": 200,
+          "http_push_status": null
+        },
+        {
+          "label": "current",
+          "ready": true,
+          "wire2": [
+            {
+              "path": "/ws/integrated",
+              "sent": 6,
+              "received": 6,
+              "closed": false
+            }
+          ],
+          "http_creds": 200,
+          "http_inspection": 200,
+          "http_push_status": null
+        }
+      ]
+    },
+    "with_web_push_before": {
+      "indexes": {
+        "currentIndex": "f678d5851445c84b14815ae7fb3d42ed2efbe9871af1a48d8ac620ac431b351f",
+        "baselineIndex": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6"
+      },
+      "versions": [
+        {
+          "label": "baseline",
+          "ready": true,
+          "wire2": [
+            {
+              "path": "/ws/integrated",
+              "sent": 6,
+              "received": 6,
+              "closed": false
+            }
+          ],
+          "http_creds": 200,
+          "http_inspection": 200,
+          "http_push_status": null
+        },
+        {
+          "label": "current",
+          "ready": false,
+          "wire2": [
+            {
+              "path": "/ws/integrated",
+              "sent": 6,
+              "received": 6,
+              "closed": false
+            }
+          ],
+          "http_creds": 200,
+          "http_inspection": 200,
+          "http_push_status": 200
+        }
+      ]
+    },
+    "with_web_push_after": {
+      "indexes": {
+        "currentIndex": "78091e43108984f9713d3c4503898f4fb3cac0c3b17018a886b3e35761f5be2f",
+        "baselineIndex": "87861262e1f1a8ce01da250a0863bdf180d3f17e430c22157475b48900b5e1c6"
+      },
+      "versions": [
+        {
+          "label": "baseline",
+          "ready": true,
+          "wire2": [
+            {
+              "path": "/ws/integrated",
+              "sent": 6,
+              "received": 6,
+              "closed": false
+            }
+          ],
+          "http_creds": 200,
+          "http_inspection": 200,
+          "http_push_status": null
+        },
+        {
+          "label": "current",
+          "ready": true,
+          "wire2": [
+            {
+              "path": "/ws/integrated",
+              "sent": 6,
+              "received": 6,
+              "closed": false
+            }
+          ],
+          "http_creds": 200,
+          "http_inspection": 200,
+          "http_push_status": 200
+        }
+      ]
+    }
+  },
+  "webkit_push_subscription": {
+    "engine": "webkit",
+    "configuredPublicKey": true,
+    "exactOrigin": true,
+    "encryptedStorage": true,
+    "staleVersionStatus": 409,
+    "revokedDeviceStatus": 401,
+    "secondAccountIsolated": true
+  },
+  "webkit_loopback_delivery": {
+    "engine": "webkit",
+    "onlineSuppressed": true,
+    "httpsRequests": 3,
+    "encryptedCoordinatesOnly": true,
+    "durableRetry": true,
+    "retired410": true,
+    "retiredSuppressed": true,
+    "revokedSuppressed": true
+  },
+  "chromium_real_fcm": {
+    "engine": "chromium",
+    "nativeWorker": true,
+    "pushTransport": "fcm",
+    "noRecipientChatPage": true,
+    "enrollment": "native-push-manager",
+    "nativeUnsubscribeConfirmed": true,
+    "noticeBodyOmitted": true,
+    "reopenedMessageFocused": true,
+    "unrelatedAccountDenied": true
+  },
+  "regressions": {
+    "webkit_browser_compat_passed": 42,
+    "web_unit_passed": 222,
+    "distribution_passed": 2
+  },
+  "fixtures_remaining": {
+    "databases": 0,
+    "roles": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "openspec": {
+    "completed": 7,
+    "total": 19,
+    "task_5_2_complete": false,
+    "task_5_3_complete": false
+  },
+  "log_sha256": {
+    "ab_no_push": "a79526ec6fe858485615742efcf4321fa6906c2b8db8daecc15d9ee0edd5840b",
+    "ab_before": "3fdb4fe742f4205e4a9c764290e3cd5aa54686c81b10db1f4e2a02dc939526ad",
+    "ab_after": "148c9165f5ecb1f8194e805dcf63280fd1b8d54ee417c32754f323becca8f6f6",
+    "unit_red": "b3bc1005bc872bfdeb3beecb2ef705feb36a6fdb358d70f201b86e3e98537f7a",
+    "unit_green": "be0cba65fa81f56f76ebbc4084c868331b3046bdc703a4607e3aba064ff358a6",
+    "webkit_live": "aa4d416de0f1342fc9b891285e1016dd76f7c3fe51292c55b8f29a31f5cc4053",
+    "webkit_compat": "5b5b242374c757219743e9ad743c57eac4e37d1892a84dc938be784d53303733",
+    "chromium_fcm": "a6c16580ed286018901e7725f6e208fb468190d345619aedd02ff465d972d69a",
+    "web_unit": "7d85dbb0a5de2136115b72b3dda1107f9aac3a9b7a280508f62c2198cf3c93f7",
+    "distribution": "b231ed039497bd5473c0459d44fb20da5d431d7839f3533c2d36abb7b35c4f68",
+    "static_build": "4c64df6f22d91975ded1418df199fdae221d8e66d15b05d47d35fc488c7a9e98"
+  }
+}

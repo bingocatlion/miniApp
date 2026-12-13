@@ -1,0 +1,91 @@
+{
+  "checked_at": "2026-12-04T13:40:44.293847+00:00",
+  "scope": "On-demand profile presence over real Auth and two independent WSS gateways with isolated loopback PostgreSQL 17.12 and Redis 8.12.0",
+  "command": "cargo test --locked --offline -p mp-server --features im,redis-cache,mq-nats --test im_platform_device_id_postgres_test -- standalone_process::standalone_delivery::should_deliver_and_catch_up_with_separate_auth_and_gateway_processes --exact --ignored --nocapture --test-threads=1",
+  "fixture_runs": [
+    {
+      "mode": "regular",
+      "passed": true,
+      "assertion_markers": [
+        "STANDALONE_READ_RECEIPT_PASS remote=1 replay_pts=0",
+        "STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1 unanswered=1",
+        "STANDALONE_OFFLINE_RETRY_PASS recovered=1 online=1 stale=1 untouched=2",
+        "STANDALONE_CONVERSATION_VIEW_PASS dialogs=1 history=2",
+        "STANDALONE_PEER_DIALOG_PASS reference=1 peers=1 isolation=1",
+        "STANDALONE_ENDPOINT_OUTBOX_PASS acknowledged=6 revoked_owner=1 tenant_isolated=1",
+        "STANDALONE_TYPING_PASS remote=1 pts_unchanged=1 foreign_host_denied=1",
+        "STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5",
+        "STANDALONE_PLATFORM_REVOCATION_PASS redis=1 sweep=1"
+      ]
+    },
+    {
+      "mode": "p2p_enabled",
+      "passed": true,
+      "assertion_markers": [
+        "STANDALONE_READ_RECEIPT_PASS remote=1 replay_pts=0",
+        "STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1 unanswered=1",
+        "STANDALONE_OFFLINE_RETRY_PASS recovered=1 online=1 stale=1 untouched=2",
+        "STANDALONE_CONVERSATION_VIEW_PASS dialogs=1 history=2",
+        "STANDALONE_PEER_DIALOG_PASS reference=1 peers=1 isolation=1",
+        "STANDALONE_P2P_PEER_REVOCATION_PASS delivered=1 removed=1 scope_isolated=1 old_proof_denied=2",
+        "STANDALONE_ENDPOINT_OUTBOX_PASS acknowledged=6 revoked_owner=1 tenant_isolated=1",
+        "STANDALONE_TYPING_PASS remote=1 pts_unchanged=1 foreign_host_denied=1",
+        "STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5",
+        "STANDALONE_PLATFORM_REVOCATION_PASS redis=1 sweep=1"
+      ]
+    }
+  ],
+  "presence": {
+    "online": "The receiver connected only to the remote gateway. Its profile on the other gateway reported online with an expiry within 30 seconds.",
+    "offline": "After the remote WSS process stopped, the complete view gave offline with no disclosed last seen time.",
+    "unknown": "The actual shared Redis registry contained a node with no presence subscriber. The successful profile response omitted status.",
+    "isolation": "The other app saw an empty device set and a foreign-host profile returned 404.",
+    "public_username": "16 ASCII alphanumeric bytes; identical online, offline, unknown, and after nickname updates."
+  },
+  "initial_fixture_failures": [
+    "A profile request used ID 300 before ID 13 on the same authenticated session, causing MSG_REQUEST_ID_REUSED.",
+    "A legacy assertion incorrectly expected the public username to be absent.",
+    "With P2P enabled, mailbox verification used ID 12 before the profile request used ID 6. The final fixture uses monotonically increasing IDs in both modes."
+  ],
+  "retired_wire2": {
+    "contract": "protocol::websocket::gateway::tests::should_serve_and_close_a_wire2_socket_without_the_platform_host",
+    "checked_current_method_ids": 202,
+    "status": "METHOD_NOT_SUPPORTED",
+    "changed_from_baseline": [
+      "contacts.search",
+      "messages.search"
+    ],
+    "scope": "Independent gateway pending-authenticated WSS contract; historical compatibility gateway evidence is recorded separately."
+  },
+  "wasm": {
+    "rebuilt": false,
+    "package_and_static_copy_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "browser_live_presence": "pending generated binding"
+  },
+  "checks": {
+    "profile_projection_unit_passed": true,
+    "openspec_strict_passed": true,
+    "migration_lock_files": 242,
+    "git_diff_check_passed": true
+  },
+  "cleanup": {
+    "remaining_temporary_service_directories": 0,
+    "available_disk_gib": 12.2
+  },
+  "openspec": {
+    "completed_tasks": 7,
+    "total_tasks": 19
+  },
+  "source_sha256": {
+    "crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs": "7bb06ea9ca262415d3b6fc49469d6d3b90323e5ac02700c31720ca0190390f7a",
+    "crates/mp-im/src/protocol.rs": "b664d3daab063e3003a9512ad899ba78bfa89afbd87c32886b4acc82e8bf7719",
+    "crates/mp-im/src/protocol/websocket/gateway/tests.rs": "bcadcbfe90d8a74487eb9e0ccfdec521886d0faaffdf3c2f1e61eef766cbb8a5"
+  },
+  "log_sha256": {
+    "initial_request_numbering_failure": "6f7b73679aca19376ee70ddaa6aec58a6f5e671b0bc2a0e623bcc30aeab92494",
+    "obsolete_profile_assertion_failure": "0eea0da4ec2d28459bb375ea06fe560ce40debd84e6b7c98378173f0674097a2",
+    "p2p_request_numbering_failure": "4683be30f74887b0ffd57b2d46f79921dbbe9a794d4763cacebdd500d64e46a2",
+    "regular": "1b0853d12cbb2845068852ba02de6e90bc812dc7470564c9660bc9dd558364d6",
+    "p2p_enabled": "296b1d1205fa90866790fe62a54037d5d1ec2b802042acef0de5f5ca7dc46af1"
+  }
+}

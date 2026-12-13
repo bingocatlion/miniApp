@@ -1,0 +1,39 @@
+{
+  "scope": "Canonical PLAIN basic-group conversation and message-position database constraints",
+  "baseline": {
+    "version": "0144",
+    "migrator_sha256": "25160a18f4be0665c654e6151155bd32f1131d0e979b7c1ae96e73c1249252c9",
+    "red_sqlstate": "23514",
+    "constraint": "im_conversations_check2",
+    "log": "/private/tmp/standalone-im-group-envelope-storage-red.log"
+  },
+  "verified": {
+    "version": "0145",
+    "green_log": "/private/tmp/standalone-im-group-envelope-storage-green.log",
+    "runner": "Isolated PostgreSQL using the pinned 0144 migration binary and executing the current 0145 SQL from the worktree.",
+    "checks": [
+      "Restricted serving role admits a valid group and wide group positions",
+      "An existing private message remains after the migration",
+      "Foreign app group, mismatched key and non-PLAIN policy rejected",
+      "Missing group ID, shared DM/chat fields and missing or repeated group PTS rejected",
+      "Apply, clean downgrade and reapply work before persisted group rows",
+      "Downgrade after group rows exist preserves the original group row and its constraints"
+    ],
+    "embedded_migration": {
+      "version": "0145",
+      "build_log": "/private/tmp/standalone-im-group-history-migrate.log",
+      "executable_sha256": "e0ab9e570cbba8a768c5547e4a440e96b361040da82a82f01a143f5916486a6c"
+    }
+  },
+  "requires_further_verification": [
+    "Actual send, realtime and offline delivery",
+    "Browser SDK and UI"
+  ],
+  "wasm_rebuilt": false,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "source_sha256": {
+    "db/migrations/im/2026-12-03-000145_0145_im_plain_group_envelope/down.sql": "9ec7b8043f718d9bd902c0088e55b756f74cb69302af70e4ca009357dfeb5923",
+    "db/migrations/im/2026-12-03-000145_0145_im_plain_group_envelope/up.sql": "3e7e3f27455268e275db33a408c5a36bd141fee11a9907921629f95866518ef8",
+    "scripts/migrate/fixtures/group-envelope-conversations.sql": "f1c9af549980618f89eb2d3ca3b1f9014a94d4808af0b740d9825bca449e978d"
+  }
+}

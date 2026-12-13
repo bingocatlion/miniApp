@@ -1,0 +1,72 @@
+{
+  "checked_at": "2026-12-05T13:23:04.564+00:00",
+  "tasks": [
+    "2.2",
+    "2.3",
+    "3.1"
+  ],
+  "before_fix": {
+    "new_link_profile_requests_while_old_pending": 0,
+    "regression_failed": true
+  },
+  "controlled": {
+    "retried_reads": [
+      "directory",
+      "profile",
+      "group identity",
+      "history"
+    ],
+    "old_link_pending_did_not_block_replacement": true,
+    "late_directory_result_ignored": true,
+    "late_old_profile_404_ignored": true,
+    "chromium_auth_fixture_passed": 8,
+    "playwright_webkit_auth_fixture_passed": 8
+  },
+  "real_auth_wire2": {
+    "chromium_disconnect_refresh": {
+      "checked_at": "2026-12-05T13:21:07.623Z",
+      "same_page_recovered": 3,
+      "refreshed_device_recovered": 1,
+      "same_browser_device": true,
+      "realtime_after_reconnect": true,
+      "history_entries": 6,
+      "first_sequence": "9007199254741001",
+      "last_sequence": "9007199254741006",
+      "real_links": 3,
+      "refused_links": 1,
+      "duplicate_count": 0,
+      "last_read_receipt": true
+    },
+    "profile_refresh_and_removal_passed": [
+      "chromium",
+      "webkit"
+    ],
+    "draft_and_focus_preserved_after_removal": true,
+    "remaining_fixture_databases": 0,
+    "remaining_fixture_roles": 0
+  },
+  "gates": {
+    "private_messaging_unit_passed": 36,
+    "web_unit_passed": 271,
+    "distribution_passed": 3,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "disk_preflight": {
+    "passed": true,
+    "available_bytes": 29174411264,
+    "minimum_bytes": 21474836480,
+    "docker_server_version": "29.7.2"
+  },
+  "static_distribution": {
+    "manifest_sha256": "e138044fe14bf77c7ccc57a40713c3e3697994f27f00c978ec7a95b7759f578e",
+    "source_archive_sha256": "eef944e071e9dbd460f1b12241fbca9e28837ea64160c1294c45638b560a3dd2",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

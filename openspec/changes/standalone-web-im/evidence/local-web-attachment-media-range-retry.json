@@ -1,0 +1,77 @@
+{
+  "checkedAt": "2026-12-06T12:26:41+08:00",
+  "bug": "BF-20261206-WEB-241",
+  "openSpec": {
+    "task": "4.3",
+    "completed": 7,
+    "total": 19
+  },
+  "scope": "Real Service Worker and native media player, controlled file reader. The same exact byte range is retried once after a 503 and preserves the source. A second failure returns 502. Closing the viewer cancels the active wait and makes no retry.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-media-range-retry-red.log",
+    "sha256": "a513fff780ac57969ad3ffafff2f5494424e711525239269896dee59a6f1e8fd"
+  },
+  "delayMs": 200,
+  "browsers": {
+    "chromium": {
+      "passed": 122,
+      "path": "/private/tmp/standalone-web-im-media-range-retry-chromium-full.log",
+      "sha256": "45cb55d1957bd1822323ee0652626cf9a37e982f3885c306a73fa47cab420104"
+    },
+    "playwrightWebKit": {
+      "passed": 122,
+      "path": "/private/tmp/standalone-web-im-media-range-retry-webkit-full.log",
+      "sha256": "62579359aaa8323bff5d6fd4e2629cba33954685a2b9620eaa95397ae5bb1c26"
+    }
+  },
+  "worker": {
+    "passed": 7,
+    "path": "/private/tmp/standalone-web-im-media-range-retry-worker.log",
+    "sha256": "b2ad6525a80e5e7104c859bbe19379342486ab6808d73f5000153287106881f0"
+  },
+  "unit": {
+    "passed": 298,
+    "path": "/private/tmp/standalone-web-im-media-range-retry-unit.log",
+    "sha256": "8e88ce6d142be2f073ce5561b33648212425a0776515bd27ce77b9d641a527d9"
+  },
+  "distribution": {
+    "passed": 4,
+    "path": "/private/tmp/standalone-web-im-media-range-retry-distribution.log",
+    "sha256": "261e3aab2e08ece01acfdddba1b5928c0c4279feb2ebc84afccda1511d784440"
+  },
+  "build": {
+    "path": "/private/tmp/standalone-web-im-media-range-retry-build.log",
+    "sha256": "0ce7aa119464cedbb13ce81c8c39c089acfee3ddfdef924d1cec579861ddc7ec"
+  },
+  "diskPreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "8371978240",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "8371978240",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "8371978240",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "sourceSha256": {
+    "web/apps/im/src/chat/attachmentMediaSource.ts": "372c075539461017d594f95ba346ae5a44b8c5ad803f32f6b83470daca5da51d",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "98e5cfec43f36dfd21da3b38061c3a15f1109246342e3d57c35b89be5c578698"
+  }
+}

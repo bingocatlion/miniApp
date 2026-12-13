@@ -1,0 +1,111 @@
+{
+  "checked_at": "2026-12-04T05:43:40.516950+00:00",
+  "scope": "Local browser relay-only WebRTC media and connection lifecycle",
+  "test_command": "pnpm --filter @mp/im-web test:acceptance:relay",
+  "fixture": {
+    "turn": "Coturn 4.19.0",
+    "listen_and_relay": "127.0.0.1",
+    "media": "synthetic canvas and oscillator",
+    "signaling": "in-memory browser harness"
+  },
+  "browser_results": {
+    "Chromium": {
+      "selected": [
+        [
+          "relay",
+          "relay"
+        ],
+        [
+          "relay",
+          "relay"
+        ]
+      ],
+      "remoteKinds": [
+        "audio",
+        "video"
+      ],
+      "candidatesOnlyRelay": true,
+      "ended": true,
+      "socketsClosed": true,
+      "received": {
+        "audio": 297,
+        "video": 133
+      },
+      "signaling": {
+        "earlyCandidate": true,
+        "directTrickleError": "A TURN relay candidate is required",
+        "directSdpError": "A valid TURN relay description is required",
+        "invalidGrantError": "A valid TURN grant is required"
+      },
+      "browser": "158.0.8127.91"
+    },
+    "WebKit": {
+      "selected": [
+        [
+          "relay",
+          "relay"
+        ],
+        [
+          "relay",
+          "relay"
+        ]
+      ],
+      "remoteKinds": [
+        "audio",
+        "video"
+      ],
+      "candidatesOnlyRelay": true,
+      "ended": true,
+      "socketsClosed": true,
+      "received": {
+        "audio": 976,
+        "video": 2839
+      },
+      "signaling": {
+        "earlyCandidate": true,
+        "directTrickleError": "A TURN relay candidate is required",
+        "directSdpError": "A valid TURN relay description is required",
+        "invalidGrantError": "A valid TURN grant is required"
+      },
+      "browser": "27.2"
+    }
+  },
+  "checks": {
+    "web_unit": 188,
+    "auth_host_contract": 11,
+    "typescript": "passed",
+    "static_build_with_existing_wasm": "passed",
+    "openspec_strict": "passed"
+  },
+  "pending": [
+    "browser product call entry, camera and microphone permissions",
+    "authenticated Wire2 signaling and TURN grant retrieval",
+    "device-scoped offline mailbox",
+    "Web Push after closing the page"
+  ],
+  "f5_tasks": {
+    "signaling": "7.4",
+    "turn_configuration": "7.5",
+    "native_end_to_end": "8.3"
+  },
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "absent_exports": [
+      "getP2pTransportCapability",
+      "recordP2pCallMediaCommandsJson",
+      "syncP2pMailboxOnce"
+    ]
+  },
+  "source_sha256": {
+    "web/apps/im/src/sdk/browserRelayMedia.ts": "04d8abcdb007a23ebdd9e9e27034c733386c30efbf632ad1637e48066910cf7b",
+    "web/apps/im/scripts/browser-call-relay.test.mjs": "89200317e90a4ab77f6cbc827b703a2b7200f8ff3ee9804c3cd17f15a8322447",
+    "web/apps/im/package.json": "d293bb6e5630fac1453e80a69cb4759e2ea32c268d9c3d477e3b9b6714a81e92"
+  },
+  "test_logs_sha256": {
+    "red": "4c7fc274a197269079b6e97d8fb2b5ad210b305d54deb3785c4805c3f31e4538",
+    "chromium": "29221b3f251210f38974a06923601b8b56361136baf2860ce329ddc70529ff1b",
+    "webkit": "f11a4d7c302b58578f64e682ae4bf46b8d58bdc67b03435c58cf23c410f45d95",
+    "vite": "20d8135bcac134949b5940c2fe3b982afff877df911274c4bb2638a02df95d45"
+  }
+}

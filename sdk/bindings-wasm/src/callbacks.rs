@@ -276,6 +276,8 @@ fn sdk_update_kind(update: &SdkUpdate) -> &'static str {
 pub(crate) fn dialog_updated_payload(dialog: &LocalDialog) -> serde_json::Value {
     serde_json::json!({
         "kind": "dialog_updated",
+        "peer_type": dialog.peer_type,
+        "peer_id_string": dialog.peer_id.to_string(),
         "dialog": dialog,
         "positions": {
             "top_message": dialog.top_message.to_string(),
@@ -323,11 +325,15 @@ fn sdk_update_payload_json(update: &SdkUpdate) -> String {
             peer_type,
             peer_id,
             user_id,
+            is_typing,
         } => serde_json::json!({
             "kind": "user_typing",
             "peer_type": peer_type,
             "peer_id": peer_id,
             "user_id": user_id,
+            "peer_id_string": peer_id.to_string(),
+            "actor_user_id": user_id.to_string(),
+            "is_typing": is_typing,
         }),
         SdkUpdate::ReadHistoryUpdated {
             peer_type,

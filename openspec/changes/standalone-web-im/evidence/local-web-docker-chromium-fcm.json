@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-06",
+  "task": "5.2",
+  "openSpec": {
+    "complete": 7,
+    "total": 19
+  },
+  "scope": {
+    "nativeChromiumFcm": true,
+    "nativeSafariPush": false,
+    "osNotificationClick": false,
+    "wasmRebuilt": false
+  },
+  "nativeDockerChromium": {
+    "path": "/private/tmp/standalone-web-im-docker-fcm-real.log",
+    "sha256": "3831fc39e0d51cc89054976b78fe24e539b934993008cb7800f441f8af0f55a5",
+    "passed": 1,
+    "observations": {
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+      "staticManifestSha256": "10c90c0a1ceb0385b648e8f1ad2e2b07df930309fb3a80dd7bdf152435a16cc3",
+      "project": "standalone-web-im-b09a76bde0e84f62",
+      "browserVersion": "158.0.8127.108",
+      "engine": "chromium",
+      "nativeWorker": true,
+      "pushTransport": "fcm",
+      "noRecipientChatPage": true,
+      "enrollment": "native-push-manager",
+      "nativeUnsubscribeConfirmed": true,
+      "renewedAfterReopen": true,
+      "originalVersionDisarmed": true,
+      "noticeBodyOmitted": true,
+      "reopenedMessageFocused": true,
+      "unrelatedAccountDenied": true,
+      "existingWindowWorkerMessage": true,
+      "duplicateClickHistoryPreserved": true
+    },
+    "remainingComposeResources": {
+      "container": 0,
+      "network": 0,
+      "volume": 0
+    }
+  },
+  "realDockerLoopbackProvider": {
+    "chromium": {
+      "path": "/private/tmp/standalone-web-im-docker-fcm-loopback-chromium.log",
+      "sha256": "5cd1b04d0f246a4a9902c0642d8b0a1210e90042ac4b69f79d979fcdcfe17985",
+      "passed": 1,
+      "observations": {
+        "project": "standalone-web-im-b85ec359bb2e439d",
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "browserEngine": "chromium",
+        "browserVersion": "158.0.8127.108",
+        "onlineViaWire2": true,
+        "offlineRetried": true,
+        "encryptedCoordinatesOnly": true,
+        "retiredAfter410": true
+      },
+      "remainingComposeResources": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      }
+    },
+    "webkit": {
+      "path": "/private/tmp/standalone-web-im-docker-fcm-loopback-webkit.log",
+      "sha256": "9bbe056664633c30283370adf8649698a9e4198c4e6877b1e3e13c9e17a6ee4c",
+      "passed": 1,
+      "observations": {
+        "project": "standalone-web-im-e0c04a06c1a34974",
+        "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+        "browserEngine": "webkit",
+        "browserVersion": "27.2",
+        "onlineViaWire2": true,
+        "offlineRetried": true,
+        "encryptedCoordinatesOnly": true,
+        "retiredAfter410": true
+      },
+      "remainingComposeResources": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      }
+    }
+  },
+  "localWorkerFallbackFixture": {
+    "path": "/private/tmp/standalone-web-im-docker-fcm-local-worker.log",
+    "sha256": "c88e8ebefb5f493dff48da11dc68dd514548073905f7b7ab21ba9be450210acc",
+    "passed": 1,
+    "observations": {
+      "engine": "chromium",
+      "nativeWorker": true,
+      "pushTransport": "chromium-devtools",
+      "noRecipientChatPage": true,
+      "enrollment": "controlled-push-manager",
+      "nativeUnsubscribeConfirmed": false,
+      "renewedAfterReopen": true,
+      "originalVersionDisarmed": true,
+      "noticeBodyOmitted": true,
+      "reopenedMessageFocused": true,
+      "unrelatedAccountDenied": true,
+      "existingWindowWorkerMessage": true,
+      "duplicateClickHistoryPreserved": true
+    },
+    "priorTimeout": {
+      "path": "/private/tmp/standalone-web-im-docker-fcm-local-worker-first.log",
+      "sha256": "d8373a8eb83da5b39c44856df8d5953eeb8d3bf6014351a7081285b10ad467e9"
+    }
+  },
+  "earlierAttempts": {
+    "fcmConfigurationMissing": {
+      "path": "/private/tmp/standalone-web-im-docker-fcm-red.log",
+      "sha256": "0353ac37629233ee41da48e9d1f13441bd52942d8c0e1fad316f442a958a6752"
+    },
+    "storageGuardStoppedOneAttempt": {
+      "path": "/private/tmp/standalone-web-im-docker-fcm-space-stop.log",
+      "sha256": "d175a9f67133e8e8eb10374c96229076988a154f66691c48466e1cc0a42c17b1"
+    },
+    "profileCleanupRaceBeforeSeparatingDirectories": {
+      "path": "/private/tmp/standalone-web-im-docker-fcm-profile-race.log",
+      "sha256": "8a7dd19b3829a9e5ab071e23d0573f92a863ebf6363d559c3687173fa502f95b"
+    }
+  },
+  "cleanup": {
+    "dockerAccountDirectories": 0,
+    "nativeChromiumProfiles": 0,
+    "localBrowserFixtureDirectories": 0,
+    "localBrowserDatabases": 0,
+    "localBrowserRoles": 0
+  },
+  "configAndWorkerTests": {
+    "path": "/private/tmp/standalone-web-im-docker-fcm-config-final.log",
+    "sha256": "69b137c080598c9e69a6aa5f511e33af46af94503e866f84dcced8bc400c8728",
+    "passed": 28
+  },
+  "distributionTests": {
+    "path": "/private/tmp/standalone-web-im-docker-fcm-static.log",
+    "sha256": "ccefe9743de5cdd70f46391b79b93d9fbcc7cadda0dd3d3774025fd3c1808b83",
+    "passed": 4,
+    "manifestSha256": "10c90c0a1ceb0385b648e8f1ad2e2b07df930309fb3a80dd7bdf152435a16cc3",
+    "indexSha256": "7e197b9f717289d8861fd6d2745cb142b16cc2377713c82a8e987beeb6e483bc",
+    "webSourceArchiveSha256": "20e5b3b06822304b077fc931bec4481cc5a042bd35187c2d1607cb1b17bd0e2e",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "archivedChangesVerified": [
+      "web/apps/im/package.json",
+      "web/apps/im/README.md",
+      "web/apps/im/scripts/docker-browser-fixture.mjs",
+      "web/apps/im/scripts/docker-acceptance-runtime.mjs",
+      "web/apps/im/scripts/browser-push-subscription.integration.test.mjs",
+      "web/apps/im/scripts/local-web-push-fixture.mjs"
+    ]
+  },
+  "webUnitTests": {
+    "path": "/private/tmp/standalone-web-im-docker-fcm-units.log",
+    "sha256": "52cd0022adcebe124dc35a340c19a576ef3fdaefefcc2c9a8ab8c632b50148ce",
+    "passed": 272,
+    "typecheckPassed": true
+  },
+  "diskPreflight": {
+    "ok": true,
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "21897928704",
+        "ok": true
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data",
+        "availableBytes": "21897928704",
+        "ok": true
+      }
+    ],
+    "docker": {
+      "ok": true,
+      "serverVersion": "29.7.2"
+    },
+    "minimumBytes": "21474836480"
+  }
+}

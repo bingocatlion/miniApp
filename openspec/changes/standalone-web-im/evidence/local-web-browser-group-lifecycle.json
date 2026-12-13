@@ -1,0 +1,93 @@
+{
+  "checked_at": "2026-12-05T05:14:07.517942+00:00",
+  "tasks": [
+    "3.1",
+    "3.2",
+    "3.3"
+  ],
+  "openspec": "7/19",
+  "public_command": "pnpm --filter @mp/im-web test:acceptance:browser-groups",
+  "browser_group_end_to_end": {
+    "status": "pending_new_wasm",
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply"
+    ],
+    "docker_invocations_during_frozen_preflight": 0,
+    "scenario": [
+      "group creation and invitation",
+      "role and profile changes",
+      "online reply",
+      "offline history recovery",
+      "removed-account access denial",
+      "rejoin visibility boundaries"
+    ]
+  },
+  "native_reply_regression": {
+    "previous": "The queue timed out with the inaccessible reply at its head.",
+    "fixed": "403 and 404 are terminal for the reply and the next entry continues.",
+    "auth_wire2_postgres_check": {
+      "group_id": "9007199254740993",
+      "canonical_history_key_verified": true,
+      "changed_target_rejected": true,
+      "gap_rejected": true,
+      "idempotent": true,
+      "live_projection_seen": true,
+      "removed_rejected": true,
+      "reply_position": "4",
+      "source_position": "1",
+      "stored_rows": 4,
+      "reply_count": 1
+    }
+  },
+  "checks": {
+    "browser_controlled_sdk": {
+      "chromium": 7,
+      "webkit": 7
+    },
+    "native_real_gateway_passed": 5,
+    "sdk_library_passed": 951,
+    "sdk_library_ignored": 6,
+    "web_unit_passed": 247,
+    "preflight_passed": 8,
+    "static_distribution_passed": 3,
+    "migration_lock_files": 244,
+    "strict_openspec": true
+  },
+  "fixture_cleanup": {
+    "remaining_web_im_browser_databases": 0
+  },
+  "wasm": {
+    "rebuilt": false,
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a"
+  },
+  "sources_sha256": {
+    "sdk/core/src/im/outbox/mod.rs": "34bef21a9445a878a278972cd30dc6ce13159e0ed1d23ab6c2b729c409dc610c",
+    "web/apps/im/scripts/browser-group-fixture.mjs": "8a3d43494d2801dbb3445593c78577af1475b99997076469980a1808bf91f2a1",
+    "web/apps/im/scripts/browser-group-lifecycle.integration.test.mjs": "e8c5f550bfea485697a072a05f872fb3f5b04e247c57ab2cf51a25ee917b6f4c",
+    "web/apps/im/scripts/browser-sdk-requirements.mjs": "3b3367f716284bd6f140ca1922b945414d0eb68f3e15cf749de8fa6998f51027",
+    "web/apps/im/scripts/browser-sdk-requirements.test.mjs": "3234c5d015639c59d156d447718eb1037ad72635a9493d334be4f14ad931360b",
+    "web/apps/im/scripts/browser-reply-jump.test.mjs": "ab3f6779e5ba1ce2de1cbb0194d46323e4e812e216df3d9316096416c05d5826"
+  },
+  "log_sha256": {
+    "red": "4c6ab3b72c95e00562e97a86a387414abafabe3834d9098597679df7f4783f44",
+    "frozen": "1414da5087a4577664acca1682ef3ce0b44382e839a4e9c1197ddda8565085e3",
+    "preflight-proof": "70d571b22023065a93e1629b8ef856a1e2aae89fbf6a3ef7fa58e4762d1513e1",
+    "preflight": "ad47791c6fc2035b81a67ca75162e5ec1d0b938fd6cf5d4547af8005f8db6e54",
+    "ui-chromium": "1141a09907c1708cfd122f5f0412c3a066156dc1e7a1da870f3b6cbeeff62b2b",
+    "ui-webkit": "98963e94f0170bbea3452b8620790e9b2ead3bc25d69299a08d032ce308bdd41",
+    "native-initial": "06e610ddc7a4d359c14b6f05a6463bd4da364fe318c2bd2ac63c06d12083b707",
+    "native-reply-fresh-red": "884e65875abd20a608d6fe8b682231eefd70e5419dc8443f0ee6e83331fd2e4d",
+    "native-reply-green": "37a43d4dc3eb2bc68e78d963bbb4df337bd97b1f4caff23d68b26a3c3d9793ac",
+    "native": "baa38294bd95c116f358e2464ce025769cf4dbb9db3d0993142a4d7189fccef6",
+    "native-build": "360473b19cc0c92d53568981380a290391b64ac10d47ec25cd2cb0e8453aa46a",
+    "sdk-tests": "09679018220dfe44abb54af0eb27ddc29555c9c572ffdd807e42afd564594bf5",
+    "web-unit": "729499ef06f5a767b97909a43d1612618d763c86fe4afd4c9d7075803abd031b",
+    "web-build": "7cf956708f1f9ce2dcfdb59b78c42be62a7f10e236516d58fc547bc3b2c42a2b",
+    "distribution": "1d62d114a237cc9c60ac70bda864b546b78553c454af26eb67cc299b1c264b4d"
+  }
+}

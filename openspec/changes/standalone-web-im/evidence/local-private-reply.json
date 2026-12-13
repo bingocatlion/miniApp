@@ -1,0 +1,59 @@
+{
+  "scope": "Standalone Web IM durable private replies and old browser reception",
+  "recorded_at": "2026-12-03T12:43:47.247146+00:00",
+  "branch": "codex/standalone-web-im",
+  "open_spec_task": "2.2 remains open until browser-originated replies can be verified with a regenerated SDK",
+  "stable_wire_contract": "same-scope decimal i64 target and stable UUIDv7 in existing durable queue",
+  "real_reply": {
+    "changed_target_rejected": true,
+    "outbox_reopened": true,
+    "probe": "native-private-reply",
+    "reply_sequence": "9007199254741002",
+    "retry_retained_receipt": true,
+    "target_sequence": "9007199254741001",
+    "browser_received": true,
+    "jumped_to_original": true,
+    "peer_read_receipt": true,
+    "duplicate_count": 0,
+    "checked_at": "2026-12-03T12:43:10.694Z"
+  },
+  "real_reply_receipt": "output/standalone-web-im/native-private-reply-receipt.json",
+  "tests": {
+    "native_sdk_passed": 1140,
+    "native_sdk_failed": 0,
+    "native_sdk_existing_ignored": 7,
+    "web_unit_passed": 139,
+    "real_native_send_browser_receive_passed": 1,
+    "real_existing_dm_and_outbox_browser_passed": 7,
+    "new_browser_sender_pending": 1,
+    "typescript_and_frontend_build": true
+  },
+  "hosts": {
+    "remaining_browser_or_group_databases": 0,
+    "remaining_browser_roles": 0
+  },
+  "existing_wasm_rebuilt": false,
+  "existing_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "native_red": "/private/tmp/standalone-im-private-reply-native-red.log",
+    "web_red": "/private/tmp/standalone-im-private-reply-web-red.log",
+    "native_sdk": "/private/tmp/standalone-im-private-reply-native-green.log",
+    "web_unit": "/private/tmp/standalone-im-private-reply-web-tests.log",
+    "frontend_build": "/private/tmp/standalone-im-private-reply-web-build.log",
+    "native_probe_build": "/private/tmp/standalone-im-private-reply-example.log",
+    "live_reply": "/private/tmp/standalone-im-private-reply-live.log",
+    "existing_browser": "/private/tmp/standalone-im-private-reply-browser-regression.log"
+  },
+  "source_sha256": {
+    "sdk/core/src/im/mod.rs": "83c556ff1a51e96f054037a0cf8df5c195bf856ecf309c3512e1b6462861ebf5",
+    "sdk/core/src/im/outbox/mod.rs": "5d199d30ac8926f14edf333417c573027e8cb7fbcb04024775f90b37d4da6d6a",
+    "sdk/core/src/im/outbox/browser.rs": "2480b85420d525add674231a2ca45818130f7233451c41aad3391e9cec50b6cb",
+    "sdk/core/src/im/outbox/native.rs": "0426204719b0116d96a071df6e409d4084cb9842bb58865326581d8592e4952b",
+    "sdk/bindings-wasm/src/messaging_impl/client.rs": "4851fe39ae3de4bcba3c6f93b2bf66dfc314002875d6c64943bfb461cb40a2f8",
+    "sdk/core/examples/private_reply_native.rs": "19ca6f40b1075f66919c653ef064eb5bf7ad07806c3d8a9e51d5b118b61df350",
+    "web/apps/im/src/sdk/privateMessaging.ts": "4f25cbb5c7097dab1424b483c40ff5c21aac5053c8ba02a8e93c3b724f1f9ae2",
+    "web/apps/im/src/chat/PrivateChatService.ts": "ca1a766d4384d68a0279509a128e9437c02ec0499cf02fdd38277d93b51ff3a3",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "1ca790d08d14e02319c20d3bf36c7190772d7f0dce4e6603f73e34923f868ae4",
+    "web/apps/im/scripts/browser-private-reply.integration.test.mjs": "3e16541c512bdb5ccc886fa17ac77d09a64f9e6dffa4ea936d8ee2cf312d5318"
+  }
+}

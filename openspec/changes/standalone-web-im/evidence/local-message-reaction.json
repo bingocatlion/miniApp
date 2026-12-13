@@ -1,0 +1,76 @@
+{
+  "checked_at": "2026-12-04T04:11:39.925599+00:00",
+  "scope": "plain private and basic-group message reactions with independent per-reader revisions",
+  "api": "MessagingClient.queueWire2Reaction",
+  "migration": "IM 0154",
+  "postgres_wire2_contract": {
+    "passed": 68,
+    "reaction_cases": [
+      "private",
+      "basic group"
+    ],
+    "verified": [
+      "the full committed original key and timeline stay stable",
+      "same operation and account PTS replay idempotently",
+      "online publisher and retained PTS preserve the original author direction",
+      "reader-specific choices and removal of the last selection",
+      "invalid key, removed member, pre-join history and withdrawn message rejected",
+      "withdrawal deletes the formerly selected reaction"
+    ]
+  },
+  "native_real_auth_and_wss": {
+    "both_native_caches_converged": true,
+    "identical_intent_reused_receipt": true,
+    "last_removal_preserved_position": true,
+    "offline_queue_replayed": true,
+    "original_sequence": "9007199254740993",
+    "probe": "native-message-reaction",
+    "postgres_selection_removed": true,
+    "frozen_cold_history_compatible": true
+  },
+  "native_end_to_end_tests": 1,
+  "counts": {
+    "mp_im_library": 841,
+    "mp_im_library_ignored": 1,
+    "native_sdk_library": 1159,
+    "native_sdk_library_ignored": 7,
+    "web_unit": 177,
+    "chromium_compatibility": 21,
+    "webkit_reaction": 1
+  },
+  "browser_reaction_interaction": "tested with controlled SDK port, exact full-width keys, first-choice focus, Escape, rejected retry, authoritative count",
+  "native_merge_contract": "a versioned empty reaction set survives out-of-order reply and history updates",
+  "web_static_build": "passed",
+  "binding_host_typecheck": "passed with existing js_sys deprecation warning",
+  "wasm": {
+    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "rebuilt": false,
+    "new_browser_submission": "pending regenerated WASM"
+  },
+  "fixture_cleanup": {
+    "remaining_databases": 0,
+    "remaining_roles": 0
+  },
+  "native_binaries_sha256": {
+    "mp-im-gateway-reaction": "eec5b8606ba3a247d86b46b402b5a3ecf6013d60401cd163413197000907fd15",
+    "mp-migrate-reaction": "edc092a3132708d5a8de7b3c6f12d5f5a94b101b46266a30c1969494a57598c0",
+    "group-operations-native-reaction": "fd179ed9a68620c1668cf5994c704449ec5a34037a71b801b6fc35e0545d5436"
+  },
+  "test_logs_sha256": {
+    "validation-red": "e999bc7258335960f23cdf48d378b6048b42444856a01087f5df7fa77bd688e5",
+    "contract-red": "b866a4dbba51bca6a6599c048a0bd0acb28f282907492ebdda188945000e16ce",
+    "web-red": "646416e04f5c9ee3ada461f29dd65325b81ddb35ca28258371a85352fc2d02b8",
+    "sdk-red": "5e7c5e39d470734fd56a21e45f648fbf722b80b6b151d8bb6e3e6fd3c266bf84",
+    "sdk-cache-red": "1f763d8ae8bfc949ae939327a036b3a28979db323890d365243c291adc51576e",
+    "sdk-reply-red": "6ca623abc33baf64335764218dd4d234f1c7f911a49c8a852413f1a08f859cd6",
+    "server-unit": "b1bc82b4d7e4c6b3c5d52b2a60b87d92b6c6810cfe8056144240354fde72ab43",
+    "sdk-final": "410b762dcfb4b336f53643a56400b4458ed7db03a5e479d9227e4df6c583e7a6",
+    "contract-verified": "97fb4fd0cb1ed899c7cdb50db6c0576f6418e2998c4e7ed2cc78787b96245c5c",
+    "web-verified": "7897ba5fafcb095b04bb1e2fcb7af4ade31f52903c14939bfcb63be371dbd096",
+    "web-dist": "890c193d4b638ba48a345a9e1ae7262d6b6e9271b7e1928248fc45e69d3ed498",
+    "browser-compat": "46f0c6df77e984987265bf77fe01fddbd6ca0936dfb6984689af4c5a3e6f9d6d",
+    "webkit-verified": "66e8ad29ef83f1e8103d83cc0d4c803dd4b1f7596cae86719629e35c4e7440f8",
+    "wasm-host-check": "0ef97971eef52d10986a9c78c6d0fbcab4564018147e8211779ddd9177bd89eb",
+    "acceptance-verified": "7c37f1a05f75e4f87d10f0bc180e2f65d24185bf69cf7caa8f2eec4401759125"
+  }
+}

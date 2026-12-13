@@ -1,0 +1,74 @@
+{
+  "checked_at": "2026-12-05T08:25:52.202025+00:00",
+  "tasks": [
+    "5.2",
+    "5.3"
+  ],
+  "command": "pnpm --filter @mp/im-web test:acceptance:docker:push",
+  "scope": "Real Linux Auth, private Wire2 delivery, PostgreSQL, and HTTPS provider confined to each Compose runtime, with synthetic receiver subscription keys",
+  "build": {
+    "image_id": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+    "static_manifest_sha256": "312fca28c48eb24b23319a695157148aa5db0f186208046462ed88cf24c729c7",
+    "wasm": {
+      "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+      "rebuilt": false
+    }
+  },
+  "provider": {
+    "response_sequence": [
+      503,
+      201,
+      410
+    ],
+    "publishes_host_port": false,
+    "payload": "encrypted navigation and subscription version"
+  },
+  "regression": {
+    "before": "The running Docker Auth host did not advertise Web Push.",
+    "log_sha256": "18fd902204372e1752f3a3f42c4f5afc8afa2b43ace441e5dc46aa25dc5a3406"
+  },
+  "browsers": {
+    "chromium": {
+      "project": "standalone-web-im-758601cbceb24616",
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "browserEngine": "chromium",
+      "browserVersion": "158.0.8127.108",
+      "onlineViaWire2": true,
+      "offlineRetried": true,
+      "encryptedCoordinatesOnly": true,
+      "retiredAfter410": true,
+      "native_regression_log_sha256": "668c9b6fde3c5fbdef5c00cdce36a599d3fbac7ee22f821a79c133ea71932e2c",
+      "log_sha256": "7cab46c4e5e3cfef13ad549d62d1ebc10b59fff4f9596009338212e6f00fda5a",
+      "remaining_compose_resources": 0
+    },
+    "webkit": {
+      "project": "standalone-web-im-798176e906c74ab6",
+      "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+      "browserEngine": "webkit",
+      "browserVersion": "27.2",
+      "onlineViaWire2": true,
+      "offlineRetried": true,
+      "encryptedCoordinatesOnly": true,
+      "retiredAfter410": true,
+      "native_regression_log_sha256": "c466d81c73ee897fe586c964ae9fbf236e872ed5fc79efaa2c255164bf499348",
+      "log_sha256": "e4a5b62091517227ebc1a2d9a088ae40dd4b7bb822a9fe6860f8e6c1863c15b8",
+      "remaining_compose_resources": 0
+    }
+  },
+  "default_private_regression": {
+    "rounds": 2,
+    "log_sha256": "9ce51f10827ba3e00b9eb63c4f1af5e894cd9ea5e5063b41e780929abd3358b2",
+    "remaining_compose_resources": 0
+  },
+  "checks": {
+    "unit_passed": 249,
+    "host_passed": 14,
+    "distribution_passed": 3
+  },
+  "storage": {
+    "builder_cache_removed_gb": 3.255,
+    "idle_go_compilation_cache_removed_kib": 6557236,
+    "minimum_docker_disk_bytes": 21474836480
+  },
+  "remaining": "Native Safari and direct browser-vendor push delivery are outside this fixture."
+}

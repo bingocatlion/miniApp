@@ -6,6 +6,7 @@
 use super::config::UpdatesConfig;
 use super::dialog_pin;
 use super::dialog_snapshot;
+use super::dialog_unread;
 use super::envelope_history::{require_ready_generation, HistoryBatch, HistoryQuery};
 use super::envelope_reset::{InvalidateCache, ResetInboxPosition, SaveBaseline};
 use super::envelope_sync;
@@ -796,6 +797,13 @@ impl UpdatesSyncManager {
             max_id: i64::MAX,
             reason: "wire2_plain_cache_reset".to_string(),
         });
+        self.emit_update(SdkUpdate::HistoryInvalidated {
+            peer_type: super::types::CHAT_PEER_TYPE,
+            peer_id: 0,
+            min_id: 1,
+            max_id: i64::MAX,
+            reason: "wire2_plain_cache_reset".to_string(),
+        });
         self.ensure_transport_cursor().await?;
         Ok(true)
     }
@@ -886,7 +894,7 @@ impl UpdatesSyncManager {
         Ok(response)
     }
 
-    /// Reads verified canonical history and caches a network page when coverage is insufficient.
+    /// Reads private history from verified coverage and group history through fresh authorization.
     pub(crate) async fn read_envelope_history(
         &self,
         request: &MessagesGetHistoryRequest,
@@ -901,6 +909,11 @@ impl UpdatesSyncManager {
         })?;
         scope.validate(self.storage.app_id())?;
         let query = HistoryQuery::new(request, owner_id)?;
+        if let Some(group_id) = query.group_id() {
+            return self
+                .read_group_history(&scope, group_id, &query, request)
+                .await;
+        }
         if !self.storage.supports_envelope_history() {
             return Err(SdkError::Config(
                 "storage does not support envelope history".into(),
@@ -909,15 +922,7 @@ impl UpdatesSyncManager {
         let revision = {
             let _commit = self.account_commit.lock().await;
             self.check_cache_scope(&scope)?;
-            let generation = self
-                .storage
-                .get_envelope_dialog_record(&scope, dialog_snapshot::PROGRESS_KEY)
-                .await?
-                .filter(|progress| progress.ready_cursor().is_some())
-                .ok_or_else(|| {
-                    SdkError::Config("initialize Wire2 account sync before reading history".into())
-                })?
-                .generation;
+            let generation = self.ready_history_generation(&scope).await?;
             let cached = query.read(self.storage.as_ref(), &scope).await?;
             self.check_cache_scope(&scope)?;
             require_ready_generation(self.storage.as_ref(), &scope, generation).await?;
@@ -941,15 +946,7 @@ impl UpdatesSyncManager {
             revision
         };
 
-        let bytes = self
-            .rpc
-            .call_with_response(
-                ApiMethodId::ApiMessagesGethistory as i32,
-                request.encode_to_vec(),
-            )
-            .await?;
-        let page = MessagesGetHistoryResponse::decode(bytes.as_slice())
-            .map_err(|error| SdkError::Serialization(error.to_string()))?;
+        let page = self.fetch_history_page(request).await?;
         let batch = HistoryBatch::new(&scope, &query, page, revision)?;
         let _commit = self.account_commit.lock().await;
         self.check_cache_scope(&scope)?;
@@ -970,6 +967,88 @@ impl UpdatesSyncManager {
         Ok(batch.page)
     }
 
+    /// Uses the gateway's membership intervals on every request and fences a stale response.
+    async fn read_group_history(
+        &self,
+        scope: &EnvelopeSyncScope,
+        group_id: i64,
+        query: &HistoryQuery<'_>,
+        request: &MessagesGetHistoryRequest,
+    ) -> Result<MessagesGetHistoryResponse, SdkError> {
+        let key = format!("chat:{group_id}");
+        let (generation, membership_before, link) = {
+            let _commit = self.account_commit.lock().await;
+            self.check_cache_scope(scope)?;
+            if self.transport_envelope_scope()?.is_none() {
+                return Err(SdkError::NotConnected(
+                    "group history requires an authenticated Wire2 connection".into(),
+                ));
+            }
+            if self.active_envelope_scope()?.as_ref() != Some(scope) {
+                return Err(SdkError::OperationCancelled);
+            }
+            let generation = self.ready_history_generation(scope).await?;
+            let membership = self.storage.get_envelope_state_entry(scope, &key).await?;
+            self.check_transport_scope(Some(scope))?;
+            (
+                generation,
+                membership.map(|entry| entry.seq),
+                self.rpc.wire2_sync_session(),
+            )
+        };
+
+        let response = self.fetch_history_page(request).await;
+        let _commit = self.account_commit.lock().await;
+        require_ready_generation(self.storage.as_ref(), scope, generation).await?;
+        let membership_after = self.storage.get_envelope_state_entry(scope, &key).await?;
+        self.check_cache_scope(scope)?;
+        self.check_transport_scope(Some(scope))?;
+        if membership_after.map(|entry| entry.seq) != membership_before
+            || link
+                .as_ref()
+                .is_some_and(|link| !self.is_wire2_session_current(link))
+        {
+            return Err(SdkError::OperationCancelled);
+        }
+        let page = response?;
+        query.verify_group_page(&page)?;
+        debug!(
+            app_id = scope.app_id,
+            group_id,
+            count = page.messages.len(),
+            "read authorized Wire2 group history"
+        );
+        Ok(page)
+    }
+
+    /// Reads the account's ready snapshot generation under the caller's commit lock.
+    async fn ready_history_generation(&self, scope: &EnvelopeSyncScope) -> Result<u64, SdkError> {
+        self.storage
+            .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
+            .await?
+            .filter(|progress| progress.ready_cursor().is_some())
+            .map(|progress| progress.generation)
+            .ok_or_else(|| {
+                SdkError::Config("initialize Wire2 account sync before reading history".into())
+            })
+    }
+
+    /// Sends a canonical history request with the exact anchors negotiated by Wire2.
+    async fn fetch_history_page(
+        &self,
+        request: &MessagesGetHistoryRequest,
+    ) -> Result<MessagesGetHistoryResponse, SdkError> {
+        let bytes = self
+            .rpc
+            .call_with_response(
+                ApiMethodId::ApiMessagesGethistory as i32,
+                request.encode_to_vec(),
+            )
+            .await?;
+        MessagesGetHistoryResponse::decode(bytes.as_slice())
+            .map_err(|error| SdkError::Serialization(error.to_string()))
+    }
+
     /// Rejects a local read or network result if cache authorization changed during the operation.
     fn check_cache_scope(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
         if self.rpc.envelope_history_scope().as_ref() != Some(scope) {
@@ -984,7 +1063,10 @@ impl UpdatesSyncManager {
         peer_type: i32,
         peer_id: i64,
     ) -> Result<Option<LocalDialog>, SdkError> {
-        if peer_type != dialog_pin::USER_PEER_TYPE {
+        if !matches!(
+            peer_type,
+            dialog_pin::USER_PEER_TYPE | super::types::CHAT_PEER_TYPE
+        ) {
             return self.storage.get_dialog(peer_type, peer_id).await;
         }
         let Some((scope, owner_id)) = self.envelope_dialog_owner()? else {
@@ -992,8 +1074,17 @@ impl UpdatesSyncManager {
         };
         let _account_commit = self.account_commit.lock().await;
         let generation = self.dialog_cache_generation(&scope).await?;
-        let dialog =
-            dialog_pin::read_dm_dialog(self.storage.as_ref(), &scope, owner_id, peer_id).await?;
+        let dialog = if peer_type == dialog_pin::USER_PEER_TYPE {
+            dialog_pin::read_dm_dialog(self.storage.as_ref(), &scope, owner_id, peer_id).await?
+        } else {
+            let mut dialog = self.storage.get_dialog(peer_type, peer_id).await?;
+            if let Some(item) = dialog.as_mut() {
+                dialog_pin::project_after(self.storage.as_ref(), &scope, owner_id, item, 0).await?;
+                dialog_unread::project_after(self.storage.as_ref(), &scope, owner_id, item, 0)
+                    .await?;
+            }
+            dialog
+        };
         self.check_dialog_cache_generation(&scope, generation)
             .await?;
         debug!(
@@ -1018,17 +1109,21 @@ impl UpdatesSyncManager {
         let generation = self.dialog_cache_generation(&scope).await?;
         let mut pins = self
             .storage
-            .get_envelope_dm_pin_entries(&scope)
+            .get_envelope_dialog_pin_entries(&scope)
             .await?
             .iter()
             .filter_map(|entry| {
-                dialog_pin::decode_dm_pin(owner_id, entry)
-                    .map(|(peer_id, pin)| (peer_id, (entry.seq, pin)))
+                dialog_pin::decode_pin(owner_id, entry)
+                    .map(|(target, pin)| (target, (entry.seq, pin)))
             })
             .collect::<HashMap<_, _>>();
         let records = self.storage.list_envelope_dialog_records(&scope).await?;
         if pins.is_empty() && records.is_empty() {
-            let dialogs = self.storage.get_dialogs(folder_id, limit, offset).await?;
+            let mut dialogs = self.storage.get_dialogs(folder_id, limit, offset).await?;
+            for dialog in &mut dialogs {
+                dialog_unread::project_after(self.storage.as_ref(), &scope, owner_id, dialog, 0)
+                    .await?;
+            }
             self.check_dialog_cache_generation(&scope, generation)
                 .await?;
             return Ok(dialogs);
@@ -1040,14 +1135,14 @@ impl UpdatesSyncManager {
             .saturating_add(records.len());
         let prefix = prefix.min(usize::try_from(i64::MAX).unwrap_or(usize::MAX));
         let mut dialogs = self.storage.get_dialogs(folder_id, prefix, 0).await?;
-        let mut canonical_peers = HashSet::with_capacity(records.len());
+        let mut canonical_peers = HashMap::with_capacity(records.len());
         let mut canonical_dialogs = Vec::new();
         for record in records {
             if let Some(mut dialog) = dialog_snapshot::local_dialog(&record, &scope, owner_id) {
-                canonical_peers.insert(dialog.peer_id);
-                if let Some((seq, pin)) = pins.remove(&dialog.peer_id) {
+                canonical_peers.insert(dialog.peer_id, record.seq);
+                if let Some((seq, pin)) = pins.remove(&(dialog.peer_type, dialog.peer_id)) {
                     if seq > record.seq {
-                        dialog_pin::apply_dm_pin(&mut dialog, &pin);
+                        dialog_pin::apply_pin(&mut dialog, &pin);
                     }
                 }
                 if dialog.folder_id == folder_id {
@@ -1057,30 +1152,40 @@ impl UpdatesSyncManager {
         }
         dialogs.retain(|dialog| {
             dialog.peer_type != dialog_pin::USER_PEER_TYPE
-                || !canonical_peers.contains(&dialog.peer_id)
+                || !canonical_peers.contains_key(&dialog.peer_id)
         });
         for dialog in &mut dialogs {
-            if dialog.peer_type == dialog_pin::USER_PEER_TYPE {
-                if let Some((_, pin)) = pins.remove(&dialog.peer_id) {
-                    dialog_pin::apply_dm_pin(dialog, &pin);
-                }
+            if let Some((_, pin)) = pins.remove(&(dialog.peer_type, dialog.peer_id)) {
+                dialog_pin::apply_pin(dialog, &pin);
             }
         }
-        for (peer_id, (_, pin)) in pins {
-            let dialog = self
-                .storage
-                .get_dialog(dialog_pin::USER_PEER_TYPE, peer_id)
-                .await?;
+        for ((peer_type, peer_id), (_, pin)) in pins {
+            let dialog = self.storage.get_dialog(peer_type, peer_id).await?;
             if let Some(mut dialog) = dialog.filter(|dialog| dialog.folder_id == folder_id) {
-                dialog_pin::apply_dm_pin(&mut dialog, &pin);
+                dialog_pin::apply_pin(&mut dialog, &pin);
                 dialogs.push(dialog);
             }
         }
         dialogs.extend(canonical_dialogs);
         dialogs.sort_by(dialog_pin::compare_dialogs);
+        let mut page: Vec<_> = dialogs.into_iter().skip(offset).take(limit).collect();
+        for dialog in &mut page {
+            let snapshot_seq = if dialog.peer_type == dialog_pin::USER_PEER_TYPE {
+                canonical_peers.get(&dialog.peer_id).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            dialog_unread::project_after(
+                self.storage.as_ref(),
+                &scope,
+                owner_id,
+                dialog,
+                snapshot_seq,
+            )
+            .await?;
+        }
         self.check_dialog_cache_generation(&scope, generation)
             .await?;
-        let page: Vec<_> = dialogs.into_iter().skip(offset).take(limit).collect();
         debug!(
             app_id = scope.app_id,
             folder_id,
@@ -2441,22 +2546,27 @@ impl UpdatesSyncManager {
         owner_id: i64,
         mode: DialogPageMode<'_>,
     ) -> Result<DialogPageResult, SdkError> {
-        let (requested_cursor, generation, baseline, session) = {
+        use im_protocol::wire2::control::BASIC_GROUP_DIALOGS_V1;
+
+        let (request, progress, baseline, session) = {
             let _commit = self.account_commit.lock().await;
             if !self.dialog_page_is_current(mode) {
                 return Ok(DialogPageResult::Suspended);
             }
             self.check_transport_scope(Some(scope))?;
+            let session = self.rpc.wire2_sync_session();
+            let include_basic_groups = session.as_ref().map_or_else(
+                || self.rpc.has_negotiated_capability(BASIC_GROUP_DIALOGS_V1),
+                |session| session.has_capability(BASIC_GROUP_DIALOGS_V1),
+            );
             let progress = self
                 .storage
                 .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
                 .await?;
-            let generation = progress.as_ref().map_or(0, |progress| progress.generation);
             let requested_cursor = progress
                 .as_ref()
-                .and_then(EnvelopeDialogRecord::ready_cursor)
-                .map(str::to_owned);
-            match requested_cursor.as_deref() {
+                .and_then(|record| record.cursor_for_snapshot(include_basic_groups));
+            match requested_cursor {
                 Some("") => return Ok(DialogPageResult::Complete),
                 Some(_) if matches!(mode, DialogPageMode::First) => {
                     return Ok(DialogPageResult::Pending)
@@ -2467,16 +2577,16 @@ impl UpdatesSyncManager {
                 _ => {}
             }
             (
-                requested_cursor,
-                generation,
+                MessagesGetDialogsRequest {
+                    limit: dialog_snapshot::PAGE_SIZE,
+                    cursor: requested_cursor.unwrap_or_default().to_owned(),
+                    include_basic_groups,
+                    ..Default::default()
+                },
+                progress,
                 self.state_machine.lock().state(),
-                self.rpc.wire2_sync_session(),
+                session,
             )
-        };
-        let request = MessagesGetDialogsRequest {
-            limit: dialog_snapshot::PAGE_SIZE,
-            cursor: requested_cursor.clone().unwrap_or_default(),
-            ..Default::default()
         };
         let bytes = self
             .rpc
@@ -2530,8 +2640,8 @@ impl UpdatesSyncManager {
         let batch = dialog_snapshot::SnapshotBatch {
             scope: scope.clone(),
             owner_id,
-            requested_cursor,
-            generation,
+            previous: progress,
+            include_basic_groups: request.include_basic_groups,
             page,
             events: Vec::new(),
             retry: false,
@@ -2552,7 +2662,7 @@ impl UpdatesSyncManager {
         if batch.retry {
             debug!(
                 app_id = scope.app_id,
-                "retrying Wire2 dialog snapshot after PTS advanced"
+                "retrying Wire2 dialog snapshot after the local checkpoint advanced"
             );
             return Ok(DialogPageResult::Retry);
         }
@@ -2564,12 +2674,7 @@ impl UpdatesSyncManager {
         for event in batch.events {
             self.emit_update(event);
         }
-        let more = self
-            .storage
-            .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
-            .await?
-            .is_some_and(|record| !record.next_cursor.is_empty());
-        Ok(if more {
+        Ok(if batch.page.has_more {
             DialogPageResult::Pending
         } else {
             DialogPageResult::Complete
@@ -2793,6 +2898,14 @@ impl UpdatesSyncManager {
     ) -> Result<bool, SdkError> {
         self.check_transport_scope(Some(scope))?;
         if self.wire2_sync_halted() {
+            return Ok(true);
+        }
+        if let Some(typing) = realtime_typing_push(updates, scope.app_id) {
+            let events = update_applier::apply_realtime_update(typing).await?;
+            self.check_transport_scope(Some(scope))?;
+            for event in events {
+                self.emit_update(event);
+            }
             return Ok(true);
         }
         self.ensure_transport_cursor().await?;
@@ -3196,6 +3309,18 @@ impl UpdatesWriteBatch for EnvelopePushBatch {
         for update in &self.account_updates {
             match update {
                 envelope_sync::CanonicalAccountUpdate::Message(message) => {
+                    if message.rewrites_existing() {
+                        events.push(
+                            dialog_snapshot::apply_message_revision(
+                                storage,
+                                &self.scope,
+                                self.owner_id,
+                                message,
+                            )
+                            .await?,
+                        );
+                        continue;
+                    }
                     events.extend(
                         update_applier::apply_single_update(storage, &message.local).await?,
                     );
@@ -3801,6 +3926,7 @@ pub(super) mod tests {
         call_with_response_methods: Mutex<Vec<i32>>,
         call_with_response_payloads: Mutex<Vec<(i32, Vec<u8>)>>,
         envelope_v2: bool,
+        basic_group_dialogs: bool,
     }
 
     impl MockRpcTransport {
@@ -3822,6 +3948,7 @@ pub(super) mod tests {
                 call_with_response_methods: Mutex::new(Vec::new()),
                 call_with_response_payloads: Mutex::new(Vec::new()),
                 envelope_v2: false,
+                basic_group_dialogs: false,
             }
         }
 
@@ -3849,7 +3976,10 @@ pub(super) mod tests {
     impl SessionRpcTransport for MockRpcTransport {
         /// Reports the capability selected by the test connection.
         fn has_negotiated_capability(&self, name: &str) -> bool {
-            self.envelope_v2 && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+            use im_protocol::wire2::control::{BASIC_GROUP_DIALOGS_V1, MESSAGE_ENVELOPE_V2};
+            self.envelope_v2
+                && (name == MESSAGE_ENVELOPE_V2
+                    || (self.basic_group_dialogs && name == BASIC_GROUP_DIALOGS_V1))
         }
 
         /// Supplies the authenticated device identity used by the mock transport.
@@ -5453,6 +5583,1084 @@ pub(super) mod tests {
             (i32::MAX, i32::MAX, i32::MAX, saved.seq)
         );
         assert!(legacy_request.from_state.is_none());
+    }
+
+    /// Builds a PLAIN account update as sent by the gateway for both live and offline recipients.
+    fn plain_account_message(
+        conversation: im_protocol::protocol::ConversationRef,
+        author: i64,
+        out: bool,
+        conv_seq: i64,
+        pts: i64,
+        text: &str,
+    ) -> UkUpdate {
+        use im_protocol::protocol::{
+            message_content, message_envelope, MessageContent, MessageEnvelope, MessageKey,
+            StoredMessage, TextContent, UpdateMessageCtor,
+        };
+
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
+                pts,
+                pts_count: 1,
+                message: Some(StoredMessage {
+                    key: Some(MessageKey {
+                        conv_seq,
+                        author_user_id: author,
+                        random_id: -pts,
+                    }),
+                    envelope: Some(MessageEnvelope {
+                        version: 1,
+                        conversation: Some(conversation),
+                        sender_user_id: author,
+                        random_id: -pts,
+                        payload: Some(message_envelope::Payload::Plain(MessageContent {
+                            kind: Some(message_content::Kind::Text(TextContent {
+                                text: text.into(),
+                                ..Default::default()
+                            })),
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    }),
+                    date_ms: 1_800_000_000_000 + 1_000 * (pts % 10),
+                    out,
+                    ..Default::default()
+                }),
+            })),
+        }
+    }
+
+    /// Requests current group entitlement for every page, including after a warm read and rejoin.
+    #[tokio::test]
+    async fn should_read_group_history_only_with_current_gateway_entitlement() {
+        use im_protocol::protocol::{
+            ConversationKind, ConversationRef, MessagesGetHistoryRequest,
+            MessagesGetHistoryResponse,
+        };
+
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+        let group_id = 8801;
+        let owner = 30;
+        let first = (1_i64 << 53) + 1;
+        let group = ConversationRef {
+            kind: ConversationKind::Chat as i32,
+            id: group_id,
+            ..Default::default()
+        };
+        let message = |seq, text| {
+            let Some(uk_update::Kind::UpdateMessage(update)) =
+                plain_account_message(group.clone(), 31, false, seq, 7, text).kind
+            else {
+                panic!("fixture must provide a plain account update");
+            };
+            update.message.unwrap()
+        };
+        let early = message(first, "离群前");
+        let latest = message(first + 4, "重新加入后");
+        let mut wrong_group = latest.clone();
+        wrong_group
+            .envelope
+            .as_mut()
+            .unwrap()
+            .conversation
+            .as_mut()
+            .unwrap()
+            .id += 1;
+        let (started, in_flight) = oneshot::channel();
+        let (reply, response) = oneshot::channel();
+        let mut rpc = MockRpcTransport::with_mock_responses(vec![
+            MockRpcResponse::Success(
+                MessagesGetHistoryResponse {
+                    messages: vec![early.clone()],
+                    top_conv_seq: first,
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+            ),
+            MockRpcResponse::Error(SdkError::Api {
+                code: 404,
+                message: "GROUP_HISTORY_NOT_AVAILABLE".into(),
+            }),
+            MockRpcResponse::Success(
+                MessagesGetHistoryResponse {
+                    messages: vec![latest.clone(), early.clone()],
+                    top_conv_seq: first + 4,
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+            ),
+            MockRpcResponse::Success(
+                MessagesGetHistoryResponse {
+                    messages: vec![latest.clone()],
+                    top_conv_seq: first + 4,
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+            ),
+            MockRpcResponse::Success(
+                MessagesGetHistoryResponse {
+                    messages: vec![wrong_group],
+                    top_conv_seq: first + 4,
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+            ),
+            MockRpcResponse::Deferred { started, response },
+        ]);
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let rpc = Arc::new(rpc);
+        storage
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: 91,
+                    pts: 7,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        storage
+            .save_envelope_dialog_record(&scope, 0, &Default::default())
+            .await
+            .unwrap();
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc.clone(),
+            UpdatesConfig {
+                current_user_id: Some(owner),
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+
+        let request = MessagesGetHistoryRequest {
+            conversation: Some(group),
+            limit: 3,
+            ..Default::default()
+        };
+        let page = manager
+            .read_envelope_history(&request)
+            .await
+            .expect("current group history");
+        assert_eq!(
+            (page.top_conv_seq, page.messages),
+            (first, vec![early.clone()])
+        );
+        assert!(matches!(
+            manager.read_envelope_history(&request).await,
+            Err(SdkError::Api { code: 404, .. })
+        ));
+
+        let rejoined = manager.read_envelope_history(&request).await.unwrap();
+        assert_eq!(
+            (rejoined.top_conv_seq, rejoined.messages),
+            (first + 4, vec![latest.clone(), early])
+        );
+        let after = MessagesGetHistoryRequest {
+            after_conv_seq: first,
+            ..request.clone()
+        };
+        let next = manager.read_envelope_history(&after).await.unwrap();
+        assert_eq!(next.messages, [latest.clone()]);
+        assert!(matches!(
+            manager.read_envelope_history(&after).await,
+            Err(SdkError::Serialization(_))
+        ));
+
+        let remove_during_request = async {
+            in_flight.await.unwrap();
+            let removal = UkUpdates {
+                kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                    updates: vec![UkUpdate {
+                        kind: Some(uk_update::Kind::UpdateState(
+                            im_protocol::protocol::UpdateStateCtor {
+                                entry: Some(im_protocol::protocol::StateEntry {
+                                    entity_key: format!("chat:{group_id}"),
+                                    seq: 1,
+                                    rev: 2,
+                                    removed: true,
+                                    ..Default::default()
+                                }),
+                            },
+                        )),
+                    }],
+                    ..Default::default()
+                })),
+            };
+            assert!(manager
+                .commit_envelope_push(&scope, &removal)
+                .await
+                .unwrap());
+            reply
+                .send(
+                    MessagesGetHistoryResponse {
+                        messages: vec![latest],
+                        top_conv_seq: first + 4,
+                        ..Default::default()
+                    }
+                    .encode_to_vec(),
+                )
+                .unwrap();
+        };
+        let (stale, ()) =
+            tokio::join!(manager.read_envelope_history(&after), remove_during_request);
+        assert!(matches!(stale, Err(SdkError::OperationCancelled)));
+
+        let sent = rpc.method_payloads(ApiMethodId::ApiMessagesGethistory as i32);
+        assert_eq!(sent.len(), 6);
+        assert_eq!(
+            MessagesGetHistoryRequest::decode(sent[3].as_slice()).unwrap(),
+            after
+        );
+        assert_eq!(manager.state_snapshot().pts, 7);
+        assert!(storage
+            .read_envelope_history_records(&scope, -group_id, 0..=i64::MAX, 5, true)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    /// A committed invitation creates the empty basic-group dialog before any message arrives.
+    #[tokio::test]
+    async fn should_list_an_invited_basic_group_before_the_first_message() {
+        use im_protocol::protocol::{
+            chat, chat_full, chat_participant, chat_participants, messages_chat_full, Chat,
+            ChatCtor, ChatFull, ChatFullCtor, ChatParticipant, ChatParticipantCtor,
+            ChatParticipants, ChatParticipantsCtor, MessagesChatFull, MessagesChatFullCtor,
+            StateEntry, UpdateStateCtor,
+        };
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+        let owner = 30;
+        let group = (1_i64 << 53) + 1;
+        let mut rpc = MockRpcTransport::with_responses(vec![]);
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        storage
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: 91,
+                    pts: 12,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            Arc::new(rpc),
+            UpdatesConfig {
+                current_user_id: Some(owner),
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+        manager.initialize().await.unwrap();
+        let snapshot = |group_id, user_id| {
+            MessagesChatFull {
+                kind: Some(messages_chat_full::Kind::MessagesChatFull(
+                    MessagesChatFullCtor {
+                        full_chat: Some(ChatFull {
+                            kind: Some(chat_full::Kind::ChatFull(ChatFullCtor {
+                                id: group_id,
+                                participants: Some(ChatParticipants {
+                                    kind: Some(chat_participants::Kind::ChatParticipants(
+                                        ChatParticipantsCtor {
+                                            chat_id: group_id,
+                                            participants: vec![ChatParticipant {
+                                                kind: Some(
+                                                    chat_participant::Kind::ChatParticipant(
+                                                        ChatParticipantCtor {
+                                                            user_id,
+                                                            inviter_id: 31,
+                                                            date: 1_800_000_000,
+                                                        },
+                                                    ),
+                                                ),
+                                            }],
+                                            ..Default::default()
+                                        },
+                                    )),
+                                }),
+                                ..Default::default()
+                            })),
+                        }),
+                        chats: vec![Chat {
+                            kind: Some(chat::Kind::Chat(ChatCtor {
+                                id: group_id,
+                                app_id: Some(91),
+                                title: "研发群".into(),
+                                date: 1_800_000_000,
+                                participants_count: 1,
+                                ..Default::default()
+                            })),
+                        }],
+                        ..Default::default()
+                    },
+                )),
+            }
+            .encode_to_vec()
+        };
+        let state = |id, seq, data| UkUpdate {
+            kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
+                entry: Some(StateEntry {
+                    entity_key: format!("chat:{id}"),
+                    seq,
+                    rev: 1,
+                    data: Some(data),
+                    removed: false,
+                }),
+            })),
+        };
+        let push = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![
+                    state(group, 1, snapshot(group, owner)),
+                    state(group + 1, 2, snapshot(group + 1, 32)),
+                ],
+                ..Default::default()
+            })),
+        };
+
+        assert!(manager.commit_envelope_push(&scope, &push).await.unwrap());
+        let dialogs = manager.read_dialogs_page(0, 20, 0).await.unwrap();
+        assert_eq!(
+            dialogs
+                .iter()
+                .map(|dialog| (dialog.peer_type, dialog.peer_id, dialog.top_message))
+                .collect::<Vec<_>>(),
+            [(2, group, 0)]
+        );
+        assert!(listener.has_dialog_updated(2, group, 0));
+        assert!(!listener.has_dialog_updated(2, group + 1, 0));
+        assert_eq!(manager.state_snapshot().seq, 2);
+    }
+
+    /// Backfills completed and partial legacy checkpoints, then resumes the mixed scan on disk.
+    #[tokio::test]
+    async fn should_backfill_legacy_dialog_checkpoint_and_resume_after_reopening_sqlite() {
+        use crate::updates::types::EnvelopeDialogRecord;
+        use im_protocol::protocol::{
+            ConversationKind, ConversationPolicy, ConversationRef, DialogItem,
+            MessagesGetDialogsRequest, MessagesGetDialogsResponse,
+        };
+
+        let owner = 30;
+        let first_group = (1_i64 << 53) + 1;
+        let second_group = first_group + 1;
+        let dialogs_method = ApiMethodId::ApiMessagesGetdialogs as i32;
+        let config = UpdatesConfig {
+            current_user_id: Some(owner),
+            reconnect_get_difference: false,
+            ..Default::default()
+        };
+        let state = SyncState {
+            pts: 10,
+            seq: 7,
+            ..Default::default()
+        };
+        let difference = UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifference(
+                    UpdatesDifferenceCtor::default(),
+                )),
+            }),
+            sync_state: Some(state.clone()),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let page = |id, next_cursor: &str| {
+            MessagesGetDialogsResponse {
+                items: vec![DialogItem {
+                    conversation: Some(ConversationRef {
+                        kind: ConversationKind::Chat as i32,
+                        id,
+                        ..Default::default()
+                    }),
+                    policy: ConversationPolicy::Plain as i32,
+                    top_date_ms: 1_800_000_000_000,
+                    ..Default::default()
+                }],
+                state: Some(state.clone()),
+                has_more: !next_cursor.is_empty(),
+                next_cursor: next_cursor.into(),
+                ..Default::default()
+            }
+            .encode_to_vec()
+        };
+        let requests = |rpc: &MockRpcTransport| {
+            rpc.method_payloads(dialogs_method)
+                .into_iter()
+                .map(|payload| MessagesGetDialogsRequest::decode(payload.as_slice()).unwrap())
+                .map(|request| (request.cursor, request.include_basic_groups))
+                .collect::<Vec<_>>()
+        };
+
+        for legacy_cursor in ["", "private-only-cursor"] {
+            let dir = tempdir().unwrap();
+            let path = dir.path().join("updates.sqlite");
+            let mut rpc = MockRpcTransport::with_responses(vec![difference.clone()]);
+            rpc.envelope_v2 = true;
+            let scope = rpc.envelope_sync_scope().unwrap();
+            let rpc = Arc::new(rpc);
+            let path = path.to_str().unwrap();
+            let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap());
+            storage
+                .save_envelope_sync_state(
+                    &scope,
+                    &LocalUpdatesState {
+                        app_id: 91,
+                        pts: state.pts,
+                        seq: state.seq,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            let checkpoint = EnvelopeDialogRecord {
+                next_cursor: legacy_cursor.into(),
+                generation: 3,
+                ..Default::default()
+            };
+            storage
+                .save_envelope_dialog_record(&scope, 0, &checkpoint)
+                .await
+                .unwrap();
+            let private = EnvelopeDialogRecord {
+                item: Some(DialogItem {
+                    conversation: Some(ConversationRef {
+                        kind: ConversationKind::Dm as i32,
+                        user_lo: owner,
+                        user_hi: first_group,
+                        ..Default::default()
+                    }),
+                    policy: ConversationPolicy::Plain as i32,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            storage
+                .save_envelope_dialog_record(&scope, first_group, &private)
+                .await
+                .unwrap();
+
+            let manager = UpdatesSyncManager::new(storage.clone(), rpc.clone(), config.clone());
+            manager.initialize().await.unwrap();
+            manager.trigger_get_difference().await.unwrap();
+            assert!(
+                requests(&rpc).is_empty(),
+                "old gateway must keep its legacy checkpoint"
+            );
+            drop(manager);
+
+            let mut rpc = MockRpcTransport::with_responses(vec![
+                difference.clone(),
+                page(first_group, "mixed-cursor"),
+            ]);
+            rpc.envelope_v2 = true;
+            rpc.basic_group_dialogs = true;
+            let rpc = Arc::new(rpc);
+            let manager = UpdatesSyncManager::new(storage.clone(), rpc.clone(), config.clone());
+            manager.initialize().await.unwrap();
+            manager.trigger_get_difference().await.unwrap();
+            assert_eq!(
+                requests(&rpc),
+                [(String::new(), true)],
+                "upgraded device must start the mixed scan at page one"
+            );
+            assert!(storage.get_dialog(2, first_group).await.unwrap().is_some());
+            assert_eq!(
+                storage
+                    .get_envelope_dialog_record(&scope, first_group)
+                    .await
+                    .unwrap(),
+                Some(private.clone())
+            );
+            drop(manager);
+            drop(storage);
+
+            let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap());
+            let mut rpc = MockRpcTransport::with_responses(vec![
+                difference.clone(),
+                page(second_group, ""),
+                difference.clone(),
+            ]);
+            rpc.envelope_v2 = true;
+            rpc.basic_group_dialogs = true;
+            let rpc = Arc::new(rpc);
+            let manager = UpdatesSyncManager::new(storage.clone(), rpc.clone(), config.clone());
+            manager.initialize().await.unwrap();
+            manager.trigger_get_difference().await.unwrap();
+            assert!(
+                requests(&rpc).is_empty(),
+                "reconnect schedules the stored continuation"
+            );
+            manager.continue_dialog_snapshot().await;
+            manager.trigger_get_difference().await.unwrap();
+            manager.continue_dialog_snapshot().await;
+            assert_eq!(requests(&rpc), [("mixed-cursor".into(), true)]);
+            assert!(storage.get_dialog(2, first_group).await.unwrap().is_some());
+            assert!(storage.get_dialog(2, second_group).await.unwrap().is_some());
+            let saved = storage
+                .get_envelope_dialog_record(&scope, 0)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(saved.generation, 3);
+            assert!(saved.next_cursor.is_empty());
+            assert_eq!(
+                storage
+                    .get_envelope_dialog_record(&scope, first_group)
+                    .await
+                    .unwrap(),
+                Some(private)
+            );
+            assert_eq!(
+                (manager.state_snapshot().pts, manager.state_snapshot().seq),
+                (10, 7)
+            );
+        }
+    }
+
+    /// Independent gateways send private typing as one zero-SEQ packet with no account positions.
+    #[tokio::test]
+    async fn should_dispatch_wire2_private_typing_without_durable_changes() {
+        use im_protocol::protocol::{
+            send_message_action::Kind, SendMessageAction, SendMessageCancelActionCtor,
+            SendMessageTypingActionCtor, UpdateUserTypingCtor,
+        };
+
+        const PEER: i64 = 9_007_199_254_740_993;
+        let mut rpc = MockRpcTransport::with_responses(Vec::new());
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let rpc = Arc::new(rpc);
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+        let stored = LocalUpdatesState {
+            app_id: 91,
+            pts: 42,
+            seq: 7,
+            ..Default::default()
+        };
+        storage
+            .save_envelope_sync_state(&scope, &stored)
+            .await
+            .unwrap();
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc.clone(),
+            UpdatesConfig {
+                current_user_id: Some(30),
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+        let wrong_link = EnvelopeSyncScope {
+            device_ref: "other-device".into(),
+            ..scope.clone()
+        };
+
+        for action in [
+            Kind::SendMessageTypingAction(SendMessageTypingActionCtor {}),
+            Kind::SendMessageCancelAction(SendMessageCancelActionCtor {}),
+        ] {
+            let push = UkUpdates {
+                kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                    updates: vec![UkUpdate {
+                        kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
+                            user_id: PEER,
+                            top_msg_id: None,
+                            action: Some(SendMessageAction { kind: Some(action) }),
+                        })),
+                    }],
+                    ..Default::default()
+                })),
+            };
+            assert!(manager
+                .commit_envelope_push(&wrong_link, &push)
+                .await
+                .is_err());
+            assert!(
+                manager.commit_envelope_push(&scope, &push).await.unwrap(),
+                "typing required durable recovery"
+            );
+        }
+
+        let events = listener.updates.lock().expect("listener updates lock");
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    SdkUpdate::UserTyping {
+                        peer_type: 1,
+                        peer_id: PEER,
+                        user_id: PEER,
+                        is_typing: Some(true)
+                    },
+                    SdkUpdate::UserTyping {
+                        peer_type: 1,
+                        peer_id: PEER,
+                        user_id: PEER,
+                        is_typing: Some(false)
+                    }
+                ]
+            ),
+            "unexpected real-time listener events: {events:?}"
+        );
+        drop(events);
+        let after = storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (after.pts, after.seq, after.qts),
+            (stored.pts, stored.seq, stored.qts)
+        );
+        assert!(storage.get_dialog(1, PEER).await.unwrap().is_none());
+        assert!(rpc.call_with_response_methods.lock().unwrap().is_empty());
+    }
+
+    /// An edit changes a live private or group message without inserting a row or making it unread again.
+    #[tokio::test]
+    async fn should_apply_text_edits_via_live_pts_and_difference_without_an_unread_increment() {
+        use im_protocol::protocol::{
+            message_content, ConversationKind, ConversationRef, MessageAnnotations, MessageContent,
+            TextContent,
+        };
+
+        for peer_type in [1, 2] {
+            let storage =
+                Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+            let owner = 30;
+            let peer_id = 31;
+            let sequence = (1_i64 << 53) + 37;
+            let pts = (1_i64 << 53) + 91;
+            let conversation = if peer_type == 1 {
+                ConversationRef {
+                    kind: ConversationKind::Dm as i32,
+                    user_lo: owner,
+                    user_hi: peer_id,
+                    ..Default::default()
+                }
+            } else {
+                ConversationRef {
+                    kind: ConversationKind::Chat as i32,
+                    id: peer_id,
+                    ..Default::default()
+                }
+            };
+            let original =
+                plain_account_message(conversation, peer_id, false, sequence, pts + 1, "原文");
+            let revision = |position, revision, text: &str| {
+                let mut effect = original.clone();
+                let Some(uk_update::Kind::UpdateMessage(update)) = effect.kind.as_mut() else {
+                    unreachable!()
+                };
+                update.pts = position;
+                let message = update.message.as_mut().unwrap();
+                message.annotations = Some(MessageAnnotations {
+                    edited_content: Some(MessageContent {
+                        kind: Some(message_content::Kind::Text(TextContent {
+                            text: text.into(),
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    }),
+                    revision,
+                    edit_date_ms: message.date_ms + 5_000 * i64::from(revision),
+                    as_of_conv_seq: sequence + i64::from(revision),
+                    ..Default::default()
+                });
+                effect
+            };
+            let push = UkUpdates {
+                kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                    updates: vec![original.clone(), revision(pts + 2, 1, "在线修订")],
+                    ..Default::default()
+                })),
+            };
+            let difference = UpdatesGetDifferenceResponse {
+                result: Some(UpdatesDifference {
+                    kind: Some(updates_difference::Kind::UpdatesDifference(
+                        UpdatesDifferenceCtor {
+                            other_updates: vec![revision(pts + 3, 2, "离线修订")],
+                            ..Default::default()
+                        },
+                    )),
+                }),
+                sync_state: Some(SyncState {
+                    pts: pts + 3,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let snapshot = im_protocol::protocol::MessagesGetDialogsResponse {
+                state: difference.sync_state.clone(),
+                ..Default::default()
+            };
+            let mut rpc = MockRpcTransport::with_responses(vec![
+                difference.encode_to_vec(),
+                snapshot.encode_to_vec(),
+            ]);
+            rpc.envelope_v2 = true;
+            let scope = rpc.envelope_sync_scope().unwrap();
+            storage
+                .save_envelope_sync_state(
+                    &scope,
+                    &LocalUpdatesState {
+                        app_id: 91,
+                        pts,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            let manager = UpdatesSyncManager::new(
+                storage.clone(),
+                Arc::new(rpc),
+                UpdatesConfig {
+                    current_user_id: Some(owner),
+                    reconnect_get_difference: false,
+                    ..Default::default()
+                },
+            );
+            let listener = Arc::new(RecordingListener::default());
+            manager.register_listener(listener.clone());
+            manager.initialize().await.unwrap();
+
+            assert!(manager.commit_envelope_push(&scope, &push).await.unwrap());
+            assert!(manager.commit_envelope_push(&scope, &push).await.unwrap());
+            let rows = storage
+                .get_messages_forward(peer_type, peer_id, 0, 10)
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].message_text.as_deref(), Some("在线修订"));
+            manager
+                .trigger_get_difference()
+                .await
+                .expect("offline edit");
+            let rows = storage
+                .get_messages_forward(peer_type, peer_id, 0, 10)
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].message_text.as_deref(), Some("离线修订"));
+            assert_eq!(rows[0].message_id, sequence);
+            assert_eq!(manager.state_snapshot().pts, pts + 3);
+            assert_eq!(
+                storage
+                    .get_dialog(peer_type, peer_id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unread_count,
+                1
+            );
+            let events = listener.updates.lock().unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|event| matches!(event, SdkUpdate::MessageEdited { .. }))
+                    .count(),
+                2
+            );
+        }
+    }
+
+    /// A group must keep full-width positions and remain distinct from a same-numbered DM on
+    /// the real SQLite push/difference path, including after a duplicate push.
+    #[tokio::test]
+    async fn should_apply_group_envelope_push_and_difference_in_the_same_typed_timeline() {
+        use im_protocol::protocol::{ConversationKind, ConversationRef};
+
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+        let pts = (1_i64 << 53) + 9;
+        let first = (1_i64 << 53) + 37;
+        let owner = 30;
+        let peer_or_group = 8801;
+        let group = ConversationRef {
+            kind: ConversationKind::Chat as i32,
+            id: peer_or_group,
+            ..Default::default()
+        };
+        let dm = ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: owner,
+            user_hi: peer_or_group,
+            ..Default::default()
+        };
+        let push = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![
+                    plain_account_message(dm, peer_or_group, false, first, pts + 1, "私聊"),
+                    plain_account_message(group.clone(), 31, false, first, pts + 2, "群聊在线"),
+                ],
+                ..Default::default()
+            })),
+        };
+        let page = UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifference(
+                    UpdatesDifferenceCtor {
+                        other_updates: vec![plain_account_message(
+                            group,
+                            owner,
+                            true,
+                            first + 1,
+                            pts + 3,
+                            "群聊补拉",
+                        )],
+                        ..Default::default()
+                    },
+                )),
+            }),
+            sync_state: Some(SyncState {
+                pts: pts + 3,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let dialog_snapshot = im_protocol::protocol::MessagesGetDialogsResponse {
+            state: page.sync_state.clone(),
+            ..Default::default()
+        };
+        let mut rpc = MockRpcTransport::with_responses(vec![
+            page.encode_to_vec(),
+            dialog_snapshot.encode_to_vec(),
+        ]);
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let rpc = Arc::new(rpc);
+        storage
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: 91,
+                    pts,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc.clone(),
+            UpdatesConfig {
+                current_user_id: Some(owner),
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+        manager.initialize().await.unwrap();
+        assert!(
+            manager.commit_envelope_push(&scope, &push).await.unwrap(),
+            "a contiguous live group update must not require a difference"
+        );
+        assert_eq!(manager.state_snapshot().pts, pts + 2);
+        assert!(storage
+            .message_exists(2, peer_or_group, first)
+            .await
+            .unwrap());
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("offline group update");
+        assert!(manager.commit_envelope_push(&scope, &push).await.unwrap());
+
+        let messages = storage
+            .get_messages_forward(2, peer_or_group, 0, 10)
+            .await
+            .unwrap();
+        let observed: Vec<_> = messages
+            .iter()
+            .map(|message| {
+                (
+                    message.message_id,
+                    message.from_id,
+                    message.is_outgoing,
+                    message.message_text.as_deref().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            observed,
+            [
+                (first, 31, false, "群聊在线"),
+                (first + 1, owner, true, "群聊补拉")
+            ]
+        );
+        let direct = storage
+            .get_messages_forward(1, peer_or_group, 0, 10)
+            .await
+            .unwrap();
+        assert_eq!(direct.len(), 1);
+        assert_eq!(direct[0].message_text.as_deref(), Some("私聊"));
+        let group_dialog = storage.get_dialog(2, peer_or_group).await.unwrap().unwrap();
+        assert_eq!(
+            (group_dialog.top_message, group_dialog.unread_count),
+            (first + 1, 1)
+        );
+        let row = storage
+            .read_envelope_history_records(&scope, -peer_or_group, first..=first, 1, true)
+            .await
+            .unwrap();
+        let exact = im_protocol::protocol::StoredMessage::decode(row[0].as_slice()).unwrap();
+        let key = exact.key.unwrap();
+        assert_eq!((key.conv_seq, key.random_id), (first, -(pts + 2)));
+        assert_eq!(
+            storage
+                .read_envelope_history_records(&scope, peer_or_group, first..=first, 1, true)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            storage
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .pts,
+            pts + 3
+        );
+        let requests = rpc.method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32);
+        assert_eq!(requests.len(), 1);
+        let request = UpdatesGetDifferenceRequest::decode(requests[0].as_slice()).unwrap();
+        assert_eq!(request.from_state.unwrap().pts, pts + 2);
+
+        let removal = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateState(
+                im_protocol::protocol::UpdateStateCtor {
+                    entry: Some(im_protocol::protocol::StateEntry {
+                        entity_key: format!("chat:{peer_or_group}"),
+                        seq: 1,
+                        rev: 2,
+                        removed: true,
+                        ..Default::default()
+                    }),
+                },
+            )),
+        };
+        assert!(manager
+            .commit_envelope_push(
+                &scope,
+                &UkUpdates {
+                    kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                        updates: vec![removal],
+                        ..Default::default()
+                    })),
+                }
+            )
+            .await
+            .expect("group membership tombstone"));
+        assert_eq!(manager.state_snapshot().seq, 1);
+        assert!(storage
+            .get_messages_forward(2, peer_or_group, 0, 10)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(storage
+            .read_envelope_history_records(&scope, -peer_or_group, 0..=i64::MAX, 10, true)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(storage
+            .message_exists(1, peer_or_group, first)
+            .await
+            .unwrap());
+        assert!(listener.has_history_invalidated("group_membership_removed"));
+        assert!(listener.has_dialog_updated(2, peer_or_group, 0));
+
+        let delayed = plain_account_message(
+            ConversationRef {
+                kind: ConversationKind::Chat as i32,
+                id: peer_or_group,
+                ..Default::default()
+            },
+            31,
+            false,
+            first + 2,
+            pts + 4,
+            "离群后才到达",
+        );
+        assert!(manager
+            .commit_envelope_push(
+                &scope,
+                &UkUpdates {
+                    kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                        updates: vec![delayed],
+                        ..Default::default()
+                    })),
+                }
+            )
+            .await
+            .expect("account PTS remains continuous after removal"));
+        assert_eq!(manager.state_snapshot().pts, pts + 4);
+        assert!(!storage
+            .message_exists(2, peer_or_group, first + 2)
+            .await
+            .unwrap());
+        assert!(!listener.updates.lock().unwrap().iter().any(|event| matches!(
+            event, SdkUpdate::NewMessage { message } if message.peer_type == 2 && message.message_id == first + 2
+        )));
+
+        let another = peer_or_group + 1;
+        let active = plain_account_message(
+            ConversationRef {
+                kind: ConversationKind::Chat as i32,
+                id: another,
+                ..Default::default()
+            },
+            31,
+            false,
+            first,
+            pts + 5,
+            "补拉重置前",
+        );
+        assert!(manager
+            .commit_envelope_push(
+                &scope,
+                &UkUpdates {
+                    kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                        updates: vec![active],
+                        ..Default::default()
+                    })),
+                }
+            )
+            .await
+            .expect("unrelated active group"));
+        assert!(storage.message_exists(2, another, first).await.unwrap());
+        assert!(storage
+            .try_commit_owned_batch(Box::new(super::InvalidateCache {
+                scope: scope.clone(),
+            }))
+            .await
+            .unwrap());
+        assert!(!storage.message_exists(2, another, first).await.unwrap());
+        assert!(storage
+            .message_exists(1, peer_or_group, first)
+            .await
+            .unwrap());
+        assert!(storage
+            .envelope_group_history_ids(&scope)
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     /// A legacy push at the saturated wire PTS cannot be applied to a negotiated full-width cursor.

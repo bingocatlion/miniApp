@@ -4,9 +4,13 @@
 //! storage contracts, and transport contracts. Real iroh transport and E2EE
 //! integration are implemented in later phases behind these boundaries.
 
+mod account_call;
+mod account_mailbox;
 #[cfg(feature = "updates")]
 mod app_client;
 pub mod call;
+mod call_directory;
+mod call_events;
 #[cfg(not(target_arch = "wasm32"))]
 mod certificate_identity;
 pub mod clipboard;
@@ -28,6 +32,8 @@ pub mod storage;
 pub mod sync_space;
 pub mod transport;
 
+pub use account_call::Wire2P2pCall;
+pub use account_mailbox::Wire2P2pMailboxBatch;
 #[cfg(feature = "updates")]
 pub use app_client::{P2pClient, P2pDiscoveredPeer};
 #[cfg(all(feature = "updates", feature = "p2p-iroh", not(target_arch = "wasm32")))]
@@ -41,6 +47,12 @@ pub use call::{
     P2pCallTransition, P2pMediaEngineAdapter, P2pMediaEngineKind, P2pMediaEngineProfile,
     P2pPlatformCallSignal, P2pPlatformCallSignalJson, P2pRecordingMediaEngineAdapter,
 };
+pub use call_directory::{
+    Wire2CallDevice, Wire2CallDeviceKey, Wire2CallDirectory, Wire2CallKeyPublication,
+    Wire2RelayCallEndpoint,
+};
+pub(crate) use call_events::CallPushEvents;
+pub use call_events::{Wire2P2pCallEvent, Wire2P2pCallEvents};
 #[cfg(not(target_arch = "wasm32"))]
 pub use certificate_identity::P2pCertificateIdentity;
 pub use clipboard::{

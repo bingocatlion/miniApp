@@ -1,0 +1,73 @@
+{
+  "checked_at": "2026-12-05T14:25:39.338200+00:00",
+  "tasks": [
+    "5.3",
+    "5.4"
+  ],
+  "regression": {
+    "missing_binary_function_previously_passed": true,
+    "mismatched_archived_binary_with_valid_archive_digest_previously_passed": true,
+    "valid_current_private_message_exports_passed": true,
+    "unchanged_archive_and_deployed_binary_passed": true
+  },
+  "existing_wasm_scan": {
+    "copies_inspected": 7,
+    "distinct_binaries": [
+      {
+        "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+        "copies": 6,
+        "missing_from_the_nine": 9
+      },
+      {
+        "sha256": "7ce0a14cb8415429bcf3b916fa41f2808d2efe37caf6dfd763737cd5ccc7d2f9",
+        "copies": 1,
+        "missing_from_the_nine": 9
+      }
+    ]
+  },
+  "checks": {
+    "preflight_passed": 11,
+    "distribution_passed": 4,
+    "static_sdk_verified": true,
+    "openspec_strict": true,
+    "git_diff_check": true
+  },
+  "full_matrix": {
+    "started": false,
+    "missing_exports": [
+      "getCurrentBasicGroup",
+      "getWire2BasicGroupRoster",
+      "createWire2BasicGroup",
+      "changeWire2BasicGroupMembership",
+      "editWire2BasicGroupInfo",
+      "queueWire2TextReply",
+      "uploadWire2Attachment",
+      "queueWire2Attachment",
+      "downloadWire2Attachment"
+    ]
+  },
+  "disk_preflight": {
+    "passed": false,
+    "reason": "insufficient_disk_space",
+    "available_bytes": 18803519488,
+    "minimum_bytes": 21474836480
+  },
+  "static_distribution": {
+    "entry_sha256": "c2b10fe34b2e2d9805e4e67c5acb6267f18cbc2d7bec78f13ddc84748aba614b",
+    "manifest_sha256": "5875205108b590e6cb73edaf69455d7e54ea2e1986617756b54991e537f79923",
+    "source_archive_sha256": "25d7b657ddc7867bd6f8cd2eae34e6e94ea99c42a1979e434c9dcffa6fb6cdcc",
+    "sdk_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "wasm_rebuilt": false
+  },
+  "log_sha256": {
+    "wasm-export-red": "8e2d0e833c1e927bf4cefdd45779b89980b903d2d2d6e0c6c74ecf370e34f9d8",
+    "archive-wasm-red": "81bfc1adf08f8eaee9f6bc46c5ef69206156498bbb487bd554faba74735d2c10",
+    "binary-preflight": "27141bc4a57b6403f37a7183f4305a55301e2680e5bf152ab360ac2057b794f7",
+    "archive-wasm-green": "0bfd99817d400a3ff0be6e911900a193c1c939edf174b1282338d0d095abfafb",
+    "matrix-frozen-preflight": "c440eb11fb6d685159d73d481c69e1f89011a23c2c11d8260e1dcd7366da1d34"
+  },
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

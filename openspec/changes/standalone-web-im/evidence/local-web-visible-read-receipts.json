@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-04",
+  "scope": "real private-message read receipts after deliberate scroll-back or a modal overlay",
+  "source_baseline": "0466211e8b678f6329c7b39fd9f534047d452d71",
+  "worktree_changes_uncommitted": true,
+  "overall": {
+    "completed": 7,
+    "total": 19
+  },
+  "browser_runs": {
+    "chromium": {
+      "verified": {
+        "browserEngine": "chromium",
+        "viewportWidth": 390,
+        "scrollBackPixels": 24,
+        "readingAnchorRetained": true,
+        "cursorUnchangedWithModal": true,
+        "realReadAfterScrollAndClose": true,
+        "finalReadSequence": "9007199254741046"
+      },
+      "log_sha256": "8ef30dff82481f31b0be32be68cd04cdb0670d8f0b7f07e494eefa44774cb377"
+    },
+    "webkit": {
+      "verified": {
+        "browserEngine": "webkit",
+        "viewportWidth": 390,
+        "scrollBackPixels": 24,
+        "readingAnchorRetained": true,
+        "cursorUnchangedWithModal": true,
+        "realReadAfterScrollAndClose": true,
+        "finalReadSequence": "9007199254741046"
+      },
+      "log_sha256": "81d9e9955e69ee5140d6fbc2f98e0e4d2c2df04520d728f7811207d82ab36904"
+    }
+  },
+  "browser_fixture_scope": "real browser UI, local Auth, separate WSS gateway and labeled loopback PostgreSQL and Redis",
+  "commands": [
+    "MP_BROWSER_ENGINE=chromium node --test --test-name-pattern='keep real reads pending' web/apps/im/scripts/browser-dm.integration.test.mjs",
+    "MP_BROWSER_ENGINE=webkit node --test --test-name-pattern='keep real reads pending' web/apps/im/scripts/browser-dm.integration.test.mjs"
+  ],
+  "negative_check_window": {
+    "modal_database_cursor_samples": 6,
+    "delay_between_samples_ms": 100
+  },
+  "before_fix": {
+    "scroll_browser_log_sha256": "0dca1b108e26d916c34718356935ca6e837a44ded8ff7de946ce2e30f62c9eed",
+    "modal_browser_log_sha256": "3b9693049e84938e1840fddb9cbb971cd4165d74fe29d0ef4c477085dba09fca",
+    "unit_duplicate_log_sha256": "da3fb2568950624f979e785851293e3235235b4a713062a487fde1b61e33237c"
+  },
+  "frontend": {
+    "unit_tests_passed": 199,
+    "distribution_tests_passed": 1,
+    "built_html_sha256": "f025c148686f8c03ade963aed8423894bfd8155a143512987a2a934428a048cb",
+    "build_log_sha256": "f17cc1445cf20163a9ae5dc31fa9e09e628d0da2329299449547ba8c694b1ec9"
+  },
+  "fixture_container_images": {
+    "standalone-web-im-pg": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+    "standalone-web-im-redis": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+  },
+  "cleanup": {
+    "browser_databases_remaining": 0,
+    "temporary_auth_and_gateway_roles_remaining": 0
+  },
+  "wasm_build_paused": true,
+  "wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "source_sha256": {
+    "web/apps/im/scripts/browser-dm.integration.test.mjs": "5f44a763f161e3518e1cbff8a844cbd073b41794cf5a5d559e68ea6c5fb575a5",
+    "web/apps/im/src/chat/PrivateChatService.ts": "df4362a1a4e2fee7303e8b241cadf896fbe152b90c9ac668dd14ccf6819607b8",
+    "web/apps/im/src/chat/PrivateChatService.test.ts": "6b67229574d9944ef63c44022aaa3a32c401b13b6826d1b3367ad621e2d75e2f",
+    "web/apps/im/src/chat/PrivateChatWorkspace.tsx": "2ea48ba2d3aed6c6721ee05d720e8824a8b827cad59165074cd9e026fc216150"
+  },
+  "remaining_verification": [
+    "browser replies and attachment transfer using updated WASM",
+    "full clean Docker feature matrix",
+    "Safari on physical devices"
+  ]
+}

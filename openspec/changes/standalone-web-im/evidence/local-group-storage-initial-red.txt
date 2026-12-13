@@ -1,0 +1,33 @@
+✖ should_enforce_atomic_group_storage_under_the_real_restricted_postgres_role (1166.240834ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1215.0945
+
+✖ failing tests:
+
+test at web/apps/im/scripts/group-storage.integration.test.mjs:25:1
+✖ should_enforce_atomic_group_storage_under_the_real_restricted_postgres_role (1166.240834ms)
+  Error: Command failed: /Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089 --test-threads=1 --nocapture
+  
+  thread 'should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction' (68069437) panicked at crates/mp-im/src/groups.rs:22:5:
+  not implemented: atomic group creation
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+  
+      at genericNodeError (node:internal/errors:999:15)
+      at wrappedFn (node:internal/errors:544:14)
+      at ChildProcess.exithandler (node:child_process:417:12)
+      at ChildProcess.emit (node:events:514:20)
+      at maybeClose (node:internal/child_process:1125:16)
+      at ChildProcess._handle.onexit (node:internal/child_process:305:5) {
+    code: 101,
+    killed: false,
+    signal: null,
+    cmd: '/Users/mac/Documents/miniApp/target/debug/deps/group_creation_postgres_contract-aa64564dc15b0089 --test-threads=1 --nocapture',
+    stdout: '\nrunning 1 test\ntest should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction ... FAILED\n\nfailures:\n\nfailures:\n    should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s\n\n',
+    stderr: "\nthread 'should_commit_the_group_creator_deduplicated_roster_and_membership_periods_in_one_tenant_transaction' (68069437) panicked at crates/mp-im/src/groups.rs:22:5:\nnot implemented: atomic group creation\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+  }

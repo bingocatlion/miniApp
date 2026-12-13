@@ -1,0 +1,121 @@
+{
+  "checkedAt": "2026-12-10T11:50:17+08:00",
+  "bug": "BF-20261210-WEB-264",
+  "openSpec": {
+    "task": "5.3",
+    "completed": 7,
+    "total": 19,
+    "strictValidation": "passed"
+  },
+  "scope": "Real headless Chromium and Playwright WebKit, controlled Docker responses and disk samples. The browser closes before its acceptance callback times out, after the runtime owner exits.",
+  "red": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-browser-exit-red.log",
+    "sha256": "2b42942470136f8e82e69bd3366c9d00747797ee73ce8edd95f3be7e9ffd120a",
+    "assertion": "the browser stayed connected until its acceptance callback timed out"
+  },
+  "dockerConfigurationAndStartup": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-browser-exit-green-final.log",
+    "sha256": "27c872e177ed5149a7169105ec774543d0d8e2c95e9f732098afb2dbdf10e068",
+    "passed": 41
+  },
+  "playwrightWebKit": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-browser-exit-webkit-final.log",
+    "sha256": "494b07d68894387872368e4b5b44ef3e0d52fdd2832e307d4090903783b1717e",
+    "passed": 1
+  },
+  "controlledLowSpace": {
+    "availableBytes": "20401094656",
+    "minimumBytes": "21474836480",
+    "composeActions": [
+      "up",
+      "stop",
+      "down"
+    ],
+    "scratchEmpty": true
+  },
+  "preflightTests": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-browser-exit-preflight.log",
+    "sha256": "4466b5c54931c86cb24822f0edff79e8204d472f87437934166208e85b7e1472",
+    "passed": 20
+  },
+  "staticDistribution": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-browser-exit-distribution.log",
+    "sha256": "a1d4ba8c9c9ed9caaf162c37b5c67a4f37a3009c50ac7544f645ee81e63dcfa2",
+    "passed": 4
+  },
+  "realEntryPreflight": {
+    "path": "/private/tmp/standalone-web-im-dec10-docker-browser-entry-storage.log",
+    "sha256": "61eeaa29201da3363f7cb754a25b207c0a8e284e0029ecf9fb5f4c426fb82070",
+    "privateStackRecreation": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "20498726912",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "20498726912",
+          "ok": false
+        },
+        {
+          "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+          "minimumBytes": "1073741824",
+          "availableBytes": "20498726912",
+          "ok": true
+        }
+      ],
+      "minimumBytes": "21474836480"
+    },
+    "offlineWebPush": {
+      "ok": false,
+      "reason": "insufficient_disk_space",
+      "volumes": [
+        {
+          "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+          "availableBytes": "20498690048",
+          "ok": false
+        },
+        {
+          "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+          "availableBytes": "20498690048",
+          "ok": false
+        },
+        {
+          "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+          "minimumBytes": "1073741824",
+          "availableBytes": "20498690048",
+          "ok": true
+        }
+      ],
+      "minimumBytes": "21474836480"
+    }
+  },
+  "livePreflight": {
+    "ok": false,
+    "reason": "insufficient_disk_space",
+    "volumes": [
+      {
+        "path": "/Users/mac/.codex/worktrees/standalone-web-im/miniApp/",
+        "availableBytes": "20503732224",
+        "ok": false
+      },
+      {
+        "path": "/Users/mac/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+        "availableBytes": "20503732224",
+        "ok": false
+      },
+      {
+        "path": "/var/folders/np/1ct7nxfd7gj_wwkvk_nk9qxc0000gn/T",
+        "minimumBytes": "1073741824",
+        "availableBytes": "20503732224",
+        "ok": true
+      }
+    ],
+    "minimumBytes": "21474836480"
+  },
+  "frozenWasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "wasmRebuilt": false
+}

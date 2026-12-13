@@ -24,8 +24,8 @@ use im_protocol::{
     ProtocolError, ProtocolResult,
 };
 
-use super::envelope_state;
 use crate::repository::AuthSessionScope;
+use mp_im::envelope::dialog_pin;
 use mp_im::envelope::dialogs as envelope_dialogs;
 use mp_im::envelope::rpc::read_receipt::mark_dm_read_with_pool;
 use mp_im::routing::dialog_state::folders::{final_folder_edits, ordered_folder_snapshots};
@@ -373,7 +373,11 @@ impl DialogRepository for DieselDialogRepository {
             .pool
             .get()
             .map_err(|error| RepositoryError::Connection(error.to_string()))
-            .and_then(|mut conn| envelope_state::set_dm_pinned(&mut conn, scope, peer_id, pinned))
+            .and_then(|mut conn| {
+                Ok(dialog_pin::set_dm_pinned(
+                    &mut conn, scope, peer_id, pinned,
+                )?)
+            })
             .map_err(|error| envelope_pin_error(scope, error))?;
         tracing::debug!(
             app_id = scope.app_id,
@@ -400,14 +404,14 @@ impl DialogRepository for DieselDialogRepository {
             .get()
             .map_err(RepositoryError::from)
             .and_then(|mut conn| {
-                envelope_state::reorder_dm_pins(
+                Ok(dialog_pin::reorder_dm_pins(
                     &mut conn,
                     scope,
                     folder_id,
                     peer_ids,
                     contains_other_peers,
                     force,
-                )
+                )?)
             })
             .map_err(|error| envelope_pin_error(scope, error))?;
         tracing::debug!(

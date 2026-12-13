@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-12-05T09:25:45.250Z",
+  "tasks": [
+    "2.2",
+    "5.3"
+  ],
+  "entry": "pnpm --filter @mp/im-web test:acceptance:docker:reply",
+  "in_docker_matrix": true,
+  "preflight": {
+    "missing_export": "queueWire2TextReply",
+    "docker_started": false
+  },
+  "seeded_stack_original_message": {
+    "testedStaticManifestSha256": "4312142734d1e7633cff24ad8e2b220385126d9299fbbb55664ffd22caf22516",
+    "imageId": "sha256:0e4febc87af84e0db5be7623e129131397990b8c1c345160c06dfa36f28361ab",
+    "wasmSha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "user_mapping": [
+      "9007199254740993",
+      "9007199254740994",
+      "9007199254740995"
+    ],
+    "first_sequence_in_postgres_and_browser": "9007199254741001",
+    "rounds": [
+      {
+        "engine": "chromium",
+        "browserVersion": "158.0.8127.108",
+        "project": "standalone-web-im-56448d9059a94c03",
+        "real_read_receipt": true,
+        "cleanup_verified": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "27.2",
+        "project": "standalone-web-im-452efe3de46b4014",
+        "real_read_receipt": true,
+        "cleanup_verified": true
+      }
+    ]
+  },
+  "local_native_replies_regression": {
+    "passed": 1,
+    "browser_received": true,
+    "jumped_to_original": true,
+    "real_read_receipt": true
+  },
+  "regression": {
+    "docker_config_and_sdk_contracts": 12,
+    "preflight": 9,
+    "distribution": 3
+  },
+  "browser_originated_reply_executed": false,
+  "wasm_rebuilt": false,
+  "openspec": {
+    "complete": 7,
+    "total": 19
+  }
+}

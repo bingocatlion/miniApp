@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "8cffcb96",
+    "version": "0a2ebe0f",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -10770,6 +10770,112 @@
         }
       }
     },
+    "/oauth2/session/devices": {
+      "get": {
+        "operationId": "oauth.session.devices",
+        "summary": "oauth.session.devices",
+        "tags": [
+          "oauth"
+        ],
+        "x-roles": [
+          "设备会话"
+        ],
+        "x-idempotent": false,
+        "x-paginated": false,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OauthSessionDevicesResponse"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error envelope (_conventions/error-codes.md)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth2/session/devices:logout": {
+      "post": {
+        "operationId": "oauth.session.devices.logout",
+        "summary": "oauth.session.devices.logout",
+        "tags": [
+          "oauth"
+        ],
+        "x-roles": [
+          "设备会话"
+        ],
+        "x-idempotent": true,
+        "x-paginated": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OauthSessionDevicesLogoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OauthSessionDevicesLogoutResponse"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error envelope (_conventions/error-codes.md)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/oauth2/session:logout": {
       "post": {
         "operationId": "oauth.session.logout",
@@ -17689,6 +17795,61 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "OauthSessionDevicesLogoutRequest": {
+        "properties": {
+          "device_key_ref": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_key_ref",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "OauthSessionDevicesLogoutResponse": {
+        "properties": {},
+        "type": "object"
+      },
+      "OauthSessionDevicesResponse": {
+        "properties": {
+          "devices": {
+            "items": {
+              "properties": {
+                "device_key_ref": {
+                  "type": "string"
+                },
+                "is_current": {
+                  "type": "boolean"
+                },
+                "last_registered_at": {
+                  "type": "string"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "device_key_ref",
+                "is_current",
+                "revision"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "devices"
         ],
         "type": "object"
       },

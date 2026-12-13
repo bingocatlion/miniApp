@@ -1,0 +1,38 @@
+{
+  "scope": "Standalone Web IM browser identity and authenticated device acceptance",
+  "open_spec_task": "2.1",
+  "recorded_at": "2026-12-03T12:31:32.552427+00:00",
+  "branch": "codex/standalone-web-im",
+  "tests": {
+    "real_chromium_identity_suite_passed": 9,
+    "real_initial_revocation_passed": 1,
+    "real_same_device_switch_passed": 1,
+    "failed": 0
+  },
+  "verified": {
+    "platform_device_proof_and_wire2": true,
+    "wrong_password_has_no_socket": true,
+    "one_active_tab_per_device": true,
+    "initial_revocation_has_no_workspace": true,
+    "live_revocation_closes_the_socket": true,
+    "explicit_relogin_required": true,
+    "same_device_account_switch_isolates_history_drafts_outbox": true,
+    "remaining_test_database_count": 0,
+    "remaining_test_role_count": 0
+  },
+  "scope_boundary": "This evidence covers browser identity, private history, drafts and outbox; attachment storage and delivery are still tracked in phase 4.",
+  "existing_wasm_rebuilt": false,
+  "existing_wasm_sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+  "logs": {
+    "identity": "/private/tmp/standalone-im-private-reconnect-identity.log",
+    "initial-revocation": "/private/tmp/standalone-im-private-reconnect-initial-revocation.log",
+    "isolation": "/private/tmp/standalone-im-private-reconnect-isolation.log"
+  },
+  "source_sha256": {
+    "web/apps/im/scripts/browser-wire.integration.test.mjs": "5987c4207fe7cd8fd9be3e7fd87f535f751f7770adfe3af222ad9ed320960947",
+    "web/apps/im/scripts/browser-revocation.integration.test.mjs": "52897a09b9791aa249bb0e3fcdee75ac0206a12a28d07e15aa0fd8b6f809e9f2",
+    "web/apps/im/scripts/browser-tabs.integration.test.mjs": "4cfd7c215b09c1d92a9ee588e0668713d1369c8133dc3592e50ad39aa3117fa7",
+    "web/apps/im/scripts/browser-outbox.integration.test.mjs": "2483aa2dea8e4b1de14378f2473184fe3987ac2ccf3bb6995fb884901def721a",
+    "web/apps/im/src/sdk/browserImRuntime.ts": "aac5b01a233cfdc92ace416bfa07d9132fd7c7979f5d85157588f9177763bcdc"
+  }
+}
