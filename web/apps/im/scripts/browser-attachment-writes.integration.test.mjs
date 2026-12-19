@@ -114,9 +114,7 @@ async function exchangeAttachments(sender, receiver, files, conversation, storag
     const caption = `${conversation}附件验收 ${file.filename}`;
     await sender.bringToFront();
     await sender.getByLabel('消息', { exact: true }).fill(caption);
-    await sender.getByLabel('上传文件').setInputFiles({
-      name: file.filename, mimeType: file.mime_type, buffer: file.buffer,
-    });
+    await stageAttachment(sender, file, file.kind === 'photo' ? 'paste' : file.kind === 'video' ? 'drop' : 'picker');
     const staged = sender.getByRole('list', { name: '待发送附件' }).getByRole('listitem').filter({ hasText: file.filename });
     let multipart;
     if (file.kind === 'file') multipart = await resumePresignedMultipart(sender, staged, storageOrigin);
@@ -145,6 +143,27 @@ async function exchangeAttachments(sender, receiver, files, conversation, storag
   }
   assert.equal(await received.getByRole('article', { name: '收到的消息' }).count(), files.length);
   return sizes;
+}
+
+/** Stages the first media files through the real clipboard and drag targets before upload. */
+async function stageAttachment(sender, file, mode) {
+  if (mode === 'picker') {
+    await sender.getByLabel('上传文件').setInputFiles({
+      name: file.filename, mimeType: file.mime_type, buffer: file.buffer,
+    });
+    return;
+  }
+  const base64 = file.buffer.toString('base64');
+  const textbox = sender.getByLabel('消息', { exact: true });
+  await textbox.evaluate((element, input) => {
+    const bytes = Uint8Array.from(atob(input.base64), (character) => character.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], input.name, { type: input.mime }));
+    const event = input.mode === 'paste'
+      ? new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer })
+      : new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer });
+    element.dispatchEvent(event);
+  }, { base64, name: file.filename, mime: file.mime_type, mode });
 }
 
 /** Interrupts the second signed PUT, then verifies the browser reuses the accepted first part. */

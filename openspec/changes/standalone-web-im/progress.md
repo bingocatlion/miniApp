@@ -1338,3 +1338,5 @@ Redis 合法状态接收的 RED 已修复，之后畸形 StateEntry 的 RED 也�
 最终 WASM SHA-256 为 `da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25`。真实 Docker Chromium 验收已通过消息操作、三账号群生命周期、私聊及群聊四类附件和在线/离线邮箱通话，附件 8 个对象均核对摘要。4.1 的粘贴/拖入/取消全边界以及 5.3 的完整 Safari/WebKit 交付继续保留未完成状态。详见 `evidence/local-web-wasm-build-20261220.json` 和 `docs/bugfix/BugFix-20261220-web-im-docker-acceptance.md`。
 
 WebKit 复验补充：最终 Docker WebKit 矩阵 **10/12** 通过。群聊、消息操作、私聊恢复、设备管理、Web Push 和基础场景通过。附件媒体预览和通话媒体采集是剩余两个 WebKit 失败点，分别表现为合成媒体范围读取 `AbortError` 与呼叫发起前媒体采集失败。对应证据已追加到 `evidence/local-web-wasm-build-20261220.json`，5.3 继续保持未完成。
+
+附件入口补验已通过：最终 Chromium Docker 场景把图片从剪贴板粘贴、视频从拖入区域送入待上传队列，随后完成私聊及群聊的真实上传、分片续传、收发、下载和 SHA-256 校验。4.1 仍只剩真实取消与单消息幂等的独立边界。
