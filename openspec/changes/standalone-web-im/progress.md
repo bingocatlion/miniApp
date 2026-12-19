@@ -11,6 +11,8 @@
 
 同一提交的运行时合同 **10/10**、Host 合同 **17/17**、静态构建和分发测试 **4/4** 通过。构建复用冻结 WASM，没有启动新的 WASM 编译。 [main 静态检查回执](evidence/local-web-main-static-checks.json)
 
+当前 `main` 的 SDK 导出审计确认冻结包的 JavaScript 和 WASM 两层仍各缺 **28** 个完整矩阵导出。真实三账号群成员回归因 Docker daemon 不可用在预检阶段结束，未创建容器或数据库。 [SDK 导出审计](evidence/local-web-main-sdk-export-audit-20261219.json)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)
