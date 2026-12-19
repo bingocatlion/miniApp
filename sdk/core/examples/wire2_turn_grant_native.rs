@@ -257,7 +257,10 @@ mod native {
         ensure!(
             matches!(
                 sibling_call.answer(&[0x55]).await,
-                Err(mp_sdk_core::errors::SdkError::Api { code: 403, .. })
+                Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 403, .. },
+                    ..
+                })
             ),
             "another registered device of the same account answered the call"
         );
@@ -286,7 +289,10 @@ mod native {
         );
         ensure!(matches!(
             first.call_event("missing-entry"),
-            Err(mp_sdk_core::errors::SdkError::InvalidInput(_))
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+                ..
+            })
         ));
         let receiver_call = account.wire2_p2p_call(&call_id, caller_target.clone())?;
         let signal = receiver_call.mailbox_signal(item)?;
@@ -341,7 +347,10 @@ mod native {
         ensure!(
             matches!(
                 offer.hangup().await,
-                Err(mp_sdk_core::errors::SdkError::Auth(_))
+                Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+                    ..
+                })
             ),
             "a retired handle remained writable"
         );
@@ -403,7 +412,10 @@ mod native {
         receiving.disconnect().await?;
         ensure!(matches!(
             first.call_event(&item.item_id),
-            Err(mp_sdk_core::errors::SdkError::Auth(_))
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+                ..
+            })
         ));
         current_call.hangup().await?;
         let receiving = connect_fixture(input, receiver).await?;
@@ -504,7 +516,13 @@ mod native {
             )
             .await;
         ensure!(
-            matches!(wrong, Err(mp_sdk_core::errors::SdkError::Auth(_))),
+            matches!(
+                wrong,
+                Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+                    ..
+                })
+            ),
             "a sibling's Auth certificate registered the current device"
         );
         let sender_account = AccountSession::from_runtime(caller, sender);
@@ -717,7 +735,13 @@ mod native {
         );
         closed?;
         ensure!(
-            matches!(retired, Ok(Err(mp_sdk_core::errors::SdkError::Auth(_)))),
+            matches!(
+                retired,
+                Ok(Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+                    ..
+                }))
+            ),
             "retirement did not close the event wait"
         );
         sibling.disconnect().await?;

@@ -215,6 +215,7 @@
   - 干净 Linux Docker 的设备命令与双引擎矩阵已纳入正常和丢失回执的两项验收。丢失回执场景在原设备撤销后核对只提交一次、名单回读、其他设备继续通信及重新登记保护。 [设备命令回执](evidence/local-web-docker-device-receipts.json)
   - 真实 Chromium 已复核当前设备授权有效期、撤销后关闭工作区、显式复登和入场期间撤销。 [真实 Auth 补测回执](evidence/local-web-contact-profile.json)
 - [ ] 5.2 按浏览器实测交付 Web 通知和中继支持，核对 P2P 邮箱、信令及浏览器音视频路径。记录浏览器能力、仅原生能力和对应 F5 任务。
+  - 2026-12-19 原生 P2P 呼叫密钥目录合同 **1/1**。真实 Auth/WSS 和临时数据库核对密钥轮换、历史读取、离线邮箱、设备隔离、错误证明、退出保护和退役拒绝。浏览器通话入口仍等待冻结 WASM 的通话导出。 [原生呼叫目录回执](evidence/local-web-main-native-call-directory-20261219.json)
   - 通知等待确认期间若原 IM 标签页已整页跳往其他站内入口，Worker 重新核对当前浏览器客户端及订阅版本后另开 IM。真实 Chromium Worker 实查旧客户端已消失，账号页保持。系统通知栏点击仍待验收。 [通知跳转回执](evidence/local-web-push-window-changed.json)
   - Chromium 使用原生 FCM 验证退订回执丢失和关页收件。实际 Worker 向复登后的页面交付消息地址，旧版本收到拒绝，当前版本聚焦原消息，重复交付保留原历史。系统通知中心点击仍待验收。 [真实 FCM 路由回执](evidence/local-web-push-version-native-fcm.json)
   - Worker 交付通知地址时携带订阅版本。页面应用地址前重新核对本地绑定，明确拒绝已失效的版本。Worker 收到拒绝后停止本次跳转。 [订阅版本回执](evidence/local-web-push-version-page.json)

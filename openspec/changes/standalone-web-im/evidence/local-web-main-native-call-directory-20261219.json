@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-19",
+  "command": "node --test web/apps/im/scripts/native-call-directory.integration.test.mjs",
+  "passed": 1,
+  "failed": 0,
+  "migrations": 169,
+  "transport": "native Wire2 WSS",
+  "checks": [
+    "call key publication and rotation",
+    "historical key read",
+    "offline signal preservation and acknowledgment",
+    "sibling mailbox isolation",
+    "wrong device proof rejection",
+    "retired directory rejection",
+    "logout sequence protection"
+  ],
+  "wasm_build": "paused"
+}
