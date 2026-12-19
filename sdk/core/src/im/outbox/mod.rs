@@ -490,7 +490,13 @@ mod reply_tests {
         assert_eq!(first.random_id, different.random_id);
         assert_ne!(first.fingerprint, different.fingerprint);
         for invalid in ["0", "-1", "01", "+1", "1.5", "9223372036854775808"] {
-            assert!(matches!(reply(invalid), Err(SdkError::InvalidInput(_))));
+            assert!(matches!(
+                reply(invalid),
+                Err(SdkError {
+                    diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                    ..
+                })
+            ));
         }
         assert!(plain_text_reply_envelope(conversation, owner - 1, "1", "跨会话".into()).is_err());
     }
@@ -688,12 +694,20 @@ async fn send(
             }
             Ok((Some(result.encode_to_vec()), None))
         }
-        Err(ImError::Api {
-            code: code @ (400 | 409 | 413 | 422),
+        Err(ImError {
+            diagnostic:
+                crate::SdkErrorKind::Api {
+                    code: code @ (400 | 409 | 413 | 422),
+                    ..
+                },
             ..
         }) => Ok((None, Some(code))),
-        Err(ImError::Api {
-            code: code @ (403 | 404),
+        Err(ImError {
+            diagnostic:
+                crate::SdkErrorKind::Api {
+                    code: code @ (403 | 404),
+                    ..
+                },
             ..
         }) if reply_or_reaction || attachment => Ok((None, Some(code))),
         Err(error) => Err(error.into()),
@@ -724,10 +738,10 @@ fn validate_client_id(id: Uuid) -> SdkResult<()> {
 
 /// Reports a repeated application message ID whose canonical payload changed.
 fn conflict() -> SdkError {
-    SdkError::Api {
-        code: 409,
-        message: "client message ID already used with different content".into(),
-    }
+    SdkError::api_failure(
+        409,
+        "client message ID already used with different content".into(),
+    )
 }
 
 /// Reports malformed success replies as uncertain sends so the original key stays queued.

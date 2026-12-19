@@ -416,9 +416,8 @@ impl AppImSession {
                 "P2P credential does not match the active device".into(),
             ));
         }
-        let wire = receipt.device_certificate.ok_or_else(|| SdkError::Api {
-            code: 9012,
-            message: "P2P device certificate unavailable".into(),
+        let wire = receipt.device_certificate.ok_or_else(|| {
+            SdkError::api_failure(9012, "P2P device certificate unavailable".into())
         })?;
         self.runtime()?;
         Ok(PeerCertificate {
@@ -1057,7 +1056,14 @@ impl BoundImExchange {
                 |proof| async move { signer.sign(&proof).await.map_err(im_error) },
             )
             .await;
-        if matches!(&outcome, Err(ImError::Api { code: 3801, .. })) && self.lease.check().is_ok() {
+        if matches!(
+            &outcome,
+            Err(ImError {
+                diagnostic: crate::SdkErrorKind::Api { code: 3801, .. },
+                ..
+            })
+        ) && self.lease.check().is_ok()
+        {
             self.watches.publish_im_denied();
         }
         outcome
@@ -1226,19 +1232,25 @@ impl ImLease {
 /// Keeps public API codes and classifies transient OAuth transport failures for renewal.
 fn im_error(error: SdkError) -> ImError {
     match error {
-        SdkError::Api { code, message } => ImError::Api { code, message },
-        SdkError::NetworkError(message) => ImError::Network(message),
-        SdkError::Timeout => ImError::Network("application IM authorization timed out".into()),
-        other => ImError::Auth(other.to_string()),
+        SdkError {
+            diagnostic: crate::SdkErrorKind::Api { code, message },
+            ..
+        } => SdkError::api_failure(code, message),
+        SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(message),
+            ..
+        } => SdkError::Network(message),
+        SdkError {
+            diagnostic: crate::SdkErrorKind::Timeout,
+            ..
+        } => SdkError::Network("application IM authorization timed out".into()),
+        other => SdkError::Auth(other.to_string()),
     }
 }
 
 /// Reports missing host IM settings through the platform SDK error dictionary.
 pub(crate) fn surface_disabled() -> SdkError {
-    SdkError::Api {
-        code: 9012,
-        message: "application IM is not configured".into(),
-    }
+    SdkError::api_failure(9012, "application IM is not configured".into())
 }
 
 #[cfg(test)]
@@ -1295,10 +1307,7 @@ mod tests {
                     if success {
                         Ok(view)
                     } else {
-                        Err(SdkError::Api {
-                            code: 404,
-                            message: "old denial".into(),
-                        })
+                        Err(SdkError::api_failure(404, "old denial".into()))
                     }
                 };
                 // when
@@ -1309,7 +1318,7 @@ mod tests {
                     Some(true) => assert_eq!(result.unwrap_err().error_code(), 9010),
                     None if success => assert_eq!(result.unwrap(), expected),
                     None => assert!(
-                        matches!(result, Err(SdkError::Api { code: 404, message }) if message == "old denial")
+                        matches!(result, Err(SdkError { diagnostic: crate::SdkErrorKind::Api { code: 404, message }, .. }) if message == "old denial")
                     ),
                 }
             }
@@ -1360,10 +1369,7 @@ mod tests {
         let polled = Cell::new(false);
         let read = async {
             polled.set(true);
-            Err::<(), _>(SdkError::Api {
-                code: 404,
-                message: "old group".into(),
-            })
+            Err::<(), _>(SdkError::api_failure(404, "old group".into()))
         };
         // when
         let error = lease.guard_read(read).await.unwrap_err();

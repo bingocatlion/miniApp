@@ -7,7 +7,7 @@
 
 ## 当前 main 迁移与原生验收修复（2026-12-19）
 
-Docker Desktop 已恢复，服务端显示 Docker 29.7.2。新数据库的 107 个 core 和 64 个 im 迁移已完成。修复了两个重复 Diesel 版本前缀，将 OTP 邮件和保留迁移改为 `000060a`、`000061a`，并补充唯一版本合同测试。默认 `im,redis-cache` feature 的 `mp-server` 检查通过。真实群成员原生验收 2 项中 1 项通过，名册权限、角色回放、移除拒绝和账号状态传播均通过，群资料场景因现有探针不识别 `verify_group_info` 而失败。完整网页群聊和附件矩阵仍等待冻结 WASM 的缺失导出，新的 WASM 构建继续暂停。 [迁移与设备修复回执](evidence/local-web-main-migration-device-fixes-20261219.json)
+Docker Desktop 已恢复，服务端显示 Docker 29.7.2。新数据库的 107 个 core 和 64 个 im 迁移已完成。修复了两个重复 Diesel 版本前缀，将 OTP 邮件和保留迁移改为 `000060a`、`000061a`，并补充唯一版本合同测试。默认 `im,redis-cache` feature 的 `mp-server` 检查通过。早期旧探针验收为 1/2，错误模型迁移后重建探针并复验为 2/2。完整网页群聊和附件矩阵仍等待冻结 WASM 的缺失导出，新的 WASM 构建继续暂停。 [迁移与设备修复回执](evidence/local-web-main-migration-device-fixes-20261219.json) [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json)
 
 ## 当前 main 浏览器回归（2026-12-19）
 
@@ -17,7 +17,9 @@ Docker Desktop 已恢复，服务端显示 Docker 29.7.2。新数据库的 107 �
 
 当前 `main` 的 SDK 导出审计确认冻结包的 JavaScript 和 WASM 两层仍各缺 **28** 个完整矩阵导出。真实三账号群成员回归因 Docker daemon 不可用在预检阶段结束，未创建容器或数据库。 [SDK 导出审计](evidence/local-web-main-sdk-export-audit-20261219.json)
 
-Docker Desktop 重启请求后，backend 进程仍保持自 12 月 18 日的旧进程状态，`desktop-linux` 的 Unix socket 仍无法响应 `docker info`。本轮未创建容器或数据库，健康状态和重启结果已记录。 [Docker daemon 回执](evidence/local-web-docker-daemon-recovery-20261219.json)
+早期 Docker daemon 回执记录了 backend 进程仍保持旧状态且本轮未创建容器。之后已完成 Docker Desktop 重启并通过 Docker 29.7.2 健康检查。 [Docker daemon 回执](evidence/local-web-docker-daemon-recovery-20261219.json)
+
+SDK Core 的 IM 错误模型已完成源码迁移。`group_operations_native` 原生探针构建通过，SDK 单测 **986/986**，真实三账号群验收 **2/2**，群资料在线确认、断线恢复、幂等和权限边界均通过。该修复没有启动 WASM 构建。 [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json) [BugFix-280](../../../docs/bugfix/BugFix-20261219-im-sdk-error-model.md)
 
 ## 当前 main 分支核验（2026-12-19）
 

@@ -191,7 +191,7 @@ impl NativeGroupOperations {
                 ).map_err(storage_error)?;
                 if stored_kind != kind || stored != request {
                     let message = if kind == CREATE { "GROUP_CREATE_REQUEST_CONFLICT" } else { "GROUP_MEMBER_REQUEST_CONFLICT" };
-                    return Err(SdkError::Api { code: 409, message: message.into() });
+                    return Err(SdkError::api_failure(409, message.into()));
                 }
             }
             Ok(())
@@ -289,8 +289,12 @@ impl NativeGroupOperations {
                 }
                 (Some(response), None)
             }
-            Err(crate::errors::SdkError::Api {
-                code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501),
+            Err(crate::SdkError {
+                diagnostic:
+                    crate::SdkErrorKind::Api {
+                        code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501),
+                        ..
+                    },
                 ..
             }) => (None, Some(code)),
             Err(error) => return Err(error.into()),
@@ -311,7 +315,13 @@ impl NativeGroupOperations {
             crate::group_channel_session::ProtocolClientRpcTransport::from_runtime(runtime);
         dispatch::drive(&self.wake, || async {
             let result = self.dispatch_next(&transport).await;
-            if matches!(result, Err(SdkError::Api { code: 428, .. })) {
+            if matches!(
+                result,
+                Err(SdkError {
+                    diagnostic: crate::SdkErrorKind::Api { code: 428, .. },
+                    ..
+                })
+            ) {
                 runtime.schedule_account_catch_up();
             }
             result

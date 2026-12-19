@@ -311,7 +311,10 @@ async fn should_refuse_unverified_group_scope_before_any_network_request() {
         assert!(
             matches!(
                 fetch_current_group(&transport, GROUP).await,
-                Err(SdkError::AuthenticationError(_))
+                Err(SdkError {
+                    diagnostic: crate::SdkErrorKind::AuthenticationError(_),
+                    ..
+                })
             ),
             "case {case}"
         );
@@ -331,7 +334,10 @@ async fn should_reject_nonpositive_group_ids_before_any_network_request() {
         assert!(
             matches!(
                 fetch_current_group(&transport, group_id).await,
-                Err(SdkError::InvalidInput(_))
+                Err(SdkError {
+                    diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                    ..
+                })
             ),
             "case {group_id}"
         );
@@ -396,7 +402,7 @@ async fn should_keep_explicit_zero_versions_and_reject_missing_or_negative_versi
         let mut transport = transport(ADMIN);
         transport.reply = response.encode_to_vec();
         assert!(
-            matches!(fetch_current_group(&transport,GROUP).await,Err(SdkError::SerializationError(message)) if message=="invalid current group view"),
+            matches!(fetch_current_group(&transport,GROUP).await,Err(SdkError { diagnostic: crate::SdkErrorKind::SerializationError(message), .. }) if message=="invalid current group view"),
             "case {case}"
         );
     }
@@ -570,7 +576,7 @@ async fn should_reject_inconsistent_or_unavailable_current_group_snapshots() {
         let mut transport = transport(caller);
         transport.reply = response.encode_to_vec();
         assert!(
-            matches!(fetch_current_group(&transport,GROUP).await,Err(SdkError::SerializationError(message)) if message=="invalid current group view"),
+            matches!(fetch_current_group(&transport,GROUP).await,Err(SdkError { diagnostic: crate::SdkErrorKind::SerializationError(message), .. }) if message=="invalid current group view"),
             "case {case}"
         );
     }
@@ -606,17 +612,17 @@ async fn should_discard_any_old_group_outcome_when_identity_or_capability_change
     let mut changed = value.scope.clone().unwrap();
     changed.account_ref = format!("acct_{MEMBER}");
     value.after_scope = Some(changed);
-    value.error = Some(RpcError::Api {
-        code: 404,
-        message: "GROUP_NOT_AVAILABLE".into(),
-    });
+    value.error = Some(RpcError::api_failure(404, "GROUP_NOT_AVAILABLE".into()));
     cases.push(("old account denial", value));
     // when / then
     for (case, transport) in cases {
         assert!(
             matches!(
                 fetch_current_group(&transport, GROUP).await,
-                Err(SdkError::AuthenticationError(_))
+                Err(SdkError {
+                    diagnostic: crate::SdkErrorKind::AuthenticationError(_),
+                    ..
+                })
             ),
             "case {case}"
         );
@@ -734,12 +740,12 @@ async fn should_preserve_rpc_error_codes_without_manufacturing_a_group_view() {
     // given / when / then
     for code in [401, 403, 404, 428, 429, 500, 503] {
         let mut transport = transport(ADMIN);
-        transport.error = Some(RpcError::Api {
+        transport.error = Some(RpcError::api_failure(
             code,
-            message: "GROUP_VIEW_FIXTURE_FAILURE".into(),
-        });
+            "GROUP_VIEW_FIXTURE_FAILURE".into(),
+        ));
         assert!(
-            matches!(fetch_current_group(&transport,GROUP).await,Err(SdkError::Api {code:actual,message}) if actual==code && message=="GROUP_VIEW_FIXTURE_FAILURE"),
+            matches!(fetch_current_group(&transport,GROUP).await,Err(SdkError { diagnostic: crate::SdkErrorKind::Api { code:actual, message }, .. }) if actual==code && message=="GROUP_VIEW_FIXTURE_FAILURE"),
             "case {code}"
         );
         assert_eq!(transport.calls.lock().unwrap().len(), 1);
@@ -759,7 +765,7 @@ async fn should_reject_empty_or_malformed_wire_without_exposing_response_bytes()
         let mut transport = transport(ADMIN);
         transport.reply = bytes;
         assert!(matches!(fetch_current_group(&transport, GROUP).await,
-            Err(SdkError::SerializationError(message)) if message == "invalid current group view"));
+            Err(SdkError { diagnostic: crate::SdkErrorKind::SerializationError(message), .. }) if message == "invalid current group view"));
         assert_eq!(transport.calls.lock().unwrap().len(), 1);
     }
 }

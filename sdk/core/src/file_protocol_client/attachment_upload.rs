@@ -56,7 +56,7 @@ impl FileProtocolClient {
         let mime = attachment_mime(&request)?;
         let check_running = || {
             if cancelled() {
-                Err(SdkError::OperationCancelled)
+                Err(SdkError::operation_cancelled())
             } else {
                 Ok(())
             }
@@ -126,7 +126,13 @@ impl FileProtocolClient {
                 let number = grant.part_number;
                 let mut receipt = put(part_put(&state.file_id, grant, offset, length)).await;
                 check_running()?;
-                if matches!(receipt, Err(SdkError::Network(_))) {
+                if matches!(
+                    receipt,
+                    Err(SdkError {
+                        diagnostic: crate::SdkErrorKind::Network(_),
+                        ..
+                    })
+                ) {
                     let renewed = self
                         .refresh_attachment_part(&state, &request.bucket, number)
                         .await;
@@ -175,7 +181,7 @@ impl FileProtocolClient {
             let _ = self
                 .abort_direct_attachment_multipart(&state.file_id, &state.upload_id)
                 .await;
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         result
     }
@@ -245,7 +251,7 @@ impl FileProtocolClient {
     {
         let mime = attachment_mime(&request)?;
         if cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         let size = request.data.len();
         let digest = Sha256::digest(request.data);
@@ -267,13 +273,13 @@ impl FileProtocolClient {
             return Err(invalid_receipt());
         }
         if cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         tracing::debug!(size, "received private attachment PUT grant");
         let file_id = grant.file_id.clone();
         let put_result = put(grant).await;
         if cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         let confirmed = self
             .confirm_upload(FileConfirmUploadRequest {
@@ -284,7 +290,7 @@ impl FileProtocolClient {
             })
             .await?;
         if cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         if confirmed.status != "completed" || confirmed.file_id != file_id {
             return Err(invalid_receipt());
@@ -307,7 +313,7 @@ impl FileProtocolClient {
         let size = request.data.len();
         let mime = attachment_mime(&request)?;
         if cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         tracing::debug!(size, "staging scoped IM attachment");
         let (file_id, verified_mime) = if size <= ATTACHMENT_RANGE_BYTES as usize {
@@ -324,7 +330,7 @@ impl FileProtocolClient {
             (completed.file_id, completed.verified_mime_type)
         };
         if cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         if uuid::Uuid::parse_str(&file_id).map_or(true, |id| id.is_nil()) {
             return Err(invalid_receipt());
@@ -364,7 +370,7 @@ impl FileProtocolClient {
         for (index, chunk) in request.data.chunks(chunk_size).enumerate() {
             if cancelled() {
                 self.abort_attachment_parts(&session, &request.bucket).await;
-                return Err(SdkError::OperationCancelled);
+                return Err(SdkError::operation_cancelled());
             }
             let part_number = index as i32 + 1;
             let response = self
@@ -377,7 +383,7 @@ impl FileProtocolClient {
                 .await;
             if cancelled() {
                 self.abort_attachment_parts(&session, &request.bucket).await;
-                return Err(SdkError::OperationCancelled);
+                return Err(SdkError::operation_cancelled());
             }
             let part = response?.part.ok_or_else(invalid_receipt)?;
             if part.part_number != part_number
@@ -391,7 +397,7 @@ impl FileProtocolClient {
         }
         if cancelled() {
             self.abort_attachment_parts(&session, &request.bucket).await;
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         let completed = self
             .multipart_complete(FileMultipartCompleteRequest {
@@ -873,7 +879,9 @@ mod tests {
                 |checkpoint| *saved.borrow_mut() = Some(checkpoint.clone()),
             )
             .await;
-        assert!(matches!(failure, Err(SdkError::Network(message)) if message == "offline"));
+        assert!(
+            matches!(failure, Err(SdkError { diagnostic: crate::SdkErrorKind::Network(message), .. }) if message == "offline")
+        );
         assert_eq!(*attempts.borrow(), [1, 2, 2]);
         let before_retry = saved.borrow().clone().unwrap();
         assert_eq!(before_retry.etags, ["first-receipt"]);
@@ -932,7 +940,13 @@ mod tests {
                 |_| {},
             )
             .await;
-        assert!(matches!(result, Err(SdkError::OperationCancelled)));
+        assert!(matches!(
+            result,
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            })
+        ));
         assert_eq!(
             *transport.methods.lock().unwrap(),
             [
@@ -988,7 +1002,13 @@ mod tests {
                 |_| panic!("cancelled upload reported success"),
             )
             .await;
-        assert!(matches!(result, Err(SdkError::OperationCancelled)));
+        assert!(matches!(
+            result,
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            })
+        ));
         assert_eq!(
             *transport.methods.lock().unwrap(),
             [ApiMethodId::ApiFilePresignedUpload as i32]
@@ -1037,7 +1057,13 @@ mod tests {
                 |_| cancelled.set(true),
             )
             .await;
-        assert!(matches!(result, Err(SdkError::OperationCancelled)));
+        assert!(matches!(
+            result,
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            })
+        ));
         let methods = transport.methods.lock().unwrap();
         assert_eq!(
             methods.as_slice(),

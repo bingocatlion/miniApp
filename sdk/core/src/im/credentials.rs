@@ -178,9 +178,8 @@ impl ImCredentialProvider {
         let certificate = receipt
             .device_certificate
             .filter(|wire| !wire.is_empty())
-            .ok_or_else(|| SdkError::Api {
-                code: 9012,
-                message: "P2P device certificate unavailable".into(),
+            .ok_or_else(|| {
+                SdkError::api_failure(9012, "P2P device certificate unavailable".into())
             })?;
         directory.require_link()?;
         Ok((directory, certificate))

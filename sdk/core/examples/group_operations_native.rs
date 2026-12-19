@@ -44,7 +44,7 @@ mod native {
             SdkUpdate, UpdateListener, UpdatesConfig,
         },
         wire2_config::EnvelopeSyncScope,
-        FileProtocolClient, SdkError,
+        FileProtocolClient, SdkError, SdkErrorKind,
     };
     use prost::Message;
     use serde::Deserialize;
@@ -155,7 +155,7 @@ mod native {
         async fn verify_unavailable(&self, file: &FileProtocolClient) -> Result<()> {
             ensure!(
                 matches!(file.download_attachment(&self.file_id, self.size, &self.mime_type).await,
-                Err(RpcError::Api { code: 404, ref message }) if message.contains("ATTACHMENT_NOT_AVAILABLE")),
+                Err(RpcError { diagnostic: SdkErrorKind::Api { code: 404, ref message, .. }, .. }) if message.contains("ATTACHMENT_NOT_AVAILABLE")),
                 "file RPC did not confirm that the attachment was unavailable"
             );
             Ok(())
@@ -418,7 +418,10 @@ mod native {
                 .to_string();
             let view = match fetch_current_group(link.transport.as_ref(), group_id).await {
                 Ok(view) => view,
-                Err(SdkError::Api { code: 404, .. }) => {
+                Err(SdkError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                }) => {
                     views.push(serde_json::json!({"user_id":user_id,"error":404}));
                     continue;
                 }
@@ -690,19 +693,28 @@ mod native {
             observer_session
                 .messages_set_typing(request(true, None, None))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             creator_session
                 .messages_set_typing(request(true, Some(creator.scope.app_id + 1), None))
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             creator_session
                 .messages_set_typing(request(true, None, Some(1)))
                 .await,
-            Err(RpcError::Api { code: 400, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 400, .. },
+                ..
+            })
         ));
 
         change_basic_group_membership(
@@ -745,7 +757,10 @@ mod native {
             member_session
                 .messages_set_typing(request(true, None, None))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         ensure!(
             creator_session
@@ -864,7 +879,10 @@ mod native {
         ensure!(
             matches!(
                 outsider_account.set_private_dialog_pin(peer_id, true).await,
-                Err(RpcError::Api { code: 404, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                })
             ),
             "an account without this dialog could pin it"
         );
@@ -982,13 +1000,19 @@ mod native {
             outsider_session
                 .messages_toggle_dialog_pin(request(true, None))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             member_session
                 .messages_toggle_dialog_pin(request(true, Some(member.scope.app_id + 1)))
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         let committed = account_positions(&member_session).await?;
         ensure!(
@@ -1079,7 +1103,10 @@ mod native {
             member_session
                 .messages_toggle_dialog_pin(request(false, None))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         change_basic_group_membership(
             creator.transport.as_ref(),
@@ -1222,7 +1249,10 @@ mod native {
         ensure!(
             matches!(
                 store.dispatch_next(&observed).await,
-                Err(SdkError::NetworkError(_))
+                Err(SdkError {
+                    diagnostic: SdkErrorKind::NetworkError(_),
+                    ..
+                })
             ),
             "unknown ACK was not retained"
         );
@@ -1306,7 +1336,10 @@ mod native {
                     &invited,
                 )
                 .await,
-                Err(SdkError::Api { code: 409, .. })
+                Err(SdkError {
+                    diagnostic: SdkErrorKind::Api { code: 409, .. },
+                    ..
+                })
             ),
             "same operation with a different title did not conflict"
         );
@@ -1413,13 +1446,19 @@ mod native {
             bob.transport
                 .call_with_response(title_method, title("普通成员修改"))
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             bob.transport
                 .call_with_response(about_method, about("普通成员修改", None))
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             alice
@@ -1429,14 +1468,20 @@ mod native {
                     about("其他应用", Some(alice.scope.app_id + 1))
                 )
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             alice
                 .transport
                 .call_with_response(title_method, title(" "))
                 .await,
-            Err(RpcError::Api { code: 400, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 400, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             edit_basic_group_info(
@@ -1445,7 +1490,10 @@ mod native {
                 GroupInfoEdit::About(&"文".repeat(513))
             )
             .await,
-            Err(SdkError::Api { code: 400, .. })
+            Err(SdkError {
+                diagnostic: SdkErrorKind::Api { code: 400, .. },
+                ..
+            })
         ));
 
         carol.runtime.disconnect().await?;
@@ -1485,7 +1533,10 @@ mod native {
                 GroupInfoEdit::Title("缺少变更资料权限")
             )
             .await,
-            Err(SdkError::Api { code: 403, .. })
+            Err(SdkError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         change_basic_group_membership(
             alice.transport.as_ref(),
@@ -1500,7 +1551,10 @@ mod native {
                 .transport
                 .call_with_response(about_method, about("离群后修改", None))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         for link in [alice, bob, carol] {
             link.runtime.disconnect().await?;
@@ -1573,7 +1627,10 @@ mod native {
             ensure!(
                 matches!(
                     change(bob.transport.clone(), Uuid::new_v4(), c, command).await,
-                    Err(SdkError::Api { code: 403, .. })
+                    Err(SdkError {
+                        diagnostic: SdkErrorKind::Api { code: 403, .. },
+                        ..
+                    })
                 ),
                 "ordinary member was allowed to mutate the roster"
             );
@@ -1603,7 +1660,10 @@ mod native {
         ensure!(
             matches!(
                 change(alice.transport.clone(), promote, b, Change::SetAdmin(false)).await,
-                Err(SdkError::Api { code: 409, .. })
+                Err(SdkError {
+                    diagnostic: SdkErrorKind::Api { code: 409, .. },
+                    ..
+                })
             ),
             "changed intent did not conflict"
         );
@@ -1624,11 +1684,17 @@ mod native {
         wait_for_membership_projection(&carol, group.id, c, None).await?;
         ensure!(matches!(
             fetch_current_group(carol.transport.as_ref(), group.id).await,
-            Err(SdkError::Api { code: 404, .. })
+            Err(SdkError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             history_positions(&carol, history.clone()).await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         let removed_member = AccountSession::with_transport(c, carol.transport.clone());
         ensure!(
@@ -1636,7 +1702,10 @@ mod native {
                 removed_member
                     .messages_send(history_text_request(&group, 8744, "离群后不可发送"))
                     .await,
-                Err(RpcError::Api { code: 404, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                })
             ),
             "removed member retained write access"
         );
@@ -1669,7 +1738,10 @@ mod native {
         ensure!(
             matches!(
                 change(bob.transport.clone(), Uuid::new_v4(), c, Change::Remove).await,
-                Err(SdkError::Api { code: 403, .. })
+                Err(SdkError {
+                    diagnostic: SdkErrorKind::Api { code: 403, .. },
+                    ..
+                })
             ),
             "old promotion replay restored privileges"
         );
@@ -2042,7 +2114,13 @@ mod native {
             })
             .await;
         ensure!(
-            matches!(&direct, Err(RpcError::Api { code: 404, .. })),
+            matches!(
+                &direct,
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                })
+            ),
             "unexpected rejection for the removed sender's confirmed attachment: {direct:?}"
         );
         let outbox = NativeImOutbox::attach(
@@ -2434,7 +2512,13 @@ mod native {
             )
             .await;
         ensure!(
-            matches!(failed, Err(RpcError::Network(_))),
+            matches!(
+                failed,
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Network(_),
+                    ..
+                })
+            ),
             "browser interruption did not occur"
         );
         let checkpoint = saved.into_inner().context("missing multipart checkpoint")?;
@@ -2557,7 +2641,7 @@ mod native {
             )
             .await;
         ensure!(
-            matches!(lost, Err(RpcError::Network(reason)) if reason == "fixture dropped the PUT receipt"),
+            matches!(lost, Err(RpcError { diagnostic: SdkErrorKind::Network(reason), .. }) if reason == "fixture dropped the PUT receipt"),
             "first PUT did not reach the lost-receipt checkpoint"
         );
         let (file_id, kind) = client
@@ -2936,7 +3020,10 @@ mod native {
     ) -> RpcResult<Vec<i64>> {
         for _ in 0..3 {
             match link.updates.get_envelope_history(request.clone()).await {
-                Err(RpcError::OperationCancelled) => continue,
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::OperationCancelled,
+                    ..
+                }) => continue,
                 Err(error) => return Err(error),
                 Ok(page) => {
                     return page
@@ -2951,7 +3038,7 @@ mod native {
                 }
             }
         }
-        Err(RpcError::OperationCancelled)
+        Err(RpcError::operation_cancelled())
     }
 
     /// Observes only arrived SDK projections while the main transport receives push or difference.
@@ -3039,7 +3126,10 @@ mod native {
                 outsider
                     .search_wire2_messages(conversation, query.into(), 0, 1)
                     .await,
-                Err(RpcError::Api { code: 403, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 403, .. },
+                    ..
+                })
             ),
             "outsider could search the private conversation"
         );
@@ -3173,7 +3263,10 @@ mod native {
                 actor
                     .messages_mark_dialog_unread_for_peer(foreign, true)
                     .await,
-                Err(RpcError::Api { code: 403, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 403, .. },
+                    ..
+                })
             ),
             "unread accepted a foreign app selector"
         );
@@ -3201,7 +3294,10 @@ mod native {
         ensure!(
             matches!(
                 set_manual_unread(&unrelated, 1, peer_id, true).await,
-                Err(RpcError::Api { code: 404, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                })
             ),
             "outsider set a mark without a conversation"
         );
@@ -3364,7 +3460,10 @@ mod native {
                     "拒绝非作者修改"
                 ))
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         let mut wrong_key = key.clone();
         wrong_key.random_id += 1;
@@ -3377,7 +3476,10 @@ mod native {
                     "拒绝错误原消息标识"
                 ))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         ensure!(account_positions(&recipient).await? == recipient_before);
         let intent = text_edit_intent(&direct, key.clone(), 992, "编辑验收新版");
@@ -3398,7 +3500,10 @@ mod native {
             author
                 .messages_send(text_edit_intent(&direct, key.clone(), 992, "换内容重试"))
                 .await,
-            Err(RpcError::Api { code: 409, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 409, .. },
+                ..
+            })
         ));
         let search_new = recipient
             .search_wire2_messages(direct.clone(), "验收新版".into(), 0, 25)
@@ -3628,7 +3733,10 @@ mod native {
             recipient
                 .messages_send(retraction_intent(&direct, key.clone(), 882))
                 .await,
-            Err(RpcError::Api { code: 403, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 403, .. },
+                ..
+            })
         ));
         let mut wrong = key.clone();
         wrong.random_id += 17;
@@ -3636,7 +3744,10 @@ mod native {
             author
                 .messages_send(retraction_intent(&direct, wrong, 882))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         let retract = retraction_intent(&direct, key.clone(), 882);
         let first = author
@@ -3653,7 +3764,10 @@ mod native {
             author
                 .messages_send(retraction_intent(&direct, key.clone(), 883))
                 .await,
-            Err(RpcError::Api { code: 409, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 409, .. },
+                ..
+            })
         ));
         let withdrawn = forward_history(&recipient, &direct, 881).await?;
         ensure!(
@@ -3676,7 +3790,10 @@ mod native {
             author
                 .messages_send(text_edit_intent(&direct, key.clone(), 895, "恢复旧正文"))
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         ensure!(matches!(
             recipient
@@ -3689,7 +3806,10 @@ mod native {
                     false
                 )?)
                 .await,
-            Err(RpcError::Api { code: 404, .. })
+            Err(RpcError {
+                diagnostic: SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
         let difference = recipient
             .updates_get_difference(UpdatesGetDifferenceRequest {
@@ -4152,7 +4272,10 @@ mod native {
                         false
                     )?)
                     .await,
-                Err(RpcError::Api { code: 404, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                })
             ),
             "unrelated account could forward a private source"
         );
@@ -4198,7 +4321,10 @@ mod native {
                         false
                     )?)
                     .await,
-                Err(RpcError::Api { code: 403, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 403, .. },
+                    ..
+                })
             ),
             "protected content was forwarded"
         );
@@ -4214,7 +4340,10 @@ mod native {
                         false
                     )?)
                     .await,
-                Err(RpcError::Api { code: 409, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 409, .. },
+                    ..
+                })
             ),
             "changed forward intent reused the receipt"
         );
@@ -4452,7 +4581,10 @@ mod native {
         ensure!(
             matches!(
                 history_positions(member, read.clone()).await,
-                Err(RpcError::Api { code: 404, .. })
+                Err(RpcError {
+                    diagnostic: SdkErrorKind::Api { code: 404, .. },
+                    ..
+                })
             ),
             "removed member retained history access"
         );
@@ -4473,7 +4605,10 @@ mod native {
             ensure!(
                 matches!(
                     reader.messages_send(request).await,
-                    Err(RpcError::Api { code: 404, .. })
+                    Err(RpcError {
+                        diagnostic: SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
                 ),
                 "removed member was able to reply"
             );
@@ -4484,7 +4619,10 @@ mod native {
                     reader
                         .search_wire2_messages(group.clone(), "期间".into(), 0, 25)
                         .await,
-                    Err(RpcError::Api { code: 404, .. })
+                    Err(RpcError {
+                        diagnostic: SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
                 ),
                 "removed member retained search access"
             );
@@ -4493,7 +4631,10 @@ mod native {
             ensure!(
                 matches!(
                     set_manual_unread(&reader, 2, group.id, false).await,
-                    Err(RpcError::Api { code: 404, .. })
+                    Err(RpcError {
+                        diagnostic: SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
                 ),
                 "removed member could mark the group"
             );
@@ -4525,7 +4666,10 @@ mod native {
                             false
                         )?)
                         .await,
-                    Err(RpcError::Api { code: 404, .. })
+                    Err(RpcError {
+                        diagnostic: SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
                 ),
                 "removed member forwarded a group source"
             );
@@ -4541,7 +4685,10 @@ mod native {
                             false
                         )?)
                         .await,
-                    Err(RpcError::Api { code: 404, .. })
+                    Err(RpcError {
+                        diagnostic: SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
                 ),
                 "removed member forwarded into the group"
             );
@@ -4634,7 +4781,10 @@ mod native {
                             false
                         )?)
                         .await,
-                    Err(RpcError::Api { code: 404, .. })
+                    Err(RpcError {
+                        diagnostic: SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
                 ),
                 "rejoined member forwarded an absence-interval message"
             );
@@ -4826,7 +4976,10 @@ mod native {
                 queue
                     .queue_text_reply(&conversation, id, &latest.to_string(), body.into())
                     .await,
-                Err(SdkError::Api { code: 409, .. })
+                Err(SdkError {
+                    diagnostic: SdkErrorKind::Api { code: 409, .. },
+                    ..
+                })
             ),
             "same operation accepted a different reply target"
         );

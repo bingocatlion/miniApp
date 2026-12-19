@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-19",
+  "branch": "main",
+  "probe": {
+    "command": "cargo build --locked -p mp-sdk-core --no-default-features --features p2p,updates --example group_operations_native",
+    "result": "passed",
+    "path": "target/debug/examples/group_operations_native"
+  },
+  "sdk_tests": {
+    "command": "cargo test --locked -p mp-sdk-core --no-default-features --features p2p,updates --lib",
+    "passed": 986,
+    "failed": 0,
+    "ignored": 6
+  },
+  "native_group_membership": {
+    "command": "node --test web/apps/im/scripts/native-group-membership.integration.test.mjs",
+    "passed": 2,
+    "failed": 0,
+    "checks": [
+      "roster permissions and membership replay",
+      "group metadata online confirmation and offline recovery",
+      "idempotent metadata update",
+      "member and administrator permission rejection",
+      "removed access rejection",
+      "cross-app rejection"
+    ],
+    "group_id": "9007199254740993",
+    "containers": "removed after run"
+  },
+  "wasm_build": "paused"
+}

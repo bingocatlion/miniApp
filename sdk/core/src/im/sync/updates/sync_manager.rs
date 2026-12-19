@@ -1011,7 +1011,7 @@ impl UpdatesSyncManager {
                 ));
             }
             if self.active_envelope_scope()?.as_ref() != Some(scope) {
-                return Err(SdkError::OperationCancelled);
+                return Err(SdkError::operation_cancelled());
             }
             let generation = self.ready_history_generation(scope).await?;
             let membership = self.storage.get_envelope_state_entry(scope, &key).await?;
@@ -1034,7 +1034,7 @@ impl UpdatesSyncManager {
                 .as_ref()
                 .is_some_and(|link| !self.is_wire2_session_current(link))
         {
-            return Err(SdkError::OperationCancelled);
+            return Err(SdkError::operation_cancelled());
         }
         let page = response?;
         query.verify_group_page(&page)?;
@@ -5720,10 +5720,10 @@ pub(super) mod tests {
                 }
                 .encode_to_vec(),
             ),
-            MockRpcResponse::Error(SdkError::Api {
-                code: 404,
-                message: "GROUP_HISTORY_NOT_AVAILABLE".into(),
-            }),
+            MockRpcResponse::Error(SdkError::api_failure(
+                404,
+                "GROUP_HISTORY_NOT_AVAILABLE".into(),
+            )),
             MockRpcResponse::Success(
                 MessagesGetHistoryResponse {
                     messages: vec![latest.clone(), early.clone()],
@@ -5794,7 +5794,10 @@ pub(super) mod tests {
         );
         assert!(matches!(
             manager.read_envelope_history(&request).await,
-            Err(SdkError::Api { code: 404, .. })
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::Api { code: 404, .. },
+                ..
+            })
         ));
 
         let rejoined = manager.read_envelope_history(&request).await.unwrap();
@@ -5810,7 +5813,10 @@ pub(super) mod tests {
         assert_eq!(next.messages, [latest.clone()]);
         assert!(matches!(
             manager.read_envelope_history(&after).await,
-            Err(SdkError::Serialization(_))
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::Serialization(_),
+                ..
+            })
         ));
 
         let remove_during_request = async {
@@ -5850,7 +5856,13 @@ pub(super) mod tests {
         };
         let (stale, ()) =
             tokio::join!(manager.read_envelope_history(&after), remove_during_request);
-        assert!(matches!(stale, Err(SdkError::OperationCancelled)));
+        assert!(matches!(
+            stale,
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            })
+        ));
 
         let sent = rpc.method_payloads(ApiMethodId::ApiMessagesGethistory as i32);
         assert_eq!(sent.len(), 6);

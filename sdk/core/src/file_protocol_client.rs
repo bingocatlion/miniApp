@@ -73,10 +73,10 @@ mod attachment_contract {
             let (start, end) = (decoded.range_start.unwrap(), decoded.range_end.unwrap());
             self.requests.lock().unwrap().push(decoded);
             if self.denied_start == Some(start) {
-                return Err(SdkError::Api {
-                    code: 404,
-                    message: "ATTACHMENT_NOT_AVAILABLE".into(),
-                });
+                return Err(SdkError::api_failure(
+                    404,
+                    "ATTACHMENT_NOT_AVAILABLE".into(),
+                ));
             }
             Ok(FileDownloadResponse {
                 data: (start..=end)
@@ -130,7 +130,13 @@ mod attachment_contract {
         let result = file
             .download_attachment("7f68b841-9d19-4773-8dd3-d2117967f4e9", 262_145, "audio/wav")
             .await;
-        assert!(matches!(result, Err(SdkError::Serialization(_))));
+        assert!(matches!(
+            result,
+            Err(SdkError {
+                diagnostic: crate::SdkErrorKind::Serialization(_),
+                ..
+            })
+        ));
         assert_eq!(mock.requests.lock().unwrap().len(), 1);
     }
 
@@ -184,7 +190,13 @@ mod attachment_contract {
                 .download_attachment_range(file_id, size, "audio/wav", start..=end)
                 .await;
             let expected_chunks = if denied_start.is_some() {
-                assert!(matches!(result, Err(SdkError::Api { code: 404, .. })));
+                assert!(matches!(
+                    result,
+                    Err(SdkError {
+                        diagnostic: crate::SdkErrorKind::Api { code: 404, .. },
+                        ..
+                    })
+                ));
                 3
             } else {
                 let bytes = result.unwrap();
@@ -223,7 +235,13 @@ mod attachment_contract {
                     requested,
                 )
                 .await;
-            assert!(matches!(result, Err(SdkError::Config(_))));
+            assert!(matches!(
+                result,
+                Err(SdkError {
+                    diagnostic: crate::SdkErrorKind::Config(_),
+                    ..
+                })
+            ));
         }
         assert!(mock.requests.lock().unwrap().is_empty());
     }
