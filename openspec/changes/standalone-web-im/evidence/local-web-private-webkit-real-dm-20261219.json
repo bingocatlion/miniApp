@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-19",
+  "command": "MP_BROWSER_ENGINE=webkit node --test --test-name-pattern=should_deliver_chinese_text_in_both_directions_and_display_real_peer_read_receipts web/apps/im/scripts/browser-dm.integration.test.mjs",
+  "engine": "Playwright WebKit",
+  "passed": 1,
+  "failed": 0,
+  "checks": [
+    "real Auth and Wire2 login",
+    "two-way Chinese private text",
+    "peer discovery by assigned username",
+    "real sender read receipt"
+  ],
+  "docker_containers": "removed after run",
+  "existing_wasm_reused": true
+}

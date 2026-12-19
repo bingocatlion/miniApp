@@ -23,6 +23,8 @@ SDK Core 的 IM 错误模型已完成源码迁移。`group_operations_native` �
 
 复用冻结 WASM 的真实本地私聊入口在 Google Chrome 中完成两轮。首轮创建三账号，验证按随机 16 位用户名搜索、双向中文文本和真实已读。第二轮以新账号启动并确认空历史。两轮数据库、角色、Redis 前缀、进程和账号文件均已回收，WASM 构建保持暂停。 [私聊入口回执](evidence/local-web-private-acceptance-entry-20261219.json)
 
+Playwright WebKit 通过真实 Auth/Wire2 双向中文私聊和发送端已读回执，按分配用户名查找联系人。该场景使用同一冻结 WASM，测试容器和临时数据库已回收。 [WebKit 私聊回执](evidence/local-web-private-webkit-real-dm-20261219.json)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)
