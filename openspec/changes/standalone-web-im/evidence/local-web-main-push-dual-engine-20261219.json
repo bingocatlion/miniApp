@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-19",
+  "command": "node --test --test-concurrency=1 web/apps/im/scripts/browser-push-subscription.integration.test.mjs",
+  "engines": {
+    "chromium": { "passed": 7, "failed": 0, "skipped": 0 },
+    "webkit": { "passed": 6, "failed": 0, "skipped": 1, "skip_reason": "closed-page PushEvent observation uses Chromium DevTools" }
+  },
+  "coverage": [
+    "subscription transfer and stale version rejection",
+    "authorized device binding and disable",
+    "offline durable retry",
+    "revoked device retry termination",
+    "lost opt-out receipt recovery",
+    "open-page notification fallback"
+  ],
+  "existing_wasm_reused": true,
+  "containers": "removed after each run"
+}
