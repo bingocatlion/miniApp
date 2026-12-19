@@ -63,7 +63,7 @@ MP_BROWSER_ENGINE=webkit pnpm --filter @mp/im-web test:browser:compat
 
 首次设备登录经同源 Auth 宿主代理，Host Key 留在服务进程环境中。服务器确认身份后才显示已连接，退出停止 SDK 并关闭 WSS。静态构建从 `sdk/bindings-wasm/pkg-web` 读取生成包。 [Auth 宿主配置及路由](docs/auth-host-api.md)
 
-当前任务按用户要求暂停新的 WASM 构建；已有 `pkg-web` 可直接用于前端开发、打包及以下验收。上述生成说明仅供恢复构建后的环境初始化使用。
+当前已按授权完成 WASM 重建。`pkg-web` 使用 `legacy-client,indexeddb,js,client-storage-indexeddb,p2p`，构建时通过 `llvm-ar` 生成 ring 归档，发布前需运行独立导出检查。
 
 ## 原生进程联验
 

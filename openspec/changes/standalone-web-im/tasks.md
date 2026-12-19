@@ -4,7 +4,7 @@
 
 每阶段运行真实本地验收，保存可复验的回执，更新任务快照并提交本阶段改动。新增业务代码遵循 `AI-TDD.md`，记录可观察失败、修复及回归。验收在本地 Docker 和本地浏览器执行。
 
-当前进展及未完成边界见 [任务快照](progress.md)，研发记录见 [development-notes.md](development-notes.md)。新的 WASM 构建按用户指令暂停；以下未满足整项验收的任务继续保持未勾选。
+当前进展及未完成边界见 [任务快照](progress.md)，研发记录见 [development-notes.md](development-notes.md)。WASM 已按用户授权恢复构建。以下未满足整项真实验收的任务继续保持未勾选。
 
 群聊当前增量：原生 SDK 已接入稳定建群操作、持久结果和 AppImSession 独立恢复队列；见 [存储检查点](evidence/local-group-ops.json)。低层 SDK 经真实三账号 Auth/WSS 的确认丢失、替换连接和同键恢复已验证，见 [链路检查点](evidence/local-group-sdk-gateway.json)。SDK 当前群类型投影和原始 lease 守卫通过真实三账号读取和成员移除后的授权检查，见 [当前群检查点](evidence/local-sdk-current-group.json)。角色写入、成员状态传播、群消息及断线补齐有原生联验。浏览器群操作和消息收发仍待新版 WASM，3.1/3.2 保持未完成。
 
@@ -43,7 +43,7 @@
   - 登录页已提供邮箱注册。真实 Chromium 与本地 Auth/Wire2 验证第一次验证码失败后重试、设备租约、连接、复登以及另一个账号按新用户名搜索。 [浏览器注册回执](evidence/local-browser-registration.json)
   - `mail_sender` 已接入原生 worker 入口。通过受限 PostgreSQL 和真实回环 SMTP 验证邮件收件、退信、重试、过期以及确认后清除队列中的验证码。正式环境投递和短信继续实施。 [邮件派发回执](evidence/local-native-registration-mail.json)
   - 邮箱验证码登录已接入 Auth、Notify 和同源 Web。支持主动选择邮箱验证码，密码失败五次后的验证继续使用已证明的设备会话。实库验证登录与注册验证码互斥、一次性使用、设备额度及账号锁定。 [验证码登录回执](evidence/local-native-login-otp.json)
-- [ ] 2.2 实现按用户名或昵称搜索联系人的入口（终端用户入库自动分配随机 16 位字母数字用户名）、会话列表、分页历史、输入框和实时消息。布局和交互参考 tweb；窄屏切换列表与会话并保留草稿。用两个浏览器验证双向文本、中文输入、回复与真实已读回执。
+- [x] 2.2 实现按用户名或昵称搜索联系人的入口（终端用户入库自动分配随机 16 位字母数字用户名）、会话列表、分页历史、输入框和实时消息。布局和交互参考 tweb；窄屏切换列表与会话并保留草稿。用两个浏览器验证双向文本、中文输入、回复与真实已读回执。
   - 当前群的成员资格在联系人核验期间失效时，客户端清除旧群历史，仍按刚才选中的公开用户名核验并打开私聊。迟到的旧群分页和搜索定位会被丢弃。 [联系人选择回执](evidence/local-web-contact-group-loss.json)
   - 已登记真实 Docker 私聊已读重连入口，验收目标为数据库已提交后丢失浏览器回执、同设备新连接重放、零 PTS 增量、真实发送端已读和草稿保留。Chromium 与 Playwright WebKit 两次实际启动尝试均被磁盘预检拦截。 [Docker 重连已读回执](evidence/local-web-docker-read-reconnect.json)
   - 私聊读回执等待期间更换同身份连接时，经新连接重交同一个完整序号。Chromium 与 Playwright WebKit 使用受控 SDK 核对旧回执失败、未读保持到新确认及草稿保留。 [重连已读回执](evidence/local-web-reconnect-read.json)
@@ -65,7 +65,8 @@
   - 向上滚动或跳到已加载的引用原文时可键盘返回最新，保留草稿和历史。Chromium 与 Playwright WebKit 在真实 Auth 和 Wire2 上核对返回前保存的阅读位置、返回后的已读游标与发送端回执。 [返回最新回执](evidence/local-web-return-latest.json)
   - 发送按钮提交时立即聚焦输入框。Chromium 和 Playwright WebKit 在真实 Auth 与 Wire2 上连续发送中文消息，核对完整序号、只出现一份、真实已读及窄屏复登恢复。真实网页发送回复继续待新版 WASM。 [连续发送回执](evidence/local-web-compose-send-focus.json)
   - 侧栏发起的用户搜索支持方向键进入同名结果并按 Enter 打开精确账号。真实三账号复验覆盖窄屏取消保留筛选、成功打开清除筛选、目标收件和真实已读。 [键盘选择回执](evidence/local-web-contact-keyboard.json)
-  - 提供明确的真实网页回复验收命令。冻结包在启动服务前报告缺少 `queueWire2TextReply`，新版包继续验证网页发送、原消息焦点和已读。 [验收入口回执](evidence/local-web-browser-writes-preflight.json)
+  - 提供明确的真实网页回复验收命令。新 WASM 已导出 `queueWire2TextReply`，真实 Docker 私聊回复、原消息焦点和已读通过。 [验收入口回执](evidence/local-web-browser-writes-preflight.json)
+  - 2026-12-20 新生成包通过独立导出检查，Docker 私聊回复、基线矩阵、设备登出和 Web Push 通过。消息操作完整矩阵仍有首条目标消息超时，留在 3.3 边界。 [WASM 构建回执](evidence/local-web-wasm-build-20261220.json)
   - Chromium 与 Playwright WebKit 验证用户上滚或打开资料弹窗期间，真实读游标维持原位；返回可见末尾后双方收到同一全宽序号的已读回执。同位点重复请求和较旧回执有前端回归。 [已读时机回执](evidence/local-web-visible-read-receipts.json)
   - 侧栏输入可直接提交用户名或昵称查找；输入法组字期间不会提交，取消保留列表筛选，选择联系人后清除筛选并打开已核验会话。两个浏览器在真实 Auth 和 Wire2 上验证桌面用户名和窄屏昵称查询。 [侧栏搜索回执](evidence/local-web-sidebar-search-release-switch.json)
   - 等待联系人核验时可按 Escape 或点击「取消」。迟到的结果不会打开会话，原会话、草稿及侧栏筛选保留，焦点返回触发入口。 [联系人取消回执](evidence/local-web-contact-selection-cancel.json)

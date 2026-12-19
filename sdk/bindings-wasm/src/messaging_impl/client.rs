@@ -144,7 +144,7 @@ async fn download_attachment_until_abort(
     use mp_sdk_core::errors::SdkError;
     use wasm_bindgen::{closure::Closure, JsCast};
 
-    let cancelled = || sdk_error_to_js_value(SdkError::OperationCancelled);
+    let cancelled = || sdk_error_to_js_value(SdkError::operation_cancelled());
     if signal.aborted() {
         return Err(cancelled());
     }
@@ -195,7 +195,7 @@ fn browser_attachment_download(
 
     wasm_bindgen_futures::future_to_promise(async move {
         if signal.aborted() {
-            return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+            return Err(sdk_error_to_js_value(SdkError::operation_cancelled()));
         }
         let size = size_bytes.parse::<i64>().map_err(|_| {
             to_js_sdk_error("InvalidInput", "invalid message attachment byte count")
@@ -226,7 +226,7 @@ fn browser_attachment_download(
                 .await;
         let _ = file.disconnect().await;
         if signal.aborted() {
-            return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+            return Err(sdk_error_to_js_value(SdkError::operation_cancelled()));
         }
         read.map(|bytes| js_sys::Uint8Array::from(bytes.as_slice()).into())
     })
@@ -383,7 +383,7 @@ async fn current_basic_group_view(
     let result = mp_sdk_core::im::group_view::fetch_current_group(&transport, group_id).await;
     require_basic_group_link(instance, &original).await?;
     result.map_err(|error| match error {
-        mp_sdk_core::SdkError::Api { code: 404, .. } => envelope_history::group_unavailable(),
+        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } => envelope_history::group_unavailable(),
         other => map_core_error(other),
     })
 }
@@ -657,7 +657,7 @@ impl MessagingClient {
         let instance = self.protocol_runtime.clone();
         wasm_bindgen_futures::future_to_promise(async move {
             if signal.aborted() {
-                return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+                return Err(sdk_error_to_js_value(SdkError::operation_cancelled()));
             }
             let multipart = multipart
                 .map(BrowserMultipartOptions::from_js)
@@ -739,7 +739,7 @@ impl MessagingClient {
             let _ = file.disconnect().await;
             let (file_id, kind) = result.map_err(sdk_error_to_js_value)?;
             if signal.aborted() {
-                return Err(sdk_error_to_js_value(SdkError::OperationCancelled));
+                return Err(sdk_error_to_js_value(SdkError::operation_cancelled()));
             }
             let kind = match kind {
                 MediaType::Photo => "photo",
@@ -909,7 +909,7 @@ impl MessagingClient {
             let result = edit_basic_group_info(&transport, group_id, edit).await;
             require_basic_group_link(&instance, &original).await?;
             result.map_err(|error| match error {
-                mp_sdk_core::SdkError::Api { code: 404, .. } => {
+                mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } => {
                     envelope_history::group_unavailable()
                 }
                 other => map_core_error(other),
@@ -979,10 +979,7 @@ impl MessagingClient {
                 Ok(reference) => {
                     serde_json::json!({ "state": "created", "groupId": reference.id.to_string() })
                 }
-                Err(mp_sdk_core::SdkError::Api {
-                    code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501),
-                    ..
-                }) => {
+                Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501), .. }, .. }) => {
                     serde_json::json!({ "state": "rejected", "code": code })
                 }
                 Err(error) => return Err(map_core_error(error)),
@@ -1032,10 +1029,7 @@ impl MessagingClient {
                     "state": "completed", "groupId": conversation.id.to_string(),
                     "changed": changed, "memberRevision": member_revision.to_string(),
                 }),
-                Err(mp_sdk_core::SdkError::Api {
-                    code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501),
-                    ..
-                }) => serde_json::json!({ "state": "rejected", "code": code }),
+                Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: code @ (400 | 403 | 404 | 409 | 413 | 422 | 501), .. }, .. }) => serde_json::json!({ "state": "rejected", "code": code }),
                 Err(error) => return Err(map_core_error(error)),
                 Ok(_) => {
                     return Err(to_js_sdk_error(
@@ -1127,7 +1121,7 @@ impl MessagingClient {
                 })
                 .await
                 .map_err(|error| match error {
-                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                    mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } if group => {
                         envelope_history::group_unavailable()
                     }
                     other => map_core_error(other),
@@ -1154,7 +1148,7 @@ impl MessagingClient {
                     .set_basic_group_dialog_pin(group.id, pinned)
                     .await
                     .map_err(|error| match error {
-                        mp_sdk_core::errors::SdkError::Api { code: 404, .. } => {
+                        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } => {
                             envelope_history::group_unavailable()
                         }
                         other => map_core_error(other),
@@ -1202,7 +1196,7 @@ impl MessagingClient {
                 .messages_mark_dialog_unread_for_peer(InputPeer { kind: Some(kind) }, unread)
                 .await
                 .map_err(|error| match error {
-                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                    mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } if group => {
                         envelope_history::group_unavailable()
                     }
                     other => map_core_error(other),
@@ -1243,7 +1237,7 @@ impl MessagingClient {
                 .search_wire2_messages(target.clone(), query, before, limit)
                 .await
                 .map_err(|error| match error {
-                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                    mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } if group => {
                         envelope_history::group_unavailable()
                     }
                     other => envelope_history::history_error(other),
@@ -3961,7 +3955,7 @@ impl MessagingClient {
                 .get_envelope_history(request)
                 .await
                 .map_err(|error| match error {
-                    mp_sdk_core::errors::SdkError::Api { code: 404, .. } if group => {
+                    mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, .. }, .. } if group => {
                         envelope_history::group_unavailable()
                     }
                     other => envelope_history::history_error(other),

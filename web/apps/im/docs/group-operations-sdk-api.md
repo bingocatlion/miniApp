@@ -1,6 +1,6 @@
 # SDK 稳定群操作（原生实现中）
 
-当前原生入口为 `mp_sdk_core::im::group_operations::NativeGroupOperations`；需要 `im` feature。此检查点不是浏览器群聊验收，新的 WASM 构建和 Web 导出仍暂停。群角色、当前资料与成员查询使用独立授权接口，不能用旧创建回执代替。
+当前原生入口为 `mp_sdk_core::im::group_operations::NativeGroupOperations`；需要 `im` feature。此检查点不是浏览器群聊验收，WASM Web 导出已恢复并通过独立导出检查。群角色、当前资料与成员查询使用独立授权接口，不能用旧创建回执代替。
 
 ## 应用宿主入口
 

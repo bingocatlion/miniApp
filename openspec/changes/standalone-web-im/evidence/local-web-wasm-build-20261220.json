@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-20T01:50:00Z",
+  "artifact": {
+    "path": "sdk/bindings-wasm/pkg-web",
+    "wasmSha256": "1ac8bf5ff251a5752b8463148846227bf0c1d05489eba201e298014e097ccecd",
+    "features": [
+      "legacy-client",
+      "indexeddb",
+      "js",
+      "client-storage-indexeddb",
+      "p2p"
+    ],
+    "buildCommand": "CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 AR_wasm32_unknown_unknown=/opt/homebrew/opt/llvm/bin/llvm-ar AR=/opt/homebrew/opt/llvm/bin/llvm-ar wasm-pack build sdk/bindings-wasm --dev --target web --out-dir pkg-web --no-default-features --features legacy-client,indexeddb,js,client-storage-indexeddb,p2p --locked"
+  },
+  "exportAudit": {
+    "status": "passed",
+    "command": "pnpm --filter @mp/im-web exec node scripts/verify-standalone-sdk.mjs /Users/mac/.codex/worktrees/standalone-web-im/miniApp/sdk/bindings-wasm/pkg-web",
+    "result": "39 MessagingClient JavaScript and WASM exports initialized and present"
+  },
+  "localChecks": {
+    "preflight": "21/21 passed",
+    "typecheck": "passed",
+    "staticBuild": "passed",
+    "distribution": "4/4 passed",
+    "unit": "326 passed"
+  },
+  "browserCompatibility": {
+    "engine": "chromium",
+    "passed": 137,
+    "failed": 0
+  },
+  "docker": {
+    "preflight": "passed",
+    "serverVersion": "29.7.2",
+    "image": "standalone-web-im:local",
+    "imageId": "sha256:55624f5725b1516021941c16e74d04443644e2940650b9f0799908caee77d620",
+    "privateReply": "passed",
+    "baselineMatrix": "4 passed, 4 skipped",
+    "deviceLogout": "2 passed",
+    "webPush": "passed",
+    "messageOperations": "failed waiting for first destination message",
+    "groupLifecycle": "failed waiting for group creation dialog to close",
+    "attachments": "failed waiting for private attachment receipt",
+    "calls": "failed waiting for two device call-key advertisements"
+  },
+  "note": "Build and export gates are green. The four listed feature scenarios remain open because their real Docker browser flows timed out after startup."
+}

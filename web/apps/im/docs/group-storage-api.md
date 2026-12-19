@@ -32,7 +32,7 @@ if !receipt.replayed {
 // 重放时 updates 为空。用 group_id 获取当前已授权群视图，不重播旧角色快照。
 ```
 
-原生重连、冲突、非法操作/会话、当前资格和并发合同已建立；存储检查点见 `openspec/changes/standalone-web-im/evidence/local-group-requests.json`。协议现已增加业务键和稳定群引用，下述控制器与独立网关装配已有原生合同；原生 SDK 耐久记录、AppImSession 入口及低层三账号真实 Auth/WSS 恢复联验见 [SDK 群操作 API](group-operations-sdk-api.md)，完整 AppImSession 生命周期仍待验收。WASM 构建保持暂停，因此浏览器不会直接调用该原生函数。旧连接建群 501 保持，不用客户端自动重建群来掩盖确认丢失。
+原生重连、冲突、非法操作/会话、当前资格和并发合同已建立；存储检查点见 `openspec/changes/standalone-web-im/evidence/local-group-requests.json`。协议现已增加业务键和稳定群引用，下述控制器与独立网关装配已有原生合同；原生 SDK 耐久记录、AppImSession 入口及低层三账号真实 Auth/WSS 恢复联验见 [SDK 群操作 API](group-operations-sdk-api.md)，完整 AppImSession 生命周期仍待验收。WASM 构建已恢复，浏览器入口仍需以真实 Docker 场景回执确认完整群操作。旧连接建群 501 保持，不用客户端自动重建群来掩盖确认丢失。
 
 ### Wire2 控制器
 
@@ -88,7 +88,7 @@ let roster_revision = response.member_revision; // optional int64/tag101
 
 两个扩展版本是当前群表的原始资料/成员计数器，与账户 SEQ、状态条目的资源 rev 各有作用域，不能直接比较或混用；SDK 投影必须显式选择对应版本。旧响应缺少字段为 None，与 Some(0) 区分。旧 int32 Chat.version/ChatParticipants.version 分别投影资料和名册计数器，溢出只在旧投影中饱和，新扩展不截断。SDK 不得用消息 PTS 或饱和值代替完整版本。摘要按实际调用者设置 creator 和管理员权限，成员角色、入群时间与邀请者使用共享兼容投影；未知邀请者沿用旧合同的创建者回退。
 
-未同步返回 428；无效编码/非正 ID 返回 400；无群或失去资格统一返回 404/GROUP_NOT_AVAILABLE；存储不可用返回 503/GROUP_VIEW_UNAVAILABLE，不附 SQL 诊断。旧连接返回 501/GROUP_VIEW_V2_NOT_NEGOTIATED。SDK 群投影、角色修改及浏览器群查询仍待完成，新的 WASM 构建继续暂停。不能用多步兼容 `FullChatReadHost` 或初始 `MessagesChatFull` 快照代替当前授权读取。
+未同步返回 428；无效编码/非正 ID 返回 400；无群或失去资格统一返回 404/GROUP_NOT_AVAILABLE；存储不可用返回 503/GROUP_VIEW_UNAVAILABLE，不附 SQL 诊断。旧连接返回 501/GROUP_VIEW_V2_NOT_NEGOTIATED。SDK 群投影、角色修改及浏览器群查询仍待完成，WASM 构建已恢复。不能用多步兼容 `FullChatReadHost` 或初始 `MessagesChatFull` 快照代替当前授权读取。
 
 ### 基础群管理员角色
 
@@ -191,7 +191,7 @@ export TEST_DATABASE_URL=postgres://postgres:mp_test_only@127.0.0.1:65405/mp_pla
 node --test web/apps/im/scripts/group-storage.integration.test.mjs
 ```
 
-夹具新建 `web_im_group_*` 数据库、正式迁移 core/im、创建两个租户和多个应用的虚拟用户，并在受限 `ab_im_app` 下运行存储合同。结束删除自有数据库；不修改已有业务数据库或容器。构建/空间注意事项见任务研发记录；新的 WASM 构建仍按用户要求暂停。
+夹具新建 `web_im_group_*` 数据库、正式迁移 core/im、创建两个租户和多个应用的虚拟用户，并在受限 `ab_im_app` 下运行存储合同。结束删除自有数据库；不修改已有业务数据库或容器。构建/空间注意事项见任务研发记录；WASM 构建已按用户授权恢复。
 
 合同目前覆盖：正常创建与大整数 ID、成员可见性、标题非法输入、人数/用户 ID 非法输入、255 字符/200 人的上限、调用者作用域、连接跨应用与租户复用、三条写入分别失败，以及延迟到 COMMIT 的约束失败。故障通过实际 PostgreSQL 触发器注入，断言三张表的行数不增加，不伪造事务结果。
 

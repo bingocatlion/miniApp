@@ -1721,3 +1721,12 @@ RED 包括缺少编辑入口、Rust 规范编辑信封未实现，以及收到�
 网关 RED 返回 `RELATION_INVALID`。原生 RED 观察到差量解析拒绝有效注解、晚到的回复注解清除正文修订，以及在线去重保留原文。Web RED 观察到历史适配丢弃 `edited` 字段、消息时间旁缺少编辑标记。
 
 网关在同一事务内保存原行修订、完整操作回执和授权接收者的 PTS。新增的兼容投影字段让现有 Chromium 包处理随后到达的普通消息。原生实时与差量测试验证一条消息经过两次修改仍只有一行，账号游标增加，原未读数保持。组内编辑按原消息的成员可见区间选择收件人，重入后的账号不会收到离群期间消息的编辑。 [文本编辑回执](evidence/local-message-text-edit.json)
+
+## WASM 恢复构建与当前真实验收边界（2026-12-20）
+
+- 用户已明确授权后续构建无需再次批准，WASM 构建已恢复。Apple `ar` 生成的 ring 归档为空符号表，改用 `/opt/homebrew/opt/llvm/bin/llvm-ar` 后链接通过。
+- `sdk/bindings-wasm` 迁移当前 `SdkError` 结构后，以 `legacy-client,indexeddb,js,client-storage-indexeddb,p2p` 生成 `pkg-web`。WASM SHA-256 为 `1ac8bf5ff251a5752b8463148846227bf0c1d05489eba201e298014e097ccecd`。
+- 独立导出检查、21 项预检、TypeScript、静态构建、分发 4/4、Vitest 326 项和 Chromium 137 项兼容通过。Docker 私聊回复、基线矩阵、设备登出和 Web Push 通过。
+- 真实 Docker 群创建、消息操作、附件和通话场景分别在创建群、首条目标消息、私聊附件回执和设备公钥发布阶段超时。它们保留为未完成验收边界，不能按导出检查或局部单测推断完成。
+- 清理前确认无 Cargo/Rust 进程和增量缓存句柄后删除本工作树 `target/debug/incremental`，磁盘余量从约 13 GiB 恢复到约 47 GiB。WASM target 和源码保留。
+- 详细回执见 `evidence/local-web-wasm-build-20261220.json`，BugFix 见 `docs/bugfix/BugFix-20261220-wasm-sdk-error-model-and-llvm-ar.md`。

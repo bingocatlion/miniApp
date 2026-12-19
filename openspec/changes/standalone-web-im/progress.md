@@ -2,8 +2,8 @@
 
 - 工作目录：`/Users/mac/.codex/worktrees/standalone-web-im/miniApp`。
 - 分支：`main`，当前提交以远端 `origin/main` 为准。当前版本尚未部署。
-- OpenSpec 主任务 **7/19**。1.1 应用基座、1.3 初始能力台账、1.4 独立 Docker 验收栈、2.1 浏览器身份与设备会话、2.3 私聊恢复及发件箱、2.4 独立私聊验收入口和 4.2 独立附件存储完成。下文记录此前的里程碑和各项剩余验证。
-- 用户最新约束：**暂停新的 WASM 构建**，复用现有生成包继续不依赖重编的工作。指定的 zymi-services-rs WASM 缓存此前已按当时授权清理，后续重建内容需保留。
+- OpenSpec 主任务 **8/19**。1.1 应用基座、1.3 初始能力台账、1.4 独立 Docker 验收栈、2.1 浏览器身份与设备会话、2.3 私聊恢复及发件箱、2.4 独立私聊验收入口和 4.2 独立附件存储完成。下文记录此前的里程碑和各项剩余验证。
+- 用户最新约束：WASM 构建已恢复，后续需要构建时可直接执行无需再次批准。保留 WASM 源码与当前生成包，空间保护仍要求构建前检查。
 
 ## 当前 main 迁移与原生验收修复（2026-12-19）
 
@@ -1319,3 +1319,14 @@ Redis 合法状态接收的 RED 已修复，之后畸形 StateEntry 的 RED 也�
 磁盘现已恢复到 20 GiB 门槛以上，Docker 启动预检通过，先前空间阻塞解除、目标 active。以本轮固定网关复验既有浏览器私聊 **4/4** 通过，不能将其称为浏览器群查询。自有群/浏览器数据库和 Auth 角色均为 0；迁移锁 200 文件、190 个 HEAD 摘要和原 WASM 摘要再次核验。新回执 `evidence/local-group-view.json` 和本地副本 `output/standalone-web-im/group-view-acceptance.json` 已保存、解析，记录结果及范围。
 
 接下来推进 SDK 稳定建群操作及结果持久化、完整当前群投影，再实现成员/角色写入和 v2 群消息，继续原始附件及浏览器兼容验收。任务仍 **2/19**，未提交、推送或部署。
+
+
+## 2026-12-20 WASM 恢复构建与真实验收回执
+
+已按用户授权恢复 WASM 构建。Apple `ar` 生成的 ring 归档缺少成员，使用 Homebrew `llvm-ar` 后以 `legacy-client,indexeddb,js,client-storage-indexeddb,p2p` 成功生成 `pkg-web`，WASM SHA-256 为 `1ac8bf5ff251a5752b8463148846227bf0c1d05489eba201e298014e097ccecd`。独立导出检查通过，包含 AuthManager、群聊、附件、消息管理和通话入口。
+
+本轮本地门禁通过独立 SDK 导出检查、21 项预检、TypeScript、Vite 静态构建、分发 4/4、Vitest 326 项和 Chromium 137 项兼容测试。Docker preflight 通过，镜像 `standalone-web-im:local` 已构建。真实 Docker 私聊回复、基线矩阵、设备登出双场景和 Web Push 通过。
+
+群创建、消息操作、附件和通话的完整 Docker 场景仍分别在群创建对话、首条转发目标消息、私聊附件回执和两个设备通话公钥发布阶段超时，因此 3.1、3.2、3.3、4.1、4.3、4.4、5.1、5.2、5.3、5.4 继续保持未完成。完整回执见 [WASM 构建与验收](evidence/local-web-wasm-build-20261220.json)。
+
+构建前确认无 Cargo/Rust 进程和句柄后清理 `target/debug/incremental`，磁盘余量从约 13 GiB 恢复到约 47 GiB。WASM target、源码和生成包保留。

@@ -6,23 +6,7 @@ import { projectWire2Attachment } from './wire2Attachment';
 
 type BrowserSdk = typeof import('../../../../../sdk/bindings-wasm/pkg-web/mp_sdk_wasm.js');
 type Client = InstanceType<BrowserSdk['MessagingClient']>;
-type MessagingClient = Client & {
-  getCurrentBasicGroup?: (groupId: string) => Promise<unknown>;
-  getWire2BasicGroupRoster?: (groupId: string) => Promise<unknown>;
-  editWire2BasicGroupInfo?: (groupId: string, field: GroupInfoField, value: string) => Promise<void>;
-  changeWire2BasicGroupMembership?: (operationId: string, groupId: string, userId: string, action: string) => Promise<unknown>;
-  createWire2BasicGroup?: (operationId: string, title: string, memberIds: string[]) => Promise<unknown>;
-  queueWire2TextReply?: (conversation: string, id: string, targetSequence: string, text: string) => Promise<void>;
-  queueWire2TextEdit?: (conversation: string, id: string, target: MessageTarget, text: string) => Promise<void>;
-  queueWire2Retract?: (conversation: string, id: string, target: MessageTarget) => Promise<void>;
-  queueWire2Reaction?: (conversation: string, id: string, target: MessageTarget, emoji: string, remove: boolean) => Promise<void>;
-  queueWire2Forward?: (conversation: string, id: string, source: ForwardSource & ForwardOptions) => Promise<void>;
-  setWire2Typing?: (conversation: string, active: boolean) => Promise<void>;
-  setWire2DialogPinned?: (conversation: string, pinned: boolean) => Promise<void>;
-  setWire2DialogUnread?: (conversation: string, unread: boolean) => Promise<void>;
-  searchWire2Messages?: (conversation: string, query: string, before: string | undefined, limit: number)
-    => Promise<{ messages: HistoryMessage[]; nextBefore: string | null }>;
-};
+type MessagingClient = Client;
 type HistoryMessage = Awaited<ReturnType<Client['getHistory']>>['messages'][number] & {
   forwardOrigin?: unknown;
   editRevision?: unknown;

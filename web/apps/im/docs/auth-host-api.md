@@ -151,7 +151,7 @@ pnpm --filter @mp/im-web start:host
 
 ## 独立 Web IM 的 WASM 候选包
 
-当前阶段复用已生成的 `pkg-web`，新的 Rust WASM 构建仍暂停。恢复构建后，先通过 `pnpm --filter @mp/im-web preflight`，再从完整仓库根目录用 Bash 生成独立候选包。群聊、附件和会话操作使用 `im`，生产通话另需显式启用 `p2p`。
+当前阶段使用已生成并通过导出检查的 `pkg-web`，Rust WASM 构建已恢复。恢复构建后，先通过 `pnpm --filter @mp/im-web preflight`，再从完整仓库根目录用 Bash 生成独立候选包。群聊、附件和会话操作使用 `im`，生产通话另需显式启用 `p2p`。
 
 ```sh
 source sdk/scripts/setup-wasm-toolchain.sh

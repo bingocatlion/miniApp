@@ -1,5 +1,5 @@
 import type { AuthenticatedDeviceSession } from '../auth/identityHost';
-import type { AttachmentByteRange, AttachmentUploads, MessageAttachment, ReadAttachment, ReadAttachmentRange, UploadedAttachment } from '../chat/contracts';
+import type { AttachmentByteRange, AttachmentUploads, MessageAttachment, ReadAttachment, ReadAttachmentRange } from '../chat/contracts';
 import type { ConfirmedImScope, ImRuntime } from '../session/ImSessionService';
 import { createPrivateMessagingPort } from './privateMessaging';
 import { HttpAuthDeviceSessionHost } from '../auth/httpAuthDeviceSessionHost';
@@ -12,32 +12,9 @@ import { parseCallKeyRevision, verifyCallDeviceKeyProof, type BrowserCallKeyDire
 import { createImDiagnostics } from '../diagnostics';
 import type { BrowserCallCipher, BrowserCallCipherFactory } from './browserRelayCall';
 import type { Wire2AttachmentMultipartCheckpoint, Wire2AttachmentMultipartOptions } from '../../../../../sdk/bindings-wasm/types/wire2-outbox';
-import type { MessagingClient as UpdatedMessagingClient } from '../../../../../sdk/bindings-wasm/types/index';
 
 type BrowserSdk = typeof import('../../../../../sdk/bindings-wasm/pkg-web/mp_sdk_wasm.js');
-type CallSdk = Pick<UpdatedMessagingClient, 'registerWire2RelayCallEndpoint' | 'subscribeWire2P2pCalls' |
-  'pullWire2P2pMailbox' | 'openWire2P2pCall' | 'listWire2CallDevices' | 'getWire2TurnGrant' |
-  'publishWire2CallDeviceKey' | 'getWire2CallDeviceKey' | 'getWire2OwnCallKeyRevision'>;
-type Client = InstanceType<BrowserSdk['MessagingClient']> & CallSdk
-  & Partial<Pick<UpdatedMessagingClient, 'downloadWire2AttachmentRange'>> & {
-  downloadWire2Attachment?(
-    origin: string, wireAppRef: string, deviceSession: string, noisePrivateKey: Uint8Array,
-    signDeviceProof: AuthenticatedDeviceSession['signer']['sign'], fileId: string,
-    sizeBytes: string, mimeType: string, signal: AbortSignal,
-  ): Promise<Uint8Array>;
-  uploadWire2Attachment?(
-    origin: string, wireAppRef: string, deviceSession: string, noisePrivateKey: Uint8Array,
-    signDeviceProof: AuthenticatedDeviceSession['signer']['sign'], conversation: string,
-    id: string, filename: string, bytes: Uint8Array, signal: AbortSignal, onProgress: (uploadedBytes: number) => void,
-    put?: (grant: AttachmentPutGrant) => Promise<string | null>,
-    multipart?: Wire2AttachmentMultipartOptions,
-  ): Promise<UploadedAttachment>;
-  abortWire2MultipartAttachment?(
-    origin: string, wireAppRef: string, deviceSession: string, noisePrivateKey: Uint8Array,
-    signDeviceProof: AuthenticatedDeviceSession['signer']['sign'], fileId: string, uploadId: string,
-  ): Promise<void>;
-  queueWire2Attachment?(conversation: string, id: string, fileId: string, kind: UploadedAttachment['kind'], caption: string): Promise<void>;
-};
+type Client = InstanceType<BrowserSdk['MessagingClient']>;
 let initialized: Promise<BrowserSdk> | undefined;
 
 /** Loads the generated public WASM bundle once, allowing a failed load to be retried. */
@@ -246,7 +223,7 @@ export async function createBrowserImRuntime(session: AuthenticatedDeviceSession
         : undefined;
       const uploaded = await source.uploadWire2Attachment(location.origin, wireAppRef, session.deviceSession,
         session.noisePrivateKey, (input) => session.signer.sign(input), conversation, id,
-        file.name, bytes, signal, onProgress, put, multipart).finally(() => {
+        file.name, bytes, signal, onProgress, put ?? null, multipart ?? null).finally(() => {
           if (signal.aborted) stagedMultipart.delete(id);
         });
       signal.throwIfAborted();
@@ -275,6 +252,9 @@ export async function createBrowserImRuntime(session: AuthenticatedDeviceSession
       await client.queueWire2Attachment(conversation, id, file.fileId, file.kind, caption);
     },
   };
+  const hasAttachmentDownload = typeof (client as unknown as { downloadWire2Attachment?: unknown }).downloadWire2Attachment === 'function';
+  const hasAttachmentUpload = typeof (client as unknown as { uploadWire2Attachment?: unknown }).uploadWire2Attachment === 'function';
+  const hasAttachmentQueue = typeof (client as unknown as { queueWire2Attachment?: unknown }).queueWire2Attachment === 'function';
   /** Uses the existing Auth exchange and waits for the SDK's initial sync. */
   const configure = (target: Client) => target.configureProtocolRuntimeFromPlatform(location.origin, wireAppRef,
     session.deviceSession, undefined, session.noisePrivateKey, (input) => session.signer.sign(input), sdk.ImEncryption.Plain);
@@ -342,13 +322,13 @@ export async function createBrowserImRuntime(session: AuthenticatedDeviceSession
         if (value?.state === 'sent') return 'succeeded';
         if (value?.state === 'rejected') return 'rejected';
       }),
-      ...(client.downloadWire2Attachment && { readAttachment: (...args: Parameters<ReadAttachment>) =>
+      ...(hasAttachmentDownload && { readAttachment: (...args: Parameters<ReadAttachment>) =>
         observe('attachment-download', () => readAttachment(...args)) }),
       ...(typeof client.downloadWire2AttachmentRange === 'function' && {
         readAttachmentRange: (...[attachment, range, signal]: Parameters<ReadAttachmentRange>) =>
           observe('attachment-download', () => readAttachment(attachment, signal, range)),
       }),
-      ...(client.uploadWire2Attachment && client.queueWire2Attachment && { attachmentUploads: {
+      ...(hasAttachmentUpload && hasAttachmentQueue && { attachmentUploads: {
         ...attachmentUploads,
         upload: (...args: Parameters<AttachmentUploads['upload']>) => observe('attachment-upload', () => attachmentUploads.upload(...args)),
         queue: (...args: Parameters<AttachmentUploads['queue']>) => observe('message-submit', () => attachmentUploads.queue(...args)),

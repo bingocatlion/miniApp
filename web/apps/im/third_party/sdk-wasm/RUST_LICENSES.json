@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "artifact": {
-    "sha256": "a2a64676c3e6453dbf9083330b49b646582e24147e3a3b3daae020334fe7939a",
+    "sha256": "1ac8bf5ff251a5752b8463148846227bf0c1d05489eba201e298014e097ccecd",
     "target": "wasm32-unknown-unknown"
   },
   "observedBuild": {
     "startedAt": "2026-12-02T12:28:53.845Z",
-    "command": "wasm-pack build sdk/bindings-wasm --dev --target web --out-dir pkg-web --no-default-features --features im,indexeddb,js,client-storage-indexeddb --locked",
+    "command": "wasm-pack build sdk/bindings-wasm --dev --target web --out-dir pkg-web --no-default-features --features legacy-client,indexeddb,js,client-storage-indexeddb,p2p --locked",
     "rustc": "1.96.0 (ac68faa20 2026-05-25)",
     "clang": "23.1.4",
     "wasmBindgen": "0.2.130",
@@ -934,7 +934,7 @@
       "version": "1.8.3",
       "license": "MIT OR Apache-2.0",
       "crateSha256": "1b43ede17f21864e81be2fa654110bf1e793774238d86ef8555c37e6519c0403",
-      "binarySourcePath": false,
+      "binarySourcePath": true,
       "notices": [
         {
           "path": "LICENSE",
@@ -2153,39 +2153,11 @@
       ]
     },
     {
-      "name": "serde-value",
-      "version": "0.7.0",
-      "license": "MIT",
-      "crateSha256": "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c",
-      "binarySourcePath": false,
-      "notices": [
-        {
-          "path": "COPYING",
-          "sha256": "494d714b99fdedc1a7f1cc48e6b9b5f6e478792943500dd554b527080164ffb8",
-          "source": "crate-archive"
-        }
-      ]
-    },
-    {
-      "name": "serde-wasm-bindgen",
-      "version": "0.6.5",
-      "license": "MIT",
-      "crateSha256": "8302e169f0eddcc139c70f139d19d6467353af16f9fce27e8c30158036a1e16b",
-      "binarySourcePath": true,
-      "notices": [
-        {
-          "path": "LICENSE",
-          "sha256": "62a81c033fcf173693b50f068939cd903d8a414d915776ff1fef5d5869aabcb7",
-          "source": "crate-archive"
-        }
-      ]
-    },
-    {
       "name": "serde_bytes",
       "version": "0.11.19",
       "license": "MIT OR Apache-2.0",
       "crateSha256": "a5d440709e79d88e51ac01c4b72fc6cb7314017bb7da9eeff678aa94c10e3ea8",
-      "binarySourcePath": false,
+      "binarySourcePath": true,
       "notices": [
         {
           "path": "LICENSE-APACHE",
@@ -2204,7 +2176,7 @@
       "version": "0.11.2",
       "license": "MIT/Apache-2.0",
       "crateSha256": "2bef2ebfde456fb76bbcf9f59315333decc4fda0b2b44b420243c11e0f5ec1f5",
-      "binarySourcePath": false,
+      "binarySourcePath": true,
       "notices": [
         {
           "path": "LICENSE-APACHE",
@@ -2271,6 +2243,34 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "b9eb266294324f672cbe945fe8f2e32f85024f0d61a1a7d14382cdde0ac44769",
+          "source": "crate-archive"
+        }
+      ]
+    },
+    {
+      "name": "serde-value",
+      "version": "0.7.0",
+      "license": "MIT",
+      "crateSha256": "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c",
+      "binarySourcePath": false,
+      "notices": [
+        {
+          "path": "COPYING",
+          "sha256": "494d714b99fdedc1a7f1cc48e6b9b5f6e478792943500dd554b527080164ffb8",
+          "source": "crate-archive"
+        }
+      ]
+    },
+    {
+      "name": "serde-wasm-bindgen",
+      "version": "0.6.5",
+      "license": "MIT",
+      "crateSha256": "8302e169f0eddcc139c70f139d19d6467353af16f9fce27e8c30158036a1e16b",
+      "binarySourcePath": true,
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "62a81c033fcf173693b50f068939cd903d8a414d915776ff1fef5d5869aabcb7",
           "source": "crate-archive"
         }
       ]
@@ -2710,7 +2710,7 @@
       "version": "0.9.0",
       "license": "ISC",
       "crateSha256": "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1",
-      "binarySourcePath": false,
+      "binarySourcePath": true,
       "notices": [
         {
           "path": "LICENSE.txt",
@@ -2739,15 +2739,15 @@
       ]
     },
     {
-      "name": "utf8_iter",
-      "version": "1.1.0",
+      "name": "utf_types",
+      "version": "1.0.0",
       "license": "Apache-2.0 OR MIT",
-      "crateSha256": "af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0",
+      "crateSha256": "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6",
       "binarySourcePath": true,
       "notices": [
         {
           "path": "COPYRIGHT",
-          "sha256": "c30152c94a6d75e021adbc52b3a52470366a46edb917e17deae3259251af244c",
+          "sha256": "3210be7332b5bdf48eb24a945258b9f38616a2cceb0dfc06e3c3c7e9740475a0",
           "source": "crate-archive"
         },
         {
@@ -2763,15 +2763,15 @@
       ]
     },
     {
-      "name": "utf_types",
-      "version": "1.0.0",
+      "name": "utf8_iter",
+      "version": "1.1.0",
       "license": "Apache-2.0 OR MIT",
-      "crateSha256": "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6",
+      "crateSha256": "af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0",
       "binarySourcePath": true,
       "notices": [
         {
           "path": "COPYRIGHT",
-          "sha256": "3210be7332b5bdf48eb24a945258b9f38616a2cceb0dfc06e3c3c7e9740475a0",
+          "sha256": "c30152c94a6d75e021adbc52b3a52470366a46edb917e17deae3259251af244c",
           "source": "crate-archive"
         },
         {
