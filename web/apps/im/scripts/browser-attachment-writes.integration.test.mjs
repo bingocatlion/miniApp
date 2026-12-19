@@ -37,6 +37,7 @@ test('should upload and download four real attachments from the browser in both 
 
       await openPeer(sender, receiverName, 'bob');
       await openPeer(receiver, senderName, 'alice');
+      await cancelRealAttachmentUpload(sender, storageOrigin);
       const dm = await exchangeAttachments(sender, receiver, files, '私聊', storageOrigin);
       await sender.waitForURL(/\/im\/c\/conv_[0-9a-f]{64}$/);
       const privateAddress = sender.url();
@@ -143,6 +144,38 @@ async function exchangeAttachments(sender, receiver, files, conversation, storag
   }
   assert.equal(await received.getByRole('article', { name: '收到的消息' }).count(), files.length);
   return sizes;
+}
+
+/** Aborts a real direct PUT from the composer and proves cancellation removes the pending job. */
+async function cancelRealAttachmentUpload(sender, storageOrigin) {
+  const caption = '取消附件验收';
+  const file = { filename: '取消附件.bin', mime_type: 'application/octet-stream', buffer: Buffer.alloc(512 * 1024, 0x6a) };
+  await sender.getByLabel('消息', { exact: true }).fill(caption);
+  await stageAttachment(sender, file, 'picker');
+  const staged = sender.getByRole('list', { name: '待发送附件' }).getByRole('listitem').filter({ hasText: file.filename });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const routeHandler = async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === storageOrigin && request.method() === 'PUT') {
+      await held;
+      try { return await route.abort('failed'); }
+      catch { return; }
+    }
+    return route.fallback();
+  };
+  await sender.route('**/*', routeHandler);
+  try {
+    await staged.getByRole('button', { name: '发送附件', exact: true }).click();
+    await staged.getByRole('button', { name: '取消附件', exact: true }).waitFor();
+    await staged.getByRole('button', { name: '取消附件', exact: true }).click();
+    await staged.waitFor({ state: 'detached' });
+    assert.equal(await sender.getByRole('log', { name: '聊天记录' }).getByText(caption, { exact: true }).count(), 0);
+  } finally {
+    release();
+    await sender.unroute('**/*', routeHandler);
+  }
 }
 
 /** Stages the first media files through the real clipboard and drag targets before upload. */
