@@ -27,7 +27,9 @@ use crate::{
         diesel_impl::{
             device_certificate_status::{self, CertificateAuthorityState, CertificateSubject},
             device_key::DeviceScope,
-            device_session::DeviceSessionRepository,
+            device_session::{
+                DeviceCertificateAuthority, DeviceSessionBinding, DeviceSessionRepository,
+            },
         },
         RepositoryError,
     },
@@ -64,53 +66,51 @@ impl DeviceCertificateService {
             device_certificate_metrics::record_issue(&result);
             return result;
         };
-        self.issue_from_digest(digest).await
+        self.issue_and_record(digest, None)
+            .await
+            .map(|(wire, _)| wire)
     }
 
-    /// Issues a certificate using the validated device bearer digest held by the OAuth handler.
-    pub(crate) async fn issue_from_digest(&self, digest: [u8; 32]) -> Result<String, JsonApiError> {
-        let result = self.issue_for_session(digest).await;
+    /// Issues an IM certificate with one UTC-boundary recheck for a superseded binding.
+    #[cfg(feature = "im")]
+    pub(crate) async fn issue_from_digest(
+        &self,
+        digest: [u8; 32],
+        verified_binding: DeviceSessionBinding,
+        verified_key: [u8; 32],
+    ) -> Result<(String, Option<DateTime<Utc>>), JsonApiError> {
+        self.issue_and_record(digest, Some((verified_binding, verified_key)))
+            .await
+    }
+
+    /// Records the final result once per certificate request.
+    async fn issue_and_record(
+        &self,
+        digest: [u8; 32],
+        im_device: Option<(DeviceSessionBinding, [u8; 32])>,
+    ) -> Result<(String, Option<DateTime<Utc>>), JsonApiError> {
+        let result = self.issue_for_session(digest, im_device).await;
         device_certificate_metrics::record_issue(&result);
         result
     }
 
     /// Checks current binding authority before obtaining the platform signature.
-    async fn issue_for_session(&self, digest: [u8; 32]) -> Result<String, JsonApiError> {
-        let now = self.clock.now();
-        let pool = self.pool.clone();
-        let (authority, current) = tokio::task::spawn_blocking(move || {
-            let mut conn = pool.get()?;
-            let Some(authority) =
-                DeviceSessionRepository::certificate_authority(&mut conn, &digest, now)?
-            else {
-                return Ok(None);
-            };
-            let binding = authority.binding;
-            let current = if let Some(user_id) = binding.user_id.filter(|_| !authority.p2p_disabled)
-            {
-                let subject = CertificateSubject {
-                    scope: DeviceScope {
-                        tenant_id: binding.tenant_id,
-                        host_app_id: binding.host_app_id,
-                    },
-                    device_key_id: binding.device_key_id,
-                    user_id,
-                    public_key: authority.public_key.as_slice().try_into().map_err(|_| {
-                        RepositoryError::Validation("device certificate public key".into())
-                    })?,
-                };
-                let not_before = DateTime::from_timestamp(now.timestamp(), 0)
-                    .ok_or_else(|| RepositoryError::Internal("invalid issuance time".into()))?;
-                device_certificate_status::read(&mut conn, &subject, not_before, now)?
-            } else {
-                CertificateAuthorityState::Inactive
-            };
-            Ok(Some((authority, current)))
-        })
-        .await
-        .map_err(|_| unavailable("database task"))?
-        .map_err(|_: RepositoryError| unavailable("certificate authority"))?
-        .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+    async fn issue_for_session(
+        &self,
+        digest: [u8; 32],
+        im_device: Option<(DeviceSessionBinding, [u8; 32])>,
+    ) -> Result<(String, Option<DateTime<Utc>>), JsonApiError> {
+        let mut now = self.clock.now();
+        let (mut authority, mut current) =
+            self.read_issue_authority(digest, now, im_device).await?;
+        let rechecked = im_device.is_some() && current == CertificateAuthorityState::Superseded;
+        if rechecked {
+            now = self
+                .wait_for_certificate_second(now)
+                .await
+                .ok_or_else(|| unavailable("recent binding change"))?;
+            (authority, current) = self.read_issue_authority(digest, now, im_device).await?;
+        }
         let binding = authority.binding;
         let user_id = binding
             .user_id
@@ -133,6 +133,11 @@ impl DeviceCertificateService {
         if not_after <= not_before {
             return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
         }
+        let signing_started_at = if rechecked {
+            Some(self.confirm_rechecked_time(now, binding.expires_at)?)
+        } else {
+            None
+        };
         let signer_key = self.signer.public_key();
         let verifier =
             VerifyingKey::from_bytes(&signer_key).map_err(|_| unavailable("signing key"))?;
@@ -169,9 +174,96 @@ impl DeviceCertificateService {
         let wire = SignedDeviceCertificate { payload, signature }
             .encode()
             .map_err(|_| unavailable("certificate envelope"))?;
+        let rechecked_at = signing_started_at
+            .map(|observed| self.confirm_rechecked_time(observed, binding.expires_at))
+            .transpose()?;
         tracing::debug!(tenant_id = %binding.tenant_id, host_app_id = %binding.host_app_id,
             "platform device certificate issued");
-        Ok(wire)
+        Ok((wire, rechecked_at))
+    }
+
+    /// Resolves the exact bearer and reads certificate authority at the proposed issuance instant.
+    async fn read_issue_authority(
+        &self,
+        digest: [u8; 32],
+        now: DateTime<Utc>,
+        im_device: Option<(DeviceSessionBinding, [u8; 32])>,
+    ) -> Result<(DeviceCertificateAuthority, CertificateAuthorityState), JsonApiError> {
+        let pool = self.pool.clone();
+        tokio::task::spawn_blocking(move || {
+            let revoked = || JsonApiError::new(ErrorCode::OAuthTokenRevoked);
+            let mut conn = pool.get()?;
+            let Some(authority) =
+                DeviceSessionRepository::certificate_authority(&mut conn, &digest, now)?
+            else {
+                return Ok(Err(revoked()));
+            };
+            let binding = authority.binding;
+            if let Some((verified_binding, verified_key)) = im_device {
+                // The live expiry can change independently of the proven device and account.
+                let expected = DeviceSessionBinding {
+                    expires_at: binding.expires_at,
+                    ..verified_binding
+                };
+                if binding != expected || authority.public_key.as_slice() != verified_key.as_slice()
+                {
+                    return Ok(Err(revoked()));
+                }
+            }
+            let current = if let Some(user_id) = binding.user_id.filter(|_| !authority.p2p_disabled)
+            {
+                let subject = CertificateSubject {
+                    scope: DeviceScope {
+                        tenant_id: binding.tenant_id,
+                        host_app_id: binding.host_app_id,
+                    },
+                    device_key_id: binding.device_key_id,
+                    user_id,
+                    public_key: authority.public_key.as_slice().try_into().map_err(|_| {
+                        RepositoryError::Validation("device certificate public key".into())
+                    })?,
+                };
+                let not_before = DateTime::from_timestamp(now.timestamp(), 0)
+                    .ok_or_else(|| RepositoryError::Internal("invalid issuance time".into()))?;
+                device_certificate_status::read(&mut conn, &subject, not_before, now)?
+            } else {
+                CertificateAuthorityState::Inactive
+            };
+            Ok(Ok((authority, current)))
+        })
+        .await
+        .map_err(|_| unavailable("database task"))?
+        .map_err(|_: RepositoryError| unavailable("certificate authority"))?
+    }
+
+    /// Waits at most one second and returns only an actual UTC observation past the original second.
+    async fn wait_for_certificate_second(&self, original: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let boundary = DateTime::from_timestamp(original.timestamp().checked_add(1)?, 0)?;
+        let observed = self.clock.now();
+        if observed < original {
+            return None;
+        }
+        if observed < boundary {
+            tokio::time::sleep((boundary - observed).to_std().ok()?).await;
+        }
+        let now = self.clock.now();
+        (now >= boundary && now >= observed).then_some(now)
+    }
+
+    /// Rejects a regressed clock or expired bearer during a retried issuance.
+    fn confirm_rechecked_time(
+        &self,
+        observed: DateTime<Utc>,
+        expires_at: DateTime<Utc>,
+    ) -> Result<DateTime<Utc>, JsonApiError> {
+        let now = self.clock.now();
+        if now < observed {
+            return Err(unavailable("recent binding change"));
+        }
+        if now >= expires_at {
+            return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+        }
+        Ok(now)
     }
 }
 

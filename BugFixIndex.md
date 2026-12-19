@@ -825,3 +825,4 @@
 | 2026-12-13 | BF-20261213-WEB-273 | 密码登录已提交但回执中断，另一标签无法换号 | Web IM / Auth | 本地租约释放时服务端设备仍绑定原账号 | 按原凭据完成退出后释放租约 | [详情](docs/bugfix/BugFix-20261213-web-im-committed-login-recovery.md) |
 | 2026-12-13 | BF-20261213-WEB-274 | 登录页提前断开后遗留已提交的 Auth 绑定 | Web IM / 同源宿主 | 浏览器退出后失去处理回执的页面 | 宿主按近期签发的原凭据结束登录，并限制并发设备签发 | [详情](docs/bugfix/BugFix-20261213-web-im-auth-host-disconnect-recovery.md) |
 | 2026-12-13 | BF-20261213-WEB-275 | macOS 进程组存活探测覆盖构建中止原因 | Web IM / 本地验收 | 终止信号发出后，存活探测的 EPERM 中断等待 | 按自有进程组复核存活并保留原中止原因 | [详情](docs/bugfix/BugFix-20261213-web-im-darwin-process-group-cancellation.md) |
+| 2026-12-14 | BF-20261214-WEB-276 | 同设备快速换号后首次 IM 凭据申请失败 | Web IM / Auth | 首次证书仍落在旧账号会话签发的 UTC 秒内 | IM 凭据签发按新 UTC 秒重新核对原凭据一次 | [详情](docs/bugfix/BugFix-20261214-web-im-certificate-second-recheck.md) |

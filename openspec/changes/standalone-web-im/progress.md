@@ -5,6 +5,10 @@
 - OpenSpec 主任务 **7/19**。1.1 应用基座、1.3 初始能力台账、1.4 独立 Docker 验收栈、2.1 浏览器身份与设备会话、2.3 私聊恢复及发件箱、2.4 独立私聊验收入口和 4.2 独立附件存储完成。下文记录此前的里程碑和各项剩余验证。
 - 用户最新约束：**暂停新的 WASM 构建**，复用现有生成包继续不依赖重编的工作。指定的 zymi-services-rs WASM 缓存此前已按当时授权清理，后续重建内容需保留。
 
+## 当前核验（2026-12-14）
+
+邮箱注册和验证码在提交 `a55c2325` 上复验。Chromium 与 Playwright WebKit 各通过 **3/3**，覆盖主动邮件验证码登录、密码连续失败后的验证，以及注册账号的随机 16 位字母数字用户名。两个浏览器均用另一账号按公开用户名搜索，验证离线发送及复登后的真实已读。首次 Chromium 触发 **20 GiB** 磁盘保护，清理空闲 Go 编译缓存后重跑通过，两轮隔离容器均已回收。 [双引擎实测回执](evidence/local-web-smtp-auth-docker-rerun.json)
+
 ## 当前进度摘要（2026-12-13）
 
 当前修复版的 Chromium 与 Playwright WebKit 兼容回归各 **137/137**，用例名称一致。核对仍可访问的两个 miniApp 工作树，只发现现用冻结 SDK。候选校验确认 JavaScript 和 WASM 两层各缺完整矩阵所需的 **28/39** 项导出。 [当前候选兼容回执](evidence/local-web-current-candidate-compatibility.json) · [现有 SDK 回执](evidence/local-web-existing-sdk-audit.json)

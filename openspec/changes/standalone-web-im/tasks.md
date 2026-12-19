@@ -27,6 +27,7 @@
 ## 2. 登录和私聊可用版
 
 - [x] 2.1 完成浏览器身份宿主、设备注册、Ed25519 签名证明、Noise 公钥绑定和 Wire2 能力协商。验证登录失败、撤销、登出、复登、同账号多标签及跨账号缓存隔离。
+  - Chromium 与 Playwright WebKit 复跑主动邮件验证码、密码失败后的验证和邮箱注册，各 **3/3**。用生成的 16 位用户名可查找已退出的账号、发送并在对方复登后取得真实已读。 [双引擎实测回执](evidence/local-web-smtp-auth-docker-rerun.json)
   - 同一宿主能观察到登录连接提前断开时，先等待 Auth 对本次短期登记的未绑定凭据给出结果。在确认成功后用原凭据结束绑定。Chromium 与 Playwright WebKit 分别经真实 Auth/Wire2 核对等待期间两次签发返回 409、原凭据失效、后续登录和真实已读。合并复跑在 Auth 恢复后出现 Wire2 凭据接口 503。跨宿主重启和代理已确认写入场景仍待验证。 [宿主断线恢复回执](evidence/local-web-auth-disconnect-recovery.json)
   - 首次密码登录已返回成功状态而回执不可读时，浏览器按原凭据结束本次 Auth 绑定。撤销失败时保持设备租约，确认结束后另一标签可登录。Chromium 和 Playwright WebKit 经真实 Auth/Wire2 复现旧版换号 HTTP 403，新版取得 HTTP 200、送达私聊并收到真实已读。未收到响应头及原标签关闭的真实联验仍待完成。 [登录回执恢复](evidence/local-web-committed-login-recovery.json)
   - 设备证明、登录与验证码请求沿用 10 秒全响应时限。双引擎用回环 HTTP 中断首次登录正文，验证原标签释放租约、密码不自动重发，另一个标签可以主动登录。 [登录超时回执](evidence/local-web-initial-auth-timeout.json)

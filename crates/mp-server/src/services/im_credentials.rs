@@ -185,15 +185,19 @@ impl ImCredentialService {
             return Err(denied(ErrorCode::ImSessionNotAllowed, "account_not_bound"));
         }
         let proof = proof.ok_or_else(invalid_proof)?;
-        let noise_key_hash = self.verify_noise_key(binding, digest, proof).await?;
-        let certificate = match self.certificates.issue_from_digest(digest).await {
-            Ok(certificate) => Some(certificate),
+        let (noise_key_hash, enrolled_key) = self.verify_noise_key(binding, digest, proof).await?;
+        let (certificate, certificate_rechecked_at) = match self
+            .certificates
+            .issue_from_digest(digest, binding, enrolled_key)
+            .await
+        {
+            Ok((certificate, rechecked_at)) => (Some(certificate), rechecked_at),
             Err(error)
                 if error.code == ErrorCode::PermissionDenied
                     && error.details.as_ref().and_then(|v| v["reason"].as_str())
                         == Some("p2p_disabled") =>
             {
-                None
+                (None, None)
             }
             Err(error) => return Err(error),
         };
@@ -208,6 +212,9 @@ impl ImCredentialService {
         let key = self.signing_key.clone();
         let settings = self.settings.clone();
         let now = self.clock.now();
+        if certificate_rechecked_at.is_some_and(|rechecked_at| now < rechecked_at) {
+            return Err(unavailable("certificate clock"));
+        }
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepositoryError::from)?;
             TenantTx::run_with(&mut conn, binding.tenant_id, |conn| {
@@ -246,7 +253,7 @@ impl ImCredentialService {
         binding: DeviceSessionBinding,
         digest: [u8; 32],
         proof: Wire2DeviceProof,
-    ) -> Result<[u8; 32], JsonApiError> {
+    ) -> Result<([u8; 32], [u8; 32]), JsonApiError> {
         let pool = self.pool.clone();
         let now = self.clock.now();
         let authority = tokio::task::spawn_blocking(move || {
@@ -278,8 +285,9 @@ impl ImCredentialService {
         let input = mp_kernel::im_device_proof::signing_input(&digest, &proof.public_key);
         key.verify_strict(&input, &Signature::from_bytes(&proof.signature))
             .map_err(|_| invalid_proof())?;
-        Ok(im_protocol::wire2::endpoint::static_key_hash(
-            &proof.public_key,
+        Ok((
+            im_protocol::wire2::endpoint::static_key_hash(&proof.public_key),
+            *enrolled_key,
         ))
     }
 }

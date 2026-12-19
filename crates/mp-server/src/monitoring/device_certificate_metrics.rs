@@ -11,7 +11,7 @@ static FAILED: AtomicU64 = AtomicU64::new(0);
 static REVOKED_HITS: AtomicU64 = AtomicU64::new(0);
 
 /// Counts one issuance outcome without attaching certificate or tenant identifiers.
-pub(crate) fn record_issue(result: &Result<String, crate::errors::JsonApiError>) {
+pub(crate) fn record_issue<T>(result: &Result<T, crate::errors::JsonApiError>) {
     let counter = match result {
         Ok(_) => &ISSUED,
         Err(error) if error.code == crate::errors::ErrorCode::ServiceUnavailable => &FAILED,

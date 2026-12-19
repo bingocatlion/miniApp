@@ -82,7 +82,9 @@ let derivation_key: &[u8; 32] = tenant_key.expose();
 
 每次签发通过现有 Prometheus 指标入口增加一次 `mp_device_cert_issued_total`。`result` 可取 `ok`、`denied` 或 `error`，依次对应成功、权限或凭据拒绝、依赖不可用。签发过程只记录指标，无逐证书审计行。
 
-服务端可将已验签的证书交给 `DeviceCertificateStatusService::status`。它在租户范围内查询签名绑定、当前状态与相关撤销记录。查询到 `revoked` 时增加 `mp_device_cert_revoked_hits_total`。R5 后同一用户重新绑定也只能使用新证书。若撤销与重新申请发生在同一个 UTC 秒，签发返回可重试的 1003，客户端可在下一秒重试。
+服务端可将已验签的证书交给 `DeviceCertificateStatusService::status`。它在租户范围内查询签名绑定、当前状态与相关撤销记录。查询到 `revoked` 时增加 `mp_device_cert_revoked_hits_total`。R5 后同一用户重新绑定也只能使用新证书。独立证书签发若遇到同秒绑定冲突，仍返回可重试的 1003。
+
+`oauth.im.credentials` 的内部签发遇到同秒绑定冲突时，最多等到当前 UTC 秒结束，再按实际时刻重新核对本轮设备凭据、已验签的公钥、账号绑定和证书状态。确认通过后才签发。授权仍失效时沿用现有拒绝，仍有同秒冲突或者时钟没有可靠前进时返回 1003。签名或依赖出错沿用原错误路径。
 
 状态查询结果最多缓存 5 秒。服务装配可用 `DeviceCertificateStatusService::new(primary_pool, clock).with_read_replica(standby_pool)` 注入同源物理副本。缓存刷新时，副本回放进度达到主库采样位置才用于此次查询。副本落后时由主库返回当前状态。
 

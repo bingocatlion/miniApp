@@ -1,0 +1,44 @@
+{
+  "checkedOn": "2026-12-14",
+  "commit": "a55c2325c2a13dc933e61b87427f9182e82cc7c0",
+  "scope": "Browser registration and email OTP against live Auth, Notify, Wire2, loopback SMTP and isolated Docker stores",
+  "entryPoints": [
+    "scripts/migrate/test-env.sh run",
+    "web/apps/im/scripts/browser-login-otp.integration.test.mjs",
+    "web/apps/im/scripts/browser-registration.integration.test.mjs"
+  ],
+  "environment": {
+    "postgres": "pgvector/pgvector:pg17",
+    "redis": "redis:7",
+    "minioReady": true,
+    "freshComposeScopes": 2,
+    "bootstrapLocalPassedInBothScopes": true,
+    "composeScopesRemoved": true,
+    "nativeBinaryManifest": "/private/tmp/standalone-web-im-dec13-native-binaries.sha256",
+    "nativeBinaryChecksPassed": 3,
+    "hostSha256": "162260dc1750dbb6d4158f37762d6944cb85b378b9b0dd728af0a1c14559aa10"
+  },
+  "initialChromiumAttempt": {
+    "status": "cancelled",
+    "reason": "insufficient_disk_space",
+    "availableBytes": 21316427776,
+    "minimumBytes": 21474836480,
+    "composeScopeRemoved": true,
+    "log": "/private/tmp/standalone-web-im-dec13-legacy-auth-guarded.log",
+    "logSha256": "7ced22c72e05ff89b3fa23b134567ef47c20932bcdeb38f4dea99b65ac84d6b1"
+  },
+  "successfulRetry": {
+    "log": "/private/tmp/standalone-web-im-dec13-legacy-auth-retry.log",
+    "logSha256": "9e5a716c5126d77473c4e5df7a4ab86d05815c9c2ee6ed217101208ea03424a3",
+    "chromium": {"passed": 3, "failed": 0, "cancelled": 0, "skipped": 0},
+    "playwrightWebKit": {"passed": 3, "failed": 0, "cancelled": 0, "skipped": 0},
+    "assertedInBothEngines": [
+      "Direct delivered email OTP sign-in with the same proved device and no password",
+      "Email OTP after five rejected passwords preserves device proof and establishes Wire2",
+      "Email registration generates an ASCII alphanumeric username containing letters and digits with length 16",
+      "Another account can locate the generated username, including uppercase with @ and while the new user is signed out",
+      "A message committed while the new user is signed out is received with a real read receipt after login",
+      "The unique username is unchanged on login and the delivered OTP is removed from the queue"
+    ]
+  }
+}
