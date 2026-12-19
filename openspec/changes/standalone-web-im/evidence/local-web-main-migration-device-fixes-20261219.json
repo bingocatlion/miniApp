@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-19",
+  "branch": "main",
+  "migration": {
+    "lock_check": "342 files",
+    "contract_test": "2 passed",
+    "docker_postgresql": {
+      "core_migrations": 107,
+      "im_migrations": 64,
+      "result": "passed"
+    },
+    "duplicate_versions": "resolved by 000060a and 000061a"
+  },
+  "server": {
+    "command": "cargo check --locked -p mp-server --features im,redis-cache",
+    "result": "passed"
+  },
+  "native_group_membership": {
+    "command": "node --test web/apps/im/scripts/native-group-membership.integration.test.mjs",
+    "passed": 1,
+    "failed": 1,
+    "passed_case": "roster permissions, role history, removal denial and account propagation",
+    "failed_case": "group metadata recovery",
+    "failure": "existing group-operations-native-roster probe rejects verify_group_info fixture",
+    "containers": "removed after run",
+    "wasm_build": "paused"
+  }
+}

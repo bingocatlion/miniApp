@@ -1,9 +1,13 @@
 # 独立 Web IM 任务快照
 
 - 工作目录：`/Users/mac/.codex/worktrees/standalone-web-im/miniApp`。
-- 分支：`codex/standalone-web-im`，基线 `0466211e8b678f6329c7b39fd9f534047d452d71`。提交记录以分支历史为准，当前版本尚未部署。
+- 分支：`main`，当前提交以远端 `origin/main` 为准。当前版本尚未部署。
 - OpenSpec 主任务 **7/19**。1.1 应用基座、1.3 初始能力台账、1.4 独立 Docker 验收栈、2.1 浏览器身份与设备会话、2.3 私聊恢复及发件箱、2.4 独立私聊验收入口和 4.2 独立附件存储完成。下文记录此前的里程碑和各项剩余验证。
 - 用户最新约束：**暂停新的 WASM 构建**，复用现有生成包继续不依赖重编的工作。指定的 zymi-services-rs WASM 缓存此前已按当时授权清理，后续重建内容需保留。
+
+## 当前 main 迁移与原生验收修复（2026-12-19）
+
+Docker Desktop 已恢复，服务端显示 Docker 29.7.2。新数据库的 107 个 core 和 64 个 im 迁移已完成。修复了两个重复 Diesel 版本前缀，将 OTP 邮件和保留迁移改为 `000060a`、`000061a`，并补充唯一版本合同测试。默认 `im,redis-cache` feature 的 `mp-server` 检查通过。真实群成员原生验收 2 项中 1 项通过，名册权限、角色回放、移除拒绝和账号状态传播均通过，群资料场景因现有探针不识别 `verify_group_info` 而失败。完整网页群聊和附件矩阵仍等待冻结 WASM 的缺失导出，新的 WASM 构建继续暂停。 [迁移与设备修复回执](evidence/local-web-main-migration-device-fixes-20261219.json)
 
 ## 当前 main 浏览器回归（2026-12-19）
 

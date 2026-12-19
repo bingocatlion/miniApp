@@ -1,5 +1,5 @@
 {
-  "$comment": "sha256 of every db/migrations/{core,im}/<dir>/{up,down}.sql (diesel_migrations; diesel records versions in __diesel_schema_migrations, this lock adds the content-hash gate). Written only by `node scripts/migrate/lock.mjs add`. A locked file is never edited: changes ship as a new migration directory. irreversible = migrations without down.sql.",
+  "$comment": "sha256 of up.sql, down.sql and optional metadata.toml under db/migrations/{core,im}/<dir> (diesel_migrations; diesel records versions in __diesel_schema_migrations, this lock adds the content-hash gate). Written only by `node scripts/migrate/lock.mjs add`. A locked file is never edited: changes ship as a new migration directory. irreversible = migrations without down.sql.",
   "irreversible": [],
   "files": {
     "core/2026-10-30-000000_0000_mp_platform/down.sql": "f6c7bf7fd0cb9a691740c0062a21cba16984449b6ba555704d3d95f339ef3322",
@@ -130,12 +130,12 @@
     "core/2026-12-03-000059_0059_native_account_otp/up.sql": "e91a5245b7c5dacfcc38c8fb09f6caf022528210938324b489a69dd794236c56",
     "core/2026-12-03-000060_0060_native_otp_challenge/down.sql": "aa37949ea7a8ad6db54857006c850b3a6eb18948078fc211b5f8055a0a43eb48",
     "core/2026-12-03-000060_0060_native_otp_challenge/up.sql": "d9335493a3cb0797e5092515c236a55110ad15977c8fa268647773bc006fcf47",
-    "core/2026-12-03-000060_0060_native_registration_mail/down.sql": "7e6328fcb51a99d549599c2833fd806417093d4faa144083bbbdfacb87178a5a",
-    "core/2026-12-03-000060_0060_native_registration_mail/up.sql": "7b70bf497bb1a2d0e17128fd4596776d036234a9b0c1631db13e716d724ecd57",
+    "core/2026-12-03-000060a_0060_native_registration_mail/down.sql": "331603c4552e37838e370ea3a0a80e58bcaf0b881df5ed83a42dd98d9d0f6fbd",
+    "core/2026-12-03-000060a_0060_native_registration_mail/up.sql": "5822728d1340e1e4c31a0ff894b0b73ace6a33cb75aab917e62d87b6e862a618",
     "core/2026-12-03-000061_0061_native_login_mail/down.sql": "c8fa986e966b6be5c0ae7228e0fc08f044c395c7d1334c04fca2844adfa1843f",
     "core/2026-12-03-000061_0061_native_login_mail/up.sql": "e1b87f2a593111b010a63466fb49fd68e5ee8ce86aca48ba6ce49154d5a7e6a0",
-    "core/2026-12-03-000061_0061_native_otp_retention/down.sql": "daab79f09ff490a4f3b5b0ef838bd68527d4ae5941fcdced52120834b218c1ec",
-    "core/2026-12-03-000061_0061_native_otp_retention/up.sql": "95c6caacc9eceb60c2d33071eac710ed1a8ff884d8cdcca0d4694139edd43fd7",
+    "core/2026-12-03-000061a_0061_native_otp_retention/down.sql": "cbfc9785b9c59cda787b9240505e81a0508e0398b0b355c8474783840b7a6583",
+    "core/2026-12-03-000061a_0061_native_otp_retention/up.sql": "5628d3f823a02d98baf944ea3a58fd4ecbfd7d50c2c32e2fed7f23f9efa18fe8",
     "core/2026-12-03-000062_0062_native_login_failure_time/down.sql": "c05c3dc72f2e2878f4e4674e96c383bd789bcf3716dffc9f5dc05d760a8e23bb",
     "core/2026-12-03-000062_0062_native_login_failure_time/up.sql": "85ea9b125845dbea4fc8f77e5fae4249ba0d82dcf3773fcb8c44983a3b286e1e",
     "core/2026-12-03-000063_0063_native_otp_delivery/down.sql": "aa011c186d245000dfda69763299ff2bbc601d93019b2574ee9e4fd218559a0b",

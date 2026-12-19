@@ -1,5 +1,12 @@
 # 独立 Web IM 研发记录
 
+## Docker 恢复后的迁移和设备会话复核（2026-12-19）
+
+- Docker Desktop 重启后 `docker info` 返回 29.7.2。使用临时 PostgreSQL 17、Redis 7 和 MinIO 环境完成 107 个 core 与 64 个 im 迁移。
+- 迁移目录的 Diesel 版本必须在第一个下划线前唯一。原生 OTP 的 `000060` 和 `000061` 各有两个目录，导致保留索引在挑战表之前执行。改用 `000060a`、`000061a` 后锁清单和迁移合同通过。
+- 默认 `im,redis-cache` 构建需要设备绑定缓存的 serde 派生以及 `confirm_device_session` SQL 复核。补齐后 `mp-server` 检查通过。
+- 真实群成员探针通过名册权限、角色与移除回放、移除后拒绝和账号状态传播。现有 roster 探针不支持 `verify_group_info`，该场景保持失败记录，不能把它当成群资料验收通过。WASM 构建仍按用户约束暂停。
+
 ## 同设备换号后的证书时间检查（2026-12-13）
 
 - 真实 Auth 断线恢复用例先取得更换账号后的 HTTP 200。Chromium 随后的 Wire2 凭据请求返回 HTTP 503 和错误码 1003。脱敏诊断将失败定位至设备证书校验的 `recent binding change` 阶段。

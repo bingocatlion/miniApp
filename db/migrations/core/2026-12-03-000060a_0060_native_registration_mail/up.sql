@@ -1,5 +1,5 @@
 -- Registration OTPs have a short delivery deadline and do not share batching with other templates.
-CREATE INDEX ix_mail_native_registration_due
+CREATE INDEX IF NOT EXISTS ix_mail_native_registration_due
     ON mp_notify.mail_queue (next_attempt_at, id)
     WHERE state = 'pending' AND template = 'native_registration_otp';
 

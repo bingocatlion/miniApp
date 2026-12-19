@@ -40,3 +40,36 @@ fn migration_lock_contract_test() {
         no_down
     );
 }
+
+#[test]
+fn native_otp_migrations_have_unique_versions_and_dependency_order() {
+    let names: Vec<(String, String)> = mp_migrations::embedded::EMBEDDED_FILES
+        .iter()
+        .filter_map(|(path, _)| path.strip_suffix("/up.sql"))
+        .filter(|path| path.starts_with("core/2026-12-03-00006") && path.contains("native_"))
+        .map(|path| {
+            let directory = path.rsplit('/').next().expect("migration directory");
+            let version = directory.split('_').next().expect("migration version");
+            (version.to_owned(), directory.to_owned())
+        })
+        .collect();
+    let mut versions = std::collections::BTreeSet::new();
+    for (version, directory) in &names {
+        assert!(
+            versions.insert(version),
+            "duplicate Diesel migration version {version} in {directory}"
+        );
+    }
+    let challenge = names
+        .iter()
+        .position(|(_, d)| d.contains("native_otp_challenge"))
+        .expect("challenge migration");
+    let retention = names
+        .iter()
+        .position(|(_, d)| d.contains("native_otp_retention"))
+        .expect("retention migration");
+    assert!(
+        challenge < retention,
+        "OTP challenge must run before retention index"
+    );
+}
