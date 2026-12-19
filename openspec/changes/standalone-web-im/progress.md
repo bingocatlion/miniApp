@@ -9,6 +9,8 @@
 
 当前开发服务器修复了预编译 SDK WASM 的精确文件系统白名单。修复前 Chromium 和 Playwright WebKit 各有 3 个 SDK 初始化用例因 403 失败。修复后两个引擎完整兼容套件均通过 **137/137**，没有重建 WASM。 [浏览器回归回执](evidence/local-web-main-browser-compatibility-20261219.json) [BugFix-277](../../../docs/bugfix/BugFix-20261219-web-im-vite-sdk-wasm-allowlist.md)
 
+同一提交的运行时合同 **10/10**、Host 合同 **17/17**、静态构建和分发测试 **4/4** 通过。构建复用冻结 WASM，没有启动新的 WASM 编译。 [main 静态检查回执](evidence/local-web-main-static-checks.json)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)

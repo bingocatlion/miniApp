@@ -1,7 +1,7 @@
 {
-  "checkedAt": "2026-12-19T13:57:21Z",
+  "checkedAt": "2026-12-19T14:23:00Z",
   "branch": "main",
-  "commit": "514274059",
+  "commit": "44a0ae2626798ba6780b340872d83fa56449b765",
   "scope": "Current main checks that do not rebuild WASM or start the full browser Docker matrix",
   "wasmRebuilt": false,
   "results": {
@@ -30,8 +30,29 @@
       "command": "pnpm --filter @mp/im-web test:distribution",
       "passed": 4,
       "failed": 0,
-      "log": "/private/tmp/standalone-web-im-main-distribution-20261219.log",
-      "sha256": "edc5dc5059f129da75c46e17cd2c13951067d6c682e2c41bbd90af36e294ae00"
+      "log": "/private/tmp/standalone-web-im-main-distribution-fixed-20261219.log",
+      "sha256": "312286852d8c34fa49b4e68d0938222a0dfba37d80eb275a2d605c7b7d474668"
+    },
+    "runtime": {
+      "command": "pnpm --filter @mp/im-web test:runtime",
+      "passed": 10,
+      "failed": 0,
+      "log": "/private/tmp/standalone-web-im-main-runtime-20261219.log",
+      "sha256": "f5d5861dd30fb1ec0ab004577b1993fb04ae6d477454d7077bae98ffa653d598"
+    },
+    "host": {
+      "command": "pnpm --filter @mp/im-web test:host",
+      "passed": 17,
+      "failed": 0,
+      "log": "/private/tmp/standalone-web-im-main-host-20261219.log",
+      "sha256": "0025626f2dd12bc98caea18dd2e91e8a89d5b18a8c3cc45e4e84024d609c6221"
+    },
+    "build": {
+      "command": "pnpm --filter @mp/im-web build",
+      "passed": true,
+      "wasmRebuilt": false,
+      "log": "/private/tmp/standalone-web-im-main-build-20261219.log",
+      "sha256": "0ae59699983ca1df1126b53ff38700790809961ce0035da9a995b5396f47889d"
     }
   },
   "remaining": [
