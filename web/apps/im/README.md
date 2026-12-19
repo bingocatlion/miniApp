@@ -436,7 +436,7 @@ pnpm --filter @mp/im-web test:acceptance:docker:push:chromium
 
 `pnpm --filter @mp/im-web test:distribution` 从源码独立构建，核对许可、来源、能力台账与部署文件可从静态入口读取。完整矩阵将 `CAPABILITIES.md`、`TWEB_SOURCES.md` 和 GPL 许可文本与受检源码和交付归档逐字节比对，并检查可运行 HTML、JS、CSS、Worker 和 WASM 中已知的 Telegram 端点及运行配置。浏览器的身份宿主请求始终限制在页面同源范围，跨源重定向在浏览器中被拦截。预编译 WASM 的 Rust 依赖许可随对应 SDK 源码另行审查。 [分发和同源回执](../../../openspec/changes/standalone-web-im/evidence/local-web-tweb-release-boundary.json)
 
-交付静态构建时，随产物提供对应的源码快照或者可访问的源码归档。源码快照包括本应用、移植及归属记录、工作区锁文件、构建脚本和生成该版本 WASM 所用的 SDK 源码及构建配置。记录实际构建提交及所用 WASM 的 SHA-256。当前本地验收复用冻结的 WASM，应沿用该二进制自己的源代码出处。
+交付静态构建时，随产物提供对应的源码快照或者可访问的源码归档。源码快照包括本应用、移植及归属记录、工作区锁文件、构建脚本和生成该版本 WASM 所用的 SDK 源码及构建配置。记录实际构建提交及所用 WASM 的 SHA-256。当前本地验收复用冻结的 WASM，源码归档包含对应的 `sdk/core`、`sdk/bindings-wasm` 和本地协议 crate，并在 `SDK-WASM-SOURCES.md` 说明二进制出处。
 
 ## 独立部署与回退
 

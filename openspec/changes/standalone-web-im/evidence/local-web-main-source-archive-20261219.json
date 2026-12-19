@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-19",
+  "command": "pnpm --filter @mp/im-web build && pnpm --filter @mp/im-web test:distribution",
+  "build": "passed",
+  "distribution_tests": { "passed": 4, "failed": 0 },
+  "archive": {
+    "file": "web/apps/im/dist/WEB-IM-SOURCES.tar.gz",
+    "sha256": "143a78bba0fcccffff152b2e5f0c867d75a03c75a756587f96a2cf56169aa729",
+    "sdk_core_rust_files": 251,
+    "sdk_bindings_rust_files": 36,
+    "local_protocol_and_kernel_sources": true,
+    "cargo_lock": true,
+    "rust_toolchain": true
+  },
+  "wasm_build": "paused, frozen artifact reused"
+}

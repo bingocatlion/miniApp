@@ -329,6 +329,7 @@
   - 两个浏览器复跑静态升级与回退时，从同一来源获取新包的 13 个文件并逐一比对清单，回退后确认原目录的清单状态与同设备聊天记录。 [逐文件校验回执](evidence/local-web-static-delivery.json)
   - 启用 Web Push 时复验修复后的静态包，Playwright WebKit 受控兼容套件 **42/42**，独立网关订阅及离线派发真实联验 **2/2**。完整干净 Docker 矩阵和 Safari 真机继续验收。 [WebKit 复验回执](evidence/local-webkit-push-lazy-worker.json)
 - [ ] 5.4 随独立客户端交付运行文档、接入示例和 API 说明。完成行为、依赖边界、许可证、可访问性和能力台账审查。
+  - 2026-12-19 源码归档已收录冻结 SDK 的 Rust 源码和构建输入，静态构建与分发合同 **4/4**。归档包含 `sdk/core`、`sdk/bindings-wasm`、协议与内核 crate、Cargo.lock 和工具链声明，WASM 仍按约束复用冻结产物。 [源码归档回执](evidence/local-web-main-source-archive-20261219.json)
   - 已固定 `cf788ffc` 的本地静态发布包。归档中 227 项与该提交源文件一致，6 项与预编译 SDK 一致。两次离线安装各复用 156 个锁定依赖，重建的 20 项清单文件逐字节一致。Chromium 与 Playwright WebKit 兼容回归各 **136/136**，范围包括受控运行时和静态入口。该版本的完整 Rust 对应源码仍待确认。 [固定版本分发回执](evidence/local-web-pinned-release-cf788ffc.json)
   - 静态服务支持原子切换活动版本链接。两个浏览器通过同源登录页升级与回退，核对新版 Worker 和每个清单文件。真实 Auth 与 Wire2 的版本切换用例已采用同一方式。 [发布目录回执](evidence/local-web-static-release-pointer.json)
   - 独立静态入口 `/im/` 已与 Worker 作用域匹配。实际构建包在 Chromium 与 Playwright WebKit 保留入口地址、加载登录页面并由真实 Worker 接管。HTTP 回归另核对内容安全策略与未接管媒体地址的 404。 [静态入口回执](evidence/local-web-im-scope-entry.json)

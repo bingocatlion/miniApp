@@ -31,6 +31,8 @@ Chrome Web Push 合同 **7/7** 通过。覆盖订阅迁移、版本重放、设�
 
 Web Push 双引擎复验完成。Chromium **7/7**，Playwright WebKit **6/6**，另有 1 项关闭页 PushEvent 观察按浏览器能力跳过。其余订阅迁移、设备隔离、离线派发、撤销、重试和打开页通知均通过。 [双引擎 Push 回执](evidence/local-web-main-push-dual-engine-20261219.json)
 
+静态源码归档补齐冻结 SDK Rust 源码和构建输入。`WEB-IM-SOURCES.tar.gz` 包含 SDK Core 251 个 Rust 文件、WASM 绑定 36 个 Rust 文件、协议与内核本地 crate、Cargo.lock 和 Rust 工具链声明。静态构建与分发合同 **4/4** 通过，仍复用冻结 WASM。 [源码归档回执](evidence/local-web-main-source-archive-20261219.json)
+
 复用冻结 WASM 的真实本地私聊入口在 Google Chrome 中完成两轮。首轮创建三账号，验证按随机 16 位用户名搜索、双向中文文本和真实已读。第二轮以新账号启动并确认空历史。两轮数据库、角色、Redis 前缀、进程和账号文件均已回收，WASM 构建保持暂停。 [私聊入口回执](evidence/local-web-private-acceptance-entry-20261219.json)
 
 Playwright WebKit 通过真实 Auth/Wire2 双向中文私聊和发送端已读回执，按分配用户名查找联系人。该场景使用同一冻结 WASM，测试容器和临时数据库已回收。 [WebKit 私聊回执](evidence/local-web-private-webkit-real-dm-20261219.json)

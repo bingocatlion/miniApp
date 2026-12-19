@@ -63,4 +63,4 @@ pnpm --filter @mp/im-web build
 
 在相同 Node.js、pnpm 和 `tar` 工具链下重建后，用原静态包的 `SHA256SUMS` 核对重建文件。源码归档统一文件时间和权限，收录的 `.mjs` 脚本由 Node 运行。
 
-冻结 SDK 的生成命令、编译器版本和 Rust 依赖许可随静态包提供。许可清单记录基线依赖解析及二进制中可见的 crate 版本，Vite 在产物摘要与清单不一致时停止构建。完整 Rust 对应源码仍待确认，`mp-im-protocol` 的权利确认继续由 `AB-P0-13` 跟踪。 [Rust 依赖清单](SDK-WASM-RUST-LICENSES.json) [Rust 工具链版权文本](SDK-WASM-RUST-COPYRIGHT.html.gz) [SDK 许可证](SDK-WASM-LICENSE)
+冻结 SDK 的生成命令、编译器版本和 Rust 依赖许可随静态包提供。`WEB-IM-SOURCES.tar.gz` 同时收录 `sdk/core`、`sdk/bindings-wasm`、本地协议与内核 crate、Cargo 锁文件和 Rust 工具链声明。许可清单记录基线依赖解析及二进制中可见的 crate 版本，Vite 在产物摘要与清单不一致时停止构建。`mp-im-protocol` 的权利确认继续由 `AB-P0-13` 跟踪。 [SDK Rust 源码说明](SDK-WASM-SOURCES.md) [Rust 依赖清单](SDK-WASM-RUST-LICENSES.json) [Rust 工具链版权文本](SDK-WASM-RUST-COPYRIGHT.html.gz) [SDK 许可证](SDK-WASM-LICENSE)
