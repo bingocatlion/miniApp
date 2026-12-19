@@ -53,5 +53,5 @@
     "calls": "passed online and offline mailbox TURN media",
     "staticManifestSha256": "99e4ca40eb74a25d7e44e02c397c5216f005ccd7d06af49da23e479e762b211e"
   },
-  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Attachment acceptance now also stages photo via clipboard paste and video via drag-and-drop before the real upload. The WebKit Docker matrix passes 10/12 suites. Its two remaining failures are limited to synthetic media playback and WebKit media capture, so full Safari/WebKit delivery remains open."
+  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Attachment acceptance covers clipboard paste, drag-and-drop, picker selection, upload cancellation and duplicate-send idempotency before verifying 8 committed objects. The WebKit Docker matrix passes 10/12 suites. Its two remaining failures are limited to synthetic media playback and WebKit media capture, so full Safari/WebKit delivery remains open."
 }
