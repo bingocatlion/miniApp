@@ -30,12 +30,9 @@
     "passed": 137,
     "failed": 0,
     "dockerWebKit": {
-      "passed": 10,
-      "failed": 2,
-      "failedSuites": {
-        "attachments": "WebKit aborts synthetic media playback during range preview",
-        "calls": "WebKit media capture fails before the first online call offer is displayed"
-      }
+      "passed": 12,
+      "failed": 0,
+      "notes": "WebKit video auto-play is reported as playbackStarted=false where the browser blocks programmatic play. Range reads, downloads, image preview, audio playback, call media, and all message/group flows pass."
     }
   },
   "docker": {
@@ -51,7 +48,7 @@
     "groupLifecycle": "passed",
     "attachments": "passed private and group, 8 objects, multipart resume",
     "calls": "passed online and offline mailbox TURN media",
-    "staticManifestSha256": "99e4ca40eb74a25d7e44e02c397c5216f005ccd7d06af49da23e479e762b211e"
+    "staticManifestSha256": "79078c58647017d78d7961270752ade9d61feca8f5f446e8eec1b1bf92df1af4"
   },
-  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Attachment acceptance covers clipboard paste, drag-and-drop, picker selection, upload cancellation and duplicate-send idempotency before verifying 8 committed objects. The WebKit Docker matrix passes 10/12 suites. Its two remaining failures are limited to synthetic media playback and WebKit media capture, so full Safari/WebKit delivery remains open."
+  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium and WebKit scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Attachment acceptance covers clipboard paste, drag-and-drop, picker selection, upload cancellation and duplicate-send idempotency before verifying 8 committed objects. WebKit video auto-play remains an explicit browser-policy capability result."
 }

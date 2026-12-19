@@ -81,6 +81,7 @@ test('should call the chosen device over real Wire2 and recover its video offer 
       for (let index = 0; index < 3; index++) {
         const context = await newLoopbackGatewayContext(browser, webOrigin, gatewayOrigin);
         contexts.push(context);
+        if (browserEngine === 'webkit') await context.grantPermissions(['camera', 'microphone'], { origin: webOrigin });
         await observeRealBrowserCallMedia(context);
       }
       const [aliceContext, bobContext, siblingContext] = contexts;

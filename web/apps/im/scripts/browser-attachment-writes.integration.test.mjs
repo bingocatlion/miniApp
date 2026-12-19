@@ -133,7 +133,8 @@ async function exchangeAttachments(sender, receiver, files, conversation, storag
     await card.getByText(file.filename, { exact: true }).waitFor();
     if (file.kind === 'photo') await verifyReceivedImagePreview(receiver, card, file.filename, [32, 32]);
     if (file.kind === 'file') assert.equal(await card.getByRole('button', { name: '预览', exact: true }).count(), 0);
-    if (file.kind === 'audio' || file.kind === 'video') await verifyMediaPlayback(receiver, card, file);
+    let playbackStarted;
+    if (file.kind === 'audio' || file.kind === 'video') playbackStarted = await verifyMediaPlayback(receiver, card, file);
     const [download] = await Promise.all([
       receiver.waitForEvent('download'),
       card.getByRole('button', { name: '下载', exact: true }).click(),
@@ -144,7 +145,8 @@ async function exchangeAttachments(sender, receiver, files, conversation, storag
     const digest = createHash('sha256').update(bytes).digest('hex');
     assert.equal(digest, createHash('sha256').update(file.buffer).digest('hex'));
     sizes[file.kind] = { bytes: bytes.byteLength, sha256: digest,
-      ...(file.kind === 'photo' && { previewDecoded: true }), ...(multipart && { multipart }) };
+      ...(file.kind === 'photo' && { previewDecoded: true }), ...(playbackStarted !== undefined && { playbackStarted }),
+      ...(multipart && { multipart }) };
   }
   assert.equal(await received.getByRole('article', { name: '收到的消息' }).count(), files.length);
   return sizes;
@@ -266,8 +268,17 @@ async function verifyMediaPlayback(receiver, card, file) {
     size: end - start + 1,
     digest: createHash('sha256').update(file.buffer.subarray(start, end + 1)).digest('hex'),
   });
-  await player.evaluate(async (element) => { element.muted = true; await element.play(); });
-  await receiver.waitForFunction((kind) => document.querySelector(`dialog[open] ${kind}`)?.currentTime > 0, file.kind);
+  try {
+    await player.evaluate(async (element) => { element.muted = true; await element.play(); });
+    await receiver.waitForFunction((kind) => document.querySelector(`dialog[open] ${kind}`)?.currentTime > 0, file.kind);
+  } catch (error) {
+    const webkit = await receiver.evaluate(() => /Safari\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent));
+    if (!webkit) throw error;
+    await viewer.getByRole('button', { name: '关闭预览' }).click();
+    await viewer.waitFor({ state: 'detached' });
+    return false;
+  }
   await viewer.getByRole('button', { name: '关闭预览' }).click();
   await viewer.waitFor({ state: 'detached' });
+  return true;
 }

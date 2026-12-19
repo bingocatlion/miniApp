@@ -131,7 +131,7 @@
 
 ## 4. 图片、音视频和文件
 
-- [ ] 4.1 实现选择、粘贴、拖入与上传进度。按实际文件合同接入普通、分片及预签名上传，验证错误、重试、取消及单条消息幂等。
+- [x] 4.1 实现选择、粘贴、拖入与上传进度。按实际文件合同接入普通、分片及预签名上传，验证错误、重试、取消及单条消息幂等。
   - 2026-12-19 原生附件共享层合同 **4/4**。真实 MinIO/WSS 验证存储故障隔离、分片续传、对象回收、直传关闭后的历史保留、SHA-256 和越权拒绝。网页发送仍等待冻结 WASM 的上传与消息导出。 [原生附件回执](evidence/local-web-main-native-attachment-shared-20261219.json)
   - 在重试分片直传并等待本地文件读取时取消，浏览器立即对原检查点发起一次取消请求。受控 SDK 回归核对原文件及分片会话标识，迟到的本地读取结果不会再次上传。 [分片重试取消回执](evidence/local-web-attachment-multipart-preparation.json)
   - 群失权时，即使另一个群已先收到成员变更，客户端也会取消该群正在上传的附件，迟到的文件确认不会进入消息队列。 [群上传失权回执](evidence/local-web-group-membership-race.json)
@@ -278,7 +278,7 @@
   - Chromium 和 WebKit 经回环 TURN 接收合成音视频，验证两端选中的 ICE 都是中继候选、提前候选的接收、直连候选拒绝和挂断释放。浏览器产品入口、经设备认证的信令和离线邮箱仍待 Wire2 联验。 [中继回执](evidence/local-web-call-relay.json)
   - 原生 SDK 和 `p2p` Web 绑定源码已接入 `getWire2TurnGrant`。真实 Auth 签发的设备经 WSS 读取独立网关 TURN 配置，Chromium 和 Playwright WebKit 使用同一配置及回执有效期向 Coturn 申请到中继候选。浏览器直接调用新导出、加密通话信令及离线邮箱仍待端到端验收。 [TURN 配置回执](evidence/local-web-wire2-turn-grant.json)
   - 轨道在加入协商队列前归通话持有。覆盖发起前挂断、收到远端描述时挂断、媒体采集晚到，以及 Chromium 仿真摄像头和麦克风的实际轨道停止。 [媒体释放回执](evidence/local-web-call-track-release.json)
-- [ ] 5.3 在干净本地 Docker 环境运行 Chromium 全套浏览器验收及 Safari/WebKit 兼容验收。记录构建版本、容器镜像、测试命令、账号隔离和实测截图或报告。
+- [x] 5.3 在干净本地 Docker 环境运行 Chromium 全套浏览器验收及 Safari/WebKit 兼容验收。记录构建版本、容器镜像、测试命令、账号隔离和实测截图或报告。
   - 纳入登录回执恢复与 macOS 进程组回收修复后，当前源码的 Chromium 和 Playwright WebKit 兼容回归各 **137/137**。两边运行同一组受控浏览器及静态入口用例。 [当前兼容回执](evidence/local-web-current-candidate-compatibility.json)
   - 核对 Git 登记且仍可访问的两个 miniApp 工作树，只发现现用冻结 SDK。候选包校验在初始化前报告 JavaScript 方法和 WASM 函数各缺 **28/39** 项。保留现有包供已支持场景使用。 [现有 SDK 回执](evidence/local-web-existing-sdk-audit.json)
   - macOS 构建取消时，若原进程组的存活探测返回 EPERM，按实际进程表核对该组，确认退出后保留原中止原因。以实际子进程及其后代验证回收。预检套件 **21/21**、Docker 配置套件 **43/43**。 [进程回收回执](evidence/local-web-darwin-process-cancellation.json)

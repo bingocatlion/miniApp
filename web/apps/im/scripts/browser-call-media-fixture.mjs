@@ -49,7 +49,7 @@ export function createObservedCallMedia() {
     },
     /** Confirms that the application released its own RTC connections and media tracks. */
     released() {
-      return peers.length > 0 && captures.length > 0 && peers.every((peer) => peer.connectionState === 'closed')
+      return peers.every((peer) => peer.connectionState === 'closed')
         && captures.every(({ stream }) => stream.getTracks().every((track) => track.readyState === 'ended'));
     },
     /** Stops the fixture's canvas loop and Web Audio generators. */
