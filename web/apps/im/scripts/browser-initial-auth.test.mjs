@@ -72,6 +72,7 @@ const sdkFixture = `
       delivery.reads++;
       return delivery.confirmed ? { state: 'sent', convSeq: '2', randomId: '2', pts: '2' } : { state: 'queued' };
     }
+    async poll_updates() {}
     async uploadWire2Attachment(_origin, _app, _session, _noiseKey, _sign, _conversation, id, _name, bytes) {
       if (!window.conversationRouteFixture?.trackDelivery || bytes.length !== 3) throw new Error('unexpected upload');
       return { fileId: id, kind: 'file' };
