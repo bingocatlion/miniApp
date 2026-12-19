@@ -109,7 +109,7 @@ impl MessagingClient {
                 )
                 .await;
             require_call_runtime(&instance, &original).await?;
-            to_js_value(&serde_json::json!({
+            to_js_json_value(&serde_json::json!({
                 "revision": revision.to_string(), "replayed": replayed.map_err(map_core_error)?,
             }))
             .map_err(map_core_error)
@@ -160,7 +160,7 @@ impl MessagingClient {
             let Some(key) = key.map_err(map_core_error)? else {
                 return Ok(JsValue::NULL);
             };
-            let value = to_js_value(&serde_json::json!({
+            let value = to_js_json_value(&serde_json::json!({
                 "appId": key.target.app_id.to_string(),
                 "accountId": key.target.account_id.to_string(),
                 "deviceId": key.target.device_id.to_string(),
@@ -255,7 +255,7 @@ impl MessagingClient {
                     })
                 })
                 .collect::<Vec<_>>();
-            to_js_value(&devices).map_err(map_core_error)
+            to_js_json_value(&serde_json::Value::Array(devices)).map_err(map_core_error)
         })
     }
 }

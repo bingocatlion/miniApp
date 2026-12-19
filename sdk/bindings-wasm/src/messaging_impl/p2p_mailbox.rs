@@ -55,7 +55,7 @@ impl WasmWire2P2pMailboxBatch {
     pub fn items(&self) -> Result<js_sys::Array, JsValue> {
         let result = js_sys::Array::new();
         for item in self.batch.items() {
-            let value = to_js_value(&serde_json::json!({
+            let value = to_js_json_value(&serde_json::json!({
                 "itemId": item.item_id,
                 "appId": item.app_id.to_string(),
                 "senderAccountId": item.sender_account_id.to_string(),
@@ -105,7 +105,7 @@ impl WasmWire2P2pMailboxBatch {
             let receipt = batch.acknowledge(&ids).await;
             require_mailbox_runtime(&instance, &original).await?;
             let receipt = receipt.map_err(map_core_error)?;
-            to_js_value(&serde_json::json!({
+            to_js_json_value(&serde_json::json!({
                 "deletedItemIds": receipt.deleted_item_ids,
                 "missingItemIds": receipt.missing_item_ids,
             }))

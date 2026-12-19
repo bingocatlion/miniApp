@@ -78,7 +78,8 @@ export async function withLocalBrowserRuntime(action, {
     const hostConfig = { webOrigin, authOrigin: additional?.authOrigin ?? runtime.origin, distOrigin: runtime.origin,
       authIssuer: runtime.receipt.auth_issuer, hostKeyId: runtime.receipt.host_key, hostSigningKey: runtime.receipt.host_signing_key_hex,
       wireAppRef: additional ? runtime.receipt.host_ref : undefined, attachmentUploadOrigin,
-      webPushGatewayOrigin: additional?.webPushGatewayOrigin, webPushGatewayCa: additional?.webPushGatewayCa };
+      webPushGatewayOrigin: additional?.webPushGatewayOrigin, webPushGatewayCa: additional?.webPushGatewayCa,
+      requestLimits: { connection: 120 } };
     host = createImAuthHostServer({ config: hostConfig });
     if (staticWebDirectory) {
       staticWeb = await createDockerAcceptanceWeb(staticWebDirectory, host, { gatewayOrigin, attachmentUploadOrigin });

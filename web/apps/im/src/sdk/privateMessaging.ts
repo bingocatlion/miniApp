@@ -27,6 +27,7 @@ interface SdkUpdate {
   payloadJson?: string;
   payload_json?: string;
   message?: unknown;
+  chat?: unknown;
 }
 
 /** Preserves SDK i64 values and rejects narrowing through JavaScript Number. */
@@ -212,7 +213,7 @@ export function createPrivateMessagingPort(_sdk: BrowserSdk, initialClient: Mess
   const legacyUnread = typeof initialClient.setWire2DialogUnread === 'function' ? null : {
     confirmed: new Set<string>(), retainedAfterRead: new Set<string>(),
   };
-  const changes = new Set(['new_message', 'message_edited', 'messages_deleted', 'dialog_updated', 'read_history_updated', 'message_sent_success', 'message_sent_failed', 'database_rebuilt', 'history_invalidated', 'chat_updated', 'sync_completed']);
+  const changes = new Set(['new_message', 'message_new', 'message_edited', 'messages_deleted', 'dialog_updated', 'read_history_updated', 'message_sent_success', 'message_sent_failed', 'database_rebuilt', 'history_invalidated', 'chat_updated', 'sync_completed']);
   /** Transfers view notifications to the replacement without accepting updates from the retired link. */
   const attach = (source: MessagingClient) => {
     source.set_update_listener((event: SdkUpdate) => {
@@ -227,13 +228,28 @@ export function createPrivateMessagingPort(_sdk: BrowserSdk, initialClient: Mess
         return;
       }
       if (!changes.has(event.kind)) return;
-      if (hasGroups && event.kind === 'dialog_updated' && event.peer_type === 2) {
+      const structured = (() => {
+        const payload = event.payloadJson ?? event.payload_json;
+        if (typeof payload !== 'string') return event;
+        try { return JSON.parse(payload) as SdkUpdate; }
+        catch { return event; }
+      })();
+      const peerType = event.peer_type ?? structured.peer_type;
+      const peerIdString = event.peer_id_string ?? structured.peer_id_string;
+      if (hasGroups && event.kind === 'dialog_updated' && (peerType === 2 || peerType === 'chat')) {
         try {
-          const groupId = decimal(event.peer_id_string);
+          const groupId = decimal(peerIdString);
           for (const listener of rosterListeners) listener(groupId);
         } catch { console.debug('im_group_roster_event_without_exact_id'); }
       }
-      if (hasGroups && event.kind === 'history_invalidated' && event.peer_type === 2) {
+      if (hasGroups && event.kind === 'chat_updated' && structured.chat && typeof structured.chat === 'object') {
+        try {
+          const chatId = 'chat_id' in structured.chat ? structured.chat.chat_id : undefined;
+          const groupId = decimal(chatId);
+          for (const listener of rosterListeners) listener(groupId);
+        } catch { console.debug('im_group_chat_event_without_exact_id'); }
+      }
+      if (hasGroups && event.kind === 'history_invalidated' && (event.peer_type === 2 || event.peer_type === 'chat')) {
         if (event.reason === 'group_membership_removed') {
           let groupId: string | null;
           try { groupId = decimal(event.group_id); }
@@ -515,6 +531,12 @@ export function createPrivateMessagingPort(_sdk: BrowserSdk, initialClient: Mess
       if (value.state === 'sent') return { state: 'sent', convSeq: decimal(value.convSeq), randomId: randomId(value.randomId), pts: decimal(value.pts, true) };
       if (value.state === 'rejected') return { state: 'rejected', code: value.code };
       throw new Error('unknown SDK delivery state');
+    },
+    /** Pulls committed Wire2 updates before re-reading a locally cached history page. */
+    async pollUpdates() {
+      requireOpen();
+      await client.poll_updates();
+      requireOpen();
     },
     /** Commits the same visible private history position if the authenticated link is replaced. */
     async markRead(conversation, maxSequence) {

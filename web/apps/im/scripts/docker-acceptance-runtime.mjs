@@ -130,6 +130,7 @@ async function main(signal) {
       hostSigningKey: auth.receipt.host_signing_key_hex,
       wireAppRef: auth.receipt.host_ref, attachmentUploadOrigin: storageOrigin,
       webPushGatewayOrigin: gateway.webPushGatewayOrigin, webPushGatewayCa: gateway.webPushGatewayCa,
+      requestLimits: { connection: 120 },
     } });
     web = await createDockerAcceptanceWeb(path.resolve('dist'), authHost, { gatewayOrigin, attachmentUploadOrigin: storageOrigin });
     web.listen(webPort, '0.0.0.0');

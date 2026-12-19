@@ -16,7 +16,7 @@ const destinationSeed = '建立可持久化的转发目标会话';
 /** Finds the message itself, excluding quoted text and pending rows. */
 function committed(page, body) {
   return page.getByRole('log', { name: '聊天记录' }).locator('article[data-message-sequence]').filter({
-    has: page.getByText(body, { exact: true }).and(page.locator('.message-bubble > p')),
+    has: page.locator(':scope > p').filter({ hasText: body }),
   });
 }
 

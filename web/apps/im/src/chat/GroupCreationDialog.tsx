@@ -104,7 +104,10 @@ export function GroupCreationDialog({ scope, port, pending, onPending, onOpen, o
               clearGroupCreation(scope, operation.id);
               if (active.current) { onPending(null); setError('网关拒绝创建群聊，请核对成员和群名称。'); }
             }
-          } else if (active.current) setError('暂未确认群聊是否已创建。请重试原请求。');
+          } else {
+            console.debug('im_group_create_unconfirmed', cause instanceof Error ? cause.message : 'unknown');
+            if (active.current) setError('暂未确认群聊是否已创建。请重试原请求。');
+          }
           return;
         }
       }

@@ -64,7 +64,7 @@ export async function startLocalGatewayRuntime({ runtime, gatewayPort, databaseU
     const log = openSync(logPath, 'wx', 0o600);
     try {
       child = spawn(gatewayBinary, [], { cwd: directory, stdio: ['ignore', log, log], env: {
-        RUN_MODE: 'development', RUST_LOG: 'warn', SERVER_HOST: listenHost, SERVER_PORT: String(gatewayPort),
+        RUN_MODE: 'development', RUST_LOG: 'warn', IM_RPC_RATE_LIMIT_MAX_REQUESTS: '1000', SERVER_HOST: listenHost, SERVER_PORT: String(gatewayPort),
         APP_TLS_ENABLED: 'true', TLS_CERT_PATH: certPath, TLS_KEY_PATH: tlsKey,
         IM_JWT_KEY_FILE: path.join(directory, 'im-jwt'), DATABASE_URL: database.href,
         REDIS_URL: redisUrl, REDIS_KEY_PREFIX: redisKeyPrefix, MP_IM_POD_UID: randomUUID(),

@@ -5,6 +5,7 @@
 | 日期 | 编号 | 标题 | 影响模块 | 根因一句话 | 回归测试 | 详情 |
 |---|---|---|---|---|---|---|
 | 2026-12-20 | BF-20261220-01 | WASM SDK 迁移旧错误模型并修复 ring 归档 | sdk/bindings-wasm、Web IM SDK 类型、WASM 发布清单 | 绑定仍按旧枚举匹配 `SdkError`，Apple `ar` 生成的 ring 归档缺少目标成员 | WASM 构建、独立导出检查、21 项预检、326 项单测、Chromium 137 项兼容、分发 4/4 | [详情](docs/bugfix/BugFix-20261220-wasm-sdk-error-model-and-llvm-ar.md) |
+| 2026-12-20 | BF-20261220-02 | Web IM Docker 关键场景链路修复 | sdk/core、sdk/bindings-wasm、Web IM、独立验收夹具 | WASM 动态对象序列化擦除字段、浏览器时间 API 不可用、回执刷新与验收连接额度不足 | 消息操作、群生命周期、附件和通话 Docker 浏览器场景全部通过 | [详情](docs/bugfix/BugFix-20261220-web-im-docker-acceptance.md) |
 | 2026-10-31 | BF-20261031-01 | test-env 迁移不在事务内执行，`SET LOCAL` 失效 | scripts/migrate/test-env.sh | `psql` 逐条自动提交，与 diesel 每迁移一个事务的语义不一致 | `gen-diesel-schema.sh` 全链迁移（core + im） | [详情](docs/bugfix/BugFix-20261031-test-env-migration-transaction.md) |
 | 2026-11-02 | BF-20261102-01 | mp-migrations 连接在 `connect_timeout` 下 panic | crates/infra/migrations | diesel-async 默认运行时未启用计时器 | `serving_role_gate_test` | [详情](docs/bugfix/BugFix-20261102-migrations-connect-timeout-panic.md) |
 | 2026-11-02 | BF-20261102-02 | 幂等记录写入需要 UPDATE 权限，非 platform 域写入失败 | crates/mp-server/src/idempotency | `ON CONFLICT DO UPDATE` 要求 UPDATE 权限，app 角色只有 SELECT、INSERT；测试以超级用户运行未暴露 | `insert_and_conflict_work_as_the_app_roles` | [详情](docs/bugfix/BugFix-20261102-idempotency-insert-needs-update-privilege.md) |

@@ -1730,3 +1730,9 @@ RED 包括缺少编辑入口、Rust 规范编辑信封未实现，以及收到�
 - 真实 Docker 群创建、消息操作、附件和通话场景分别在创建群、首条目标消息、私聊附件回执和设备公钥发布阶段超时。它们保留为未完成验收边界，不能按导出检查或局部单测推断完成。
 - 清理前确认无 Cargo/Rust 进程和增量缓存句柄后删除本工作树 `target/debug/incremental`，磁盘余量从约 13 GiB 恢复到约 47 GiB。WASM target 和源码保留。
 - 详细回执见 `evidence/local-web-wasm-build-20261220.json`，BugFix 见 `docs/bugfix/BugFix-20261220-wasm-sdk-error-model-and-llvm-ar.md`。
+
+## 2026-12-20 关键 Docker 浏览器场景收口
+
+新版 WASM 对文件 RPC 改用 `web_time::Instant`，并把通话终端、信号、群操作和邮箱动态对象统一走 JSON 解析。前端群更新解析 `payloadJson`，提交回执后主动补拉更新，成员面板有限重读版本，消息操作验收定位器匹配实际气泡节点。文件连接与网关 RPC 限流在本地夹具中可配置，避免 8 个附件对象的合法读写被夹具配额截断。
+
+最终静态包 WASM SHA-256 为 `da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25`，Docker 镜像为 `sha256:2b04856ec137b4d1b3e8bad3deb25c1629e250ac7149a80b873ae4bf8b18f354`。消息操作、群生命周期、私聊/群聊附件和在线/离线通话四项 Docker Chromium 验收均通过。`4.1` 的粘贴/拖入/取消全边界和 `5.3` 的完整 Safari/WebKit 交付继续保留为未完成范围。

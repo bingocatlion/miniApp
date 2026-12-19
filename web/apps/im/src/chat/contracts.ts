@@ -200,6 +200,7 @@ export interface PrivateMessagingPort {
   queueReaction?(conversation: string, clientMessageId: string, target: MessageTarget, emoji: MessageReactionEmoji, remove: boolean): Promise<void>;
   queueForward?(conversation: string, clientMessageId: string, source: ForwardSource, options: ForwardOptions): Promise<void>;
   getDeliveryState(clientMessageId: string): Promise<DeliveryState | null>;
+  pollUpdates?(): Promise<void>;
   markRead(conversation: string, maxSequence: string): Promise<void>;
   setDialogPinned?(conversation: string, pinned: boolean): Promise<void>;
   setDialogUnread?(conversation: string, unread: boolean): Promise<void>;

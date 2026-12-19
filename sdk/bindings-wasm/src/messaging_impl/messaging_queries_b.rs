@@ -1272,7 +1272,7 @@ fn messages_request_encryption_promise(user_id: i64, random_id: i64, g_a: Vec<u8
                 ))
             }
         };
-        to_js_value(&serde_json::json!({
+        to_js_json_value(&serde_json::json!({
             "chat_id": chat_id,
             "access_hash": access_hash,
         }))
@@ -1343,7 +1343,7 @@ fn messages_accept_encryption_promise(
                 ))
             }
         };
-        to_js_value(&serde_json::json!({
+        to_js_json_value(&serde_json::json!({
             "chat_id": result_chat_id,
             "access_hash": result_access_hash,
         }))

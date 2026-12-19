@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "checkedAt": "2026-12-20T01:50:00Z",
+  "checkedAt": "2026-12-20T04:20:00Z",
   "artifact": {
     "path": "sdk/bindings-wasm/pkg-web",
-    "wasmSha256": "1ac8bf5ff251a5752b8463148846227bf0c1d05489eba201e298014e097ccecd",
+    "wasmSha256": "da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25",
     "features": [
       "legacy-client",
       "indexeddb",
@@ -34,15 +34,16 @@
     "preflight": "passed",
     "serverVersion": "29.7.2",
     "image": "standalone-web-im:local",
-    "imageId": "sha256:55624f5725b1516021941c16e74d04443644e2940650b9f0799908caee77d620",
+    "imageId": "sha256:2b04856ec137b4d1b3e8bad3deb25c1629e250ac7149a80b873ae4bf8b18f354",
     "privateReply": "passed",
     "baselineMatrix": "4 passed, 4 skipped",
     "deviceLogout": "2 passed",
     "webPush": "passed",
-    "messageOperations": "failed waiting for first destination message",
-    "groupLifecycle": "failed waiting for group creation dialog to close",
-    "attachments": "failed waiting for private attachment receipt",
-    "calls": "failed waiting for two device call-key advertisements"
+    "messageOperations": "passed",
+    "groupLifecycle": "passed",
+    "attachments": "passed private and group, 8 objects, multipart resume",
+    "calls": "passed online and offline mailbox TURN media",
+    "staticManifestSha256": "1e21389dd529af67ee803533b81a8bae589a1f14b96aeac9e6ce8d9a58b5a31d"
   },
-  "note": "Build and export gates are green. The four listed feature scenarios remain open because their real Docker browser flows timed out after startup."
+  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Full Safari/WebKit and broader capability delivery remain outside this receipt."
 }

@@ -837,7 +837,7 @@ impl MessagingClient {
         let instance = self.protocol_runtime.clone();
         wasm_bindgen_futures::future_to_promise(async move {
             let view = current_basic_group_view(&instance, &group_id).await?;
-            to_js_value(&serde_json::json!({
+            to_js_json_value(&serde_json::json!({
                 "appId": view.app_id.to_string(),
                 "callerId": view.caller_id.to_string(),
                 "groupId": view.conversation.id.to_string(),
@@ -870,7 +870,7 @@ impl MessagingClient {
                     })
                 })
                 .collect::<Vec<_>>();
-            to_js_value(&serde_json::json!({
+            to_js_json_value(&serde_json::json!({
                 "appId": view.app_id.to_string(), "callerId": view.caller_id.to_string(),
                 "groupId": view.conversation.id.to_string(), "title": view.title, "about": view.about,
                 "infoRevision": view.revision.to_string(),
@@ -984,7 +984,7 @@ impl MessagingClient {
                 }
                 Err(error) => return Err(map_core_error(error)),
             };
-            to_js_value(&value).map_err(map_core_error)
+            to_js_json_value(&value).map_err(map_core_error)
         })
     }
 
@@ -1038,7 +1038,7 @@ impl MessagingClient {
                     ))
                 }
             };
-            to_js_value(&result).map_err(map_core_error)
+            to_js_json_value(&result).map_err(map_core_error)
         })
     }
 

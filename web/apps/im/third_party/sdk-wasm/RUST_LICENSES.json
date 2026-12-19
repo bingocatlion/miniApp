@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "artifact": {
-    "sha256": "1ac8bf5ff251a5752b8463148846227bf0c1d05489eba201e298014e097ccecd",
+    "sha256": "da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25",
     "target": "wasm32-unknown-unknown"
   },
   "observedBuild": {

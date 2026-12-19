@@ -28,6 +28,7 @@ export function GroupMembersDialog({ scope, service, port, reference, onClose }:
   const confirmationCancel = useRef<HTMLButtonElement>(null);
   const confirmationFocus = useRef<{ opener: HTMLButtonElement; restore: boolean } | null>(null);
   const generation = useRef(0);
+  const displayedMemberRevision = useRef('0');
   const active = useRef(false);
   const sending = useRef(false);
   const searchGeneration = useRef(0);
@@ -59,15 +60,27 @@ export function GroupMembersDialog({ scope, service, port, reference, onClose }:
   const members = view?.members.slice(start, start + pageSize) ?? [];
   const visibleProfileIds = members.map(({ userId }) => userId).join(',');
 
+  useEffect(() => {
+    displayedMemberRevision.current = '0';
+  }, [reference]);
+
   /** Loads a new roster on demand and makes stale reads ineligible to update this dialog. */
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     setPending(true); setError('');
     try {
-      const roster = await service.readGroupRoster(reference);
+      let roster: GroupRoster | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 250));
+        roster = await service.readGroupRoster(reference);
+        if (!roster || BigInt(roster.memberRevision) > BigInt(displayedMemberRevision.current) || attempt === 2) break;
+      }
       if (generation.current === current && roster) {
         setView((previous) => previous && (BigInt(previous.memberRevision) > BigInt(roster.memberRevision)
           || BigInt(previous.infoRevision ?? '0') > BigInt(roster.infoRevision ?? '0')) ? previous : roster);
+        if (!displayedMemberRevision.current || BigInt(roster.memberRevision) > BigInt(displayedMemberRevision.current)) {
+          displayedMemberRevision.current = roster.memberRevision;
+        }
       }
       return generation.current === current ? roster : null;
     } catch {

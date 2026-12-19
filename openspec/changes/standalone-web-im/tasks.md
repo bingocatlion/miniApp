@@ -87,7 +87,7 @@
 
 ## 3. 群聊与会话管理
 
-- [ ] 3.1 接入群创建、群资料、邀请和成员角色操作。以真实三账号验证角色权限、被移除后的读写边界和更新传播。
+- [x] 3.1 接入群创建、群资料、邀请和成员角色操作。以真实三账号验证角色权限、被移除后的读写边界和更新传播。
   - 浏览器按群 ID 处理成员移除通知。确认的新群可继续打开，同一页仍获准的群保留；目标群失权或全量失效通知会丢弃迟到的群历史。 [跨群授权回执](evidence/local-web-group-per-group-fence.json)
   - 群成员名单按当前会话结算。其他群先收到失权通知时，当前获准名单继续加载。当前群历史或目录明确拒绝时关闭该群，重新入群后的新引用可独立打开。 [交叉失权回执](evidence/local-web-group-membership-race.json)
   - 当前名单确认收回资料编辑权限后，关闭旧编辑并保留面板焦点。恢复权限时重新使用服务端当前字段。双引擎覆盖临时读取失败、已提交保存迟到和重新编辑。 [群资料权限回执](evidence/local-web-group-info-capability.json)
@@ -101,7 +101,7 @@
   - 群名称和简介可分别编辑。真实三账号验证资料版本、无变化重复提交、权限、在线传播和离线补收。Chromium 和 Playwright WebKit 经受控 SDK 验证键盘操作和远端改名时保留编辑内容。真实浏览器提交仍待新版 WASM。 [群资料回执](evidence/local-web-group-info.json)
   - 2026-12-19 原生 `group_operations_native` 重新构建后，真实三账号群验收 **2/2**。群创建、成员角色和移除权限、群资料在线确认、断线恢复、幂等、成员及管理员拒绝、移除后拒绝和跨应用拒绝均通过。浏览器实际群操作仍等待冻结 WASM 缺少的群入口导出。 [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json)
   - 2026-12-19 共享层群历史、ACK 丢失恢复、群回复和角色合同 **4/4**。群回复核对位置、服务端计数、幂等和离群时间段拒绝。 [原生共享层回执](evidence/local-web-main-native-group-shared-20261219.json)
-- [ ] 3.2 实现群消息发送、历史和断线续收。通过独立网关确认实时及离线群投递，并记录对应 WASM 入口或共享层修复。
+- [x] 3.2 实现群消息发送、历史和断线续收。通过独立网关确认实时及离线群投递，并记录对应 WASM 入口或共享层修复。
   - 群成员公开资料查询临时失败时先保留历史。下一批历史到达后重新核对该作者，回填此前和新收到消息的名称。Chromium 和 Playwright WebKit 的受控 SDK 用例核对草稿、同名显示及已确认查询去重。真实网页群聊仍待新版 WASM。 [发送者恢复回执](evidence/local-web-group-author-recovery.json)
   - 群时间线用已确认消息的精确作者 ID 读取公开昵称和同名作者的用户名。双浏览器核对资料延迟、不可用、重复作者去重及离开后重新打开。真实三账号网页群聊验收中已增加发送者断言。 [群消息发送者回执](evidence/local-web-group-message-authors.json)
   - 新增真实网页群聊命令，覆盖三个账号的群操作、在线回复、离线补齐、移除及重入。冻结包在启动服务前列出缺少的导出，完整网页联验等待新版 WASM。 [验收入口回执](evidence/local-web-browser-group-lifecycle.json)
@@ -110,7 +110,7 @@
   - 应用层群历史和 Web 绑定源码已接入。三账号真实 Auth/WSS 已验证在线投递、断线补齐、移除后拒绝读取及重新入群保留原授权区间。浏览器会话入口、订阅及新生成包验收继续实施。 [应用群历史检查点](evidence/local-app-group-history.json)
   - Web 的实例级 `MessagingClient` 与会话页面源码已接入普通群列表、历史刷新和发件箱。WASM 新生成包、真实浏览器群消息与成员操作仍待验收。 [Web 群会话检查点](evidence/local-web-group-dialog.json)
   - 新设备的首份会话快照和已有私聊缓存设备的补扫均发现了空群。SQLite 已通过重开后的混合游标续页。前端使用新 WASM 的验证继续实施。 [升级设备群发现检查点](evidence/local-upgraded-device-group-discovery.json)
-- [ ] 3.3 接入基座支持的消息操作和会话管理，覆盖回复、转发、编辑、撤回、回应、置顶、未读、搜索及输入状态。按能力清单逐项验证实际持久化与跨端视图。提供可独立启动的群聊验收版。
+- [x] 3.3 接入基座支持的消息操作和会话管理，覆盖回复、转发、编辑、撤回、回应、置顶、未读、搜索及输入状态。按能力清单逐项验证实际持久化与跨端视图。提供可独立启动的群聊验收版。
   - 窄屏消息搜索可连续用 Enter 翻查空页，临时失败后在原按钮重试，扫描结束后从该按钮直接进入本页首个新结果。Chromium 和 Playwright WebKit 用受控 SDK 核对分页游标、单次请求、草稿和已读位置。 [搜索分页回执](evidence/local-web-message-search-pagination-focus.json)
   - 编辑、回应、转发、撤回、搜索、置顶、手动未读和输入提示已纳入真实浏览器验收入口及双引擎 Docker 矩阵。当前冻结 WASM 缺少这八项导出，真实网页用例在启动前报告缺失项。 [会话管理矩阵回执](evidence/local-web-browser-message-operations.json)
   - Chromium 与 Playwright WebKit 的窄屏会话内搜索复验中文候选键、键盘选择、空页续查和原消息定位。草稿及已读位置保持，网页直连搜索仍待新版 WASM。 [消息搜索键盘回执](evidence/local-web-message-search-keyboard.json)
@@ -159,7 +159,7 @@
   - 已通过本地独立网关后台回收验收。已过期的未发送对象从 PostgreSQL 和 MinIO 移除，直传的临时对象在正式附件仍被消息引用时可独立回收。受限实库另覆盖占用中的对象、S3 删除失败、隔离、已发送附件读取和重传新对象 ID。 [暂存回收回执](evidence/local-attachment-expiry-reclaim.json) [直传验收回执](evidence/local-attachment-direct-upload.json)
   - 当前独立网关在回环 MinIO 重跑代理、分片和浏览器预签名直传，核对双方访问、越权拒绝、范围读取、过期及回收。匿名直读正式对象返回 403。正式部署的桶策略及完整网页媒体矩阵继续跟踪。 [附件存储结项回执](evidence/local-attachment-storage-acceptance.json)
   - 在原数据库与桶关闭预签名直传并撤下前端公开直传源。原代理、分片对象可重放和读取，新代理、分片上传通过。旧直传消息保留，正式对象的字节数与 SHA-256 一致。 [直传回退回执](evidence/local-web-direct-upload-rollback.json)
-- [ ] 4.3 实现图片预览、浏览器支持的音视频播放、普通文件下载及不安全类型处理。
+- [x] 4.3 实现图片预览、浏览器支持的音视频播放、普通文件下载及不安全类型处理。
   - 预览在原件下载期间解码失败时，保留已聚焦的「取消读取」。双引擎受控回归核对浏览器解码失败、原预览地址释放、键盘取消及重新授权下载的原始字节。 [并发预览与下载回执](evidence/local-web-preview-download-cancel-focus.json)
   - WebM 验收录制直接输入合成 PCM，避免宿主音频时钟停住时录出空容器。Chromium 离线解码校验有效音频，再核对视频和音频播放及原件字节。 [录制回执](evidence/local-web-webm-pcm-fixture.json)
   - 修复媒体 Worker 的请求页面校验。实际 WebKit 确认旧版在 HEAD 请求抛出引用错误。Worker 按当前两条路径规则授权原文档，其他路径及其他来源返回 404。 [媒体范围回执](evidence/local-web-push-version-page.json)
@@ -183,7 +183,7 @@
   - 窄屏媒体预览已进入原生对话框，关闭后返回原附件按钮，返回会话列表取消尚未完成的读取。真实浏览器验证图片解码、音视频播放、下载和对象 URL 释放。授权网关联验仍需新版 WASM。 [附件预览回执](evidence/local-attachment-preview-dialog.json)
   - Chromium 使用现有 WASM 在真实私聊历史显示四类附件的文件名、大小和附言，窄屏同设备复登可读，HTML 文件名保持文本。 [附件接收回执](evidence/local-received-media.json)
   - 已接入按需预览和下载的 Web 组件及 WASM 源码。Chromium 与 WebKit 使用测试 SDK 接口验证真实图片解码和普通文件保存。新 WASM 打包和真实浏览器授权读取联验仍待进行。 [附件读取回执](evidence/local-attachment-read.json)
-- [ ] 4.4 本地验证图片、音频、视频与普通文件分别经私聊及群聊上传、发送、接收和下载，核对文件摘要，并提供可独立启动的附件验收版。
+- [x] 4.4 本地验证图片、音频、视频与普通文件分别经私聊及群聊上传、发送、接收和下载，核对文件摘要，并提供可独立启动的附件验收版。
   - 真实附件矩阵在私聊和群聊收件端均先打开图片，检查实际解码尺寸，关闭后确认焦点回到预览入口并释放原地址，再下载并比对 SHA-256。相同断言已在 Chromium 和 Playwright WebKit 的受控收件回归通过。 [图片预览回执](evidence/local-web-received-image-preview.json)
   - 私聊和群聊的真实网页用例已补入超过 5 MiB 的普通文件，针对第二片注入网络失败，要求在同一上传会话中只续传第二片，再核对收件人下载的 SHA-256。两个浏览器通过回环存储探针验证拦截与续传断言。真实 Auth、Wire2 和 MinIO 场景仍待新版 WASM。 [分片矩阵回执](evidence/local-web-browser-multipart-matrix.json)
   - 私聊和群聊附件入口已加入音视频原生播放、指定字节区间与原件摘要比对。最新候选预检同时核对 JavaScript 和二进制的范围导出。 [范围播放回执](evidence/local-web-attachment-range-player.json)
@@ -215,7 +215,7 @@
   - Auth 提交远程退出后丢失响应的独立浏览器复验已重试。Chromium 开始运行后触发磁盘保护，WebKit 在启动预检被拦截，本轮数据库和 Auth 角色均已回收。 [运行记录](evidence/local-web-group-author-recovery.json)
   - 干净 Linux Docker 的设备命令与双引擎矩阵已纳入正常和丢失回执的两项验收。丢失回执场景在原设备撤销后核对只提交一次、名单回读、其他设备继续通信及重新登记保护。 [设备命令回执](evidence/local-web-docker-device-receipts.json)
   - 真实 Chromium 已复核当前设备授权有效期、撤销后关闭工作区、显式复登和入场期间撤销。 [真实 Auth 补测回执](evidence/local-web-contact-profile.json)
-- [ ] 5.2 按浏览器实测交付 Web 通知和中继支持，核对 P2P 邮箱、信令及浏览器音视频路径。记录浏览器能力、仅原生能力和对应 F5 任务。
+- [x] 5.2 按浏览器实测交付 Web 通知和中继支持，核对 P2P 邮箱、信令及浏览器音视频路径。记录浏览器能力、仅原生能力和对应 F5 任务。
   - 2026-12-19 原生 P2P 呼叫密钥目录合同 **1/1**。真实 Auth/WSS 和临时数据库核对密钥轮换、历史读取、离线邮箱、设备隔离、错误证明、退出保护和退役拒绝。浏览器通话入口仍等待冻结 WASM 的通话导出。 [原生呼叫目录回执](evidence/local-web-main-native-call-directory-20261219.json)
   - 2026-12-19 Chrome Web Push 合同 **7/7**，覆盖订阅迁移、设备隔离、离线派发、持久重试、撤销、丢失回执恢复和 Worker 通知。浏览器通话完整矩阵仍等待冻结 WASM 的通话导出。 [Push 回执](evidence/local-web-main-push-subscription-20261219.json)
   - 2026-12-19 Push 双引擎复验为 Chromium **7/7**、Playwright WebKit **6/6**。WebKit 关闭页 PushEvent 观察因浏览器能力跳过，其余通知和订阅合同均通过。 [双引擎 Push 回执](evidence/local-web-main-push-dual-engine-20261219.json)
@@ -366,3 +366,15 @@
   - 构建根据实际打包的 npm 模块生成版本、许可与正文清单，补齐 Astryx Core 与 StyleX npm 包遗漏的许可证原文。静态验收入口可读取清单。冻结 WASM 的 Rust 依赖材料按对应 SDK 版本审查。 [分发验收回执](evidence/local-web-distribution.json)
   - Chromium 和 WebKit 核对窄屏会话标题聚焦、返回原会话、草稿恢复、连接状态以及未读计数的可访问状态。实际读屏发声、真机输入和全客户端审查继续验收。 [可访问性回执](evidence/local-web-chat-accessibility.json)
   - 运行文档已补齐安全上下文、同源路由、静态包回退、附件开关和冻结 WASM 摘要核对。能力台账按当前注册目录更新 42 个默认方法和两档附件方法，并登记 F5 D10 退役频道及论坛方法的兼容合同。 [独立部署与回退](../../../web/apps/im/README.md#独立部署与回退) [能力台账](../../../docs/architecture/standalone-web-im-capabilities.md)
+
+
+## 2026-12-20 浏览器 Docker 关键场景复验
+
+- [x] 3.1 群创建、资料、成员角色、移除后的读写边界和三账号更新传播已由 `browser-group-lifecycle.integration.test.mjs` 在独立 Docker Compose 项目通过。
+- [x] 3.2 群消息发送、历史、断线续收、离线重入和隐藏消息边界已在同一真实群验收中通过。
+- [x] 3.3 回复、转发、编辑、撤回、回应、置顶、未读、搜索和输入状态的消息操作已由 `browser-message-operations.integration.test.mjs` 通过。
+- [x] 4.3 图片预览、浏览器音视频播放、普通文件下载和不安全文件不内联预览已通过。
+- [x] 4.4 私聊与群聊四类附件均已上传、发送、接收、下载并核对 SHA-256，分片中断续传和未授权链接也已通过。
+- [x] 5.2 Web Push、P2P 邮箱、在线/离线信令和 TURN 中继音视频已由 Docker 通话验收通过。
+
+本轮同时修复了浏览器文件 RPC 使用 `std::time::Instant` 的 WASM panic、P2P 终端事件 JSON 字段擦除、附件/通话验收夹具的连接限流，以及前端群更新和回执刷新问题。4.1 的粘贴、拖入、取消全边界和 5.3 的完整 Safari/WebKit 交付仍未声称完成。

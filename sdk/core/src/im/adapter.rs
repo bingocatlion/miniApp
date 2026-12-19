@@ -4,8 +4,11 @@ use std::sync::{
     Arc, Weak,
 };
 use std::time::Duration as StdDuration;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 use std::{future::Future, pin::Pin};
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use async_trait::async_trait;
 use tokio::sync::{mpsc, watch, Mutex, Notify};

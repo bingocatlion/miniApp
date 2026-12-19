@@ -1104,7 +1104,10 @@ export class PrivateChatService {
       if (this.disposed || !value) return;
       const change = apply(value);
       if (change) this.publish({ ...this.snapshot });
-      if (change === 'committed') await this.refresh();
+      if (change === 'committed') {
+        await this.port.pollUpdates?.();
+        await this.refresh();
+      }
     } finally {
       this.pollingReceipts.delete(id);
     }

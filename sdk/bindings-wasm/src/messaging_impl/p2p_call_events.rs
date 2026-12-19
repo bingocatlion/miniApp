@@ -126,7 +126,7 @@ fn call_event_to_js(event: mp_sdk_core::p2p::Wire2P2pCallEvent) -> Result<JsValu
                 P2pCallSignalType::Hangup => "hangup",
                 P2pCallSignalType::Unknown => return Err(invalid()),
             };
-            let value = to_js_value(&serde_json::json!({
+            let value = to_js_json_value(&serde_json::json!({
                 "kind": "signal", "callId": signal.call_id, "appId": signal.app_id.to_string(),
                 "senderAccountId": signal.sender_account_id.to_string(),
                 "senderDeviceId": signal.sender_device_id.to_string(),
@@ -148,7 +148,7 @@ fn call_event_to_js(event: mp_sdk_core::p2p::Wire2P2pCallEvent) -> Result<JsValu
                 P2pCallState::Rejected => "rejected",
                 _ => return Err(invalid()),
             };
-            to_js_value(
+            to_js_json_value(
                 &serde_json::json!({ "kind": "terminal", "callId": call_id, "state": state }),
             )
             .map_err(|_| invalid())

@@ -12,6 +12,7 @@ const WEB_PUSH_PATH = '/api/im-auth/web-push/subscription';
 /** Creates the same-origin Auth adapter and keeps Host Key credentials in the server process. */
 export function createImAuthHostServer({ config, fetchImpl = fetchFromUpstream }) {
   validateConfig(config);
+  const limits = { ...requestLimits, ...config.requestLimits };
   const requests = new Map();
   const devices = { operations: new Map(), issuedUnboundSessions: new Map() };
   return createServer(async (request, response) => {
@@ -24,7 +25,7 @@ export function createImAuthHostServer({ config, fetchImpl = fetchFromUpstream }
     let pathname;
     try { pathname = new URL(request.url, config.webOrigin).pathname; }
     catch { return sendError(response, 400, 'invalid identity host route'); }
-    if (!allowRequest(request, requests, requestGroup(pathname))) return sendError(response, 429, 'too many requests');
+    if (!allowRequest(request, requests, requestGroup(pathname), limits)) return sendError(response, 429, 'too many requests');
 
     let body;
     try {
@@ -372,7 +373,7 @@ function requestGroup(pathname) {
 }
 
 /** Limits each request group for a remote address using one bounded entry per address. */
-function allowRequest(request, requests, group) {
+function allowRequest(request, requests, group, limits = requestLimits) {
   const now = Date.now();
   const key = request.socket.remoteAddress ?? 'unknown';
   let current = requests.get(key);
@@ -387,7 +388,7 @@ function allowRequest(request, requests, group) {
     requests.set(key, current);
   }
   current.counts[group] += 1;
-  return current.counts[group] <= requestLimits[group];
+  return current.counts[group] <= limits[group];
 }
 
 /** Validates fixed origins and the server-only host signing secret before listening. */
@@ -417,6 +418,14 @@ function validateConfig(config) {
   }
   if (typeof config.hostSigningKey !== 'string' || !/^[0-9a-fA-F]{64}$/.test(config.hostSigningKey)) {
     throw new Error('IM_HOST_SIGNING_KEY_HEX must be a 32-byte hex key');
+  }
+  if (config.requestLimits !== undefined) {
+    for (const group of Object.keys(requestLimits)) {
+      const value = config.requestLimits[group];
+      if (value !== undefined && (!Number.isInteger(value) || value <= 0)) {
+        throw new Error(`requestLimits.${group} must be a positive integer`);
+      }
+    }
   }
 }
 

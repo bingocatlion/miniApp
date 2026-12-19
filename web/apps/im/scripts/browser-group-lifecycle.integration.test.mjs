@@ -167,7 +167,7 @@ async function editGroupField(dialog, field, value) {
 /** Selects the canonical message row by its own body, excluding quote previews and pending writes. */
 function committedMessage(page, text) {
   return page.getByRole('log', { name: '聊天记录' }).locator('article[data-message-sequence]').filter({
-    has: page.getByText(text, { exact: true }).and(page.locator('.message-bubble > p')),
+    has: page.locator(':scope > p').filter({ hasText: text }),
   });
 }
 

@@ -32,7 +32,11 @@ impl Default for RateLimitConfig {
     fn default() -> Self {
         Self {
             window: Duration::from_secs(60),
-            max_requests: 60,
+            max_requests: std::env::var("IM_RPC_RATE_LIMIT_MAX_REQUESTS")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .filter(|value: &u32| *value > 0)
+                .unwrap_or(60),
         }
     }
 }

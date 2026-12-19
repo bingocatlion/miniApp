@@ -221,6 +221,14 @@ where
     value.serialize(&serializer)
 }
 
+/// Converts a serde_json value through its JSON-aware representation.
+/// The generic BigInt serializer treats serde_json::Value as an opaque map and
+/// can erase its fields, so dynamic protocol envelopes use this explicit path.
+fn to_js_json_value(value: &serde_json::Value) -> Result<JsValue, String> {
+    let text = serde_json::to_string(value).map_err(|error| error.to_string())?;
+    js_sys::JSON::parse(&text).map_err(|_| "could not parse JSON value".to_string())
+}
+
 fn to_js_sdk_error(kind: &str, message: impl Into<String>) -> JsValue {
     let error = SdkError::new(kind.to_string(), message.into());
     to_js_value(&error).unwrap_or(JsValue::NULL)
@@ -1586,7 +1594,7 @@ fn notify_update_callback(callback: Option<&js_sys::Function>, payloads: &[serde
         payloads.len()
     ));
     for payload in payloads {
-        let Ok(value) = to_js_value(payload) else {
+        let Ok(value) = to_js_json_value(payload) else {
             continue;
         };
         let _ = callback.call1(&JsValue::NULL, &value);
@@ -2721,7 +2729,7 @@ fn poll_updates_promise(
                     "kind": "sync_completed",
                     "updates_applied": recovered,
                 });
-                if let Ok(value) = to_js_value(&payload) {
+                if let Ok(value) = to_js_json_value(&payload) {
                     let _ = callback.call1(&JsValue::NULL, &value);
                 }
             }
