@@ -5,6 +5,10 @@
 - OpenSpec 主任务 **7/19**。1.1 应用基座、1.3 初始能力台账、1.4 独立 Docker 验收栈、2.1 浏览器身份与设备会话、2.3 私聊恢复及发件箱、2.4 独立私聊验收入口和 4.2 独立附件存储完成。下文记录此前的里程碑和各项剩余验证。
 - 用户最新约束：**暂停新的 WASM 构建**，复用现有生成包继续不依赖重编的工作。指定的 zymi-services-rs WASM 缓存此前已按当时授权清理，后续重建内容需保留。
 
+## 当前 main 浏览器回归（2026-12-19）
+
+当前开发服务器修复了预编译 SDK WASM 的精确文件系统白名单。修复前 Chromium 和 Playwright WebKit 各有 3 个 SDK 初始化用例因 403 失败。修复后两个引擎完整兼容套件均通过 **137/137**，没有重建 WASM。 [浏览器回归回执](evidence/local-web-main-browser-compatibility-20261219.json) [BugFix-277](../../../docs/bugfix/BugFix-20261219-web-im-vite-sdk-wasm-allowlist.md)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)

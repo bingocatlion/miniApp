@@ -13,6 +13,7 @@
 ## 1. 独立工程与移植基线
 
 - [x] 1.1 建立 `web/apps/im` 的 React 19、Astryx、TypeScript、构建和本地测试入口。固定实际通过构建的依赖版本，验证产物可独立部署且支持键盘导航和移动端窄屏。
+  - 当前 `main` 的 Chromium 与 Playwright WebKit 兼容套件各通过 **137/137**。修复了开发服务器提供预编译 SDK WASM 时的精确文件系统白名单，未重建 WASM。 [浏览器回归回执](evidence/local-web-main-browser-compatibility-20261219.json)
 - [ ] 1.2 固定 tweb 快照来源与文件哈希，加入 GPL-3.0-only、上游归属和对应源代码交付说明。先移植输入框可视区或媒体键盘焦点的纯逻辑与对应回归，再按设计逐项移植附件交互及收发用例。验证产物无 Telegram 运行依赖、外部默认端点或帐号配置。
   - 对固定提交的完整公开归档逐文件比对。14 个引用文件均一致，已记录本机目录中的差异与缺失。随包 GPL 文本与该提交的许可证逐字节一致。 [完整快照比对回执](evidence/local-web-tweb-snapshot-provenance.json)
   - 分发门禁将 tweb 来源记录和 GPL 文本与受检源码和归档逐字节比对，拒绝已重新计算清单的错误来源及含 Telegram 端点的 Worker。浏览器验证身份宿主的请求不会跟随跨源重定向。当前 WASM 仍待完整网页附件收发。 [分发和同源回执](evidence/local-web-tweb-release-boundary.json)

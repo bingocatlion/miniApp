@@ -1,0 +1,42 @@
+{
+  "checkedAt": "2026-12-19T14:22:03Z",
+  "branch": "main",
+  "scope": "Frozen SDK browser compatibility after Vite filesystem allowlist repair",
+  "wasmRebuilt": false,
+  "red": {
+    "chromium": {
+      "passed": 134,
+      "failed": 3,
+      "log": "/private/tmp/standalone-web-im-main-browser-compat-chromium-20261219.log",
+      "sha256": "76f0ddfdf8236a693ad6f922f79dfb0408881964efb563ad41511ba571a20a16"
+    },
+    "playwrightWebKit": {
+      "passed": 134,
+      "failed": 3,
+      "log": "/private/tmp/standalone-web-im-main-browser-compat-webkit-20261219.log",
+      "sha256": "e8af8877a52f668a945c50b7966474e36bed1b1ea799ff1f64fdc9d17925e410"
+    },
+    "failure": "Vite returned 403 for /@fs/.../sdk/bindings-wasm/pkg-web/mp_sdk_wasm_bg.wasm"
+  },
+  "green": {
+    "fix": "server.fs.allow includes only the web workspace and sdk/bindings-wasm/pkg-web",
+    "chromium": {
+      "passed": 137,
+      "failed": 0,
+      "skipped": 0,
+      "log": "/private/tmp/standalone-web-im-main-browser-compat-chromium-20261219-fixed.log",
+      "sha256": "d5d45693ad63edae6204296659be79a887a1244c3066568f30de00b5d8fc5c14"
+    },
+    "playwrightWebKit": {
+      "passed": 137,
+      "failed": 0,
+      "skipped": 0,
+      "log": "/private/tmp/standalone-web-im-main-browser-compat-webkit-20261219-fixed.log",
+      "sha256": "f5b397773ced715594f1a0dfd8f7761b494bbf89d82494618e202de8d7a0bbb0"
+    }
+  },
+  "remaining": [
+    "Full Docker browser matrix",
+    "Browser group and attachment writes with required WASM exports"
+  ]
+}

@@ -16,6 +16,7 @@ const sdkRustFiles = {
   'SDK-WASM-RUST-COPYRIGHT.html.gz': 'web/apps/im/third_party/sdk-wasm/RUST-COPYRIGHT.html.gz',
 } as const;
 const workspace = fileURLToPath(new URL('../../..', import.meta.url));
+const sdkWebPackage = fileURLToPath(new URL('../../../sdk/bindings-wasm/pkg-web', import.meta.url));
 const sourceArchive = 'WEB-IM-SOURCES.tar.gz';
 const capabilityLedger = 'docs/architecture/standalone-web-im-capabilities.md';
 const publicFiles = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'UUID-LICENSE', 'im-push-worker.js'];
@@ -159,6 +160,9 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
+    // The browser SDK is imported through Vite's /@fs endpoint. Keep this
+    // allowlist scoped to the web workspace and the prebuilt SDK package.
+    fs: { allow: [fileURLToPath(new URL('../..', import.meta.url)), sdkWebPackage] },
     proxy: {
       '/api/im-auth': process.env.IM_AUTH_HOST_PROXY_TARGET ?? 'http://127.0.0.1:4180',
       '/oauth2/im:credentials': process.env.IM_AUTH_HOST_PROXY_TARGET ?? 'http://127.0.0.1:4180',
