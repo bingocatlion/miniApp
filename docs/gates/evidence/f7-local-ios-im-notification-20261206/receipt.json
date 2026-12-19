@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 12.3 iOS system notification opens private IM history",
+  "base_revision": "3d68fa259ada7665ae302e46ce9924a2a80ef44f",
+  "runtime": {
+    "device": "iPhone 16",
+    "simulator_os": "27.2",
+    "architecture": "arm64",
+    "gateway": "local Auth and Wire2 with Docker PostgreSQL 17",
+    "notification_delivery": "local simctl push via SpringBoard",
+    "reference_origin": "persisted PostgreSQL private conversation reference"
+  },
+  "artifact_digests": {
+    "simulator_sdk_static_library_sha256": "802ff3a72bee25bd6484f59e59e4cd090570c6d982a9169b982bee71fd0458ae",
+    "contract_executable_sha256": "3f7edca865e8a61f12e73e15ef0c3a3738a27e1ca70fb5ccb0d425b5bc9e8b95"
+  },
+  "observed": {
+    "online_accounts_before_background_during_background_after_open": [
+      2,
+      1,
+      2
+    ],
+    "system_notification_taps": 1,
+    "destination": "IM tab and the notified private conversation",
+    "offline_history_positions": [
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "persisted_conversation_positions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "host_session_closed_at_end": true
+  },
+  "verification": {
+    "old_demo_failure": "notification opt-in control absent",
+    "ios_xcuitest": {
+      "passed": 1,
+      "failed": 0,
+      "duration_seconds": 64.725
+    },
+    "gateway_integration": {
+      "passed": 1,
+      "failed": 0
+    },
+    "native_regression": {
+      "passed": 2,
+      "failed": 0
+    },
+    "iphoneos_arm64_production_apns_swift_typecheck": "passed"
+  },
+  "pending": [
+    "APNs delivery on a signed iOS device",
+    "FCM and Harmony delivery and notification taps on real devices"
+  ]
+}

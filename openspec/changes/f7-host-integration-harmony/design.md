@@ -43,8 +43,9 @@ F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`w
 - `__hello` 从已编译的事件表和票据读取模块与应用能力，从宿主设备配置读取平台，并报告构建时契约版本。`MPUpdate.getLaunchInfo` 从当前票据读取 `launch.check` 已选中的版本及宿主启动场景。旧启动回执可继续启动，缺少版本字段时查询返回 9012。
 
 ### D4. 订阅绑定持有票据的容器
-`onEvent` 注册时 data 为空。Android 订阅 key 含 appId，iOS 按容器记录最近成功 watch 的票据，Harmony 用注册闭包的 appId 解析本次票据。
-- Web 容器的扩展模块表由同一 `AppManager` 共享。`MPUpdate_onEvent` 经 dimina `apis` 优先路由，读取 `this.appId`，并用宿主 `launchFor(this)` 解析该 `MiniApp` 的票据。随后复用容器同步扩展派发，由 dimina 负责 `extOffBridge` 和销毁时调用取消函数。
+`onEvent` 注册时 data 为空。Android 将 `<Module>_onEvent` 注册为标准 API，通过 Dimina 提供的实际 Activity 和 appId 找到宿主准入票据。回调由该 Activity 的生命周期管理。iOS 的公开扩展回调没有容器身份，宿主为每次准入生成私有 `__mpStream`，JS 使用 `onEvent_<标识>` 注册，只能关联签发该标识的 SDK 实例、启动票据和规范 appId。关闭启动时删除该路由，Dimina 负责取消原生监听。Harmony 用注册闭包的 appId 解析本次票据。
+- 文件、媒体和原生 P2P 的订阅控制复用同一注册、取消与终止逻辑。文件和媒体校验 `task_id`。这些模块的事件由业务处理器产生，尚无事件时订阅等待，票据关闭、到期或解除绑定时发送 `end`。
+- Web 容器的扩展模块表由同一 `AppManager` 共享。`MPUpdate_onEvent` 经 dimina `apis` 优先路由，读取 `this.appId`，并用宿主 `launchFor(this)` 解析该 `MiniApp` 的票据。扩展处理器返回取消函数后，经微任务把同一 App 和票据交给 WASM 挂载订阅。dimina 可在挂载前阻止注册，也可在挂载后取消并释放句柄。WASM 错误仍通过原调用的失败回调返回。
 - 备选：在 `onEvent` 中推送全部 sub 由 JS 过滤。否决：跨小程序泄漏事件。
 
 ### D5. 各端启动接口按 R49 核实签名，不照搬 DD 示意代码
@@ -68,6 +69,18 @@ NAPI 层用一个全局 `napi_threadsafe_function` 加 `req_id → napi_deferred
 Web demo 可以接入指定的分发来源和演示 Host Key。分发面按设计未开启跨域访问，回环 demo 服务在同一来源提供网页和四个启动相关的分发入口。浏览器仍由 WASM SDK 签名，转发保持请求路径、参数和 body 的原始字节，资源地址取真实清单。 [配置方式](../../../examples/host-demo/web/README.md)
 
 配置 Wire2 应用引用后，Web demo 启用私聊屏。回环服务将用于设备会话、应用授权和 IM 凭据的指定 POST 请求转发到配置的 Auth 来源。界面使用本次 Dimina 启动票据绑定用户并调用 `AppSession.im()`。重新连接沿用启动票据、消息订阅和当前会话。 [Web IM 用法](../../../examples/host-demo/web/README.md#web-宿主私聊)
+
+Android P2P 本机双界面验收在同一模拟器安装两个调试应用 ID，各自使用应用私有配置和 SDK 存储。测试按账号角色把真实 Auth 与 Wire2 夹具分发到对应进程，经原生界面执行发现、连接、收发和确认。回环 Iroh 制品只用于本机验收，两台物理设备的直连验收按 12.2 单独记录。
+
+iOS 双界面验收同样使用两个独立应用 ID。单个 XCUITest 依次激活当前操作的应用，凭据由回环夹具按角色在内存交接。两个应用各持有自己的 Keychain 访问组和运行目录。生产导入继续使用系统文件选择器。
+
+iOS 演示从宿主窗口的生命周期暂停后台 IM 连接，并由 `UNUserNotificationCenterDelegate` 接收通知点击。通知载荷仅用于定位会话，实际授权、差量补齐和历史读取由当前绑定的 IM 客户端完成。APNs 环境随设备签名配置选择。模拟器合同通过系统通知服务注入相同路由字段，真机送达由 12.3 验收。
+
+Android 演示在用户开启系统通知后启动 FCM token 获取和更新回调，由绑定的 IM 会话登记当前设备。整个应用进入后台时暂停 Wire2，前台 Activity 切换沿用连接。后台 `notification + data` 由系统展示，用户点击后，启动 Activity 仅向私有 IM Activity 转交 `session_ref`。SDK 在完成重连与同步后验证引用并读取当前账号可见的历史。
+
+Harmony 演示从通知授权和 Push Kit 获取 token，使用当前应用绑定登记。单实例 `EntryAbility` 在冷启动和已有实例收到通知时读取 `Want.parameters`，仅传递合法形状的私聊引用。Ability 进入后台暂停 Wire2，用户点击后恢复并等待 SDK 同步，再解析会话和加载历史。若进程重建，演示在当次重新导入测试配置后处理待打开引用。 [Push Kit 点击数据](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/push-send-alert/)
+
+Harmony 的 P2P 界面通过会话控制器映射实际 SDK 操作和界面快照。发现行按端点更新，页面退出后丢弃未完成操作的界面结果。两份真实 NAPI 会话在本机运行同一控制器，验证双向收发、离线投递及确认。ArkUI 渲染、HAR/HAP 构建和物理设备仍以设备验收为准。
 
 ### D9. JS 壳只交付最小集
 `@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。

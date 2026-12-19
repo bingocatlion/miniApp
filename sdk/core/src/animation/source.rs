@@ -14,6 +14,7 @@ const MAX_DECOMPRESSED_TGS_BYTES: u64 = 8 * 1024 * 1024;
 pub struct PreparedAnimationSource {
     pub source_hash: String,
     pub format: AnimationFormat,
+    /// Normalized JSON for Lottie/TGS. The manager leaves it empty for APNG.
     pub json: Vec<u8>,
     pub source_size_bytes: u64,
     pub cache_key_hint: Option<String>,
@@ -118,6 +119,12 @@ mod tests {
     fn rejects_invalid_json() {
         let err = prepare_animation_source(AnimationSource::from_bytes(b"not json".to_vec()))
             .expect_err("invalid json must fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 }

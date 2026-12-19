@@ -9,6 +9,19 @@ NC='\033[0m' # No Color
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+variant=host
+cargo_features=()
+case "${1:-}" in
+    '') ;;
+    --im)
+        variant=im
+        cargo_features=(--features client-storage-indexeddb)
+        export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+        export CARGO_PROFILE_RELEASE_LTO=true
+        export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+        ;;
+    *) echo 'Usage: build-wasm.sh [--im]' >&2; exit 2 ;;
+esac
 bindings="$WORKSPACE_DIR/bindings-wasm"
 targets=(web nodejs bundler no-modules)
 packages=(pkg-web pkg-nodejs pkg-bundler pkg-no-modules pkg)
@@ -118,7 +131,8 @@ rustup target add wasm32-unknown-unknown
 cd "$bindings"
 for target in "${targets[@]}"; do
     echo -e "${GREEN}Building WASM package for ${target}...${NC}"
-    wasm-pack build --target "$target" --out-dir "$staging_name/pkg-$target" --release --scope mp
+    wasm-pack build --target "$target" --out-dir "$staging_name/pkg-$target" --release --scope mp \
+        -- --locked "${cargo_features[@]}"
 done
 
 if command -v wasm-opt &> /dev/null; then

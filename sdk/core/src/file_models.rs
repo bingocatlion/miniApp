@@ -15,8 +15,10 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
+#[derive(Default)]
 pub enum EncryptType {
     /// 不加密
+    #[default]
     None = 0,
     /// AES-CBC 加密
     AesCbc = 1,
@@ -24,12 +26,6 @@ pub enum EncryptType {
     AesGcm = 2,
     /// ChaCha20 加密
     ChaCha20 = 3,
-}
-
-impl Default for EncryptType {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl EncryptType {
@@ -71,7 +67,9 @@ impl EncryptType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
+#[derive(Default)]
 pub enum ContentType {
+    #[default]
     Unknown = 0,
     Image = 1,
     Video = 2,
@@ -81,12 +79,6 @@ pub enum ContentType {
     Text = 6,
     Gif = 7,
     Other = 8,
-}
-
-impl Default for ContentType {
-    fn default() -> Self {
-        Self::Unknown
-    }
 }
 
 impl ContentType {
@@ -415,6 +407,10 @@ pub fn generate_file_id(
 }
 
 /// 生成 V5 Base64URL 文件 ID（含媒体字段）。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Preserves the public V5 file ID constructor signature"
+)]
 pub fn generate_file_id_v5(
     app_id: i64,
     user_id: i64,
@@ -831,8 +827,10 @@ pub struct CachedFileInfo {
 /// 存储模式
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum StorageMode {
     /// 本地存储
+    #[default]
     Local,
     /// 代理S3（通过后端代理访问S3）
     ProxyS3,
@@ -840,13 +838,11 @@ pub enum StorageMode {
     DirectS3,
 }
 
-impl Default for StorageMode {
-    fn default() -> Self {
-        Self::Local
-    }
-}
-
 impl StorageMode {
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "The public parser returns a fallback value directly"
+    )]
     pub fn from_str(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "local" => Self::Local,

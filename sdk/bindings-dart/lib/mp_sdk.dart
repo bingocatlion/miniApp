@@ -9,6 +9,7 @@ export 'src/auth.dart' show AuthManager;
 export 'src/error.dart';
 export 'src/im_client.dart'
     show ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus;
+export 'src/platform_host.dart';
 export 'src/file.dart'
     show
         CachedFileHandle,

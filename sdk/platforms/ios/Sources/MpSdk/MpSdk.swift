@@ -415,6 +415,22 @@ fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
+    typealias FfiType = UInt16
+    typealias SwiftType = UInt16
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt16 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
     typealias FfiType = UInt32
     typealias SwiftType = UInt32
@@ -595,39 +611,39 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 public protocol AnimationManagerProtocol : AnyObject {
-    
+
     func cacheStatsJson() throws  -> String
-    
-    func clearFrameCache() throws 
-    
+
+    func clearFrameCache() throws
+
     func createPlayerJson(assetId: String, optionsJson: String?) throws  -> String
-    
+
     func getPlayerJson(playerId: String) throws  -> String
-    
+
     func loadAnimationJson(data: Data, cacheKeyHint: String?) throws  -> String
-    
+
     func pause(playerId: String) throws  -> String
-    
+
     func play(playerId: String) throws  -> String
-    
-    func releasePlayer(playerId: String) throws 
-    
+
+    func releasePlayer(playerId: String) throws
+
     func renderCurrentFrameJson(playerId: String) throws  -> String
-    
+
     func runtimeInfoJson() throws  -> String
-    
+
     func seek(playerId: String, frameIndex: UInt32) throws  -> String
-    
+
     func setLoop(playerId: String, loopEnabled: Bool) throws  -> String
-    
+
     func setSpeed(playerId: String, speed: Float) throws  -> String
-    
+
     func setVisible(playerId: String, visible: Bool) throws  -> String
-    
+
     func stop(playerId: String) throws  -> String
-    
+
     func tickVisiblePlayersJson(deltaMs: UInt64) throws  -> String
-    
+
 }
 
 open class AnimationManager:
@@ -684,22 +700,22 @@ public convenience init() {
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_animationmanager(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func cacheStatsJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_cache_stats_json(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func clearFrameCache()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(self.uniffiClonePointer(),$0
     )
 }
 }
-    
+
 open func createPlayerJson(assetId: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_create_player_json(self.uniffiClonePointer(),
@@ -708,7 +724,7 @@ open func createPlayerJson(assetId: String, optionsJson: String?)throws  -> Stri
     )
 })
 }
-    
+
 open func getPlayerJson(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_get_player_json(self.uniffiClonePointer(),
@@ -716,7 +732,7 @@ open func getPlayerJson(playerId: String)throws  -> String {
     )
 })
 }
-    
+
 open func loadAnimationJson(data: Data, cacheKeyHint: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json(self.uniffiClonePointer(),
@@ -725,7 +741,7 @@ open func loadAnimationJson(data: Data, cacheKeyHint: String?)throws  -> String 
     )
 })
 }
-    
+
 open func pause(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_pause(self.uniffiClonePointer(),
@@ -733,7 +749,7 @@ open func pause(playerId: String)throws  -> String {
     )
 })
 }
-    
+
 open func play(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_play(self.uniffiClonePointer(),
@@ -741,14 +757,14 @@ open func play(playerId: String)throws  -> String {
     )
 })
 }
-    
+
 open func releasePlayer(playerId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(self.uniffiClonePointer(),
         FfiConverterString.lower(playerId),$0
     )
 }
 }
-    
+
 open func renderCurrentFrameJson(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_render_current_frame_json(self.uniffiClonePointer(),
@@ -756,14 +772,14 @@ open func renderCurrentFrameJson(playerId: String)throws  -> String {
     )
 })
 }
-    
+
 open func runtimeInfoJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_runtime_info_json(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func seek(playerId: String, frameIndex: UInt32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_seek(self.uniffiClonePointer(),
@@ -772,7 +788,7 @@ open func seek(playerId: String, frameIndex: UInt32)throws  -> String {
     )
 })
 }
-    
+
 open func setLoop(playerId: String, loopEnabled: Bool)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_set_loop(self.uniffiClonePointer(),
@@ -781,7 +797,7 @@ open func setLoop(playerId: String, loopEnabled: Bool)throws  -> String {
     )
 })
 }
-    
+
 open func setSpeed(playerId: String, speed: Float)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_set_speed(self.uniffiClonePointer(),
@@ -790,7 +806,7 @@ open func setSpeed(playerId: String, speed: Float)throws  -> String {
     )
 })
 }
-    
+
 open func setVisible(playerId: String, visible: Bool)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_set_visible(self.uniffiClonePointer(),
@@ -799,7 +815,7 @@ open func setVisible(playerId: String, visible: Bool)throws  -> String {
     )
 })
 }
-    
+
 open func stop(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(self.uniffiClonePointer(),
@@ -807,7 +823,7 @@ open func stop(playerId: String)throws  -> String {
     )
 })
 }
-    
+
 open func tickVisiblePlayersJson(deltaMs: UInt64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(self.uniffiClonePointer(),
@@ -815,7 +831,7 @@ open func tickVisiblePlayersJson(deltaMs: UInt64)throws  -> String {
     )
 })
 }
-    
+
 
 }
 
@@ -873,24 +889,20 @@ public func FfiConverterTypeAnimationManager_lower(_ value: AnimationManager) ->
 
 
 
-public protocol AuthEventListener : AnyObject {
-    
-    func onAuthStatusChanged(status: AuthStatus) 
-    
-    func onLoginFailed(errorMessage: String) 
-    
-    func onLoginSuccess(session: SessionInfo) 
-    
-    func onLogout() 
-    
-    func onTokenExpired() 
-    
-    func onTokenRefreshed(token: AuthToken) 
-    
+public protocol AppFileClientProtocol : AnyObject {
+
+    func downloadFileToPath(fileRef: String, destination: String) async throws  -> OpenFileMetadata
+
+    func fileMetadata(fileRef: String) async throws  -> OpenFileMetadata
+
+    func openFileQueue() async throws  -> OpenFileQueue
+
+    func uploadFile(filename: String, contentType: String, data: Data) async throws  -> String
+
 }
 
-open class AuthEventListenerImpl:
-    AuthEventListener {
+open class AppFileClient:
+    AppFileClientProtocol {
     fileprivate let pointer: UnsafeMutableRawPointer!
 
     /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
@@ -924,7 +936,7 @@ open class AuthEventListenerImpl:
     @_documentation(visibility: private)
 #endif
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
-        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_autheventlistener(self.pointer, $0) }
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_appfileclient(self.pointer, $0) }
     }
     // No primary constructor declared for this class.
 
@@ -933,242 +945,100 @@ open class AuthEventListenerImpl:
             return
         }
 
-        try! rustCall { uniffi_mp_sdk_ffi_fn_free_autheventlistener(pointer, $0) }
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_appfileclient(pointer, $0) }
     }
 
-    
 
-    
-open func onAuthStatusChanged(status: AuthStatus) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(self.uniffiClonePointer(),
-        FfiConverterTypeAuthStatus.lower(status),$0
-    )
-}
-}
-    
-open func onLoginFailed(errorMessage: String) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(self.uniffiClonePointer(),
-        FfiConverterString.lower(errorMessage),$0
-    )
-}
-}
-    
-open func onLoginSuccess(session: SessionInfo) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(self.uniffiClonePointer(),
-        FfiConverterTypeSessionInfo.lower(session),$0
-    )
-}
-}
-    
-open func onLogout() {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func onTokenExpired() {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func onTokenRefreshed(token: AuthToken) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(self.uniffiClonePointer(),
-        FfiConverterTypeAuthToken.lower(token),$0
-    )
-}
-}
-    
 
-}
-// Magic number for the Rust proxy to call using the same mechanism as every other method,
-// to free the callback once it's dropped by Rust.
-private let IDX_CALLBACK_FREE: Int32 = 0
-// Callback return codes
-private let UNIFFI_CALLBACK_SUCCESS: Int32 = 0
-private let UNIFFI_CALLBACK_ERROR: Int32 = 1
-private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceAuthEventListener {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    static var vtable: UniffiVTableCallbackInterfaceAuthEventListener = UniffiVTableCallbackInterfaceAuthEventListener(
-        onAuthStatusChanged: { (
-            uniffiHandle: UInt64,
-            status: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeAuthEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onAuthStatusChanged(
-                     status: try FfiConverterTypeAuthStatus.lift(status)
+open func downloadFileToPath(fileRef: String, destination: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_download_file_to_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef),FfiConverterString.lower(destination)
                 )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        onLoginFailed: { (
-            uniffiHandle: UInt64,
-            errorMessage: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeAuthEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onLoginFailed(
-                     errorMessage: try FfiConverterString.lift(errorMessage)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        onLoginSuccess: { (
-            uniffiHandle: UInt64,
-            session: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeAuthEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onLoginSuccess(
-                     session: try FfiConverterTypeSessionInfo.lift(session)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        onLogout: { (
-            uniffiHandle: UInt64,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeAuthEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onLogout(
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        onTokenExpired: { (
-            uniffiHandle: UInt64,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeAuthEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onTokenExpired(
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        onTokenRefreshed: { (
-            uniffiHandle: UInt64,
-            token: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeAuthEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onTokenRefreshed(
-                     token: try FfiConverterTypeAuthToken.lift(token)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            let result = try? FfiConverterTypeAuthEventListener.handleMap.remove(handle: uniffiHandle)
-            if result == nil {
-                print("Uniffi callback interface AuthEventListener: handle missing in uniffiFree")
-            }
-        }
-    )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
 
-private func uniffiCallbackInitAuthEventListener() {
-    uniffi_mp_sdk_ffi_fn_init_callback_vtable_autheventlistener(&UniffiCallbackInterfaceAuthEventListener.vtable)
+open func fileMetadata(fileRef: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_file_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func openFileQueue()async throws  -> OpenFileQueue {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_open_file_queue(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeOpenFileQueue.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func uploadFile(filename: String, contentType: String, data: Data)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_upload_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterString.lower(contentType),FfiConverterData.lower(data)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeAuthEventListener: FfiConverter {
-    fileprivate static var handleMap = UniffiHandleMap<AuthEventListener>()
+public struct FfiConverterTypeAppFileClient: FfiConverter {
 
     typealias FfiType = UnsafeMutableRawPointer
-    typealias SwiftType = AuthEventListener
+    typealias SwiftType = AppFileClient
 
-    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthEventListener {
-        return AuthEventListenerImpl(unsafeFromRawPointer: pointer)
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AppFileClient {
+        return AppFileClient(unsafeFromRawPointer: pointer)
     }
 
-    public static func lower(_ value: AuthEventListener) -> UnsafeMutableRawPointer {
-        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
-            fatalError("Cast to UnsafeMutableRawPointer failed")
-        }
-        return ptr
+    public static func lower(_ value: AppFileClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthEventListener {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppFileClient {
         let v: UInt64 = try readInt(&buf)
         // The Rust code won't compile if a pointer won't fit in a UInt64.
         // We have to go via `UInt` because that's the thing that's the size of a pointer.
@@ -1179,7 +1049,7 @@ public struct FfiConverterTypeAuthEventListener: FfiConverter {
         return try lift(ptr!)
     }
 
-    public static func write(_ value: AuthEventListener, into buf: inout [UInt8]) {
+    public static func write(_ value: AppFileClient, into buf: inout [UInt8]) {
         // This fiddling is because `Int` is the thing that's the same size as a pointer.
         // The Rust code won't compile if a pointer won't fit in a `UInt64`.
         writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
@@ -1192,72 +1062,66 @@ public struct FfiConverterTypeAuthEventListener: FfiConverter {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAuthEventListener_lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthEventListener {
-    return try FfiConverterTypeAuthEventListener.lift(pointer)
+public func FfiConverterTypeAppFileClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> AppFileClient {
+    return try FfiConverterTypeAppFileClient.lift(pointer)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAuthEventListener_lower(_ value: AuthEventListener) -> UnsafeMutableRawPointer {
-    return FfiConverterTypeAuthEventListener.lower(value)
+public func FfiConverterTypeAppFileClient_lower(_ value: AppFileClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAppFileClient.lower(value)
 }
 
 
 
 
-public protocol AuthManagerProtocol : AnyObject {
-    
-    func changePassword(oldPassword: String, newPassword: String) throws 
-    
-    func disableMfa() throws 
-    
-    func enableMfa(method: String) throws 
-    
-    func getAccessToken() async  -> String?
+public protocol AppSessionProtocol : AnyObject {
 
-    func getAuthStatus() async  -> AuthStatus
-    
-    func getRefreshToken()  -> String?
-    
-    func getSessionInfo() async  -> SessionInfo?
-    
-    func getSupportedAuthMethods()  -> [String]
-    
-    func getTokenExpiry()  -> UInt64?
-    
-    func getTokenInfo() async  -> AuthToken?
+    func appId()  -> String
 
-    func isAuthenticated() async  -> Bool
+    func auth() throws  -> AuthClient
 
-    func isTokenExpired() async  -> Bool
+    func downloadFileToPath(fileRef: String, destination: String) async throws  -> OpenFileMetadata
 
-    func login(username: String, password: String) async throws
+    func file() throws  -> AppFileClient
 
-    func loginWithToken(token: String) async throws
+    func fileMetadata(fileRef: String) async throws  -> OpenFileMetadata
 
-    func logout() async throws
+    func im() async throws  -> ImClient
 
-    func logoutAllDevices() async throws
+    func imWithConsent() async throws  -> ImClient
 
-    func refreshToken() async throws
-    
-    func resetPassword(email: String) throws 
-    
-    func revokeToken() async throws
-    
-    func setAuthEventListener(listener: AuthEventListener?) 
-    
-    func updateSessionMetadata(metadata: [String: String]) throws 
-    
-    func validateCredentials(username: String, password: String) throws 
-    
-    func verifyMfaCode(code: String) throws 
-    
+    func imWithDetails() async throws  -> ImClient
+
+    func media() throws  -> MediaClient
+
+    func openFileQueue() async throws  -> OpenFileQueue
+
+    func readiness() throws  -> ReadinessVector
+
+    func registerPushToken(provider: ImPushTokenProvider, token: String) async throws
+
+    func request() throws  -> RequestClient
+
+    func resolveVirtualPath(path: String) async throws  -> String
+
+    func store() throws  -> StoreClient
+
+    func subscribeImMessages(listener: ImMessageListener) throws  -> Subscription
+
+    func toVirtualPath(path: String) async throws  -> String
+
+    func track() throws  -> TrackClient
+
+    func uploadFile(filename: String, contentType: String, data: Data) async throws  -> String
+
+    func userRef() throws  -> String
+
 }
 
-open class AuthManager:
-    AuthManagerProtocol {
+open class AppSession:
+    AppSessionProtocol {
     fileprivate let pointer: UnsafeMutableRawPointer!
 
     /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
@@ -1291,201 +1155,165 @@ open class AuthManager:
     @_documentation(visibility: private)
 #endif
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
-        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_authmanager(self.pointer, $0) }
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_appsession(self.pointer, $0) }
     }
-public convenience init(apiEndpoint: String)throws  {
-    let pointer =
-        try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(
-        FfiConverterString.lower(apiEndpoint),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
+    // No primary constructor declared for this class.
 
     deinit {
         guard let pointer = pointer else {
             return
         }
 
-        try! rustCall { uniffi_mp_sdk_ffi_fn_free_authmanager(pointer, $0) }
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_appsession(pointer, $0) }
     }
 
-    
-public static func create(apiEndpoint: String)async throws  -> AuthManager {
+
+
+
+open func appId() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_appsession_app_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func auth()throws  -> AuthClient {
+    return try  FfiConverterTypeAuthClient.lift(try rustCallWithError(FfiConverterTypeNativeAccountError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_auth(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func downloadFileToPath(fileRef: String, destination: String)async throws  -> OpenFileMetadata {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_constructor_authmanager_create(FfiConverterString.lower(apiEndpoint)
+                uniffi_mp_sdk_ffi_fn_method_appsession_download_file_to_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef),FfiConverterString.lower(destination)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func file()throws  -> AppFileClient {
+    return try  FfiConverterTypeAppFileClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_file(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func fileMetadata(fileRef: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_file_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func im()async throws  -> ImClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_im(
+                    self.uniffiClonePointer()
+
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
-            liftFunc: FfiConverterTypeAuthManager.lift,
+            liftFunc: FfiConverterTypeImClient.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
 
-
-    
-open func changePassword(oldPassword: String, newPassword: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(self.uniffiClonePointer(),
-        FfiConverterString.lower(oldPassword),
-        FfiConverterString.lower(newPassword),$0
-    )
-}
-}
-    
-open func disableMfa()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func enableMfa(method: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(self.uniffiClonePointer(),
-        FfiConverterString.lower(method),$0
-    )
-}
-}
-    
-open func getAccessToken()async  -> String? {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterOptionString.lift,
-            errorHandler: nil
-
-        )
-}
-
-open func getAuthStatus()async  -> AuthStatus {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeAuthStatus.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func getRefreshToken() -> String? {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func getSessionInfo()async  -> SessionInfo? {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterOptionTypeSessionInfo.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func getSupportedAuthMethods() -> [String] {
-    return try!  FfiConverterSequenceString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func getTokenExpiry() -> UInt64? {
-    return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func getTokenInfo()async  -> AuthToken? {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterOptionTypeAuthToken.lift,
-            errorHandler: nil
-
-        )
-}
-
-open func isAuthenticated()async  -> Bool {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
-            liftFunc: FfiConverterBool.lift,
-            errorHandler: nil
-
-        )
-}
-
-open func isTokenExpired()async  -> Bool {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
-            liftFunc: FfiConverterBool.lift,
-            errorHandler: nil
-
-        )
-}
-
-open func login(username: String, password: String)async throws  {
+open func imWithConsent()async throws  -> ImClient {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_login(
+                uniffi_mp_sdk_ffi_fn_method_appsession_im_with_consent(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeImClient.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func imWithDetails()async throws  -> ImClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_im_with_details(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeImClient.lift,
+            errorHandler: FfiConverterTypePlatformImOpenError.lift
+        )
+}
+
+open func media()throws  -> MediaClient {
+    return try  FfiConverterTypeMediaClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_media(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func openFileQueue()async throws  -> OpenFileQueue {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_open_file_queue(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeOpenFileQueue.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func readiness()throws  -> ReadinessVector {
+    return try  FfiConverterTypeReadinessVector.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_readiness(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func registerPushToken(provider: ImPushTokenProvider, token: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(
                     self.uniffiClonePointer(),
-                    FfiConverterString.lower(username),FfiConverterString.lower(password)
+                    FfiConverterTypeImPushTokenProvider.lower(provider),FfiConverterString.lower(token)
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
@@ -1496,147 +1324,113 @@ open func login(username: String, password: String)async throws  {
         )
 }
 
-open func loginWithToken(token: String)async throws  {
+open func request()throws  -> RequestClient {
+    return try  FfiConverterTypeRequestClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_request(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func resolveVirtualPath(path: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(
+                uniffi_mp_sdk_ffi_fn_method_appsession_resolve_virtual_path(
                     self.uniffiClonePointer(),
-                    FfiConverterString.lower(token)
+                    FfiConverterString.lower(path)
                 )
             },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
 
-open func logout()async throws  {
+open func store()throws  -> StoreClient {
+    return try  FfiConverterTypeStoreClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_store(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func subscribeImMessages(listener: ImMessageListener)throws  -> Subscription {
+    return try  FfiConverterTypeSubscription.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(self.uniffiClonePointer(),
+        FfiConverterTypeImMessageListener.lower(listener),$0
+    )
+})
+}
+
+open func toVirtualPath(path: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_logout(
-                    self.uniffiClonePointer()
-
+                uniffi_mp_sdk_ffi_fn_method_appsession_to_virtual_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(path)
                 )
             },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
 
-open func logoutAllDevices()async throws  {
+open func track()throws  -> TrackClient {
+    return try  FfiConverterTypeTrackClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_track(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func uploadFile(filename: String, contentType: String, data: Data)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(
-                    self.uniffiClonePointer()
-
+                uniffi_mp_sdk_ffi_fn_method_appsession_upload_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterString.lower(contentType),FfiConverterData.lower(data)
                 )
             },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
 
-open func refreshToken()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(
-                    self.uniffiClonePointer()
+open func userRef()throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_user_ref(self.uniffiClonePointer(),$0
+    )
+})
+}
 
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func resetPassword(email: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(self.uniffiClonePointer(),
-        FfiConverterString.lower(email),$0
-    )
-}
-}
-    
-open func revokeToken()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func setAuthEventListener(listener: AuthEventListener?) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(self.uniffiClonePointer(),
-        FfiConverterOptionTypeAuthEventListener.lower(listener),$0
-    )
-}
-}
-    
-open func updateSessionMetadata(metadata: [String: String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(self.uniffiClonePointer(),
-        FfiConverterDictionaryStringString.lower(metadata),$0
-    )
-}
-}
-    
-open func validateCredentials(username: String, password: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(self.uniffiClonePointer(),
-        FfiConverterString.lower(username),
-        FfiConverterString.lower(password),$0
-    )
-}
-}
-    
-open func verifyMfaCode(code: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(self.uniffiClonePointer(),
-        FfiConverterString.lower(code),$0
-    )
-}
-}
-    
 
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeAuthManager: FfiConverter {
+public struct FfiConverterTypeAppSession: FfiConverter {
 
     typealias FfiType = UnsafeMutableRawPointer
-    typealias SwiftType = AuthManager
+    typealias SwiftType = AppSession
 
-    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthManager {
-        return AuthManager(unsafeFromRawPointer: pointer)
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AppSession {
+        return AppSession(unsafeFromRawPointer: pointer)
     }
 
-    public static func lower(_ value: AuthManager) -> UnsafeMutableRawPointer {
+    public static func lower(_ value: AppSession) -> UnsafeMutableRawPointer {
         return value.uniffiClonePointer()
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthManager {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppSession {
         let v: UInt64 = try readInt(&buf)
         // The Rust code won't compile if a pointer won't fit in a UInt64.
         // We have to go via `UInt` because that's the thing that's the size of a pointer.
@@ -1647,7 +1441,7 @@ public struct FfiConverterTypeAuthManager: FfiConverter {
         return try lift(ptr!)
     }
 
-    public static func write(_ value: AuthManager, into buf: inout [UInt8]) {
+    public static func write(_ value: AppSession, into buf: inout [UInt8]) {
         // This fiddling is because `Int` is the thing that's the same size as a pointer.
         // The Rust code won't compile if a pointer won't fit in a `UInt64`.
         writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
@@ -1660,30 +1454,383 @@ public struct FfiConverterTypeAuthManager: FfiConverter {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAuthManager_lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthManager {
-    return try FfiConverterTypeAuthManager.lift(pointer)
+public func FfiConverterTypeAppSession_lift(_ pointer: UnsafeMutableRawPointer) throws -> AppSession {
+    return try FfiConverterTypeAppSession.lift(pointer)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAuthManager_lower(_ value: AuthManager) -> UnsafeMutableRawPointer {
-    return FfiConverterTypeAuthManager.lower(value)
+public func FfiConverterTypeAppSession_lower(_ value: AppSession) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAppSession.lower(value)
+}
+
+
+
+
+public protocol AuthClientProtocol : AnyObject {
+
+    func authorize(scopes: [String], prompt: AuthPrompt) async throws  -> AuthorizeResult
+
+    func getAuthorizations() async throws  -> [Authorization]
+
+    func getUserInfo(withScopes: [String]) async throws  -> UserInfo
+
+    func login() async throws  -> AuthorizeResult
+
+    func revokeAuthorization(id: String) async throws
+
+}
+
+open class AuthClient:
+    AuthClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_authclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_authclient(pointer, $0) }
+    }
+
+
+
+
+open func authorize(scopes: [String], prompt: AuthPrompt)async throws  -> AuthorizeResult {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_authorize(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceString.lower(scopes),FfiConverterTypeAuthPrompt.lower(prompt)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func getAuthorizations()async throws  -> [Authorization] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_get_authorizations(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeAuthorization.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func getUserInfo(withScopes: [String])async throws  -> UserInfo {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceString.lower(withScopes)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeUserInfo.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func login()async throws  -> AuthorizeResult {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_login(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func revokeAuthorization(id: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_revoke_authorization(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = AuthClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthClient {
+        return AuthClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: AuthClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: AuthClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthClient {
+    return try FfiConverterTypeAuthClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthClient_lower(_ value: AuthClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAuthClient.lower(value)
+}
+
+
+
+
+public protocol AuthorizeResultProtocol : AnyObject {
+
+    func code()  -> String
+
+    func codeVerifier()  -> String
+
+    func expiresIn()  -> Int64
+
+    func grantedScopes()  -> [String]
+
+}
+
+open class AuthorizeResult:
+    AuthorizeResultProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_authorizeresult(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_authorizeresult(pointer, $0) }
+    }
+
+
+
+
+open func code() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_code(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func codeVerifier() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_code_verifier(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func expiresIn() -> Int64 {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_expires_in(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func grantedScopes() -> [String] {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_granted_scopes(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthorizeResult: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = AuthorizeResult
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthorizeResult {
+        return AuthorizeResult(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: AuthorizeResult) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthorizeResult {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: AuthorizeResult, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorizeResult_lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthorizeResult {
+    return try FfiConverterTypeAuthorizeResult.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorizeResult_lower(_ value: AuthorizeResult) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAuthorizeResult.lower(value)
 }
 
 
 
 
 public protocol ConnectionStateListener : AnyObject {
-    
-    func onConnectionError(errorMessage: String) 
-    
-    func onNetworkQualityChanged(qualityScore: Double) 
-    
-    func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32) 
-    
-    func onStateChange(state: ConnectionState) 
-    
+
+    func onConnectionError(errorMessage: String)
+
+    func onNetworkQualityChanged(qualityScore: Double)
+
+    func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32)
+
+    func onStateChange(state: ConnectionState)
+
 }
 
 open class ConnectionStateListenerImpl:
@@ -1733,23 +1880,23 @@ open class ConnectionStateListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_connectionstatelistener(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func onConnectionError(errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(self.uniffiClonePointer(),
         FfiConverterString.lower(errorMessage),$0
     )
 }
 }
-    
+
 open func onNetworkQualityChanged(qualityScore: Double) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(self.uniffiClonePointer(),
         FfiConverterDouble.lower(qualityScore),$0
     )
 }
 }
-    
+
 open func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(attemptNumber),
@@ -1757,17 +1904,23 @@ open func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32) {try! r
     )
 }
 }
-    
+
 open func onStateChange(state: ConnectionState) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(self.uniffiClonePointer(),
         FfiConverterTypeConnectionState.lower(state),$0
     )
 }
 }
-    
+
 
 }
-
+// Magic number for the Rust proxy to call using the same mechanism as every other method,
+// to free the callback once it's dropped by Rust.
+private let IDX_CALLBACK_FREE: Int32 = 0
+// Callback return codes
+private let UNIFFI_CALLBACK_SUCCESS: Int32 = 0
+private let UNIFFI_CALLBACK_ERROR: Int32 = 1
+private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 
 // Put the implementation in a struct so we don't pollute the top-level namespace
 fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
@@ -1791,7 +1944,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1815,7 +1968,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1841,7 +1994,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1865,7 +2018,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1944,62 +2097,14 @@ public func FfiConverterTypeConnectionStateListener_lower(_ value: ConnectionSta
 
 
 
-public protocol FileClientProtocol : AnyObject {
-    
-    func abortChunkedUpload(uploadId: String) async throws
-    
-    func appId()  -> Int64
-    
-    func calculateFileChecksum(fileData: Data) async throws  -> String
-    
-    func cancelOperation(operationId: String) async throws
-    
-    func completeChunkedUpload(uploadId: String) async throws  -> String
-    
-    func copyFile(fileId: String, newFilename: String) async throws  -> String
-    
-    func deleteFile(fileId: String) async throws
+public protocol ConsentCallbackProtocol : AnyObject {
 
-    func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?) async throws  -> Data
-    
-    func downloadWithProgress(fileId: String, progressListener: ProgressListener?) async throws  -> Data
-    
-    func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
-    
-    func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, contentType: Int32, bucket: String) throws  -> String
-    
-    func getActiveOperations() async  -> [FileOperation]
+    func complete(decision: ConsentDecision)
 
-    func getFileInfo(fileId: String) async throws  -> FileInfo
-
-    func getOperationStatus(operationId: String) async throws  -> FileOperation
-
-    func listFiles(limit: UInt32?, cursor: String?) async throws  -> [FileInfo]
-
-    func pauseOperation(operationId: String) async throws
-
-    func resumeOperation(operationId: String) async throws
-    
-    func setAppId(appId: Int64) throws 
-    
-    func setFileOperationListener(listener: FileOperationListener?) 
-    
-    func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?) async throws  -> String
-
-    func updateFileMetadata(fileId: String, metadata: [String: String]) async throws
-
-    func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?) async throws
-    
-    func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?) async throws  -> String
-
-    func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?) async throws  -> String
-    
-    func verifyFileIntegrity(fileId: String, expectedChecksum: String) async throws
-    
 }
 
-open class FileClient:
-    FileClientProtocol {
+open class ConsentCallback:
+    ConsentCallbackProtocol {
     fileprivate let pointer: UnsafeMutableRawPointer!
 
     /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
@@ -2033,431 +2138,48 @@ open class FileClient:
     @_documentation(visibility: private)
 #endif
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
-        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_fileclient(self.pointer, $0) }
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_consentcallback(self.pointer, $0) }
     }
-public convenience init(apiEndpoint: String, authManager: AuthManager)throws  {
-    let pointer =
-        try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_fileclient_new(
-        FfiConverterString.lower(apiEndpoint),
-        FfiConverterTypeAuthManager.lower(authManager),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
+    // No primary constructor declared for this class.
 
     deinit {
         guard let pointer = pointer else {
             return
         }
 
-        try! rustCall { uniffi_mp_sdk_ffi_fn_free_fileclient(pointer, $0) }
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_consentcallback(pointer, $0) }
     }
 
-    
 
-    
-open func abortChunkedUpload(uploadId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(uploadId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func appId() -> Int64 {
-    return try!  FfiConverterInt64.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func calculateFileChecksum(fileData: Data)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(
-                    self.uniffiClonePointer(),
-                    FfiConverterData.lower(fileData)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func cancelOperation(operationId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(operationId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func completeChunkedUpload(uploadId: String)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(uploadId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func copyFile(fileId: String, newFilename: String)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId),FfiConverterString.lower(newFilename)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
 
-open func deleteFile(fileId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?)async throws  -> Data {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId),FfiConverterUInt64.lower(startByte),FfiConverterUInt64.lower(endByte),FfiConverterOptionTypeProgressListener.lower(progressListener)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterData.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func downloadWithProgress(fileId: String, progressListener: ProgressListener?)async throws  -> Data {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId),FfiConverterOptionTypeProgressListener.lower(progressListener)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterData.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
-    return try  FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, contentType: Int32, bucket: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(appId),
-        FfiConverterInt64.lower(userId),
-        FfiConverterInt32.lower(encryptType),
-        FfiConverterInt32.lower(contentType),
-        FfiConverterString.lower(bucket),$0
-    )
-})
-}
-    
-open func getActiveOperations()async  -> [FileOperation] {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(
-                    self.uniffiClonePointer()
 
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterSequenceTypeFileOperation.lift,
-            errorHandler: nil
-
-        )
-}
-
-open func getFileInfo(fileId: String)async throws  -> FileInfo {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeFileInfo.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-
-open func getOperationStatus(operationId: String)async throws  -> FileOperation {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(operationId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeFileOperation.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-
-open func listFiles(limit: UInt32?, cursor: String?)async throws  -> [FileInfo] {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(
-                    self.uniffiClonePointer(),
-                    FfiConverterOptionUInt32.lower(limit),FfiConverterOptionString.lower(cursor)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterSequenceTypeFileInfo.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-
-open func pauseOperation(operationId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(operationId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-
-open func resumeOperation(operationId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(operationId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func setAppId(appId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(appId),$0
+open func complete(decision: ConsentDecision) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_consentcallback_complete(self.uniffiClonePointer(),
+        FfiConverterTypeConsentDecision.lower(decision),$0
     )
 }
 }
-    
-open func setFileOperationListener(listener: FileOperationListener?) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(self.uniffiClonePointer(),
-        FfiConverterOptionTypeFileOperationListener.lower(listener),$0
-    )
-}
-}
-    
-open func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(filename),FfiConverterUInt64.lower(totalSize),FfiConverterOptionDictionaryStringString.lower(metadata)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
 
-open func updateFileMetadata(fileId: String, metadata: [String: String])async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId),FfiConverterDictionaryStringString.lower(metadata)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-
-open func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(uploadId),FfiConverterUInt32.lower(chunkIndex),FfiConverterData.lower(chunkData),FfiConverterOptionTypeProgressListener.lower(progressListener)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(
-                    self.uniffiClonePointer(),
-                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionDictionaryStringString.lower(metadata),FfiConverterOptionTypeProgressListener.lower(progressListener)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(
-                    self.uniffiClonePointer(),
-                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionTypeProgressListener.lower(progressListener)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func verifyFileIntegrity(fileId: String, expectedChecksum: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(fileId),FfiConverterString.lower(expectedChecksum)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
 
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeFileClient: FfiConverter {
+public struct FfiConverterTypeConsentCallback: FfiConverter {
 
     typealias FfiType = UnsafeMutableRawPointer
-    typealias SwiftType = FileClient
+    typealias SwiftType = ConsentCallback
 
-    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> FileClient {
-        return FileClient(unsafeFromRawPointer: pointer)
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> ConsentCallback {
+        return ConsentCallback(unsafeFromRawPointer: pointer)
     }
 
-    public static func lower(_ value: FileClient) -> UnsafeMutableRawPointer {
+    public static func lower(_ value: ConsentCallback) -> UnsafeMutableRawPointer {
         return value.uniffiClonePointer()
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileClient {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentCallback {
         let v: UInt64 = try readInt(&buf)
         // The Rust code won't compile if a pointer won't fit in a UInt64.
         // We have to go via `UInt` because that's the thing that's the size of a pointer.
@@ -2468,7 +2190,7 @@ public struct FfiConverterTypeFileClient: FfiConverter {
         return try lift(ptr!)
     }
 
-    public static func write(_ value: FileClient, into buf: inout [UInt8]) {
+    public static func write(_ value: ConsentCallback, into buf: inout [UInt8]) {
         // This fiddling is because `Int` is the thing that's the same size as a pointer.
         // The Rust code won't compile if a pointer won't fit in a `UInt64`.
         writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
@@ -2481,228 +2203,396 @@ public struct FfiConverterTypeFileClient: FfiConverter {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFileClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> FileClient {
-    return try FfiConverterTypeFileClient.lift(pointer)
+public func FfiConverterTypeConsentCallback_lift(_ pointer: UnsafeMutableRawPointer) throws -> ConsentCallback {
+    return try FfiConverterTypeConsentCallback.lift(pointer)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeFileClient_lower(_ value: FileClient) -> UnsafeMutableRawPointer {
-    return FfiConverterTypeFileClient.lower(value)
+public func FfiConverterTypeConsentCallback_lower(_ value: ConsentCallback) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeConsentCallback.lower(value)
+}
+
+
+
+
+public protocol EventListener : AnyObject {
+
+    func onEvent(eventJson: String)
+
+}
+
+open class EventListenerImpl:
+    EventListener {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_eventlistener(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_eventlistener(pointer, $0) }
+    }
+
+
+
+
+open func onEvent(eventJson: String) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_eventlistener_on_event(self.uniffiClonePointer(),
+        FfiConverterString.lower(eventJson),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceEventListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceEventListener = UniffiVTableCallbackInterfaceEventListener(
+        onEvent: { (
+            uniffiHandle: UInt64,
+            eventJson: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeEventListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onEvent(
+                     eventJson: try FfiConverterString.lift(eventJson)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeEventListener.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface EventListener: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitEventListener() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_eventlistener(&UniffiCallbackInterfaceEventListener.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEventListener: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<EventListener>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = EventListener
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> EventListener {
+        return EventListenerImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: EventListener) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EventListener {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: EventListener, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEventListener_lift(_ pointer: UnsafeMutableRawPointer) throws -> EventListener {
+    return try FfiConverterTypeEventListener.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEventListener_lower(_ value: EventListener) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeEventListener.lower(value)
 }
 
 
 
 
 public protocol FileManagerProtocol : AnyObject {
-    
+
     func applyCacheCleanupPolicy() async throws  -> UInt64
-    
+
     func cancelFileResourceTask(taskId: String) async throws
-    
+
     func cancelMediaTask(taskId: String) async throws
-    
+
     func cancelTransfer(taskId: String) async throws
-    
+
     func clearCache() async
-    
+
     func clearCacheForFile(fileId: String) async
-    
+
     func compressCachedImage(fileId: String, quality: UInt8) async throws  -> String
-    
+
     func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UInt32) async throws  -> String
-    
+
     func decodeCachedWebmFirstFramePng(fileId: String) async throws  -> String
-    
+
     func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) async throws  -> String
-    
+
     func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) async throws  -> String
-    
+
     func deleteMultipleFiles(fileIds: [String]) async throws
-    
+
     func downloadFile(fileId: String, progressListener: ProgressListener?) async throws  -> Data
-    
+
     func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?) async throws
-    
+
     func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?) async throws  -> Data
-    
+
     func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?) async throws  -> [Data]
-    
+
     func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
-    
+
     func enqueueDownloadFile(fileId: String) async throws  -> FileTransferTask
-    
+
     func enqueueDownloadFileToPath(fileId: String, localPath: String) async throws  -> FileTransferTask
-    
+
     func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?) async throws  -> String
-    
+
     func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?) async throws  -> String
-    
+
     func enqueueMediaCompositionJson(requestJson: String) async throws  -> MediaTask
-    
+
     func enqueueMediaCompositionJsonWithProgress(requestJson: String, progressListener: ProgressListener?) async throws  -> MediaTask
-    
+
     func enqueueMediaTaskJson(requestJson: String) async throws  -> MediaTask
-    
+
     func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener: ProgressListener?) async throws  -> MediaTask
-    
+
     func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?) async throws  -> String
-    
+
     func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?) async throws  -> String
-    
+
     func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?) async throws  -> String
-    
+
     func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?) async throws  -> String
-    
+
     func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?) async throws  -> String
-    
+
     func enqueueUploadFile(fileData: Data, filename: String) async throws  -> FileTransferTask
-    
+
     func ffmpegProbeJson()  -> String
-    
+
     func getCacheLimit()  -> UInt64
-    
+
     func getCacheSize() async  -> UInt64
-    
+
     func getCacheStatsReportJson() async throws  -> String
-    
+
     func getCachedFiles() async  -> [FileInfo]
-    
+
     func getChunkSize()  -> UInt32
-    
+
     func getFileResourceTaskJson(taskId: String) async throws  -> String
-    
+
     func getFileResourceTaskRequestJson(taskId: String) async throws  -> String?
-    
+
     func getFileSendRecord(recordId: String) async throws  -> FileSendRecord
-    
+
     func getMaxConcurrentOperations()  -> UInt32
-    
+
     func getMediaTaskJson(taskId: String) async throws  -> String
-    
+
     func getNetworkStats() async  -> NetworkStats
-    
+
     func getOrDownloadCachedFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func getOrDownloadCachedVariantJson(fileId: String, variantJson: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func getOrPrepareFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func getOrPrepareMediaJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func getResumableOperations() async  -> [FileOperation]
-    
+
     func getStorageStats() async  -> StorageStats
-    
+
     func getTransferTask(taskId: String) async throws  -> FileTransferTask
-    
+
     func importLocalMediaFile(localPath: String, fileIdHint: String?) async throws  -> String
-    
+
     func isFileSynced(fileId: String) async  -> Bool
-    
+
     func listFileResourceTasksJson() async throws  -> String
-    
+
     func listFileSendRecords(fileId: String?, status: String?) async throws  -> [FileSendRecord]
-    
+
     func listMediaTasksJson(status: String?) async throws  -> String
-    
+
     func listTransferTasks(kind: FileTransferKind?, status: FileTransferStatus?) async  -> [FileTransferTask]
-    
+
     func mediaCompositionCapabilitiesJson()  -> String
-    
+
     func optimizeCache() async throws
-    
+
     func pauseAllDownloads() async throws
-    
+
     func pauseAllUploads() async throws
-    
+
     func pauseFileResourceTask(taskId: String) async throws
-    
+
     func pauseTransfer(taskId: String) async throws
-    
+
     func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?) async throws  -> String
-    
+
     func prepareLocalFileFromPathJson(localPath: String, mimeType: String?) async throws  -> String
-    
+
     func probeCachedFileJson(fileId: String, variantJson: String?) async throws  -> String
-    
+
     func probeCachedMediaJson(fileId: String) async throws  -> String
-    
+
     func reconcileCacheIndexJson() async throws  -> String
-    
+
     func recordFileSend(fileId: String, recipient: String, caption: String?, messageId: String?, transferTaskId: String?) async throws  -> FileSendRecord
-    
+
     func releaseUsableFile(handleId: String) async throws
-    
+
     func removeCachedFileFamily(fileId: String) async throws
-    
+
     func removeCachedVariantJson(fileId: String, variantJson: String) async throws
-    
+
     func removeFileResourceTask(taskId: String) async throws
-    
+
     func removeFileSendRecord(recordId: String) async throws
-    
+
     func removeFileSendRecordsForFile(fileId: String) async throws  -> UInt64
-    
+
     func removeTransfer(taskId: String) async throws
-    
+
     func resumeAllDownloads() async throws
-    
+
     func resumeAllUploads() async throws
-    
+
     func resumeDownload(downloadId: String, progressListener: ProgressListener?) async throws
-    
+
     func resumeFileResourceTask(taskId: String) async throws
-    
+
     func resumeTransfer(taskId: String) async throws
-    
+
     func resumeUpload(uploadId: String, progressListener: ProgressListener?) async throws
-    
+
     func retryTransfer(taskId: String) async throws
-    
+
     func searchCachedFilesJson(keyword: String?, bucket: String?, domain: String?, sceneKey: String?, mimePrefix: String?, limit: UInt32) async throws  -> String
-    
+
     func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, strategy: Int32, keepRecentFiles: UInt32) async throws
-    
-    func setCacheLimit(limit: UInt64) 
-    
-    func setChunkSize(chunkSize: UInt32) 
-    
+
+    func setCacheLimit(limit: UInt64)
+
+    func setChunkSize(chunkSize: UInt32)
+
     func setDownloadConcurrency(maxDownloads: UInt32) async
-    
-    func setFileOperationListener(listener: FileOperationListener?) 
-    
-    func setMaxConcurrentOperations(maxOperations: UInt32) 
-    
+
+    func setFileOperationListener(listener: FileOperationListener?)
+
+    func setMaxConcurrentOperations(maxOperations: UInt32)
+
     func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?) async
-    
+
     func setPlatformMediaProcessor(processor: PlatformMediaProcessor?) async
-    
+
     func setUploadConcurrency(maxUploads: UInt32) async
-    
+
     func syncFile(fileId: String) async throws
-    
+
     func syncWithServer() async throws
-    
+
     func updateFileSendRecordStatus(recordId: String, status: String, messageId: String?, errorMessage: String?) async throws  -> FileSendRecord
-    
+
     func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
-    
+
     func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?) async throws  -> String
-    
+
     func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?) async throws  -> String
-    
+
     func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?) async throws  -> [String]
-    
+
 }
 
 open class FileManager:
@@ -2752,12 +2642,12 @@ open class FileManager:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_filemanager(pointer, $0) }
     }
 
-    
-public static func create(fileClient: FileClient)async throws  -> FileManager {
+
+public static func openLocal(storageRoot: String)async throws  -> FileManager {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(FfiConverterTypeFileClient.lower(fileClient)
+                uniffi_mp_sdk_ffi_fn_constructor_filemanager_open_local(FfiConverterString.lower(storageRoot)
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
@@ -2769,7 +2659,7 @@ public static func create(fileClient: FileClient)async throws  -> FileManager {
 }
 
 
-    
+
 open func applyCacheCleanupPolicy()async throws  -> UInt64 {
     return
         try  await uniffiRustCallAsync(
@@ -2786,7 +2676,7 @@ open func applyCacheCleanupPolicy()async throws  -> UInt64 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func cancelFileResourceTask(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -2803,7 +2693,7 @@ open func cancelFileResourceTask(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func cancelMediaTask(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -2820,7 +2710,7 @@ open func cancelMediaTask(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func cancelTransfer(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -2837,7 +2727,7 @@ open func cancelTransfer(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func clearCache()async  {
     return
         try!  await uniffiRustCallAsync(
@@ -2855,7 +2745,7 @@ open func clearCache()async  {
 
         )
 }
-    
+
 open func clearCacheForFile(fileId: String)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -2873,7 +2763,7 @@ open func clearCacheForFile(fileId: String)async  {
 
         )
 }
-    
+
 open func compressCachedImage(fileId: String, quality: UInt8)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -2890,7 +2780,7 @@ open func compressCachedImage(fileId: String, quality: UInt8)async throws  -> St
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UInt32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -2907,7 +2797,7 @@ open func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UIn
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func decodeCachedWebmFirstFramePng(fileId: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -2924,7 +2814,7 @@ open func decodeCachedWebmFirstFramePng(fileId: String)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -2941,7 +2831,7 @@ open func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, f
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -2958,7 +2848,7 @@ open func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt3
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func deleteMultipleFiles(fileIds: [String])async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -2975,7 +2865,7 @@ open func deleteMultipleFiles(fileIds: [String])async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func downloadFile(fileId: String, progressListener: ProgressListener?)async throws  -> Data {
     return
         try  await uniffiRustCallAsync(
@@ -2992,7 +2882,7 @@ open func downloadFile(fileId: String, progressListener: ProgressListener?)async
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3009,7 +2899,7 @@ open func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?)async throws  -> Data {
     return
         try  await uniffiRustCallAsync(
@@ -3026,7 +2916,7 @@ open func downloadFileToPath(fileId: String, localPath: String, progressListener
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?)async throws  -> [Data] {
     return
         try  await uniffiRustCallAsync(
@@ -3043,14 +2933,14 @@ open func downloadMultipleFiles(fileIds: [String], progressListener: ProgressLis
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
     return try  FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func enqueueDownloadFile(fileId: String)async throws  -> FileTransferTask {
     return
         try  await uniffiRustCallAsync(
@@ -3067,7 +2957,7 @@ open func enqueueDownloadFile(fileId: String)async throws  -> FileTransferTask {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueDownloadFileToPath(fileId: String, localPath: String)async throws  -> FileTransferTask {
     return
         try  await uniffiRustCallAsync(
@@ -3084,7 +2974,7 @@ open func enqueueDownloadFileToPath(fileId: String, localPath: String)async thro
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3101,7 +2991,7 @@ open func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, o
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3118,7 +3008,7 @@ open func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?)asyn
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueMediaCompositionJson(requestJson: String)async throws  -> MediaTask {
     return
         try  await uniffiRustCallAsync(
@@ -3135,7 +3025,7 @@ open func enqueueMediaCompositionJson(requestJson: String)async throws  -> Media
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueMediaCompositionJsonWithProgress(requestJson: String, progressListener: ProgressListener?)async throws  -> MediaTask {
     return
         try  await uniffiRustCallAsync(
@@ -3152,7 +3042,7 @@ open func enqueueMediaCompositionJsonWithProgress(requestJson: String, progressL
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueMediaTaskJson(requestJson: String)async throws  -> MediaTask {
     return
         try  await uniffiRustCallAsync(
@@ -3169,7 +3059,7 @@ open func enqueueMediaTaskJson(requestJson: String)async throws  -> MediaTask {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener: ProgressListener?)async throws  -> MediaTask {
     return
         try  await uniffiRustCallAsync(
@@ -3186,7 +3076,7 @@ open func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3203,7 +3093,7 @@ open func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: Str
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3220,7 +3110,7 @@ open func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: S
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3237,7 +3127,7 @@ open func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: Stri
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3254,7 +3144,7 @@ open func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, co
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3271,7 +3161,7 @@ open func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?)
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func enqueueUploadFile(fileData: Data, filename: String)async throws  -> FileTransferTask {
     return
         try  await uniffiRustCallAsync(
@@ -3288,21 +3178,21 @@ open func enqueueUploadFile(fileData: Data, filename: String)async throws  -> Fi
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func ffmpegProbeJson() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func getCacheLimit() -> UInt64 {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func getCacheSize()async  -> UInt64 {
     return
         try!  await uniffiRustCallAsync(
@@ -3320,7 +3210,7 @@ open func getCacheSize()async  -> UInt64 {
 
         )
 }
-    
+
 open func getCacheStatsReportJson()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3337,7 +3227,7 @@ open func getCacheStatsReportJson()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getCachedFiles()async  -> [FileInfo] {
     return
         try!  await uniffiRustCallAsync(
@@ -3355,14 +3245,14 @@ open func getCachedFiles()async  -> [FileInfo] {
 
         )
 }
-    
+
 open func getChunkSize() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_chunk_size(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func getFileResourceTaskJson(taskId: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3379,7 +3269,7 @@ open func getFileResourceTaskJson(taskId: String)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFileResourceTaskRequestJson(taskId: String)async throws  -> String? {
     return
         try  await uniffiRustCallAsync(
@@ -3396,7 +3286,7 @@ open func getFileResourceTaskRequestJson(taskId: String)async throws  -> String?
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFileSendRecord(recordId: String)async throws  -> FileSendRecord {
     return
         try  await uniffiRustCallAsync(
@@ -3413,14 +3303,14 @@ open func getFileSendRecord(recordId: String)async throws  -> FileSendRecord {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getMaxConcurrentOperations() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func getMediaTaskJson(taskId: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3437,7 +3327,7 @@ open func getMediaTaskJson(taskId: String)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getNetworkStats()async  -> NetworkStats {
     return
         try!  await uniffiRustCallAsync(
@@ -3455,7 +3345,7 @@ open func getNetworkStats()async  -> NetworkStats {
 
         )
 }
-    
+
 open func getOrDownloadCachedFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3472,7 +3362,7 @@ open func getOrDownloadCachedFileJson(fileId: String, optionsJson: String?, prog
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getOrDownloadCachedVariantJson(fileId: String, variantJson: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3489,7 +3379,7 @@ open func getOrDownloadCachedVariantJson(fileId: String, variantJson: String, op
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getOrPrepareFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3506,7 +3396,7 @@ open func getOrPrepareFileJson(fileId: String, optionsJson: String?, progressLis
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getOrPrepareMediaJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3523,7 +3413,7 @@ open func getOrPrepareMediaJson(fileId: String, optionsJson: String?, progressLi
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getResumableOperations()async  -> [FileOperation] {
     return
         try!  await uniffiRustCallAsync(
@@ -3541,7 +3431,7 @@ open func getResumableOperations()async  -> [FileOperation] {
 
         )
 }
-    
+
 open func getStorageStats()async  -> StorageStats {
     return
         try!  await uniffiRustCallAsync(
@@ -3559,7 +3449,7 @@ open func getStorageStats()async  -> StorageStats {
 
         )
 }
-    
+
 open func getTransferTask(taskId: String)async throws  -> FileTransferTask {
     return
         try  await uniffiRustCallAsync(
@@ -3576,7 +3466,7 @@ open func getTransferTask(taskId: String)async throws  -> FileTransferTask {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func importLocalMediaFile(localPath: String, fileIdHint: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3593,7 +3483,7 @@ open func importLocalMediaFile(localPath: String, fileIdHint: String?)async thro
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func isFileSynced(fileId: String)async  -> Bool {
     return
         try!  await uniffiRustCallAsync(
@@ -3611,7 +3501,7 @@ open func isFileSynced(fileId: String)async  -> Bool {
 
         )
 }
-    
+
 open func listFileResourceTasksJson()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3628,7 +3518,7 @@ open func listFileResourceTasksJson()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func listFileSendRecords(fileId: String?, status: String?)async throws  -> [FileSendRecord] {
     return
         try  await uniffiRustCallAsync(
@@ -3645,7 +3535,7 @@ open func listFileSendRecords(fileId: String?, status: String?)async throws  -> 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func listMediaTasksJson(status: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3662,7 +3552,7 @@ open func listMediaTasksJson(status: String?)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func listTransferTasks(kind: FileTransferKind?, status: FileTransferStatus?)async  -> [FileTransferTask] {
     return
         try!  await uniffiRustCallAsync(
@@ -3680,14 +3570,14 @@ open func listTransferTasks(kind: FileTransferKind?, status: FileTransferStatus?
 
         )
 }
-    
+
 open func mediaCompositionCapabilitiesJson() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func optimizeCache()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3704,7 +3594,7 @@ open func optimizeCache()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func pauseAllDownloads()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3721,7 +3611,7 @@ open func pauseAllDownloads()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func pauseAllUploads()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3738,7 +3628,7 @@ open func pauseAllUploads()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func pauseFileResourceTask(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3755,7 +3645,7 @@ open func pauseFileResourceTask(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func pauseTransfer(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3772,7 +3662,7 @@ open func pauseTransfer(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3789,7 +3679,7 @@ open func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mi
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3806,7 +3696,7 @@ open func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3823,7 +3713,7 @@ open func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, opt
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3840,7 +3730,7 @@ open func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLoca
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3857,7 +3747,7 @@ open func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeTy
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func prepareLocalFileFromPathJson(localPath: String, mimeType: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3874,7 +3764,7 @@ open func prepareLocalFileFromPathJson(localPath: String, mimeType: String?)asyn
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func probeCachedFileJson(fileId: String, variantJson: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3891,7 +3781,7 @@ open func probeCachedFileJson(fileId: String, variantJson: String?)async throws 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func probeCachedMediaJson(fileId: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3908,7 +3798,7 @@ open func probeCachedMediaJson(fileId: String)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func reconcileCacheIndexJson()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -3925,7 +3815,7 @@ open func reconcileCacheIndexJson()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func recordFileSend(fileId: String, recipient: String, caption: String?, messageId: String?, transferTaskId: String?)async throws  -> FileSendRecord {
     return
         try  await uniffiRustCallAsync(
@@ -3942,7 +3832,7 @@ open func recordFileSend(fileId: String, recipient: String, caption: String?, me
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func releaseUsableFile(handleId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3959,7 +3849,7 @@ open func releaseUsableFile(handleId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeCachedFileFamily(fileId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3976,7 +3866,7 @@ open func removeCachedFileFamily(fileId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeCachedVariantJson(fileId: String, variantJson: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -3993,7 +3883,7 @@ open func removeCachedVariantJson(fileId: String, variantJson: String)async thro
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeFileResourceTask(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4010,7 +3900,7 @@ open func removeFileResourceTask(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeFileSendRecord(recordId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4027,7 +3917,7 @@ open func removeFileSendRecord(recordId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeFileSendRecordsForFile(fileId: String)async throws  -> UInt64 {
     return
         try  await uniffiRustCallAsync(
@@ -4044,7 +3934,7 @@ open func removeFileSendRecordsForFile(fileId: String)async throws  -> UInt64 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeTransfer(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4061,7 +3951,7 @@ open func removeTransfer(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resumeAllDownloads()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4078,7 +3968,7 @@ open func resumeAllDownloads()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resumeAllUploads()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4095,7 +3985,7 @@ open func resumeAllUploads()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resumeDownload(downloadId: String, progressListener: ProgressListener?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4112,7 +4002,7 @@ open func resumeDownload(downloadId: String, progressListener: ProgressListener?
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resumeFileResourceTask(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4129,7 +4019,7 @@ open func resumeFileResourceTask(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resumeTransfer(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4146,7 +4036,7 @@ open func resumeTransfer(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resumeUpload(uploadId: String, progressListener: ProgressListener?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4163,7 +4053,7 @@ open func resumeUpload(uploadId: String, progressListener: ProgressListener?)asy
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func retryTransfer(taskId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4180,7 +4070,7 @@ open func retryTransfer(taskId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func searchCachedFilesJson(keyword: String?, bucket: String?, domain: String?, sceneKey: String?, mimePrefix: String?, limit: UInt32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -4197,7 +4087,7 @@ open func searchCachedFilesJson(keyword: String?, bucket: String?, domain: Strin
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, strategy: Int32, keepRecentFiles: UInt32)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4214,21 +4104,21 @@ open func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, s
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func setCacheLimit(limit: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(limit),$0
     )
 }
 }
-    
+
 open func setChunkSize(chunkSize: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(chunkSize),$0
     )
 }
 }
-    
+
 open func setDownloadConcurrency(maxDownloads: UInt32)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -4246,21 +4136,21 @@ open func setDownloadConcurrency(maxDownloads: UInt32)async  {
 
         )
 }
-    
+
 open func setFileOperationListener(listener: FileOperationListener?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeFileOperationListener.lower(listener),$0
     )
 }
 }
-    
+
 open func setMaxConcurrentOperations(maxOperations: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(maxOperations),$0
     )
 }
 }
-    
+
 open func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -4278,7 +4168,7 @@ open func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositi
 
         )
 }
-    
+
 open func setPlatformMediaProcessor(processor: PlatformMediaProcessor?)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -4296,7 +4186,7 @@ open func setPlatformMediaProcessor(processor: PlatformMediaProcessor?)async  {
 
         )
 }
-    
+
 open func setUploadConcurrency(maxUploads: UInt32)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -4314,7 +4204,7 @@ open func setUploadConcurrency(maxUploads: UInt32)async  {
 
         )
 }
-    
+
 open func syncFile(fileId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4331,7 +4221,7 @@ open func syncFile(fileId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func syncWithServer()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -4348,7 +4238,7 @@ open func syncWithServer()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func updateFileSendRecordStatus(recordId: String, status: String, messageId: String?, errorMessage: String?)async throws  -> FileSendRecord {
     return
         try  await uniffiRustCallAsync(
@@ -4365,7 +4255,7 @@ open func updateFileSendRecordStatus(recordId: String, status: String, messageId
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -4382,7 +4272,7 @@ open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progre
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -4399,7 +4289,7 @@ open func uploadLargeFile(fileData: Data, filename: String, progressListener: Pr
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -4416,7 +4306,7 @@ open func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata:
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?)async throws  -> [String] {
     return
         try  await uniffiRustCallAsync(
@@ -4433,7 +4323,7 @@ open func uploadMultipleFiles(filesData: [Data], filenames: [String], progressLi
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 
 }
 
@@ -4492,17 +4382,17 @@ public func FfiConverterTypeFileManager_lower(_ value: FileManager) -> UnsafeMut
 
 
 public protocol FileOperationListener : AnyObject {
-    
-    func onOperationCancelled(operation: FileOperation) 
-    
-    func onOperationCompleted(operation: FileOperation) 
-    
-    func onOperationFailed(operation: FileOperation, errorMessage: String) 
-    
-    func onOperationProgress(operation: FileOperation) 
-    
-    func onOperationStarted(operation: FileOperation) 
-    
+
+    func onOperationCancelled(operation: FileOperation)
+
+    func onOperationCompleted(operation: FileOperation)
+
+    func onOperationFailed(operation: FileOperation, errorMessage: String)
+
+    func onOperationProgress(operation: FileOperation)
+
+    func onOperationStarted(operation: FileOperation)
+
 }
 
 open class FileOperationListenerImpl:
@@ -4552,23 +4442,23 @@ open class FileOperationListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func onOperationCancelled(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-    
+
 open func onOperationCompleted(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-    
+
 open func onOperationFailed(operation: FileOperation, errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),
@@ -4576,21 +4466,21 @@ open func onOperationFailed(operation: FileOperation, errorMessage: String) {try
     )
 }
 }
-    
+
 open func onOperationProgress(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-    
+
 open func onOperationStarted(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-    
+
 
 }
 
@@ -4617,7 +4507,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -4641,7 +4531,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -4667,7 +4557,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -4691,7 +4581,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -4715,7 +4605,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -4800,6 +4690,8 @@ public protocol ImClientProtocol : AnyObject {
 
     func disconnect() async throws
 
+    func history(conversation: String, query: ImHistoryQuery) async throws  -> ImHistoryPage
+
     func onHostLogout() async throws
 
     func registerPushToken(provider: ImPushTokenProvider, token: String) async throws
@@ -4807,6 +4699,8 @@ public protocol ImClientProtocol : AnyObject {
     func send(conversation: String, clientMessageId: String, text: String) async throws
 
     func sendStatus(clientMessageId: String) async throws  -> ImSendStatus?
+
+    func userId() throws  -> Int64
 
 }
 
@@ -4939,6 +4833,23 @@ open func disconnect()async throws  {
         )
 }
 
+open func history(conversation: String, query: ImHistoryQuery)async throws  -> ImHistoryPage {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_imclient_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(conversation),FfiConverterTypeImHistoryQuery.lower(query)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeImHistoryPage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
 open func onHostLogout()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -5007,6 +4918,13 @@ open func sendStatus(clientMessageId: String)async throws  -> ImSendStatus? {
         )
 }
 
+open func userId()throws  -> Int64 {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_imclient_user_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+
 
 }
 
@@ -5064,20 +4982,437 @@ public func FfiConverterTypeImClient_lower(_ value: ImClient) -> UnsafeMutableRa
 
 
 
+public protocol ImMessageListener : AnyObject {
+
+    func onHistoryRequired(skipped: UInt64)
+
+    func onMessage(message: ImMessageEvent)
+
+}
+
+open class ImMessageListenerImpl:
+    ImMessageListener {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_immessagelistener(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_immessagelistener(pointer, $0) }
+    }
+
+
+
+
+open func onHistoryRequired(skipped: UInt64) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_history_required(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(skipped),$0
+    )
+}
+}
+
+open func onMessage(message: ImMessageEvent) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_message(self.uniffiClonePointer(),
+        FfiConverterTypeImMessageEvent.lower(message),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceImMessageListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceImMessageListener = UniffiVTableCallbackInterfaceImMessageListener(
+        onHistoryRequired: { (
+            uniffiHandle: UInt64,
+            skipped: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeImMessageListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onHistoryRequired(
+                     skipped: try FfiConverterUInt64.lift(skipped)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onMessage: { (
+            uniffiHandle: UInt64,
+            message: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeImMessageListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onMessage(
+                     message: try FfiConverterTypeImMessageEvent.lift(message)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeImMessageListener.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface ImMessageListener: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitImMessageListener() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_immessagelistener(&UniffiCallbackInterfaceImMessageListener.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImMessageListener: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<ImMessageListener>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = ImMessageListener
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> ImMessageListener {
+        return ImMessageListenerImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: ImMessageListener) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImMessageListener {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: ImMessageListener, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImMessageListener_lift(_ pointer: UnsafeMutableRawPointer) throws -> ImMessageListener {
+    return try FfiConverterTypeImMessageListener.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImMessageListener_lower(_ value: ImMessageListener) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeImMessageListener.lower(value)
+}
+
+
+
+
+public protocol MediaClientProtocol : AnyObject {
+
+    func animation() throws  -> AnimationManager
+
+    func cancelVideoTask(taskId: String) throws  -> AppVideoTask
+
+    func composeVideoJson(compositionJson: String) async throws  -> AppVideoTask
+
+    func compressImage(options: CompressImageOptions) async throws  -> CompressedImage
+
+    func compressVideo(options: CompressVideoOptions) async throws  -> AppVideoTask
+
+    func transcodeVideo(options: TranscodeVideoOptions) async throws  -> AppVideoTask
+
+    func videoTask(taskId: String) throws  -> AppVideoTask
+
+}
+
+open class MediaClient:
+    MediaClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_mediaclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_mediaclient(pointer, $0) }
+    }
+
+
+
+
+open func animation()throws  -> AnimationManager {
+    return try  FfiConverterTypeAnimationManager.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mediaclient_animation(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func cancelVideoTask(taskId: String)throws  -> AppVideoTask {
+    return try  FfiConverterTypeAppVideoTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(self.uniffiClonePointer(),
+        FfiConverterString.lower(taskId),$0
+    )
+})
+}
+
+open func composeVideoJson(compositionJson: String)async throws  -> AppVideoTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_compose_video_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(compositionJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAppVideoTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func compressImage(options: CompressImageOptions)async throws  -> CompressedImage {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeCompressImageOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeCompressedImage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func compressVideo(options: CompressVideoOptions)async throws  -> AppVideoTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeCompressVideoOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAppVideoTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func transcodeVideo(options: TranscodeVideoOptions)async throws  -> AppVideoTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_transcode_video(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeTranscodeVideoOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAppVideoTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func videoTask(taskId: String)throws  -> AppVideoTask {
+    return try  FfiConverterTypeAppVideoTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task(self.uniffiClonePointer(),
+        FfiConverterString.lower(taskId),$0
+    )
+})
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMediaClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = MediaClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> MediaClient {
+        return MediaClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: MediaClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: MediaClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> MediaClient {
+    return try FfiConverterTypeMediaClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaClient_lower(_ value: MediaClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeMediaClient.lower(value)
+}
+
+
+
+
 public protocol MessageListener : AnyObject {
-    
-    func onMessage(message: Message) 
-    
-    func onMessageDeleted(messageId: String) 
-    
-    func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64) 
-    
-    func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64) 
-    
-    func onMessageUpdated(message: Message) 
-    
-    func onTypingIndicator(userId: String, isTyping: Bool) 
-    
+
+    func onMessage(message: Message)
+
+    func onMessageDeleted(messageId: String)
+
+    func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64)
+
+    func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64)
+
+    func onMessageUpdated(message: Message)
+
+    func onTypingIndicator(userId: String, isTyping: Bool)
+
 }
 
 open class MessageListenerImpl:
@@ -5127,23 +5462,23 @@ open class MessageListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_messagelistener(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func onMessage(message: Message) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(self.uniffiClonePointer(),
         FfiConverterTypeMessage.lower(message),$0
     )
 }
 }
-    
+
 open func onMessageDeleted(messageId: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),$0
     )
 }
 }
-    
+
 open func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -5151,7 +5486,7 @@ open func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64) {try!
     )
 }
 }
-    
+
 open func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -5160,14 +5495,14 @@ open func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64
     )
 }
 }
-    
+
 open func onMessageUpdated(message: Message) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(self.uniffiClonePointer(),
         FfiConverterTypeMessage.lower(message),$0
     )
 }
 }
-    
+
 open func onTypingIndicator(userId: String, isTyping: Bool) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(self.uniffiClonePointer(),
         FfiConverterString.lower(userId),
@@ -5175,7 +5510,7 @@ open func onTypingIndicator(userId: String, isTyping: Bool) {try! rustCall() {
     )
 }
 }
-    
+
 
 }
 
@@ -5202,7 +5537,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -5226,7 +5561,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -5252,7 +5587,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -5280,7 +5615,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -5304,7 +5639,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -5330,7 +5665,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -5410,375 +5745,351 @@ public func FfiConverterTypeMessageListener_lower(_ value: MessageListener) -> U
 
 
 public protocol MessagingClientProtocol : AnyObject {
-    
+
     func accountSetAuthorizationTtlRaw(requestBytes: [UInt8]) async throws  -> [UInt8]
-    
+
     func addParticipant(conversationId: String, userId: String) async throws
-    
+
     func addReaction(messageId: String, reaction: String) async throws
-    
+
     func clearAllDrafts() async throws  -> Bool
-    
+
     func clearConversationHistory(conversationId: String) async throws
-    
+
     func clearMessageHistory() async throws
-    
+
     func clearRecentReactions() async throws  -> Bool
-    
+
     func clearRecentStickers(attached: Bool) async throws  -> Bool
-    
+
     func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?) async throws
-    
+
     func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?) async throws
-    
+
     func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?) async throws
-    
+
     func connect() async throws
-    
+
     func connectWithOptions(connectionOptions: [String: String]?) async throws
-    
+
     func createConversation(participants: [String]) async throws
-    
+
     func deleteChat(chatId: Int64, hardDelete: Bool?) async throws  -> Bool
-    
+
     func deleteMessage(messageId: String) async throws
-    
+
     func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool) async throws
-    
+
     func disconnect() async
-    
-    func e2eeAttachPrivateRuntimeToUpdates() throws 
-    
-    func e2eeCheckIdentityKey() async throws  -> String
-    
-    func e2eeGetDevices(userId: Int64?) async throws  -> String
-    
-    func e2eeGetKeyBundle(userId: Int64, deviceId: String?) async throws  -> String
-    
-    func e2eeGetPrekeyCount(deviceId: String) async throws  -> String
-    
-    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws 
-    
-    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws 
-    
-    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws 
-    
-    func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UInt8], registrationId: UInt32, forceReplace: Bool) async throws  -> String
-    
-    func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String) async throws  -> String
-    
-    func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64) async throws  -> String
-    
+
     func editMessage(messageId: String, newContent: String) async throws
-    
+
     func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String) async throws
-    
+
     func exportMessageHistory(filePath: String) async throws
-    
+
     func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageIds: [Int64]) async throws  -> String
-    
+
     func forwardMessagesFromChannel(fromChannelId: Int64, fromAccessHash: Int64, toChannelId: Int64, toAccessHash: Int64, messageIds: [Int64]) async throws  -> String
-    
+
     func getAllStickersCount(hash: Int64) async throws  -> Int32
-    
+
     func getAllStickersSummary(hash: Int64) async throws  -> String
-    
+
     func getArchivedStickersCount(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32) async throws  -> Int32
-    
+
     func getArchivedStickersSummary(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32) async throws  -> String
-    
+
     func getAttachedStickersCount(documentId: Int64, documentAccessHash: Int64) async throws  -> Int32
-    
+
     func getAttachedStickersSummary(documentId: Int64, documentAccessHash: Int64) async throws  -> String
-    
+
     func getAutoReconnect() async  -> Bool
-    
+
     func getChatListSummary(page: Int32, pageSize: Int32, query: String?) async throws  -> String
-    
+
     func getConnectionState() async  -> ConnectionState
-    
+
     func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?) async throws  -> [Message]
-    
+
     func getConversations() async throws  -> [String]
-    
+
     func getCustomEmojiDocumentsCount(documentIds: [Int64]) async throws  -> Int32
-    
+
     func getCustomEmojiDocumentsSummary(documentIds: [Int64]) async throws  -> String
-    
+
     func getDefaultTagReactionsCount(hash: Int64) async throws  -> Int32
-    
+
     func getDefaultTagReactionsSummary(hash: Int64) async throws  -> String
-    
+
     func getDialogFiltersCount() async throws  -> Int32
-    
+
     func getDialogFiltersSummary() async throws  -> String
-    
+
     func getDialogUnreadMarksCount() async throws  -> Int32
-    
+
     func getDialogUnreadMarksSummary() async throws  -> String
-    
+
     func getE2eeMetricsSnapshot() async  -> E2eeMetricsSnapshot
-    
+
     func getEmojiGroupsCount(hash: Int32) async throws  -> Int32
-    
+
     func getEmojiGroupsSummary(hash: Int32) async throws  -> String
-    
+
     func getEmojiProfilePhotoGroupsCount(hash: Int32) async throws  -> Int32
-    
+
     func getEmojiProfilePhotoGroupsSummary(hash: Int32) async throws  -> String
-    
+
     func getEmojiStatusGroupsCount(hash: Int32) async throws  -> Int32
-    
+
     func getEmojiStatusGroupsSummary(hash: Int32) async throws  -> String
-    
+
     func getEmojiStickersCount(hash: Int64) async throws  -> Int32
-    
+
     func getEmojiStickersSummary(hash: Int64) async throws  -> String
-    
+
     func getFavedStickersCount(hash: Int64) async throws  -> Int32
-    
+
     func getFavedStickersSummary(hash: Int64) async throws  -> String
-    
+
     func getFeaturedEmojiStickersCount(hash: Int64) async throws  -> Int32
-    
+
     func getFeaturedEmojiStickersSummary(hash: Int64) async throws  -> String
-    
+
     func getFeaturedStickersCount(hash: Int64) async throws  -> Int32
-    
+
     func getFeaturedStickersSummary(hash: Int64) async throws  -> String
-    
+
     func getFeedCompatUsageStats()  -> [String: String]
-    
+
     func getHoleMetricsSnapshot() async  -> HoleMetricsSnapshot
-    
+
     func getLastActivityTimestamp() async  -> UInt64
-    
+
     func getLocalDialog(peerType: Int32, peerId: Int64) async throws  -> SdkDialogSummary?
-    
+
     func getLocalDialogById(dialogId: SdkDialogId) async throws  -> SdkDialogSummary?
-    
+
     func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32) async throws  -> SdkDialogPage
-    
+
     func getMaskStickersCount(hash: Int64) async throws  -> Int32
-    
+
     func getMaskStickersSummary(hash: Int64) async throws  -> String
-    
+
     func getMaxMessageSize() async  -> UInt32
-    
+
     func getMessage(messageId: String) async throws  -> Message?
-    
+
     func getMessageHistory(limit: UInt32) async throws  -> [Message]
-    
+
     func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?) async throws  -> [Message]
-    
+
     func getMessageReactions(messageId: String) async throws  -> [String]
-    
+
     func getMessageRetentionDays() async  -> UInt32
-    
+
     func getNetworkStats() async  -> NetworkStats
-    
+
     func getOldFeaturedStickersCount(offset: Int32, limit: Int32, hash: Int64) async throws  -> Int32
-    
+
     func getOldFeaturedStickersSummary(offset: Int32, limit: Int32, hash: Int64) async throws  -> String
-    
+
     func getPeerDialogUnreadMarksCount(peer: PeerId) async throws  -> Int32
-    
+
     func getPeerDialogUnreadMarksSummary(peer: PeerId) async throws  -> String
-    
+
     func getPeerDialogsCount(peer: PeerId) async throws  -> Int32
-    
+
     func getPeerDialogsSummary(peer: PeerId) async throws  -> String
-    
+
     func getPeerDiscussionSummary(peer: PeerId, msgId: Int64) async throws  -> String
-    
+
     func getPeerDiscussionUnreadCount(peer: PeerId, msgId: Int64) async throws  -> Int32
-    
+
     func getPeerMessageViews(peer: PeerId, messageIds: [Int64], increment: Bool) async throws  -> [Int32]
-    
+
     func getPeerMessageViewsSummary(peer: PeerId, messageIds: [Int64], increment: Bool) async throws  -> String
-    
+
     func getPeerRecentLocationsCount(peer: PeerId, limit: Int32, hash: Int64) async throws  -> Int32
-    
+
     func getPeerRecentLocationsSummary(peer: PeerId, limit: Int32, hash: Int64) async throws  -> String
-    
+
     func getPeerRepliesCount(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32) async throws  -> Int32
-    
+
     func getPeerRepliesSummary(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32) async throws  -> String
-    
+
     func getPeerSavedDialogsByIdCount(peer: PeerId) async throws  -> Int32
-    
+
     func getPeerSavedDialogsByIdSummary(peer: PeerId) async throws  -> String
-    
+
     func getPeerSavedDialogsCount(peer: PeerId, limit: Int32, hash: Int64) async throws  -> Int32
-    
+
     func getPeerSavedDialogsSummary(peer: PeerId, limit: Int32, hash: Int64) async throws  -> String
-    
+
     func getPeerSettingsRelatedCount(peer: PeerId) async throws  -> Int32
-    
+
     func getPeerSettingsSummary(peer: PeerId) async throws  -> String
-    
+
     func getPeerUnreadMentionsCount(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?) async throws  -> Int32
-    
+
     func getPeerUnreadMentionsSummary(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?) async throws  -> String
-    
+
     func getPinnedSavedDialogsCount() async throws  -> Int32
-    
+
     func getPinnedSavedDialogsSummary() async throws  -> String
-    
+
     func getRecentReactionsCount(limit: Int32, hash: Int64) async throws  -> Int32
-    
+
     func getRecentReactionsSummary(limit: Int32, hash: Int64) async throws  -> String
-    
+
     func getRecentStickersCount(attached: Bool, hash: Int64) async throws  -> Int32
-    
+
     func getRecentStickersSummary(attached: Bool, hash: Int64) async throws  -> String
-    
+
     func getSavedDialogsCount(limit: Int32, hash: Int64) async throws  -> Int32
-    
+
     func getSavedDialogsSummary(limit: Int32, hash: Int64) async throws  -> String
-    
+
     func getSavedGifsCount(hash: Int64) async throws  -> Int32
-    
+
     func getSavedGifsSummary(hash: Int64) async throws  -> String
-    
+
     func getStickerSetDocumentsCount(shortName: String, hash: Int32) async throws  -> Int32
-    
+
     func getStickerSetDocumentsSummary(shortName: String, hash: Int32) async throws  -> String
-    
+
     func getSuggestedDialogFiltersCount() async throws  -> Int32
-    
+
     func getSuggestedDialogFiltersSummary() async throws  -> String
-    
+
     func getTopReactionsCount(limit: Int32, hash: Int64) async throws  -> Int32
-    
+
     func getTopReactionsSummary(limit: Int32, hash: Int64) async throws  -> String
-    
+
     func getTotalMessageCount() async  -> UInt32
-    
+
     func getUnreadMessageCount() async  -> UInt32
-    
+
     func getUnreadMessages() async throws  -> [Message]
-    
+
     func getUpdatesStorageBackendName() async  -> String
-    
+
     func getUserPresence(userId: String) async throws  -> String
-    
+
     func importMessageHistory(filePath: String) async throws
-    
+
     func initConnectionRaw(requestBytes: [UInt8]) async throws  -> [UInt8]
-    
+
     func isConnected() async  -> Bool
-    
+
     func joinChannelPeer(peer: PeerId) async throws
-    
+
     func leaveChannelPeer(peer: PeerId) async throws
-    
+
     func leaveConversation(conversationId: String) async throws
-    
+
     func markAllMessagesAsRead(conversationId: String?) async throws
-    
+
     func markMessageAsRead(messageId: String) async throws
-    
+
     func markPeerDialogUnread(peer: PeerId, unread: Bool) async throws  -> Bool
-    
+
     func messagesGetDhConfigRaw(requestBytes: [UInt8]) async throws  -> [UInt8]
-    
+
     func readFeaturedStickers(stickerSetIds: [Int64]) async throws  -> Bool
-    
+
     func readPeerDiscussion(peer: PeerId, msgId: Int64, readMaxId: Int64) async throws  -> Bool
-    
+
     func readPeerHistory(peer: PeerId, maxId: Int64) async throws
-    
+
     func readPeerMentions(peer: PeerId, topMsgId: Int32?) async throws  -> Int32
-    
+
     func readPeerMessageContents(peer: PeerId, messageIds: [Int64]) async throws
-    
+
     func receivedPeerMessages(peer: PeerId, maxId: Int64) async throws
-    
+
     func reconnect() async throws
-    
+
     func removeDialogFilter(id: Int32) async throws  -> Bool
-    
+
     func removeParticipant(conversationId: String, userId: String) async throws
-    
+
     func removeReaction(messageId: String, reaction: String) async throws
-    
+
     func reorderPinnedSavedDialogs(order: [PeerId], force: Bool) async throws  -> Bool
-    
+
     func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64) async throws
-    
+
     func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64]) async throws
-    
-    func resetFeedCompatUsageStats() 
-    
+
+    func resetFeedCompatUsageStats()
+
     func saveRecentSticker(attached: Bool, documentId: Int64, documentAccessHash: Int64, unsave: Bool) async throws  -> Bool
-    
+
     func searchCustomEmojiCount(emoticon: String, hash: Int64) async throws  -> Int32
-    
+
     func searchCustomEmojiSummary(emoticon: String, hash: Int64) async throws  -> String
-    
+
     func searchMessages(query: String, limit: UInt32?, conversationId: String?) async throws  -> [Message]
-    
+
     func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int64) async throws  -> Int32
-    
+
     func searchStickerSetsSummary(query: String, excludeFeatured: Bool, hash: Int64) async throws  -> String
-    
+
     func sendFeedMedia(channelId: Int64, channelAccessHash: Int64, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?) async throws  -> String
-    
+
     func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?) async throws  -> String
-    
+
     func sendFileMessage(fileId: String, recipient: String, caption: String?) async throws  -> String
-    
+
     func sendMessage(content: String, recipient: String) async throws  -> String
-    
+
     func sendMessageToPeer(peer: PeerId, content: String) async throws  -> String
-    
+
     func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?) async throws  -> String
-    
+
     func sendReply(content: String, originalMessageId: String) async throws  -> String
-    
+
     func sendTypingIndicator(recipient: String, isTyping: Bool) async throws
-    
+
     func setAutoReconnect(enabled: Bool) async
-    
+
     func setChannelSlowMode(peer: PeerId, seconds: Int32) async throws
-    
+
     func setConnectionStateListener(listener: ConnectionStateListener?) async
-    
+
     func setMaxMessageSize(maxSizeBytes: UInt32) async
-    
+
     func setMessageListener(listener: MessageListener?) async
-    
+
     func setMessageRetentionDays(days: UInt32) async
-    
+
     func setPeerTyping(peer: PeerId, isTyping: Bool) async throws
-    
+
     func setPresenceStatus(status: String) async throws
-    
+
     func setUpdateListener(listener: SdkUpdateListener?) async throws
-    
+
     func toggleChannelForum(peer: PeerId, enabled: Bool) async throws
-    
+
     func toggleChannelJoinRequest(peer: PeerId, enabled: Bool) async throws
-    
+
     func toggleDialogFilterTags(enabled: Bool) async throws  -> Bool
-    
+
     func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool) async throws  -> Bool
-    
+
     func triggerUpdatesSyncOnce() async throws
-    
+
     func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?) async throws  -> Bool
-    
+
     func updateDialogFiltersOrder(order: [Int32]) async throws  -> Bool
-    
-    func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: Int64, backendFileId: String, keyFingerprint: Int32) async throws  -> String
-    
+
     func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool) async throws  -> Bool
-    
+
     func upsertDialogFilterChatlist(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, hasMyInvites: Bool, pinnedPeers: [PeerId], includePeers: [PeerId]) async throws  -> Bool
-    
+
     func upsertDialogFilterWithPeers(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool, pinnedPeers: [PeerId], includePeers: [PeerId], excludePeers: [PeerId]) async throws  -> Bool
-    
+
 }
 
 open class MessagingClient:
@@ -5828,12 +6139,12 @@ open class MessagingClient:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_messagingclient(pointer, $0) }
     }
 
-    
-public static func create(apiEndpoint: String, authManager: AuthManager)async throws  -> MessagingClient {
+
+public static func forWire2(serverUrl: String, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  -> MessagingClient {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(FfiConverterString.lower(apiEndpoint),FfiConverterTypeAuthManager.lower(authManager)
+                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_for_wire2(FfiConverterString.lower(serverUrl),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath)
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
@@ -5844,23 +6155,8 @@ public static func create(apiEndpoint: String, authManager: AuthManager)async th
         )
 }
 
-public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthManager, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  -> MessagingClient {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(FfiConverterString.lower(apiEndpoint),FfiConverterTypeAuthManager.lower(authManager),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
-            liftFunc: FfiConverterTypeMessagingClient.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
 
-    
+
 open func accountSetAuthorizationTtlRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
     return
         try  await uniffiRustCallAsync(
@@ -5877,7 +6173,7 @@ open func accountSetAuthorizationTtlRaw(requestBytes: [UInt8])async throws  -> [
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func addParticipant(conversationId: String, userId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -5894,7 +6190,7 @@ open func addParticipant(conversationId: String, userId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func addReaction(messageId: String, reaction: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -5911,7 +6207,7 @@ open func addReaction(messageId: String, reaction: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func clearAllDrafts()async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -5928,7 +6224,7 @@ open func clearAllDrafts()async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func clearConversationHistory(conversationId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -5945,7 +6241,7 @@ open func clearConversationHistory(conversationId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func clearMessageHistory()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -5962,7 +6258,7 @@ open func clearMessageHistory()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func clearRecentReactions()async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -5979,7 +6275,7 @@ open func clearRecentReactions()async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func clearRecentStickers(attached: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -5996,7 +6292,7 @@ open func clearRecentStickers(attached: Bool)async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6013,7 +6309,7 @@ open func configureProtocolRuntime(userId: String, accessToken: String, serverUr
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6030,7 +6326,7 @@ open func configureProtocolRuntimeWithStorage(userId: String, accessToken: Strin
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6047,7 +6343,7 @@ open func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToke
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func connect()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6064,7 +6360,7 @@ open func connect()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func connectWithOptions(connectionOptions: [String: String]?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6081,7 +6377,7 @@ open func connectWithOptions(connectionOptions: [String: String]?)async throws  
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func createConversation(participants: [String])async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6098,7 +6394,7 @@ open func createConversation(participants: [String])async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func deleteChat(chatId: Int64, hardDelete: Bool?)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -6115,7 +6411,7 @@ open func deleteChat(chatId: Int64, hardDelete: Bool?)async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func deleteMessage(messageId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6132,7 +6428,7 @@ open func deleteMessage(messageId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6149,7 +6445,7 @@ open func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool)asy
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func disconnect()async  {
     return
         try!  await uniffiRustCallAsync(
@@ -6167,159 +6463,7 @@ open func disconnect()async  {
 
         )
 }
-    
-open func e2eeAttachPrivateRuntimeToUpdates()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func e2eeCheckIdentityKey()async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(
-                    self.uniffiClonePointer()
 
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeGetDevices(userId: Int64?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(
-                    self.uniffiClonePointer(),
-                    FfiConverterOptionInt64.lower(userId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeGetKeyBundle(userId: Int64, deviceId: String?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(
-                    self.uniffiClonePointer(),
-                    FfiConverterInt64.lower(userId),FfiConverterOptionString.lower(deviceId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeGetPrekeyCount(deviceId: String)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(deviceId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(userId),
-        FfiConverterString.lower(deviceId),
-        FfiConverterTypeE2eePrivateStoreBackendType.lower(storeBackend),
-        FfiConverterOptionString.lower(storePath),
-        FfiConverterOptionString.lower(storageKeyHex),$0
-    )
-}
-}
-    
-open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(chatId),
-        FfiConverterSequenceInt64.lower(peerUserIds),$0
-    )
-}
-}
-    
-open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(chatId),
-        FfiConverterInt64.lower(peerUserId),$0
-    )
-}
-}
-    
-open func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UInt8], registrationId: UInt32, forceReplace: Bool)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(
-                    self.uniffiClonePointer(),
-                    FfiConverterSequenceUInt8.lower(ed25519PublicKey),FfiConverterSequenceUInt8.lower(x25519PublicKey),FfiConverterUInt32.lower(registrationId),FfiConverterBool.lower(forceReplace)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(deviceId),FfiConverterString.lower(prekeysJson)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(deviceId),FfiConverterUInt32.lower(keyId),FfiConverterSequenceUInt8.lower(publicKey),FfiConverterSequenceUInt8.lower(signature),FfiConverterInt64.lower(timestamp)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
 open func editMessage(messageId: String, newContent: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6336,7 +6480,7 @@ open func editMessage(messageId: String, newContent: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6353,7 +6497,7 @@ open func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String)asy
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func exportMessageHistory(filePath: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -6370,7 +6514,7 @@ open func exportMessageHistory(filePath: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageIds: [Int64])async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6387,7 +6531,7 @@ open func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageI
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func forwardMessagesFromChannel(fromChannelId: Int64, fromAccessHash: Int64, toChannelId: Int64, toAccessHash: Int64, messageIds: [Int64])async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6404,7 +6548,7 @@ open func forwardMessagesFromChannel(fromChannelId: Int64, fromAccessHash: Int64
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getAllStickersCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6421,7 +6565,7 @@ open func getAllStickersCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getAllStickersSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6438,7 +6582,7 @@ open func getAllStickersSummary(hash: Int64)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getArchivedStickersCount(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6455,7 +6599,7 @@ open func getArchivedStickersCount(masks: Bool, emojis: Bool, offsetId: Int64, l
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getArchivedStickersSummary(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6472,7 +6616,7 @@ open func getArchivedStickersSummary(masks: Bool, emojis: Bool, offsetId: Int64,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getAttachedStickersCount(documentId: Int64, documentAccessHash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6489,7 +6633,7 @@ open func getAttachedStickersCount(documentId: Int64, documentAccessHash: Int64)
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getAttachedStickersSummary(documentId: Int64, documentAccessHash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6506,7 +6650,7 @@ open func getAttachedStickersSummary(documentId: Int64, documentAccessHash: Int6
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getAutoReconnect()async  -> Bool {
     return
         try!  await uniffiRustCallAsync(
@@ -6524,7 +6668,7 @@ open func getAutoReconnect()async  -> Bool {
 
         )
 }
-    
+
 open func getChatListSummary(page: Int32, pageSize: Int32, query: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6541,7 +6685,7 @@ open func getChatListSummary(page: Int32, pageSize: Int32, query: String?)async 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getConnectionState()async  -> ConnectionState {
     return
         try!  await uniffiRustCallAsync(
@@ -6559,7 +6703,7 @@ open func getConnectionState()async  -> ConnectionState {
 
         )
 }
-    
+
 open func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?)async throws  -> [Message] {
     return
         try  await uniffiRustCallAsync(
@@ -6576,7 +6720,7 @@ open func getConversationMessages(conversationId: String, limit: UInt32?, cursor
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getConversations()async throws  -> [String] {
     return
         try  await uniffiRustCallAsync(
@@ -6593,7 +6737,7 @@ open func getConversations()async throws  -> [String] {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getCustomEmojiDocumentsCount(documentIds: [Int64])async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6610,7 +6754,7 @@ open func getCustomEmojiDocumentsCount(documentIds: [Int64])async throws  -> Int
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getCustomEmojiDocumentsSummary(documentIds: [Int64])async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6627,7 +6771,7 @@ open func getCustomEmojiDocumentsSummary(documentIds: [Int64])async throws  -> S
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getDefaultTagReactionsCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6644,7 +6788,7 @@ open func getDefaultTagReactionsCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getDefaultTagReactionsSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6661,7 +6805,7 @@ open func getDefaultTagReactionsSummary(hash: Int64)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getDialogFiltersCount()async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6678,7 +6822,7 @@ open func getDialogFiltersCount()async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getDialogFiltersSummary()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6695,7 +6839,7 @@ open func getDialogFiltersSummary()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getDialogUnreadMarksCount()async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6712,7 +6856,7 @@ open func getDialogUnreadMarksCount()async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getDialogUnreadMarksSummary()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6729,7 +6873,7 @@ open func getDialogUnreadMarksSummary()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getE2eeMetricsSnapshot()async  -> E2eeMetricsSnapshot {
     return
         try!  await uniffiRustCallAsync(
@@ -6747,7 +6891,7 @@ open func getE2eeMetricsSnapshot()async  -> E2eeMetricsSnapshot {
 
         )
 }
-    
+
 open func getEmojiGroupsCount(hash: Int32)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6764,7 +6908,7 @@ open func getEmojiGroupsCount(hash: Int32)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getEmojiGroupsSummary(hash: Int32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6781,7 +6925,7 @@ open func getEmojiGroupsSummary(hash: Int32)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getEmojiProfilePhotoGroupsCount(hash: Int32)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6815,7 +6959,7 @@ open func getEmojiProfilePhotoGroupsSummary(hash: Int32)async throws  -> String 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getEmojiStatusGroupsCount(hash: Int32)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6849,7 +6993,7 @@ open func getEmojiStatusGroupsSummary(hash: Int32)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getEmojiStickersCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6866,7 +7010,7 @@ open func getEmojiStickersCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getEmojiStickersSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6883,7 +7027,7 @@ open func getEmojiStickersSummary(hash: Int64)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFavedStickersCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6900,7 +7044,7 @@ open func getFavedStickersCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFavedStickersSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6917,7 +7061,7 @@ open func getFavedStickersSummary(hash: Int64)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFeaturedEmojiStickersCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6934,7 +7078,7 @@ open func getFeaturedEmojiStickersCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFeaturedEmojiStickersSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6951,7 +7095,7 @@ open func getFeaturedEmojiStickersSummary(hash: Int64)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFeaturedStickersCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -6968,7 +7112,7 @@ open func getFeaturedStickersCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFeaturedStickersSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -6985,14 +7129,14 @@ open func getFeaturedStickersSummary(hash: Int64)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getFeedCompatUsageStats() -> [String: String] {
     return try!  FfiConverterDictionaryStringString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_feed_compat_usage_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func getHoleMetricsSnapshot()async  -> HoleMetricsSnapshot {
     return
         try!  await uniffiRustCallAsync(
@@ -7010,7 +7154,7 @@ open func getHoleMetricsSnapshot()async  -> HoleMetricsSnapshot {
 
         )
 }
-    
+
 open func getLastActivityTimestamp()async  -> UInt64 {
     return
         try!  await uniffiRustCallAsync(
@@ -7028,7 +7172,7 @@ open func getLastActivityTimestamp()async  -> UInt64 {
 
         )
 }
-    
+
 open func getLocalDialog(peerType: Int32, peerId: Int64)async throws  -> SdkDialogSummary? {
     return
         try  await uniffiRustCallAsync(
@@ -7045,7 +7189,7 @@ open func getLocalDialog(peerType: Int32, peerId: Int64)async throws  -> SdkDial
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getLocalDialogById(dialogId: SdkDialogId)async throws  -> SdkDialogSummary? {
     return
         try  await uniffiRustCallAsync(
@@ -7062,7 +7206,7 @@ open func getLocalDialogById(dialogId: SdkDialogId)async throws  -> SdkDialogSum
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32)async throws  -> SdkDialogPage {
     return
         try  await uniffiRustCallAsync(
@@ -7079,7 +7223,7 @@ open func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32)asy
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getMaskStickersCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7096,7 +7240,7 @@ open func getMaskStickersCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getMaskStickersSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7456,7 +7600,7 @@ open func getPeerRepliesCount(peer: PeerId, msgId: Int64, limit: Int32, offsetId
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerRepliesSummary(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7473,7 +7617,7 @@ open func getPeerRepliesSummary(peer: PeerId, msgId: Int64, limit: Int32, offset
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerSavedDialogsByIdCount(peer: PeerId)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7490,7 +7634,7 @@ open func getPeerSavedDialogsByIdCount(peer: PeerId)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerSavedDialogsByIdSummary(peer: PeerId)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7507,7 +7651,7 @@ open func getPeerSavedDialogsByIdSummary(peer: PeerId)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerSavedDialogsCount(peer: PeerId, limit: Int32, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7524,7 +7668,7 @@ open func getPeerSavedDialogsCount(peer: PeerId, limit: Int32, hash: Int64)async
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerSavedDialogsSummary(peer: PeerId, limit: Int32, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7541,7 +7685,7 @@ open func getPeerSavedDialogsSummary(peer: PeerId, limit: Int32, hash: Int64)asy
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerSettingsRelatedCount(peer: PeerId)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7558,7 +7702,7 @@ open func getPeerSettingsRelatedCount(peer: PeerId)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerSettingsSummary(peer: PeerId)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7575,7 +7719,7 @@ open func getPeerSettingsSummary(peer: PeerId)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerUnreadMentionsCount(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7592,7 +7736,7 @@ open func getPeerUnreadMentionsCount(peer: PeerId, limit: Int32, offsetId: Int32
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPeerUnreadMentionsSummary(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7609,7 +7753,7 @@ open func getPeerUnreadMentionsSummary(peer: PeerId, limit: Int32, offsetId: Int
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPinnedSavedDialogsCount()async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7626,7 +7770,7 @@ open func getPinnedSavedDialogsCount()async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getPinnedSavedDialogsSummary()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7643,7 +7787,7 @@ open func getPinnedSavedDialogsSummary()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getRecentReactionsCount(limit: Int32, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7660,7 +7804,7 @@ open func getRecentReactionsCount(limit: Int32, hash: Int64)async throws  -> Int
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getRecentReactionsSummary(limit: Int32, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7677,7 +7821,7 @@ open func getRecentReactionsSummary(limit: Int32, hash: Int64)async throws  -> S
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getRecentStickersCount(attached: Bool, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7694,7 +7838,7 @@ open func getRecentStickersCount(attached: Bool, hash: Int64)async throws  -> In
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getRecentStickersSummary(attached: Bool, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7711,7 +7855,7 @@ open func getRecentStickersSummary(attached: Bool, hash: Int64)async throws  -> 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getSavedDialogsCount(limit: Int32, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7728,7 +7872,7 @@ open func getSavedDialogsCount(limit: Int32, hash: Int64)async throws  -> Int32 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getSavedDialogsSummary(limit: Int32, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7745,7 +7889,7 @@ open func getSavedDialogsSummary(limit: Int32, hash: Int64)async throws  -> Stri
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getSavedGifsCount(hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7762,7 +7906,7 @@ open func getSavedGifsCount(hash: Int64)async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getSavedGifsSummary(hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7796,7 +7940,7 @@ open func getStickerSetDocumentsCount(shortName: String, hash: Int32)async throw
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getStickerSetDocumentsSummary(shortName: String, hash: Int32)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7813,7 +7957,7 @@ open func getStickerSetDocumentsSummary(shortName: String, hash: Int32)async thr
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getSuggestedDialogFiltersCount()async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7830,7 +7974,7 @@ open func getSuggestedDialogFiltersCount()async throws  -> Int32 {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getSuggestedDialogFiltersSummary()async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7847,7 +7991,7 @@ open func getSuggestedDialogFiltersSummary()async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getTopReactionsCount(limit: Int32, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -7864,7 +8008,7 @@ open func getTopReactionsCount(limit: Int32, hash: Int64)async throws  -> Int32 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getTopReactionsSummary(limit: Int32, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7881,7 +8025,7 @@ open func getTopReactionsSummary(limit: Int32, hash: Int64)async throws  -> Stri
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getTotalMessageCount()async  -> UInt32 {
     return
         try!  await uniffiRustCallAsync(
@@ -7899,7 +8043,7 @@ open func getTotalMessageCount()async  -> UInt32 {
 
         )
 }
-    
+
 open func getUnreadMessageCount()async  -> UInt32 {
     return
         try!  await uniffiRustCallAsync(
@@ -7917,7 +8061,7 @@ open func getUnreadMessageCount()async  -> UInt32 {
 
         )
 }
-    
+
 open func getUnreadMessages()async throws  -> [Message] {
     return
         try  await uniffiRustCallAsync(
@@ -7934,7 +8078,7 @@ open func getUnreadMessages()async throws  -> [Message] {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func getUpdatesStorageBackendName()async  -> String {
     return
         try!  await uniffiRustCallAsync(
@@ -7952,7 +8096,7 @@ open func getUpdatesStorageBackendName()async  -> String {
 
         )
 }
-    
+
 open func getUserPresence(userId: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -7969,7 +8113,7 @@ open func getUserPresence(userId: String)async throws  -> String {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func importMessageHistory(filePath: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -7986,7 +8130,7 @@ open func importMessageHistory(filePath: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func initConnectionRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
     return
         try  await uniffiRustCallAsync(
@@ -8003,7 +8147,7 @@ open func initConnectionRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func isConnected()async  -> Bool {
     return
         try!  await uniffiRustCallAsync(
@@ -8021,7 +8165,7 @@ open func isConnected()async  -> Bool {
 
         )
 }
-    
+
 open func joinChannelPeer(peer: PeerId)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8038,7 +8182,7 @@ open func joinChannelPeer(peer: PeerId)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func leaveChannelPeer(peer: PeerId)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8055,7 +8199,7 @@ open func leaveChannelPeer(peer: PeerId)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func leaveConversation(conversationId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8072,7 +8216,7 @@ open func leaveConversation(conversationId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func markAllMessagesAsRead(conversationId: String?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8089,7 +8233,7 @@ open func markAllMessagesAsRead(conversationId: String?)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func markMessageAsRead(messageId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8106,7 +8250,7 @@ open func markMessageAsRead(messageId: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func markPeerDialogUnread(peer: PeerId, unread: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8123,7 +8267,7 @@ open func markPeerDialogUnread(peer: PeerId, unread: Bool)async throws  -> Bool 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func messagesGetDhConfigRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
     return
         try  await uniffiRustCallAsync(
@@ -8140,7 +8284,7 @@ open func messagesGetDhConfigRaw(requestBytes: [UInt8])async throws  -> [UInt8] 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func readFeaturedStickers(stickerSetIds: [Int64])async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8157,7 +8301,7 @@ open func readFeaturedStickers(stickerSetIds: [Int64])async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func readPeerDiscussion(peer: PeerId, msgId: Int64, readMaxId: Int64)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8174,7 +8318,7 @@ open func readPeerDiscussion(peer: PeerId, msgId: Int64, readMaxId: Int64)async 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func readPeerHistory(peer: PeerId, maxId: Int64)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8191,7 +8335,7 @@ open func readPeerHistory(peer: PeerId, maxId: Int64)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func readPeerMentions(peer: PeerId, topMsgId: Int32?)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -8208,7 +8352,7 @@ open func readPeerMentions(peer: PeerId, topMsgId: Int32?)async throws  -> Int32
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func readPeerMessageContents(peer: PeerId, messageIds: [Int64])async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8225,7 +8369,7 @@ open func readPeerMessageContents(peer: PeerId, messageIds: [Int64])async throws
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func receivedPeerMessages(peer: PeerId, maxId: Int64)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8242,7 +8386,7 @@ open func receivedPeerMessages(peer: PeerId, maxId: Int64)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func reconnect()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8259,7 +8403,7 @@ open func reconnect()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeDialogFilter(id: Int32)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8276,7 +8420,7 @@ open func removeDialogFilter(id: Int32)async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeParticipant(conversationId: String, userId: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8293,7 +8437,7 @@ open func removeParticipant(conversationId: String, userId: String)async throws 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func removeReaction(messageId: String, reaction: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8310,7 +8454,7 @@ open func removeReaction(messageId: String, reaction: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func reorderPinnedSavedDialogs(order: [PeerId], force: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8327,7 +8471,7 @@ open func reorderPinnedSavedDialogs(order: [PeerId], force: Bool)async throws  -
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8344,7 +8488,7 @@ open func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64)asyn
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64])async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8361,13 +8505,13 @@ open func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int6
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func resetFeedCompatUsageStats() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(self.uniffiClonePointer(),$0
     )
 }
 }
-    
+
 open func saveRecentSticker(attached: Bool, documentId: Int64, documentAccessHash: Int64, unsave: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8384,7 +8528,7 @@ open func saveRecentSticker(attached: Bool, documentId: Int64, documentAccessHas
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func searchCustomEmojiCount(emoticon: String, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -8401,7 +8545,7 @@ open func searchCustomEmojiCount(emoticon: String, hash: Int64)async throws  -> 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func searchCustomEmojiSummary(emoticon: String, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8418,7 +8562,7 @@ open func searchCustomEmojiSummary(emoticon: String, hash: Int64)async throws  -
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func searchMessages(query: String, limit: UInt32?, conversationId: String?)async throws  -> [Message] {
     return
         try  await uniffiRustCallAsync(
@@ -8435,7 +8579,7 @@ open func searchMessages(query: String, limit: UInt32?, conversationId: String?)
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int64)async throws  -> Int32 {
     return
         try  await uniffiRustCallAsync(
@@ -8452,7 +8596,7 @@ open func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func searchStickerSetsSummary(query: String, excludeFeatured: Bool, hash: Int64)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8469,7 +8613,7 @@ open func searchStickerSetsSummary(query: String, excludeFeatured: Bool, hash: I
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendFeedMedia(channelId: Int64, channelAccessHash: Int64, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8486,7 +8630,7 @@ open func sendFeedMedia(channelId: Int64, channelAccessHash: Int64, feedId: Stri
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8503,7 +8647,7 @@ open func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendFileMessage(fileId: String, recipient: String, caption: String?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8520,7 +8664,7 @@ open func sendFileMessage(fileId: String, recipient: String, caption: String?)as
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendMessage(content: String, recipient: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8537,7 +8681,7 @@ open func sendMessage(content: String, recipient: String)async throws  -> String
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendMessageToPeer(peer: PeerId, content: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8554,7 +8698,7 @@ open func sendMessageToPeer(peer: PeerId, content: String)async throws  -> Strin
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8571,7 +8715,7 @@ open func sendMessageWithMetadata(content: String, recipient: String, metadata: 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendReply(content: String, originalMessageId: String)async throws  -> String {
     return
         try  await uniffiRustCallAsync(
@@ -8588,7 +8732,7 @@ open func sendReply(content: String, originalMessageId: String)async throws  -> 
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func sendTypingIndicator(recipient: String, isTyping: Bool)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8605,7 +8749,7 @@ open func sendTypingIndicator(recipient: String, isTyping: Bool)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func setAutoReconnect(enabled: Bool)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -8623,7 +8767,7 @@ open func setAutoReconnect(enabled: Bool)async  {
 
         )
 }
-    
+
 open func setChannelSlowMode(peer: PeerId, seconds: Int32)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8640,7 +8784,7 @@ open func setChannelSlowMode(peer: PeerId, seconds: Int32)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func setConnectionStateListener(listener: ConnectionStateListener?)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -8658,7 +8802,7 @@ open func setConnectionStateListener(listener: ConnectionStateListener?)async  {
 
         )
 }
-    
+
 open func setMaxMessageSize(maxSizeBytes: UInt32)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -8676,7 +8820,7 @@ open func setMaxMessageSize(maxSizeBytes: UInt32)async  {
 
         )
 }
-    
+
 open func setMessageListener(listener: MessageListener?)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -8694,7 +8838,7 @@ open func setMessageListener(listener: MessageListener?)async  {
 
         )
 }
-    
+
 open func setMessageRetentionDays(days: UInt32)async  {
     return
         try!  await uniffiRustCallAsync(
@@ -8712,7 +8856,7 @@ open func setMessageRetentionDays(days: UInt32)async  {
 
         )
 }
-    
+
 open func setPeerTyping(peer: PeerId, isTyping: Bool)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8729,7 +8873,7 @@ open func setPeerTyping(peer: PeerId, isTyping: Bool)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func setPresenceStatus(status: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8746,7 +8890,7 @@ open func setPresenceStatus(status: String)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func setUpdateListener(listener: SdkUpdateListener?)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8763,7 +8907,7 @@ open func setUpdateListener(listener: SdkUpdateListener?)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func toggleChannelForum(peer: PeerId, enabled: Bool)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8780,7 +8924,7 @@ open func toggleChannelForum(peer: PeerId, enabled: Bool)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func toggleChannelJoinRequest(peer: PeerId, enabled: Bool)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8797,7 +8941,7 @@ open func toggleChannelJoinRequest(peer: PeerId, enabled: Bool)async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func toggleDialogFilterTags(enabled: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8814,7 +8958,7 @@ open func toggleDialogFilterTags(enabled: Bool)async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8831,7 +8975,7 @@ open func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool)async throws  -> B
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func triggerUpdatesSyncOnce()async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -8848,7 +8992,7 @@ open func triggerUpdatesSyncOnce()async throws  {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8865,7 +9009,7 @@ open func updateChatSettings(chatId: Int64, title: String?, description: String?
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func updateDialogFiltersOrder(order: [Int32])async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8882,24 +9026,7 @@ open func updateDialogFiltersOrder(order: [Int32])async throws  -> Bool {
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
-open func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: Int64, backendFileId: String, keyFingerprint: Int32)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(
-                    self.uniffiClonePointer(),
-                    FfiConverterInt32.lower(encryptedChatId),FfiConverterInt64.lower(encryptedChatAccessHash),FfiConverterString.lower(backendFileId),FfiConverterInt32.lower(keyFingerprint)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
+
 open func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool)async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8916,7 +9043,7 @@ open func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, t
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func upsertDialogFilterChatlist(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, hasMyInvites: Bool, pinnedPeers: [PeerId], includePeers: [PeerId])async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8933,7 +9060,7 @@ open func upsertDialogFilterChatlist(id: Int32, title: String, emoticon: String?
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 open func upsertDialogFilterWithPeers(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool, pinnedPeers: [PeerId], includePeers: [PeerId], excludePeers: [PeerId])async throws  -> Bool {
     return
         try  await uniffiRustCallAsync(
@@ -8950,7 +9077,7 @@ open func upsertDialogFilterWithPeers(id: Int32, title: String, emoticon: String
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
+
 
 }
 
@@ -9003,6 +9130,1497 @@ public func FfiConverterTypeMessagingClient_lift(_ pointer: UnsafeMutableRawPoin
 #endif
 public func FfiConverterTypeMessagingClient_lower(_ value: MessagingClient) -> UnsafeMutableRawPointer {
     return FfiConverterTypeMessagingClient.lower(value)
+}
+
+
+
+
+public protocol MpSdkProtocol : AnyObject {
+
+    func bindApp(appId: String, options: BindOptions) async throws  -> AppSession
+
+    func bindNativeApp(appId: String, launchTicket: String) async throws  -> AppSession
+
+    func bridgeInvoke(module: String, event: String, dataJson: String, platformAppId: String?) async throws  -> String
+
+    func bridgeInvokeWithDetails(module: String, event: String, dataJson: String, platformAppId: String?) async throws  -> String
+
+    func bridgeSubscribe(module: String, ticket: String, listener: EventListener, platformAppId: String?) throws  -> Subscription
+
+    func bridgeSubscribeWithDetails(module: String, ticket: String, listener: EventListener, platformAppId: String?) throws  -> Subscription
+
+    func closeLaunchTicket(ticket: String, appId: String) throws
+
+    func loginNativeAccount(loginId: String, proof: NativeLoginProof) async throws  -> String
+
+    func onHostLogout() async throws
+
+    func prepareLaunch(appId: String) async throws  -> LaunchPlan
+
+    func prepareLaunchWithDetails(appId: String) async throws  -> LaunchPlan
+
+    func readiness()  -> ReadinessVector
+
+    func readinessJson() throws  -> String
+
+    func registerNativeAccount(loginId: String, kind: NativeLoginIdKind, password: String, otp: String) async throws  -> String
+
+    func requestNativeOtp(loginId: String, purpose: NativeOtpPurpose) async throws  -> UInt64
+
+    func shutdown() async throws
+
+    func unbindApp(appId: String, keepData: Bool) async throws
+
+    func updateHostUserToken(token: String) async throws
+
+    func verifyLaunchTicket(ticket: String, appId: String) throws
+
+}
+
+open class MpSdk:
+    MpSdkProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_mpsdk(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_mpsdk(pointer, $0) }
+    }
+
+
+
+
+open func bindApp(appId: String, options: BindOptions)async throws  -> AppSession {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(appId),FfiConverterTypeBindOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAppSession.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func bindNativeApp(appId: String, launchTicket: String)async throws  -> AppSession {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_native_app(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(appId),FfiConverterString.lower(launchTicket)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAppSession.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func bridgeInvoke(module: String, event: String, dataJson: String, platformAppId: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(module),FfiConverterString.lower(event),FfiConverterString.lower(dataJson),FfiConverterOptionString.lower(platformAppId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func bridgeInvokeWithDetails(module: String, event: String, dataJson: String, platformAppId: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke_with_details(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(module),FfiConverterString.lower(event),FfiConverterString.lower(dataJson),FfiConverterOptionString.lower(platformAppId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeBridgeCallError.lift
+        )
+}
+
+open func bridgeSubscribe(module: String, ticket: String, listener: EventListener, platformAppId: String?)throws  -> Subscription {
+    return try  FfiConverterTypeSubscription.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe(self.uniffiClonePointer(),
+        FfiConverterString.lower(module),
+        FfiConverterString.lower(ticket),
+        FfiConverterTypeEventListener.lower(listener),
+        FfiConverterOptionString.lower(platformAppId),$0
+    )
+})
+}
+
+open func bridgeSubscribeWithDetails(module: String, ticket: String, listener: EventListener, platformAppId: String?)throws  -> Subscription {
+    return try  FfiConverterTypeSubscription.lift(try rustCallWithError(FfiConverterTypeBridgeCallError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe_with_details(self.uniffiClonePointer(),
+        FfiConverterString.lower(module),
+        FfiConverterString.lower(ticket),
+        FfiConverterTypeEventListener.lower(listener),
+        FfiConverterOptionString.lower(platformAppId),$0
+    )
+})
+}
+
+open func closeLaunchTicket(ticket: String, appId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_close_launch_ticket(self.uniffiClonePointer(),
+        FfiConverterString.lower(ticket),
+        FfiConverterString.lower(appId),$0
+    )
+}
+}
+
+open func loginNativeAccount(loginId: String, proof: NativeLoginProof)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_login_native_account(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(loginId),FfiConverterTypeNativeLoginProof.lower(proof)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func onHostLogout()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_on_host_logout(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func prepareLaunch(appId: String)async throws  -> LaunchPlan {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(appId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeLaunchPlan.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func prepareLaunchWithDetails(appId: String)async throws  -> LaunchPlan {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch_with_details(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(appId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeLaunchPlan.lift,
+            errorHandler: FfiConverterTypeLaunchCheckError.lift
+        )
+}
+
+open func readiness() -> ReadinessVector {
+    return try!  FfiConverterTypeReadinessVector.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func readinessJson()throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func registerNativeAccount(loginId: String, kind: NativeLoginIdKind, password: String, otp: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_register_native_account(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(loginId),FfiConverterTypeNativeLoginIdKind.lower(kind),FfiConverterString.lower(password),FfiConverterString.lower(otp)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func requestNativeOtp(loginId: String, purpose: NativeOtpPurpose)async throws  -> UInt64 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_request_native_otp(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(loginId),FfiConverterTypeNativeOtpPurpose.lower(purpose)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u64,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u64,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u64,
+            liftFunc: FfiConverterUInt64.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func shutdown()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_shutdown(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func unbindApp(appId: String, keepData: Bool)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_unbind_app(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(appId),FfiConverterBool.lower(keepData)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func updateHostUserToken(token: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdk_update_host_user_token(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(token)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func verifyLaunchTicket(ticket: String, appId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_verify_launch_ticket(self.uniffiClonePointer(),
+        FfiConverterString.lower(ticket),
+        FfiConverterString.lower(appId),$0
+    )
+}
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMpSdk: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = MpSdk
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> MpSdk {
+        return MpSdk(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: MpSdk) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MpSdk {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: MpSdk, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpSdk_lift(_ pointer: UnsafeMutableRawPointer) throws -> MpSdk {
+    return try FfiConverterTypeMpSdk.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpSdk_lower(_ value: MpSdk) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeMpSdk.lower(value)
+}
+
+
+
+
+public protocol MpSdkBuilderProtocol : AnyObject {
+
+    func build() async throws  -> MpSdk
+
+    func setConsentUi(ui: PlatformConsentUi) throws
+
+    func setLocale(locale: String) throws
+
+    func setLogSink(sink: SdkLogSink) throws
+
+    func setLogging(config: LoggingConfig) throws
+
+    func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor) throws
+
+    func setMediaProcessor(processor: PlatformMediaProcessor) throws
+
+    func setModules(modules: [SdkModule]) throws
+
+    func setPathResolver(resolver: VirtualPathResolver) throws
+
+    func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws
+
+    func setSecureStorage(storage: SecureStorage) throws
+
+    func setStorageBackend(backend: StorageBackendType) throws
+
+    func setStoreLimitBytes(limitBytes: UInt64) throws
+
+}
+
+open class MpSdkBuilder:
+    MpSdkBuilderProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_mpsdkbuilder(self.pointer, $0) }
+    }
+public convenience init(config: MpConfig, signer: PlatformDeviceSigner)throws  {
+    let pointer =
+        try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_new(
+        FfiConverterTypeMpConfig.lower(config),
+        FfiConverterTypePlatformDeviceSigner.lower(signer),$0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_mpsdkbuilder(pointer, $0) }
+    }
+
+
+public static func forMappedAccount(config: MpConfig, signer: PlatformDeviceSigner, provider: PlatformHostUserTokenProvider)throws  -> MpSdkBuilder {
+    return try  FfiConverterTypeMpSdkBuilder.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_for_mapped_account(
+        FfiConverterTypeMpConfig.lower(config),
+        FfiConverterTypePlatformDeviceSigner.lower(signer),
+        FfiConverterTypePlatformHostUserTokenProvider.lower(provider),$0
+    )
+})
+}
+
+public static func forNativeAccount(config: MpConfig, signer: PlatformDeviceSigner)throws  -> MpSdkBuilder {
+    return try  FfiConverterTypeMpSdkBuilder.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_for_native_account(
+        FfiConverterTypeMpConfig.lower(config),
+        FfiConverterTypePlatformDeviceSigner.lower(signer),$0
+    )
+})
+}
+
+
+
+open func build()async throws  -> MpSdk {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeMpSdk.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func setConsentUi(ui: PlatformConsentUi)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(self.uniffiClonePointer(),
+        FfiConverterTypePlatformConsentUi.lower(ui),$0
+    )
+}
+}
+
+open func setLocale(locale: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(self.uniffiClonePointer(),
+        FfiConverterString.lower(locale),$0
+    )
+}
+}
+
+open func setLogSink(sink: SdkLogSink)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_log_sink(self.uniffiClonePointer(),
+        FfiConverterTypeSdkLogSink.lower(sink),$0
+    )
+}
+}
+
+open func setLogging(config: LoggingConfig)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_logging(self.uniffiClonePointer(),
+        FfiConverterTypeLoggingConfig.lower(config),$0
+    )
+}
+}
+
+open func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(self.uniffiClonePointer(),
+        FfiConverterTypePlatformMediaCompositionProcessor.lower(processor),$0
+    )
+}
+}
+
+open func setMediaProcessor(processor: PlatformMediaProcessor)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(self.uniffiClonePointer(),
+        FfiConverterTypePlatformMediaProcessor.lower(processor),$0
+    )
+}
+}
+
+open func setModules(modules: [SdkModule])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_modules(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeSdkModule.lower(modules),$0
+    )
+}
+}
+
+open func setPathResolver(resolver: VirtualPathResolver)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(self.uniffiClonePointer(),
+        FfiConverterTypeVirtualPathResolver.lower(resolver),$0
+    )
+}
+}
+
+open func setSecureCredentialStore(store: PlatformSecureCredentialStore)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(self.uniffiClonePointer(),
+        FfiConverterTypePlatformSecureCredentialStore.lower(store),$0
+    )
+}
+}
+
+open func setSecureStorage(storage: SecureStorage)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_storage(self.uniffiClonePointer(),
+        FfiConverterTypeSecureStorage.lower(storage),$0
+    )
+}
+}
+
+open func setStorageBackend(backend: StorageBackendType)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_storage_backend(self.uniffiClonePointer(),
+        FfiConverterTypeStorageBackendType.lower(backend),$0
+    )
+}
+}
+
+open func setStoreLimitBytes(limitBytes: UInt64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(limitBytes),$0
+    )
+}
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMpSdkBuilder: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = MpSdkBuilder
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> MpSdkBuilder {
+        return MpSdkBuilder(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: MpSdkBuilder) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MpSdkBuilder {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: MpSdkBuilder, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpSdkBuilder_lift(_ pointer: UnsafeMutableRawPointer) throws -> MpSdkBuilder {
+    return try FfiConverterTypeMpSdkBuilder.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpSdkBuilder_lower(_ value: MpSdkBuilder) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeMpSdkBuilder.lower(value)
+}
+
+
+
+
+public protocol OpenFileQueueProtocol : AnyObject {
+
+    func cancelTask(taskId: String) async throws
+
+    func enqueueUpload(filename: String, contentType: String, data: Data) async throws  -> FileTransferTask
+
+    func getTask(taskId: String) async throws  -> FileTransferTask
+
+    func listTasks() async throws  -> [FileTransferTask]
+
+    func pauseTask(taskId: String) async throws
+
+    func removeTask(taskId: String) async throws
+
+    func resumeTask(taskId: String) async throws
+
+    func retryTask(taskId: String) async throws
+
+}
+
+open class OpenFileQueue:
+    OpenFileQueueProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_openfilequeue(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_openfilequeue(pointer, $0) }
+    }
+
+
+
+
+open func cancelTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_cancel_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func enqueueUpload(filename: String, contentType: String, data: Data)async throws  -> FileTransferTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_enqueue_upload(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterString.lower(contentType),FfiConverterData.lower(data)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileTransferTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func getTask(taskId: String)async throws  -> FileTransferTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_get_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileTransferTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func listTasks()async throws  -> [FileTransferTask] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_list_tasks(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFileTransferTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func pauseTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_pause_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func removeTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_remove_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func resumeTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_resume_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func retryTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_retry_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenFileQueue: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = OpenFileQueue
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> OpenFileQueue {
+        return OpenFileQueue(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: OpenFileQueue) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenFileQueue {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: OpenFileQueue, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileQueue_lift(_ pointer: UnsafeMutableRawPointer) throws -> OpenFileQueue {
+    return try FfiConverterTypeOpenFileQueue.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileQueue_lower(_ value: OpenFileQueue) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeOpenFileQueue.lower(value)
+}
+
+
+
+
+public protocol PlatformConsentUi : AnyObject {
+
+    func showConsent(prompt: ConsentPrompt, completion: ConsentCallback)
+
+}
+
+open class PlatformConsentUiImpl:
+    PlatformConsentUi {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_platformconsentui(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformconsentui(pointer, $0) }
+    }
+
+
+
+
+open func showConsent(prompt: ConsentPrompt, completion: ConsentCallback) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_platformconsentui_show_consent(self.uniffiClonePointer(),
+        FfiConverterTypeConsentPrompt.lower(prompt),
+        FfiConverterTypeConsentCallback.lower(completion),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfacePlatformConsentUi {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfacePlatformConsentUi = UniffiVTableCallbackInterfacePlatformConsentUi(
+        showConsent: { (
+            uniffiHandle: UInt64,
+            prompt: RustBuffer,
+            completion: UnsafeMutableRawPointer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePlatformConsentUi.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.showConsent(
+                     prompt: try FfiConverterTypeConsentPrompt.lift(prompt),
+                     completion: try FfiConverterTypeConsentCallback.lift(completion)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypePlatformConsentUi.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface PlatformConsentUi: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitPlatformConsentUi() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformconsentui(&UniffiCallbackInterfacePlatformConsentUi.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlatformConsentUi: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<PlatformConsentUi>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PlatformConsentUi
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformConsentUi {
+        return PlatformConsentUiImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PlatformConsentUi) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformConsentUi {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PlatformConsentUi, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformConsentUi_lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformConsentUi {
+    return try FfiConverterTypePlatformConsentUi.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformConsentUi_lower(_ value: PlatformConsentUi) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePlatformConsentUi.lower(value)
+}
+
+
+
+
+public protocol PlatformDeviceSigner : AnyObject {
+
+    func signDevice(input: Data) throws  -> Data
+
+}
+
+open class PlatformDeviceSignerImpl:
+    PlatformDeviceSigner {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_platformdevicesigner(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformdevicesigner(pointer, $0) }
+    }
+
+
+
+
+open func signDevice(input: Data)throws  -> Data {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_platformdevicesigner_sign_device(self.uniffiClonePointer(),
+        FfiConverterData.lower(input),$0
+    )
+})
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfacePlatformDeviceSigner {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfacePlatformDeviceSigner = UniffiVTableCallbackInterfacePlatformDeviceSigner(
+        signDevice: { (
+            uniffiHandle: UInt64,
+            input: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Data in
+                guard let uniffiObj = try? FfiConverterTypePlatformDeviceSigner.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.signDevice(
+                     input: try FfiConverterData.lift(input)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterData.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypePlatformDeviceSigner.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface PlatformDeviceSigner: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitPlatformDeviceSigner() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformdevicesigner(&UniffiCallbackInterfacePlatformDeviceSigner.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlatformDeviceSigner: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<PlatformDeviceSigner>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PlatformDeviceSigner
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformDeviceSigner {
+        return PlatformDeviceSignerImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PlatformDeviceSigner) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformDeviceSigner {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PlatformDeviceSigner, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformDeviceSigner_lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformDeviceSigner {
+    return try FfiConverterTypePlatformDeviceSigner.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformDeviceSigner_lower(_ value: PlatformDeviceSigner) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePlatformDeviceSigner.lower(value)
+}
+
+
+
+
+public protocol PlatformHostUserTokenProvider : AnyObject {
+
+    func currentToken()  -> String?
+
+    func requestRefresh(reason: HostTokenRefreshReason)
+
+}
+
+open class PlatformHostUserTokenProviderImpl:
+    PlatformHostUserTokenProvider {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_platformhostusertokenprovider(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformhostusertokenprovider(pointer, $0) }
+    }
+
+
+
+
+open func currentToken() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_platformhostusertokenprovider_current_token(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func requestRefresh(reason: HostTokenRefreshReason) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_platformhostusertokenprovider_request_refresh(self.uniffiClonePointer(),
+        FfiConverterTypeHostTokenRefreshReason.lower(reason),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfacePlatformHostUserTokenProvider {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfacePlatformHostUserTokenProvider = UniffiVTableCallbackInterfacePlatformHostUserTokenProvider(
+        currentToken: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String? in
+                guard let uniffiObj = try? FfiConverterTypePlatformHostUserTokenProvider.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.currentToken(
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionString.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        requestRefresh: { (
+            uniffiHandle: UInt64,
+            reason: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePlatformHostUserTokenProvider.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.requestRefresh(
+                     reason: try FfiConverterTypeHostTokenRefreshReason.lift(reason)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypePlatformHostUserTokenProvider.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface PlatformHostUserTokenProvider: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitPlatformHostUserTokenProvider() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformhostusertokenprovider(&UniffiCallbackInterfacePlatformHostUserTokenProvider.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlatformHostUserTokenProvider: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<PlatformHostUserTokenProvider>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PlatformHostUserTokenProvider
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformHostUserTokenProvider {
+        return PlatformHostUserTokenProviderImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PlatformHostUserTokenProvider) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformHostUserTokenProvider {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PlatformHostUserTokenProvider, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformHostUserTokenProvider_lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformHostUserTokenProvider {
+    return try FfiConverterTypePlatformHostUserTokenProvider.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformHostUserTokenProvider_lower(_ value: PlatformHostUserTokenProvider) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePlatformHostUserTokenProvider.lower(value)
 }
 
 
@@ -9179,13 +10797,13 @@ public func FfiConverterTypePlatformImDeviceSigner_lower(_ value: PlatformImDevi
 
 
 public protocol PlatformMediaCompositionProcessor : AnyObject {
-    
+
     func cancelCompositionTask(taskId: String) throws  -> Bool
-    
+
     func composeMediaJson(requestJson: String) throws  -> String
-    
+
     func probeCompositionCapabilitiesJson() throws  -> String
-    
+
 }
 
 open class PlatformMediaCompositionProcessorImpl:
@@ -9235,9 +10853,9 @@ open class PlatformMediaCompositionProcessorImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformmediacompositionprocessor(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func cancelCompositionTask(taskId: String)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_cancel_composition_task(self.uniffiClonePointer(),
@@ -9245,7 +10863,7 @@ open func cancelCompositionTask(taskId: String)throws  -> Bool {
     )
 })
 }
-    
+
 open func composeMediaJson(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_compose_media_json(self.uniffiClonePointer(),
@@ -9253,14 +10871,14 @@ open func composeMediaJson(requestJson: String)throws  -> String {
     )
 })
 }
-    
+
 open func probeCompositionCapabilitiesJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_probe_composition_capabilities_json(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 
 }
 
@@ -9287,7 +10905,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaCompositionProcessor {
                 )
             }
 
-            
+
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -9312,7 +10930,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaCompositionProcessor {
                 )
             }
 
-            
+
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -9335,7 +10953,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaCompositionProcessor {
                 )
             }
 
-            
+
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -9416,13 +11034,13 @@ public func FfiConverterTypePlatformMediaCompositionProcessor_lower(_ value: Pla
 
 
 public protocol PlatformMediaProcessor : AnyObject {
-    
-    func cancelMediaTask(taskId: String) throws 
-    
+
+    func cancelMediaTask(taskId: String) throws
+
     func probeCapabilitiesJson() throws  -> String
-    
+
     func processVideoUploadJson(requestJson: String) throws  -> String
-    
+
 }
 
 open class PlatformMediaProcessorImpl:
@@ -9472,23 +11090,23 @@ open class PlatformMediaProcessorImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformmediaprocessor(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func cancelMediaTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-    
+
 open func probeCapabilitiesJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities_json(self.uniffiClonePointer(),$0
     )
 })
 }
-    
+
 open func processVideoUploadJson(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(self.uniffiClonePointer(),
@@ -9496,7 +11114,7 @@ open func processVideoUploadJson(requestJson: String)throws  -> String {
     )
 })
 }
-    
+
 
 }
 
@@ -9523,7 +11141,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaProcessor {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -9546,7 +11164,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaProcessor {
                 )
             }
 
-            
+
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -9571,7 +11189,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaProcessor {
                 )
             }
 
-            
+
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -9651,20 +11269,261 @@ public func FfiConverterTypePlatformMediaProcessor_lower(_ value: PlatformMediaP
 
 
 
+public protocol PlatformSecureCredentialStore : AnyObject {
+
+    func deleteCredential(namespace: String) throws
+
+    func readCredential(namespace: String) throws  -> Data?
+
+    func writeCredential(namespace: String, value: Data) throws
+
+}
+
+open class PlatformSecureCredentialStoreImpl:
+    PlatformSecureCredentialStore {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_platformsecurecredentialstore(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformsecurecredentialstore(pointer, $0) }
+    }
+
+
+
+
+open func deleteCredential(namespace: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_platformsecurecredentialstore_delete_credential(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),$0
+    )
+}
+}
+
+open func readCredential(namespace: String)throws  -> Data? {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_platformsecurecredentialstore_read_credential(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),$0
+    )
+})
+}
+
+open func writeCredential(namespace: String, value: Data)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_platformsecurecredentialstore_write_credential(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterData.lower(value),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfacePlatformSecureCredentialStore {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfacePlatformSecureCredentialStore = UniffiVTableCallbackInterfacePlatformSecureCredentialStore(
+        deleteCredential: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePlatformSecureCredentialStore.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.deleteCredential(
+                     namespace: try FfiConverterString.lift(namespace)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        readCredential: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Data? in
+                guard let uniffiObj = try? FfiConverterTypePlatformSecureCredentialStore.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.readCredential(
+                     namespace: try FfiConverterString.lift(namespace)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        writeCredential: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypePlatformSecureCredentialStore.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.writeCredential(
+                     namespace: try FfiConverterString.lift(namespace),
+                     value: try FfiConverterData.lift(value)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypePlatformSecureCredentialStore.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface PlatformSecureCredentialStore: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitPlatformSecureCredentialStore() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformsecurecredentialstore(&UniffiCallbackInterfacePlatformSecureCredentialStore.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlatformSecureCredentialStore: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<PlatformSecureCredentialStore>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PlatformSecureCredentialStore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformSecureCredentialStore {
+        return PlatformSecureCredentialStoreImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PlatformSecureCredentialStore) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformSecureCredentialStore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PlatformSecureCredentialStore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformSecureCredentialStore_lift(_ pointer: UnsafeMutableRawPointer) throws -> PlatformSecureCredentialStore {
+    return try FfiConverterTypePlatformSecureCredentialStore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformSecureCredentialStore_lower(_ value: PlatformSecureCredentialStore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePlatformSecureCredentialStore.lower(value)
+}
+
+
+
+
 public protocol ProgressListener : AnyObject {
-    
-    func onCancelled() 
-    
-    func onCompleted() 
-    
-    func onError(errorMessage: String) 
-    
-    func onProgress(current: UInt64, total: UInt64) 
-    
-    func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double) 
-    
-    func onStageChanged(stageName: String, stageDescription: String) 
-    
+
+    func onCancelled()
+
+    func onCompleted()
+
+    func onError(errorMessage: String)
+
+    func onProgress(current: UInt64, total: UInt64)
+
+    func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double)
+
+    func onStageChanged(stageName: String, stageDescription: String)
+
 }
 
 open class ProgressListenerImpl:
@@ -9714,28 +11573,28 @@ open class ProgressListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_progresslistener(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func onCancelled() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(self.uniffiClonePointer(),$0
     )
 }
 }
-    
+
 open func onCompleted() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(self.uniffiClonePointer(),$0
     )
 }
 }
-    
+
 open func onError(errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(self.uniffiClonePointer(),
         FfiConverterString.lower(errorMessage),$0
     )
 }
 }
-    
+
 open func onProgress(current: UInt64, total: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(current),
@@ -9743,7 +11602,7 @@ open func onProgress(current: UInt64, total: UInt64) {try! rustCall() {
     )
 }
 }
-    
+
 open func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(current),
@@ -9752,7 +11611,7 @@ open func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: 
     )
 }
 }
-    
+
 open func onStageChanged(stageName: String, stageDescription: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(self.uniffiClonePointer(),
         FfiConverterString.lower(stageName),
@@ -9760,7 +11619,7 @@ open func onStageChanged(stageName: String, stageDescription: String) {try! rust
     )
 }
 }
-    
+
 
 }
 
@@ -9785,7 +11644,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -9807,7 +11666,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -9831,7 +11690,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -9857,7 +11716,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -9885,7 +11744,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -9911,7 +11770,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -9990,132 +11849,14 @@ public func FfiConverterTypeProgressListener_lower(_ value: ProgressListener) ->
 
 
 
-public protocol SdkClientProtocol : AnyObject {
-    
-    func cancelFailedRequest(localRequestId: Int64) async throws
-    
-    func clearAllData() async throws
-    
-    func clearCache() async throws
-    
-    func clearUserData() async throws
-    
-    func createBackup() async throws  -> String
-    
-    func disableFeature(featureName: String) async throws
-    
-    func drainFileRuntimeDiagnostics() async throws  -> [FileRuntimeDiagnostic]
-    
-    func e2eeAttachPrivateRuntimeToUpdates() throws 
-    
-    func e2eeDecryptPrivate(peerUserId: Int64, ciphertext: [UInt8]) throws  -> [UInt8]
-    
-    func e2eeEncryptPrivateWithAutoSession(localDeviceId: String, peerUserId: Int64, peerDeviceId: String, plaintext: [UInt8]) throws  -> [UInt8]
-    
-    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws 
-    
-    func e2eeRuntimeCapabilities() throws  -> [String: String]
-    
-    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws 
-    
-    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws 
-    
-    func enableFeature(featureName: String) async throws
-    
-    func exportData(filePath: String) async throws
-    
-    func getApiVersion()  -> String
-    
-    func getAuthManager() async throws  -> AuthManager
-    
-    func getConfig() async  -> SdkConfig
-    
-    func getDiagnostics() throws  -> [String: String]
-    
-    func getEnabledFeatures() async  -> [String]
-    
-    func getFileManager() async throws  -> FileManager
-    
-    func getHealthStatus() async throws  -> [String: String]
-    
-    func getLifecycleState() async  -> String
-    
-    func getNetworkStats() async  -> NetworkStats
-    
-    func getPendingRequestsJson() async throws  -> String
-    
-    func getPerformanceMetrics() async throws  -> [String: String]
-    
-    func getSdkVersion()  -> String
-    
-    func getStorageStats() async  -> StorageStats
-    
-    func importData(filePath: String) async throws
-    
-    func initialize() async throws
-    
-    func initializeWithOptions(options: [String: String]?) async throws
-    
-    func isApiCompatible(requiredVersion: String) throws  -> Bool
-    
-    func isFeatureEnabled(featureName: String) async  -> Bool
-    
-    func isInitialized() async  -> Bool
-    
-    func isReady() async  -> Bool
-    
-    func kvDelete(key: String) async throws
-    
-    func kvGet(key: String) async throws  -> Data?
-    
-    func kvSet(key: String, value: Data) async throws
-    
-    func kvSetTtl(key: String, ttlSecs: UInt64) async throws
-    
-    func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64) async throws
-    
-    func onAppBackground() async throws
-    
-    func onAppForeground() async throws
-    
-    func pendingRequestCount() async throws  -> UInt64
-    
-    func resetToDefaults() async throws
-    
-    func restart() async throws
-    
-    func restoreFromBackup(backupData: String) async throws
-    
-    func retryAllFailedRequests() async throws  -> UInt32
-    
-    func retryFailedRequest(localRequestId: Int64) async throws
-    
-    func runHealthCheck() async throws
-    
-    func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, autoResume: Bool) async throws
-    
-    func setUpdateListener(listener: SdkUpdateListener?) async throws
-    
-    func shutdown() async throws
-    
-    func subscribeToEvents(eventType: String, callbackId: String) async throws
-    
-    func testConnectivity() async throws
-    
-    func triggerUpdatesSyncOnce() async throws
-    
-    func unsubscribeFromEvents(eventType: String, callbackId: String) async throws
-    
-    func updateConfig(newConfig: SdkConfig) async throws
-    
-    func updateConfigPartial(configUpdates: [String: String]) async throws
-    
-    func validateConfiguration() async throws
-    
+public protocol RequestClientProtocol : AnyObject {
+
+    func send(options: TrustedRequestOptions) async throws  -> TrustedRequestResponse
+
 }
 
-open class SdkClient:
-    SdkClientProtocol {
+open class RequestClient:
+    RequestClientProtocol {
     fileprivate let pointer: UnsafeMutableRawPointer!
 
     /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
@@ -10149,7 +11890,7 @@ open class SdkClient:
     @_documentation(visibility: private)
 #endif
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
-        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_sdkclient(self.pointer, $0) }
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_requestclient(self.pointer, $0) }
     }
     // No primary constructor declared for this class.
 
@@ -10158,962 +11899,49 @@ open class SdkClient:
             return
         }
 
-        try! rustCall { uniffi_mp_sdk_ffi_fn_free_sdkclient(pointer, $0) }
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_requestclient(pointer, $0) }
     }
 
-    
 
-    
-open func cancelFailedRequest(localRequestId: Int64)async throws  {
+
+
+open func send(options: TrustedRequestOptions)async throws  -> TrustedRequestResponse {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(
+                uniffi_mp_sdk_ffi_fn_method_requestclient_send(
                     self.uniffiClonePointer(),
-                    FfiConverterInt64.lower(localRequestId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func clearAllData()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func clearCache()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func clearUserData()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_user_data(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func createBackup()async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_create_backup(
-                    self.uniffiClonePointer()
-
+                    FfiConverterTypeTrustedRequestOptions.lower(options)
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
+            liftFunc: FfiConverterTypeTrustedRequestResponse.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
-    
-open func disableFeature(featureName: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(featureName)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func drainFileRuntimeDiagnostics()async throws  -> [FileRuntimeDiagnostic] {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(
-                    self.uniffiClonePointer()
 
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterSequenceTypeFileRuntimeDiagnostic.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeAttachPrivateRuntimeToUpdates()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func e2eeDecryptPrivate(peerUserId: Int64, ciphertext: [UInt8])throws  -> [UInt8] {
-    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(peerUserId),
-        FfiConverterSequenceUInt8.lower(ciphertext),$0
-    )
-})
-}
-    
-open func e2eeEncryptPrivateWithAutoSession(localDeviceId: String, peerUserId: Int64, peerDeviceId: String, plaintext: [UInt8])throws  -> [UInt8] {
-    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(self.uniffiClonePointer(),
-        FfiConverterString.lower(localDeviceId),
-        FfiConverterInt64.lower(peerUserId),
-        FfiConverterString.lower(peerDeviceId),
-        FfiConverterSequenceUInt8.lower(plaintext),$0
-    )
-})
-}
-    
-open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(userId),
-        FfiConverterString.lower(deviceId),
-        FfiConverterTypeE2eePrivateStoreBackendType.lower(storeBackend),
-        FfiConverterOptionString.lower(storePath),
-        FfiConverterOptionString.lower(storageKeyHex),$0
-    )
-}
-}
-    
-open func e2eeRuntimeCapabilities()throws  -> [String: String] {
-    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(chatId),
-        FfiConverterSequenceInt64.lower(peerUserIds),$0
-    )
-}
-}
-    
-open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(chatId),
-        FfiConverterInt64.lower(peerUserId),$0
-    )
-}
-}
-    
-open func enableFeature(featureName: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(featureName)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func exportData(filePath: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(filePath)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func getApiVersion() -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func getAuthManager()async throws  -> AuthManager {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_auth_manager(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
-            liftFunc: FfiConverterTypeAuthManager.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func getConfig()async  -> SdkConfig {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_config(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeSdkConfig.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func getDiagnostics()throws  -> [String: String] {
-    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func getEnabledFeatures()async  -> [String] {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterSequenceString.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func getFileManager()async throws  -> FileManager {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
-            liftFunc: FfiConverterTypeFileManager.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func getHealthStatus()async throws  -> [String: String] {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_health_status(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterDictionaryStringString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func getLifecycleState()async  -> String {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_lifecycle_state(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func getNetworkStats()async  -> NetworkStats {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_network_stats(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeNetworkStats.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func getPendingRequestsJson()async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func getPerformanceMetrics()async throws  -> [String: String] {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterDictionaryStringString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func getSdkVersion() -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func getStorageStats()async  -> StorageStats {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_storage_stats(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeStorageStats.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func importData(filePath: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_import_data(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(filePath)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func initialize()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func initializeWithOptions(options: [String: String]?)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(
-                    self.uniffiClonePointer(),
-                    FfiConverterOptionDictionaryStringString.lower(options)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func isApiCompatible(requiredVersion: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(self.uniffiClonePointer(),
-        FfiConverterString.lower(requiredVersion),$0
-    )
-})
-}
-    
-open func isFeatureEnabled(featureName: String)async  -> Bool {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_is_feature_enabled(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(featureName)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
-            liftFunc: FfiConverterBool.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func isInitialized()async  -> Bool {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_is_initialized(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
-            liftFunc: FfiConverterBool.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func isReady()async  -> Bool {
-    return
-        try!  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_is_ready(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
-            liftFunc: FfiConverterBool.lift,
-            errorHandler: nil
-
-        )
-}
-    
-open func kvDelete(key: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(key)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func kvGet(key: String)async throws  -> Data? {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(key)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterOptionData.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func kvSet(key: String, value: Data)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(key),FfiConverterData.lower(value)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func kvSetTtl(key: String, ttlSecs: UInt64)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(key),FfiConverterUInt64.lower(ttlSecs)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(key),FfiConverterData.lower(value),FfiConverterUInt64.lower(ttlSecs)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func onAppBackground()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func onAppForeground()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func pendingRequestCount()async throws  -> UInt64 {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u64,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u64,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u64,
-            liftFunc: FfiConverterUInt64.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func resetToDefaults()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func restart()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_restart(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func restoreFromBackup(backupData: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(backupData)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func retryAllFailedRequests()async throws  -> UInt32 {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
-            liftFunc: FfiConverterUInt32.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func retryFailedRequest(localRequestId: Int64)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(
-                    self.uniffiClonePointer(),
-                    FfiConverterInt64.lower(localRequestId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func runHealthCheck()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, autoResume: Bool)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(
-                    self.uniffiClonePointer(),
-                    FfiConverterUInt64.lower(softPauseWindowSecs),FfiConverterBool.lower(autoHardPause),FfiConverterBool.lower(autoResume)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func setUpdateListener(listener: SdkUpdateListener?)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(
-                    self.uniffiClonePointer(),
-                    FfiConverterOptionTypeSdkUpdateListener.lower(listener)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func shutdown()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func subscribeToEvents(eventType: String, callbackId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(eventType),FfiConverterString.lower(callbackId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func testConnectivity()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func triggerUpdatesSyncOnce()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func unsubscribeFromEvents(eventType: String, callbackId: String)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(eventType),FfiConverterString.lower(callbackId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func updateConfig(newConfig: SdkConfig)async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(
-                    self.uniffiClonePointer(),
-                    FfiConverterTypeSdkConfig.lower(newConfig)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func updateConfigPartial(configUpdates: [String: String])async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config_partial(
-                    self.uniffiClonePointer(),
-                    FfiConverterDictionaryStringString.lower(configUpdates)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func validateConfiguration()async throws  {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(
-                    self.uniffiClonePointer()
-
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
-            liftFunc: { $0 },
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
 
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeSdkClient: FfiConverter {
+public struct FfiConverterTypeRequestClient: FfiConverter {
 
     typealias FfiType = UnsafeMutableRawPointer
-    typealias SwiftType = SdkClient
+    typealias SwiftType = RequestClient
 
-    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SdkClient {
-        return SdkClient(unsafeFromRawPointer: pointer)
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> RequestClient {
+        return RequestClient(unsafeFromRawPointer: pointer)
     }
 
-    public static func lower(_ value: SdkClient) -> UnsafeMutableRawPointer {
+    public static func lower(_ value: RequestClient) -> UnsafeMutableRawPointer {
         return value.uniffiClonePointer()
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkClient {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RequestClient {
         let v: UInt64 = try readInt(&buf)
         // The Rust code won't compile if a pointer won't fit in a UInt64.
         // We have to go via `UInt` because that's the thing that's the size of a pointer.
@@ -11124,7 +11952,7 @@ public struct FfiConverterTypeSdkClient: FfiConverter {
         return try lift(ptr!)
     }
 
-    public static func write(_ value: SdkClient, into buf: inout [UInt8]) {
+    public static func write(_ value: RequestClient, into buf: inout [UInt8]) {
         // This fiddling is because `Int` is the thing that's the same size as a pointer.
         // The Rust code won't compile if a pointer won't fit in a `UInt64`.
         writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
@@ -11137,24 +11965,198 @@ public struct FfiConverterTypeSdkClient: FfiConverter {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeSdkClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> SdkClient {
-    return try FfiConverterTypeSdkClient.lift(pointer)
+public func FfiConverterTypeRequestClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> RequestClient {
+    return try FfiConverterTypeRequestClient.lift(pointer)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeSdkClient_lower(_ value: SdkClient) -> UnsafeMutableRawPointer {
-    return FfiConverterTypeSdkClient.lower(value)
+public func FfiConverterTypeRequestClient_lower(_ value: RequestClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeRequestClient.lower(value)
+}
+
+
+
+
+public protocol SdkLogSink : AnyObject {
+
+    func log(level: LogLevel, target: String, message: String)
+
+}
+
+open class SdkLogSinkImpl:
+    SdkLogSink {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_sdklogsink(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_sdklogsink(pointer, $0) }
+    }
+
+
+
+
+open func log(level: LogLevel, target: String, message: String) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_sdklogsink_log(self.uniffiClonePointer(),
+        FfiConverterTypeLogLevel.lower(level),
+        FfiConverterString.lower(target),
+        FfiConverterString.lower(message),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSdkLogSink {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceSdkLogSink = UniffiVTableCallbackInterfaceSdkLogSink(
+        log: { (
+            uniffiHandle: UInt64,
+            level: RustBuffer,
+            target: RustBuffer,
+            message: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSdkLogSink.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.log(
+                     level: try FfiConverterTypeLogLevel.lift(level),
+                     target: try FfiConverterString.lift(target),
+                     message: try FfiConverterString.lift(message)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeSdkLogSink.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface SdkLogSink: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitSdkLogSink() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdklogsink(&UniffiCallbackInterfaceSdkLogSink.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSdkLogSink: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<SdkLogSink>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SdkLogSink
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SdkLogSink {
+        return SdkLogSinkImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SdkLogSink) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkLogSink {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SdkLogSink, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkLogSink_lift(_ pointer: UnsafeMutableRawPointer) throws -> SdkLogSink {
+    return try FfiConverterTypeSdkLogSink.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkLogSink_lower(_ value: SdkLogSink) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSdkLogSink.lower(value)
 }
 
 
 
 
 public protocol SdkUpdateListener : AnyObject {
-    
-    func onUpdate(event: SdkUpdateEvent) 
-    
+
+    func onUpdate(event: SdkUpdateEvent)
+
 }
 
 open class SdkUpdateListenerImpl:
@@ -11204,16 +12206,16 @@ open class SdkUpdateListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(pointer, $0) }
     }
 
-    
 
-    
+
+
 open func onUpdate(event: SdkUpdateEvent) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(self.uniffiClonePointer(),
         FfiConverterTypeSdkUpdateEvent.lower(event),$0
     )
 }
 }
-    
+
 
 }
 
@@ -11240,7 +12242,7 @@ fileprivate struct UniffiCallbackInterfaceSdkUpdateListener {
                 )
             }
 
-            
+
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -11317,6 +12319,1316 @@ public func FfiConverterTypeSdkUpdateListener_lower(_ value: SdkUpdateListener) 
 }
 
 
+
+
+public protocol SecureStorage : AnyObject {
+
+    func delete(namespace: String, key: String) throws
+
+    func get(namespace: String, key: String) throws  -> Data?
+
+    func put(namespace: String, key: String, value: Data) throws
+
+}
+
+open class SecureStorageImpl:
+    SecureStorage {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_securestorage(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_securestorage(pointer, $0) }
+    }
+
+
+
+
+open func delete(namespace: String, key: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_securestorage_delete(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterString.lower(key),$0
+    )
+}
+}
+
+open func get(namespace: String, key: String)throws  -> Data? {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_securestorage_get(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterString.lower(key),$0
+    )
+})
+}
+
+open func put(namespace: String, key: String, value: Data)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_securestorage_put(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterString.lower(key),
+        FfiConverterData.lower(value),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSecureStorage {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceSecureStorage = UniffiVTableCallbackInterfaceSecureStorage(
+        delete: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            key: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSecureStorage.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.delete(
+                     namespace: try FfiConverterString.lift(namespace),
+                     key: try FfiConverterString.lift(key)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        get: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            key: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Data? in
+                guard let uniffiObj = try? FfiConverterTypeSecureStorage.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.get(
+                     namespace: try FfiConverterString.lift(namespace),
+                     key: try FfiConverterString.lift(key)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        put: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            key: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSecureStorage.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.put(
+                     namespace: try FfiConverterString.lift(namespace),
+                     key: try FfiConverterString.lift(key),
+                     value: try FfiConverterData.lift(value)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeSecureStorage.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface SecureStorage: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitSecureStorage() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_securestorage(&UniffiCallbackInterfaceSecureStorage.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSecureStorage: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<SecureStorage>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SecureStorage
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SecureStorage {
+        return SecureStorageImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SecureStorage) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SecureStorage {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SecureStorage, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecureStorage_lift(_ pointer: UnsafeMutableRawPointer) throws -> SecureStorage {
+    return try FfiConverterTypeSecureStorage.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecureStorage_lower(_ value: SecureStorage) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSecureStorage.lower(value)
+}
+
+
+
+
+public protocol StoreClientProtocol : AnyObject {
+
+    func clear() async throws  -> UInt64
+
+    func delete(key: String) async throws
+
+    func get(key: String) async throws  -> Data?
+
+    func info() async throws  -> StoreInfo
+
+    func query(prefix: String, limit: UInt32, cursor: String?) async throws  -> KvPage
+
+    func set(key: String, value: Data, ttlSecs: UInt64?) async throws
+
+    func sync() async throws  -> SyncReport
+
+}
+
+open class StoreClient:
+    StoreClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_storeclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_storeclient(pointer, $0) }
+    }
+
+
+
+
+open func clear()async throws  -> UInt64 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_clear(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u64,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u64,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u64,
+            liftFunc: FfiConverterUInt64.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func delete(key: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_delete(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func get(key: String)async throws  -> Data? {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_get(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func info()async throws  -> StoreInfo {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_info(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeStoreInfo.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func query(prefix: String, limit: UInt32, cursor: String?)async throws  -> KvPage {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_query(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(prefix),FfiConverterUInt32.lower(limit),FfiConverterOptionString.lower(cursor)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeKvPage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func set(key: String, value: Data, ttlSecs: UInt64?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_set(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key),FfiConverterData.lower(value),FfiConverterOptionUInt64.lower(ttlSecs)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func sync()async throws  -> SyncReport {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_sync(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeSyncReport.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStoreClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = StoreClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> StoreClient {
+        return StoreClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: StoreClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StoreClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: StoreClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStoreClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> StoreClient {
+    return try FfiConverterTypeStoreClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStoreClient_lower(_ value: StoreClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeStoreClient.lower(value)
+}
+
+
+
+
+public protocol SubscriptionProtocol : AnyObject {
+
+    func cancel()
+
+}
+
+open class Subscription:
+    SubscriptionProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_subscription(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_subscription(pointer, $0) }
+    }
+
+
+
+
+open func cancel() {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_subscription_cancel(self.uniffiClonePointer(),$0
+    )
+}
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSubscription: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = Subscription
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> Subscription {
+        return Subscription(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: Subscription) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Subscription {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: Subscription, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSubscription_lift(_ pointer: UnsafeMutableRawPointer) throws -> Subscription {
+    return try FfiConverterTypeSubscription.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSubscription_lower(_ value: Subscription) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSubscription.lower(value)
+}
+
+
+
+
+public protocol TrackClientProtocol : AnyObject {
+
+    func flush() async throws  -> TrackFlushResult
+
+    func pendingCount() async throws  -> UInt32
+
+    func track(event: LaunchTrackEvent) async throws  -> UInt32
+
+    func trackBatch(events: [LaunchTrackEvent]) async throws  -> UInt32
+
+}
+
+open class TrackClient:
+    TrackClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_trackclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_trackclient(pointer, $0) }
+    }
+
+
+
+
+open func flush()async throws  -> TrackFlushResult {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_flush(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeTrackFlushResult.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func pendingCount()async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_pending_count(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func track(event: LaunchTrackEvent)async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_track(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeLaunchTrackEvent.lower(event)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func trackBatch(events: [LaunchTrackEvent])async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceTypeLaunchTrackEvent.lower(events)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrackClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = TrackClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> TrackClient {
+        return TrackClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: TrackClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrackClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: TrackClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> TrackClient {
+    return try FfiConverterTypeTrackClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackClient_lower(_ value: TrackClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeTrackClient.lower(value)
+}
+
+
+
+
+public protocol UserInfoProtocol : AnyObject {
+
+    func avatarUrl()  -> String?
+
+    func email()  -> String?
+
+    func locale()  -> String?
+
+    func nickname()  -> String?
+
+    func openid()  -> String
+
+    func phoneNumber()  -> String?
+
+    func unionid()  -> String?
+
+}
+
+open class UserInfo:
+    UserInfoProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_userinfo(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_userinfo(pointer, $0) }
+    }
+
+
+
+
+open func avatarUrl() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_avatar_url(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func email() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_email(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func locale() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_locale(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func nickname() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_nickname(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func openid() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_openid(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func phoneNumber() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_phone_number(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+open func unionid() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_unionid(self.uniffiClonePointer(),$0
+    )
+})
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUserInfo: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = UserInfo
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> UserInfo {
+        return UserInfo(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: UserInfo) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UserInfo {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: UserInfo, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUserInfo_lift(_ pointer: UnsafeMutableRawPointer) throws -> UserInfo {
+    return try FfiConverterTypeUserInfo.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUserInfo_lower(_ value: UserInfo) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeUserInfo.lower(value)
+}
+
+
+
+
+public protocol VirtualPathResolver : AnyObject {
+
+    func resolve(appId: String, virtualPath: String) throws  -> String
+
+    func sandboxRoot(appId: String) throws  -> String
+
+    func toVirtual(appId: String, realPath: String) throws  -> String
+
+}
+
+open class VirtualPathResolverImpl:
+    VirtualPathResolver {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_virtualpathresolver(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_virtualpathresolver(pointer, $0) }
+    }
+
+
+
+
+open func resolve(appId: String, virtualPath: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_resolve(self.uniffiClonePointer(),
+        FfiConverterString.lower(appId),
+        FfiConverterString.lower(virtualPath),$0
+    )
+})
+}
+
+open func sandboxRoot(appId: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_sandbox_root(self.uniffiClonePointer(),
+        FfiConverterString.lower(appId),$0
+    )
+})
+}
+
+open func toVirtual(appId: String, realPath: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_to_virtual(self.uniffiClonePointer(),
+        FfiConverterString.lower(appId),
+        FfiConverterString.lower(realPath),$0
+    )
+})
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceVirtualPathResolver {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceVirtualPathResolver = UniffiVTableCallbackInterfaceVirtualPathResolver(
+        resolve: { (
+            uniffiHandle: UInt64,
+            appId: RustBuffer,
+            virtualPath: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypeVirtualPathResolver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.resolve(
+                     appId: try FfiConverterString.lift(appId),
+                     virtualPath: try FfiConverterString.lift(virtualPath)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        sandboxRoot: { (
+            uniffiHandle: UInt64,
+            appId: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypeVirtualPathResolver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.sandboxRoot(
+                     appId: try FfiConverterString.lift(appId)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        toVirtual: { (
+            uniffiHandle: UInt64,
+            appId: RustBuffer,
+            realPath: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypeVirtualPathResolver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.toVirtual(
+                     appId: try FfiConverterString.lift(appId),
+                     realPath: try FfiConverterString.lift(realPath)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeVirtualPathResolver.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface VirtualPathResolver: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitVirtualPathResolver() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_virtualpathresolver(&UniffiCallbackInterfaceVirtualPathResolver.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVirtualPathResolver: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<VirtualPathResolver>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = VirtualPathResolver
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> VirtualPathResolver {
+        return VirtualPathResolverImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: VirtualPathResolver) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VirtualPathResolver {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: VirtualPathResolver, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVirtualPathResolver_lift(_ pointer: UnsafeMutableRawPointer) throws -> VirtualPathResolver {
+    return try FfiConverterTypeVirtualPathResolver.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVirtualPathResolver_lower(_ value: VirtualPathResolver) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeVirtualPathResolver.lower(value)
+}
+
+
+public struct AppVideoTask {
+    public var taskId: String
+    public var status: MediaTaskStatus
+    public var progress: UInt32
+    public var outputPath: String?
+    public var errorCode: Int32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(taskId: String, status: MediaTaskStatus, progress: UInt32, outputPath: String?, errorCode: Int32?) {
+        self.taskId = taskId
+        self.status = status
+        self.progress = progress
+        self.outputPath = outputPath
+        self.errorCode = errorCode
+    }
+}
+
+
+
+extension AppVideoTask: Equatable, Hashable {
+    public static func ==(lhs: AppVideoTask, rhs: AppVideoTask) -> Bool {
+        if lhs.taskId != rhs.taskId {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.progress != rhs.progress {
+            return false
+        }
+        if lhs.outputPath != rhs.outputPath {
+            return false
+        }
+        if lhs.errorCode != rhs.errorCode {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(taskId)
+        hasher.combine(status)
+        hasher.combine(progress)
+        hasher.combine(outputPath)
+        hasher.combine(errorCode)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppVideoTask: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppVideoTask {
+        return
+            try AppVideoTask(
+                taskId: FfiConverterString.read(from: &buf),
+                status: FfiConverterTypeMediaTaskStatus.read(from: &buf),
+                progress: FfiConverterUInt32.read(from: &buf),
+                outputPath: FfiConverterOptionString.read(from: &buf),
+                errorCode: FfiConverterOptionInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AppVideoTask, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.taskId, into: &buf)
+        FfiConverterTypeMediaTaskStatus.write(value.status, into: &buf)
+        FfiConverterUInt32.write(value.progress, into: &buf)
+        FfiConverterOptionString.write(value.outputPath, into: &buf)
+        FfiConverterOptionInt32.write(value.errorCode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppVideoTask_lift(_ buf: RustBuffer) throws -> AppVideoTask {
+    return try FfiConverterTypeAppVideoTask.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppVideoTask_lower(_ value: AppVideoTask) -> RustBuffer {
+    return FfiConverterTypeAppVideoTask.lower(value)
+}
+
+
 public struct AuthToken {
     public var accessToken: String
     public var refreshToken: String?
@@ -11386,12 +13698,12 @@ public struct FfiConverterTypeAuthToken: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthToken {
         return
             try AuthToken(
-                accessToken: FfiConverterString.read(from: &buf), 
-                refreshToken: FfiConverterOptionString.read(from: &buf), 
-                expiresAt: FfiConverterUInt64.read(from: &buf), 
-                tokenType: FfiConverterString.read(from: &buf), 
-                scopes: FfiConverterOptionSequenceString.read(from: &buf), 
-                userId: FfiConverterOptionString.read(from: &buf), 
+                accessToken: FfiConverterString.read(from: &buf),
+                refreshToken: FfiConverterOptionString.read(from: &buf),
+                expiresAt: FfiConverterUInt64.read(from: &buf),
+                tokenType: FfiConverterString.read(from: &buf),
+                scopes: FfiConverterOptionSequenceString.read(from: &buf),
+                userId: FfiConverterOptionString.read(from: &buf),
                 claims: FfiConverterOptionDictionaryStringString.read(from: &buf)
         )
     }
@@ -11420,6 +13732,548 @@ public func FfiConverterTypeAuthToken_lift(_ buf: RustBuffer) throws -> AuthToke
 #endif
 public func FfiConverterTypeAuthToken_lower(_ value: AuthToken) -> RustBuffer {
     return FfiConverterTypeAuthToken.lower(value)
+}
+
+
+public struct Authorization {
+    public var id: String
+    public var scopes: [String]
+    public var grantedAt: String
+    public var lastUsedAt: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, scopes: [String], grantedAt: String, lastUsedAt: String?) {
+        self.id = id
+        self.scopes = scopes
+        self.grantedAt = grantedAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+
+
+extension Authorization: Equatable, Hashable {
+    public static func ==(lhs: Authorization, rhs: Authorization) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.scopes != rhs.scopes {
+            return false
+        }
+        if lhs.grantedAt != rhs.grantedAt {
+            return false
+        }
+        if lhs.lastUsedAt != rhs.lastUsedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(scopes)
+        hasher.combine(grantedAt)
+        hasher.combine(lastUsedAt)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthorization: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Authorization {
+        return
+            try Authorization(
+                id: FfiConverterString.read(from: &buf),
+                scopes: FfiConverterSequenceString.read(from: &buf),
+                grantedAt: FfiConverterString.read(from: &buf),
+                lastUsedAt: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Authorization, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterSequenceString.write(value.scopes, into: &buf)
+        FfiConverterString.write(value.grantedAt, into: &buf)
+        FfiConverterOptionString.write(value.lastUsedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorization_lift(_ buf: RustBuffer) throws -> Authorization {
+    return try FfiConverterTypeAuthorization.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorization_lower(_ value: Authorization) -> RustBuffer {
+    return FfiConverterTypeAuthorization.lower(value)
+}
+
+
+public struct BindOptions {
+    public var launchTicket: String
+    public var hostUserToken: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(launchTicket: String, hostUserToken: String?) {
+        self.launchTicket = launchTicket
+        self.hostUserToken = hostUserToken
+    }
+}
+
+
+
+extension BindOptions: Equatable, Hashable {
+    public static func ==(lhs: BindOptions, rhs: BindOptions) -> Bool {
+        if lhs.launchTicket != rhs.launchTicket {
+            return false
+        }
+        if lhs.hostUserToken != rhs.hostUserToken {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(launchTicket)
+        hasher.combine(hostUserToken)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBindOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BindOptions {
+        return
+            try BindOptions(
+                launchTicket: FfiConverterString.read(from: &buf),
+                hostUserToken: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BindOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.launchTicket, into: &buf)
+        FfiConverterOptionString.write(value.hostUserToken, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBindOptions_lift(_ buf: RustBuffer) throws -> BindOptions {
+    return try FfiConverterTypeBindOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBindOptions_lower(_ value: BindOptions) -> RustBuffer {
+    return FfiConverterTypeBindOptions.lower(value)
+}
+
+
+public struct CompressImageOptions {
+    public var path: String
+    public var quality: Double
+    public var maxWidth: UInt32?
+    public var maxHeight: UInt32?
+    public var format: MediaImageFormat?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, quality: Double, maxWidth: UInt32?, maxHeight: UInt32?, format: MediaImageFormat?) {
+        self.path = path
+        self.quality = quality
+        self.maxWidth = maxWidth
+        self.maxHeight = maxHeight
+        self.format = format
+    }
+}
+
+
+
+extension CompressImageOptions: Equatable, Hashable {
+    public static func ==(lhs: CompressImageOptions, rhs: CompressImageOptions) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.quality != rhs.quality {
+            return false
+        }
+        if lhs.maxWidth != rhs.maxWidth {
+            return false
+        }
+        if lhs.maxHeight != rhs.maxHeight {
+            return false
+        }
+        if lhs.format != rhs.format {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(quality)
+        hasher.combine(maxWidth)
+        hasher.combine(maxHeight)
+        hasher.combine(format)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompressImageOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompressImageOptions {
+        return
+            try CompressImageOptions(
+                path: FfiConverterString.read(from: &buf),
+                quality: FfiConverterDouble.read(from: &buf),
+                maxWidth: FfiConverterOptionUInt32.read(from: &buf),
+                maxHeight: FfiConverterOptionUInt32.read(from: &buf),
+                format: FfiConverterOptionTypeMediaImageFormat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompressImageOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterDouble.write(value.quality, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxWidth, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxHeight, into: &buf)
+        FfiConverterOptionTypeMediaImageFormat.write(value.format, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressImageOptions_lift(_ buf: RustBuffer) throws -> CompressImageOptions {
+    return try FfiConverterTypeCompressImageOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressImageOptions_lower(_ value: CompressImageOptions) -> RustBuffer {
+    return FfiConverterTypeCompressImageOptions.lower(value)
+}
+
+
+public struct CompressVideoOptions {
+    public var path: String
+    public var quality: VideoQuality?
+    public var bitrateKbps: UInt32?
+    public var maxResolution: UInt32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, quality: VideoQuality?, bitrateKbps: UInt32?, maxResolution: UInt32?) {
+        self.path = path
+        self.quality = quality
+        self.bitrateKbps = bitrateKbps
+        self.maxResolution = maxResolution
+    }
+}
+
+
+
+extension CompressVideoOptions: Equatable, Hashable {
+    public static func ==(lhs: CompressVideoOptions, rhs: CompressVideoOptions) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.quality != rhs.quality {
+            return false
+        }
+        if lhs.bitrateKbps != rhs.bitrateKbps {
+            return false
+        }
+        if lhs.maxResolution != rhs.maxResolution {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(quality)
+        hasher.combine(bitrateKbps)
+        hasher.combine(maxResolution)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompressVideoOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompressVideoOptions {
+        return
+            try CompressVideoOptions(
+                path: FfiConverterString.read(from: &buf),
+                quality: FfiConverterOptionTypeVideoQuality.read(from: &buf),
+                bitrateKbps: FfiConverterOptionUInt32.read(from: &buf),
+                maxResolution: FfiConverterOptionUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompressVideoOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionTypeVideoQuality.write(value.quality, into: &buf)
+        FfiConverterOptionUInt32.write(value.bitrateKbps, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxResolution, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressVideoOptions_lift(_ buf: RustBuffer) throws -> CompressVideoOptions {
+    return try FfiConverterTypeCompressVideoOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressVideoOptions_lower(_ value: CompressVideoOptions) -> RustBuffer {
+    return FfiConverterTypeCompressVideoOptions.lower(value)
+}
+
+
+public struct CompressedImage {
+    public var path: String
+    public var width: UInt32
+    public var height: UInt32
+    public var size: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, width: UInt32, height: UInt32, size: UInt64) {
+        self.path = path
+        self.width = width
+        self.height = height
+        self.size = size
+    }
+}
+
+
+
+extension CompressedImage: Equatable, Hashable {
+    public static func ==(lhs: CompressedImage, rhs: CompressedImage) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.width != rhs.width {
+            return false
+        }
+        if lhs.height != rhs.height {
+            return false
+        }
+        if lhs.size != rhs.size {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(width)
+        hasher.combine(height)
+        hasher.combine(size)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompressedImage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompressedImage {
+        return
+            try CompressedImage(
+                path: FfiConverterString.read(from: &buf),
+                width: FfiConverterUInt32.read(from: &buf),
+                height: FfiConverterUInt32.read(from: &buf),
+                size: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompressedImage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressedImage_lift(_ buf: RustBuffer) throws -> CompressedImage {
+    return try FfiConverterTypeCompressedImage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressedImage_lower(_ value: CompressedImage) -> RustBuffer {
+    return FfiConverterTypeCompressedImage.lower(value)
+}
+
+
+public struct ConsentPrompt {
+    public var appName: String
+    public var scopes: [ConsentScope]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(appName: String, scopes: [ConsentScope]) {
+        self.appName = appName
+        self.scopes = scopes
+    }
+}
+
+
+
+extension ConsentPrompt: Equatable, Hashable {
+    public static func ==(lhs: ConsentPrompt, rhs: ConsentPrompt) -> Bool {
+        if lhs.appName != rhs.appName {
+            return false
+        }
+        if lhs.scopes != rhs.scopes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(appName)
+        hasher.combine(scopes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConsentPrompt: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentPrompt {
+        return
+            try ConsentPrompt(
+                appName: FfiConverterString.read(from: &buf),
+                scopes: FfiConverterSequenceTypeConsentScope.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ConsentPrompt, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.appName, into: &buf)
+        FfiConverterSequenceTypeConsentScope.write(value.scopes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConsentPrompt_lift(_ buf: RustBuffer) throws -> ConsentPrompt {
+    return try FfiConverterTypeConsentPrompt.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConsentPrompt_lower(_ value: ConsentPrompt) -> RustBuffer {
+    return FfiConverterTypeConsentPrompt.lower(value)
+}
+
+
+public struct ConsentScope {
+    public var scope: String
+    public var title: String
+    public var description: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(scope: String, title: String, description: String) {
+        self.scope = scope
+        self.title = title
+        self.description = description
+    }
+}
+
+
+
+extension ConsentScope: Equatable, Hashable {
+    public static func ==(lhs: ConsentScope, rhs: ConsentScope) -> Bool {
+        if lhs.scope != rhs.scope {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.description != rhs.description {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(scope)
+        hasher.combine(title)
+        hasher.combine(description)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConsentScope: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentScope {
+        return
+            try ConsentScope(
+                scope: FfiConverterString.read(from: &buf),
+                title: FfiConverterString.read(from: &buf),
+                description: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ConsentScope, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.scope, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConsentScope_lift(_ buf: RustBuffer) throws -> ConsentScope {
+    return try FfiConverterTypeConsentScope.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConsentScope_lower(_ value: ConsentScope) -> RustBuffer {
+    return FfiConverterTypeConsentScope.lower(value)
 }
 
 
@@ -11468,8 +14322,8 @@ public struct FfiConverterTypeDialogId: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DialogId {
         return
             try DialogId(
-                appId: FfiConverterInt64.read(from: &buf), 
-                peerType: FfiConverterTypeDialogPeerType.read(from: &buf), 
+                appId: FfiConverterInt64.read(from: &buf),
+                peerType: FfiConverterTypeDialogPeerType.read(from: &buf),
                 peerId: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -11542,8 +14396,8 @@ public struct FfiConverterTypeE2eeMetricsSnapshot: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> E2eeMetricsSnapshot {
         return
             try E2eeMetricsSnapshot(
-                e2eeSyncBatchTotal: FfiConverterUInt64.read(from: &buf), 
-                e2eeSyncRollbackTotal: FfiConverterUInt64.read(from: &buf), 
+                e2eeSyncBatchTotal: FfiConverterUInt64.read(from: &buf),
+                e2eeSyncRollbackTotal: FfiConverterUInt64.read(from: &buf),
                 decryptFailureTotal: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -11664,16 +14518,16 @@ public struct FfiConverterTypeFileInfo: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileInfo {
         return
             try FileInfo(
-                id: FfiConverterString.read(from: &buf), 
-                filename: FfiConverterString.read(from: &buf), 
-                originalFilename: FfiConverterOptionString.read(from: &buf), 
-                size: FfiConverterUInt64.read(from: &buf), 
-                mimeType: FfiConverterOptionString.read(from: &buf), 
-                checksum: FfiConverterOptionString.read(from: &buf), 
-                createdAt: FfiConverterUInt64.read(from: &buf), 
-                modifiedAt: FfiConverterOptionUInt64.read(from: &buf), 
-                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf), 
-                isEncrypted: FfiConverterBool.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf),
+                filename: FfiConverterString.read(from: &buf),
+                originalFilename: FfiConverterOptionString.read(from: &buf),
+                size: FfiConverterUInt64.read(from: &buf),
+                mimeType: FfiConverterOptionString.read(from: &buf),
+                checksum: FfiConverterOptionString.read(from: &buf),
+                createdAt: FfiConverterUInt64.read(from: &buf),
+                modifiedAt: FfiConverterOptionUInt64.read(from: &buf),
+                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf),
+                isEncrypted: FfiConverterBool.read(from: &buf),
                 encryptionKeyId: FfiConverterOptionString.read(from: &buf)
         )
     }
@@ -11808,17 +14662,17 @@ public struct FfiConverterTypeFileOperation: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileOperation {
         return
             try FileOperation(
-                id: FfiConverterString.read(from: &buf), 
-                fileId: FfiConverterString.read(from: &buf), 
-                filename: FfiConverterString.read(from: &buf), 
-                status: FfiConverterTypeFileOperationStatus.read(from: &buf), 
-                totalBytes: FfiConverterUInt64.read(from: &buf), 
-                transferredBytes: FfiConverterUInt64.read(from: &buf), 
-                progressPercentage: FfiConverterDouble.read(from: &buf), 
-                startedAt: FfiConverterUInt64.read(from: &buf), 
-                completedAt: FfiConverterOptionUInt64.read(from: &buf), 
-                errorMessage: FfiConverterOptionString.read(from: &buf), 
-                isResumable: FfiConverterBool.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf),
+                fileId: FfiConverterString.read(from: &buf),
+                filename: FfiConverterString.read(from: &buf),
+                status: FfiConverterTypeFileOperationStatus.read(from: &buf),
+                totalBytes: FfiConverterUInt64.read(from: &buf),
+                transferredBytes: FfiConverterUInt64.read(from: &buf),
+                progressPercentage: FfiConverterDouble.read(from: &buf),
+                startedAt: FfiConverterUInt64.read(from: &buf),
+                completedAt: FfiConverterOptionUInt64.read(from: &buf),
+                errorMessage: FfiConverterOptionString.read(from: &buf),
+                isResumable: FfiConverterBool.read(from: &buf),
                 resumeOffset: FfiConverterOptionUInt64.read(from: &buf)
         )
     }
@@ -11894,7 +14748,7 @@ public struct FfiConverterTypeFileRuntimeDiagnostic: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileRuntimeDiagnostic {
         return
             try FileRuntimeDiagnostic(
-                connectionId: FfiConverterString.read(from: &buf), 
+                connectionId: FfiConverterString.read(from: &buf),
                 reason: FfiConverterString.read(from: &buf)
         )
     }
@@ -12008,15 +14862,15 @@ public struct FfiConverterTypeFileSendRecord: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileSendRecord {
         return
             try FileSendRecord(
-                recordId: FfiConverterString.read(from: &buf), 
-                fileId: FfiConverterString.read(from: &buf), 
-                recipient: FfiConverterString.read(from: &buf), 
-                caption: FfiConverterOptionString.read(from: &buf), 
-                messageId: FfiConverterOptionString.read(from: &buf), 
-                transferTaskId: FfiConverterOptionString.read(from: &buf), 
-                status: FfiConverterString.read(from: &buf), 
-                errorMessage: FfiConverterOptionString.read(from: &buf), 
-                createdAt: FfiConverterInt64.read(from: &buf), 
+                recordId: FfiConverterString.read(from: &buf),
+                fileId: FfiConverterString.read(from: &buf),
+                recipient: FfiConverterString.read(from: &buf),
+                caption: FfiConverterOptionString.read(from: &buf),
+                messageId: FfiConverterOptionString.read(from: &buf),
+                transferTaskId: FfiConverterOptionString.read(from: &buf),
+                status: FfiConverterString.read(from: &buf),
+                errorMessage: FfiConverterOptionString.read(from: &buf),
+                createdAt: FfiConverterInt64.read(from: &buf),
                 updatedAt: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -12096,8 +14950,8 @@ public struct FfiConverterTypeFileTransferConnectionConfig: FfiConverterRustBuff
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferConnectionConfig {
         return
             try FileTransferConnectionConfig(
-                maxConnectionsPerDevice: FfiConverterUInt32.read(from: &buf), 
-                idleTimeoutMs: FfiConverterUInt64.read(from: &buf), 
+                maxConnectionsPerDevice: FfiConverterUInt32.read(from: &buf),
+                idleTimeoutMs: FfiConverterUInt64.read(from: &buf),
                 requestTimeoutMs: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -12236,19 +15090,19 @@ public struct FfiConverterTypeFileTransferTask: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferTask {
         return
             try FileTransferTask(
-                taskId: FfiConverterString.read(from: &buf), 
-                kind: FfiConverterTypeFileTransferKind.read(from: &buf), 
-                status: FfiConverterTypeFileTransferStatus.read(from: &buf), 
-                fileId: FfiConverterOptionString.read(from: &buf), 
-                filename: FfiConverterOptionString.read(from: &buf), 
-                localPath: FfiConverterOptionString.read(from: &buf), 
-                bucket: FfiConverterString.read(from: &buf), 
-                totalBytes: FfiConverterUInt64.read(from: &buf), 
-                transferredBytes: FfiConverterUInt64.read(from: &buf), 
-                errorMessage: FfiConverterOptionString.read(from: &buf), 
-                failureCode: FfiConverterOptionString.read(from: &buf), 
-                dedupeKey: FfiConverterOptionString.read(from: &buf), 
-                createdAt: FfiConverterUInt64.read(from: &buf), 
+                taskId: FfiConverterString.read(from: &buf),
+                kind: FfiConverterTypeFileTransferKind.read(from: &buf),
+                status: FfiConverterTypeFileTransferStatus.read(from: &buf),
+                fileId: FfiConverterOptionString.read(from: &buf),
+                filename: FfiConverterOptionString.read(from: &buf),
+                localPath: FfiConverterOptionString.read(from: &buf),
+                bucket: FfiConverterString.read(from: &buf),
+                totalBytes: FfiConverterUInt64.read(from: &buf),
+                transferredBytes: FfiConverterUInt64.read(from: &buf),
+                errorMessage: FfiConverterOptionString.read(from: &buf),
+                failureCode: FfiConverterOptionString.read(from: &buf),
+                dedupeKey: FfiConverterOptionString.read(from: &buf),
+                createdAt: FfiConverterUInt64.read(from: &buf),
                 updatedAt: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -12338,9 +15192,9 @@ public struct FfiConverterTypeHoleMetricsSnapshot: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HoleMetricsSnapshot {
         return
             try HoleMetricsSnapshot(
-                holeOpenTotal: FfiConverterUInt64.read(from: &buf), 
-                holeHitTotal: FfiConverterUInt64.read(from: &buf), 
-                holeCloseTotal: FfiConverterUInt64.read(from: &buf), 
+                holeOpenTotal: FfiConverterUInt64.read(from: &buf),
+                holeHitTotal: FfiConverterUInt64.read(from: &buf),
+                holeCloseTotal: FfiConverterUInt64.read(from: &buf),
                 historyFetchTotal: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -12366,6 +15220,358 @@ public func FfiConverterTypeHoleMetricsSnapshot_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeHoleMetricsSnapshot_lower(_ value: HoleMetricsSnapshot) -> RustBuffer {
     return FfiConverterTypeHoleMetricsSnapshot.lower(value)
+}
+
+
+public struct ImHistoryMessage {
+    public var convSeq: Int64
+    public var authorUserId: Int64
+    public var randomId: Int64
+    public var sentAtMs: Int64
+    public var outgoing: Bool
+    public var text: String?
+    public var messageJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(convSeq: Int64, authorUserId: Int64, randomId: Int64, sentAtMs: Int64, outgoing: Bool, text: String?, messageJson: String) {
+        self.convSeq = convSeq
+        self.authorUserId = authorUserId
+        self.randomId = randomId
+        self.sentAtMs = sentAtMs
+        self.outgoing = outgoing
+        self.text = text
+        self.messageJson = messageJson
+    }
+}
+
+
+
+extension ImHistoryMessage: Equatable, Hashable {
+    public static func ==(lhs: ImHistoryMessage, rhs: ImHistoryMessage) -> Bool {
+        if lhs.convSeq != rhs.convSeq {
+            return false
+        }
+        if lhs.authorUserId != rhs.authorUserId {
+            return false
+        }
+        if lhs.randomId != rhs.randomId {
+            return false
+        }
+        if lhs.sentAtMs != rhs.sentAtMs {
+            return false
+        }
+        if lhs.outgoing != rhs.outgoing {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        if lhs.messageJson != rhs.messageJson {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(convSeq)
+        hasher.combine(authorUserId)
+        hasher.combine(randomId)
+        hasher.combine(sentAtMs)
+        hasher.combine(outgoing)
+        hasher.combine(text)
+        hasher.combine(messageJson)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImHistoryMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImHistoryMessage {
+        return
+            try ImHistoryMessage(
+                convSeq: FfiConverterInt64.read(from: &buf),
+                authorUserId: FfiConverterInt64.read(from: &buf),
+                randomId: FfiConverterInt64.read(from: &buf),
+                sentAtMs: FfiConverterInt64.read(from: &buf),
+                outgoing: FfiConverterBool.read(from: &buf),
+                text: FfiConverterOptionString.read(from: &buf),
+                messageJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImHistoryMessage, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.convSeq, into: &buf)
+        FfiConverterInt64.write(value.authorUserId, into: &buf)
+        FfiConverterInt64.write(value.randomId, into: &buf)
+        FfiConverterInt64.write(value.sentAtMs, into: &buf)
+        FfiConverterBool.write(value.outgoing, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+        FfiConverterString.write(value.messageJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImHistoryMessage_lift(_ buf: RustBuffer) throws -> ImHistoryMessage {
+    return try FfiConverterTypeImHistoryMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImHistoryMessage_lower(_ value: ImHistoryMessage) -> RustBuffer {
+    return FfiConverterTypeImHistoryMessage.lower(value)
+}
+
+
+public struct ImHistoryPage {
+    public var messages: [ImHistoryMessage]
+    public var topConvSeq: Int64
+    public var e2eeFromConvSeq: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messages: [ImHistoryMessage], topConvSeq: Int64, e2eeFromConvSeq: Int64) {
+        self.messages = messages
+        self.topConvSeq = topConvSeq
+        self.e2eeFromConvSeq = e2eeFromConvSeq
+    }
+}
+
+
+
+extension ImHistoryPage: Equatable, Hashable {
+    public static func ==(lhs: ImHistoryPage, rhs: ImHistoryPage) -> Bool {
+        if lhs.messages != rhs.messages {
+            return false
+        }
+        if lhs.topConvSeq != rhs.topConvSeq {
+            return false
+        }
+        if lhs.e2eeFromConvSeq != rhs.e2eeFromConvSeq {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(messages)
+        hasher.combine(topConvSeq)
+        hasher.combine(e2eeFromConvSeq)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImHistoryPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImHistoryPage {
+        return
+            try ImHistoryPage(
+                messages: FfiConverterSequenceTypeImHistoryMessage.read(from: &buf),
+                topConvSeq: FfiConverterInt64.read(from: &buf),
+                e2eeFromConvSeq: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImHistoryPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeImHistoryMessage.write(value.messages, into: &buf)
+        FfiConverterInt64.write(value.topConvSeq, into: &buf)
+        FfiConverterInt64.write(value.e2eeFromConvSeq, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImHistoryPage_lift(_ buf: RustBuffer) throws -> ImHistoryPage {
+    return try FfiConverterTypeImHistoryPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImHistoryPage_lower(_ value: ImHistoryPage) -> RustBuffer {
+    return FfiConverterTypeImHistoryPage.lower(value)
+}
+
+
+public struct ImHistoryQuery {
+    public var beforeConvSeq: Int64?
+    public var afterConvSeq: Int64?
+    public var aroundConvSeq: Int64?
+    public var limit: Int32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(beforeConvSeq: Int64?, afterConvSeq: Int64?, aroundConvSeq: Int64?, limit: Int32) {
+        self.beforeConvSeq = beforeConvSeq
+        self.afterConvSeq = afterConvSeq
+        self.aroundConvSeq = aroundConvSeq
+        self.limit = limit
+    }
+}
+
+
+
+extension ImHistoryQuery: Equatable, Hashable {
+    public static func ==(lhs: ImHistoryQuery, rhs: ImHistoryQuery) -> Bool {
+        if lhs.beforeConvSeq != rhs.beforeConvSeq {
+            return false
+        }
+        if lhs.afterConvSeq != rhs.afterConvSeq {
+            return false
+        }
+        if lhs.aroundConvSeq != rhs.aroundConvSeq {
+            return false
+        }
+        if lhs.limit != rhs.limit {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(beforeConvSeq)
+        hasher.combine(afterConvSeq)
+        hasher.combine(aroundConvSeq)
+        hasher.combine(limit)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImHistoryQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImHistoryQuery {
+        return
+            try ImHistoryQuery(
+                beforeConvSeq: FfiConverterOptionInt64.read(from: &buf),
+                afterConvSeq: FfiConverterOptionInt64.read(from: &buf),
+                aroundConvSeq: FfiConverterOptionInt64.read(from: &buf),
+                limit: FfiConverterInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImHistoryQuery, into buf: inout [UInt8]) {
+        FfiConverterOptionInt64.write(value.beforeConvSeq, into: &buf)
+        FfiConverterOptionInt64.write(value.afterConvSeq, into: &buf)
+        FfiConverterOptionInt64.write(value.aroundConvSeq, into: &buf)
+        FfiConverterInt32.write(value.limit, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImHistoryQuery_lift(_ buf: RustBuffer) throws -> ImHistoryQuery {
+    return try FfiConverterTypeImHistoryQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImHistoryQuery_lower(_ value: ImHistoryQuery) -> RustBuffer {
+    return FfiConverterTypeImHistoryQuery.lower(value)
+}
+
+
+public struct ImMessageEvent {
+    public var conversation: String
+    public var convSeq: Int64
+    public var authorUserId: Int64
+    public var outgoing: Bool
+    public var text: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(conversation: String, convSeq: Int64, authorUserId: Int64, outgoing: Bool, text: String?) {
+        self.conversation = conversation
+        self.convSeq = convSeq
+        self.authorUserId = authorUserId
+        self.outgoing = outgoing
+        self.text = text
+    }
+}
+
+
+
+extension ImMessageEvent: Equatable, Hashable {
+    public static func ==(lhs: ImMessageEvent, rhs: ImMessageEvent) -> Bool {
+        if lhs.conversation != rhs.conversation {
+            return false
+        }
+        if lhs.convSeq != rhs.convSeq {
+            return false
+        }
+        if lhs.authorUserId != rhs.authorUserId {
+            return false
+        }
+        if lhs.outgoing != rhs.outgoing {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(conversation)
+        hasher.combine(convSeq)
+        hasher.combine(authorUserId)
+        hasher.combine(outgoing)
+        hasher.combine(text)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImMessageEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImMessageEvent {
+        return
+            try ImMessageEvent(
+                conversation: FfiConverterString.read(from: &buf),
+                convSeq: FfiConverterInt64.read(from: &buf),
+                authorUserId: FfiConverterInt64.read(from: &buf),
+                outgoing: FfiConverterBool.read(from: &buf),
+                text: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImMessageEvent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.conversation, into: &buf)
+        FfiConverterInt64.write(value.convSeq, into: &buf)
+        FfiConverterInt64.write(value.authorUserId, into: &buf)
+        FfiConverterBool.write(value.outgoing, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImMessageEvent_lift(_ buf: RustBuffer) throws -> ImMessageEvent {
+    return try FfiConverterTypeImMessageEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImMessageEvent_lower(_ value: ImMessageEvent) -> RustBuffer {
+    return FfiConverterTypeImMessageEvent.lower(value)
 }
 
 
@@ -12467,6 +15673,432 @@ public func FfiConverterTypeImSendStatus_lower(_ value: ImSendStatus) -> RustBuf
 }
 
 
+public struct KvEntry {
+    public var key: String
+    public var value: Data
+    public var updatedAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String, value: Data, updatedAtMs: Int64) {
+        self.key = key
+        self.value = value
+        self.updatedAtMs = updatedAtMs
+    }
+}
+
+
+
+extension KvEntry: Equatable, Hashable {
+    public static func ==(lhs: KvEntry, rhs: KvEntry) -> Bool {
+        if lhs.key != rhs.key {
+            return false
+        }
+        if lhs.value != rhs.value {
+            return false
+        }
+        if lhs.updatedAtMs != rhs.updatedAtMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(key)
+        hasher.combine(value)
+        hasher.combine(updatedAtMs)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKvEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KvEntry {
+        return
+            try KvEntry(
+                key: FfiConverterString.read(from: &buf),
+                value: FfiConverterData.read(from: &buf),
+                updatedAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KvEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterData.write(value.value, into: &buf)
+        FfiConverterInt64.write(value.updatedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvEntry_lift(_ buf: RustBuffer) throws -> KvEntry {
+    return try FfiConverterTypeKvEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvEntry_lower(_ value: KvEntry) -> RustBuffer {
+    return FfiConverterTypeKvEntry.lower(value)
+}
+
+
+public struct KvPage {
+    public var items: [KvEntry]
+    public var nextCursor: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(items: [KvEntry], nextCursor: String?) {
+        self.items = items
+        self.nextCursor = nextCursor
+    }
+}
+
+
+
+extension KvPage: Equatable, Hashable {
+    public static func ==(lhs: KvPage, rhs: KvPage) -> Bool {
+        if lhs.items != rhs.items {
+            return false
+        }
+        if lhs.nextCursor != rhs.nextCursor {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(items)
+        hasher.combine(nextCursor)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKvPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KvPage {
+        return
+            try KvPage(
+                items: FfiConverterSequenceTypeKvEntry.read(from: &buf),
+                nextCursor: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KvPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeKvEntry.write(value.items, into: &buf)
+        FfiConverterOptionString.write(value.nextCursor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvPage_lift(_ buf: RustBuffer) throws -> KvPage {
+    return try FfiConverterTypeKvPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvPage_lower(_ value: KvPage) -> RustBuffer {
+    return FfiConverterTypeKvPage.lower(value)
+}
+
+
+public struct LaunchPlan {
+    public var allowed: Bool
+    public var appId: String?
+    public var reason: String?
+    public var action: String?
+    public var ticket: String?
+    public var manifestUrl: String?
+    public var entryPath: String?
+    public var fromCache: Bool
+    public var versionCode: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(allowed: Bool, appId: String?, reason: String?, action: String?, ticket: String?, manifestUrl: String?, entryPath: String?, fromCache: Bool, versionCode: Int64?) {
+        self.allowed = allowed
+        self.appId = appId
+        self.reason = reason
+        self.action = action
+        self.ticket = ticket
+        self.manifestUrl = manifestUrl
+        self.entryPath = entryPath
+        self.fromCache = fromCache
+        self.versionCode = versionCode
+    }
+}
+
+
+
+extension LaunchPlan: Equatable, Hashable {
+    public static func ==(lhs: LaunchPlan, rhs: LaunchPlan) -> Bool {
+        if lhs.allowed != rhs.allowed {
+            return false
+        }
+        if lhs.appId != rhs.appId {
+            return false
+        }
+        if lhs.reason != rhs.reason {
+            return false
+        }
+        if lhs.action != rhs.action {
+            return false
+        }
+        if lhs.ticket != rhs.ticket {
+            return false
+        }
+        if lhs.manifestUrl != rhs.manifestUrl {
+            return false
+        }
+        if lhs.entryPath != rhs.entryPath {
+            return false
+        }
+        if lhs.fromCache != rhs.fromCache {
+            return false
+        }
+        if lhs.versionCode != rhs.versionCode {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(allowed)
+        hasher.combine(appId)
+        hasher.combine(reason)
+        hasher.combine(action)
+        hasher.combine(ticket)
+        hasher.combine(manifestUrl)
+        hasher.combine(entryPath)
+        hasher.combine(fromCache)
+        hasher.combine(versionCode)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaunchPlan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaunchPlan {
+        return
+            try LaunchPlan(
+                allowed: FfiConverterBool.read(from: &buf),
+                appId: FfiConverterOptionString.read(from: &buf),
+                reason: FfiConverterOptionString.read(from: &buf),
+                action: FfiConverterOptionString.read(from: &buf),
+                ticket: FfiConverterOptionString.read(from: &buf),
+                manifestUrl: FfiConverterOptionString.read(from: &buf),
+                entryPath: FfiConverterOptionString.read(from: &buf),
+                fromCache: FfiConverterBool.read(from: &buf),
+                versionCode: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LaunchPlan, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.allowed, into: &buf)
+        FfiConverterOptionString.write(value.appId, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionString.write(value.action, into: &buf)
+        FfiConverterOptionString.write(value.ticket, into: &buf)
+        FfiConverterOptionString.write(value.manifestUrl, into: &buf)
+        FfiConverterOptionString.write(value.entryPath, into: &buf)
+        FfiConverterBool.write(value.fromCache, into: &buf)
+        FfiConverterOptionInt64.write(value.versionCode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchPlan_lift(_ buf: RustBuffer) throws -> LaunchPlan {
+    return try FfiConverterTypeLaunchPlan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchPlan_lower(_ value: LaunchPlan) -> RustBuffer {
+    return FfiConverterTypeLaunchPlan.lower(value)
+}
+
+
+public struct LaunchTrackEvent {
+    public var kind: LaunchTrackEventKind
+    public var timestampMs: Int64
+    public var scene: UInt32?
+    public var reason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: LaunchTrackEventKind, timestampMs: Int64, scene: UInt32?, reason: String?) {
+        self.kind = kind
+        self.timestampMs = timestampMs
+        self.scene = scene
+        self.reason = reason
+    }
+}
+
+
+
+extension LaunchTrackEvent: Equatable, Hashable {
+    public static func ==(lhs: LaunchTrackEvent, rhs: LaunchTrackEvent) -> Bool {
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.timestampMs != rhs.timestampMs {
+            return false
+        }
+        if lhs.scene != rhs.scene {
+            return false
+        }
+        if lhs.reason != rhs.reason {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(timestampMs)
+        hasher.combine(scene)
+        hasher.combine(reason)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaunchTrackEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaunchTrackEvent {
+        return
+            try LaunchTrackEvent(
+                kind: FfiConverterTypeLaunchTrackEventKind.read(from: &buf),
+                timestampMs: FfiConverterInt64.read(from: &buf),
+                scene: FfiConverterOptionUInt32.read(from: &buf),
+                reason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LaunchTrackEvent, into buf: inout [UInt8]) {
+        FfiConverterTypeLaunchTrackEventKind.write(value.kind, into: &buf)
+        FfiConverterInt64.write(value.timestampMs, into: &buf)
+        FfiConverterOptionUInt32.write(value.scene, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEvent_lift(_ buf: RustBuffer) throws -> LaunchTrackEvent {
+    return try FfiConverterTypeLaunchTrackEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEvent_lower(_ value: LaunchTrackEvent) -> RustBuffer {
+    return FfiConverterTypeLaunchTrackEvent.lower(value)
+}
+
+
+public struct LoggingConfig {
+    public var level: LogLevel
+    public var enableFileLogging: Bool
+    public var logFilePath: String?
+    public var enableJsonFormat: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(level: LogLevel, enableFileLogging: Bool, logFilePath: String?, enableJsonFormat: Bool) {
+        self.level = level
+        self.enableFileLogging = enableFileLogging
+        self.logFilePath = logFilePath
+        self.enableJsonFormat = enableJsonFormat
+    }
+}
+
+
+
+extension LoggingConfig: Equatable, Hashable {
+    public static func ==(lhs: LoggingConfig, rhs: LoggingConfig) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.enableFileLogging != rhs.enableFileLogging {
+            return false
+        }
+        if lhs.logFilePath != rhs.logFilePath {
+            return false
+        }
+        if lhs.enableJsonFormat != rhs.enableJsonFormat {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(enableFileLogging)
+        hasher.combine(logFilePath)
+        hasher.combine(enableJsonFormat)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoggingConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoggingConfig {
+        return
+            try LoggingConfig(
+                level: FfiConverterTypeLogLevel.read(from: &buf),
+                enableFileLogging: FfiConverterBool.read(from: &buf),
+                logFilePath: FfiConverterOptionString.read(from: &buf),
+                enableJsonFormat: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LoggingConfig, into buf: inout [UInt8]) {
+        FfiConverterTypeLogLevel.write(value.level, into: &buf)
+        FfiConverterBool.write(value.enableFileLogging, into: &buf)
+        FfiConverterOptionString.write(value.logFilePath, into: &buf)
+        FfiConverterBool.write(value.enableJsonFormat, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoggingConfig_lift(_ buf: RustBuffer) throws -> LoggingConfig {
+    return try FfiConverterTypeLoggingConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoggingConfig_lower(_ value: LoggingConfig) -> RustBuffer {
+    return FfiConverterTypeLoggingConfig.lower(value)
+}
+
+
 public struct MediaTask {
     public var taskId: String
     public var op: String
@@ -12560,16 +16192,16 @@ public struct FfiConverterTypeMediaTask: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaTask {
         return
             try MediaTask(
-                taskId: FfiConverterString.read(from: &buf), 
-                op: FfiConverterString.read(from: &buf), 
-                status: FfiConverterTypeMediaTaskStatus.read(from: &buf), 
-                progress: FfiConverterFloat.read(from: &buf), 
-                inputFileId: FfiConverterOptionString.read(from: &buf), 
-                outputFileId: FfiConverterOptionString.read(from: &buf), 
-                outputLocalPath: FfiConverterOptionString.read(from: &buf), 
-                resultJson: FfiConverterOptionString.read(from: &buf), 
-                error: FfiConverterOptionString.read(from: &buf), 
-                createdAtMs: FfiConverterInt64.read(from: &buf), 
+                taskId: FfiConverterString.read(from: &buf),
+                op: FfiConverterString.read(from: &buf),
+                status: FfiConverterTypeMediaTaskStatus.read(from: &buf),
+                progress: FfiConverterFloat.read(from: &buf),
+                inputFileId: FfiConverterOptionString.read(from: &buf),
+                outputFileId: FfiConverterOptionString.read(from: &buf),
+                outputLocalPath: FfiConverterOptionString.read(from: &buf),
+                resultJson: FfiConverterOptionString.read(from: &buf),
+                error: FfiConverterOptionString.read(from: &buf),
+                createdAtMs: FfiConverterInt64.read(from: &buf),
                 updatedAtMs: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -12710,18 +16342,18 @@ public struct FfiConverterTypeMessage: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Message {
         return
             try Message(
-                id: FfiConverterString.read(from: &buf), 
-                content: FfiConverterString.read(from: &buf), 
-                sender: FfiConverterString.read(from: &buf), 
-                recipient: FfiConverterString.read(from: &buf), 
-                timestamp: FfiConverterUInt64.read(from: &buf), 
-                messageType: FfiConverterOptionString.read(from: &buf), 
-                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf), 
-                isEncrypted: FfiConverterBool.read(from: &buf), 
-                replyToId: FfiConverterOptionString.read(from: &buf), 
-                attachments: FfiConverterOptionSequenceString.read(from: &buf), 
-                expiresAt: FfiConverterOptionUInt64.read(from: &buf), 
-                isRead: FfiConverterBool.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf),
+                content: FfiConverterString.read(from: &buf),
+                sender: FfiConverterString.read(from: &buf),
+                recipient: FfiConverterString.read(from: &buf),
+                timestamp: FfiConverterUInt64.read(from: &buf),
+                messageType: FfiConverterOptionString.read(from: &buf),
+                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf),
+                isEncrypted: FfiConverterBool.read(from: &buf),
+                replyToId: FfiConverterOptionString.read(from: &buf),
+                attachments: FfiConverterOptionSequenceString.read(from: &buf),
+                expiresAt: FfiConverterOptionUInt64.read(from: &buf),
+                isRead: FfiConverterBool.read(from: &buf),
                 isDelivered: FfiConverterBool.read(from: &buf)
         )
     }
@@ -12756,6 +16388,202 @@ public func FfiConverterTypeMessage_lift(_ buf: RustBuffer) throws -> Message {
 #endif
 public func FfiConverterTypeMessage_lower(_ value: Message) -> RustBuffer {
     return FfiConverterTypeMessage.lower(value)
+}
+
+
+public struct MpConfig {
+    public var hostKey: String
+    public var hostSecret: String
+    public var baseUrl: String
+    public var authIssuer: String?
+    public var storageRoot: String
+    public var deviceId: String
+    public var platform: String
+    public var devicePublicKey: Data
+    public var virtualFilePrefix: String?
+    public var im: MpWire2Config?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(hostKey: String, hostSecret: String, baseUrl: String, authIssuer: String?, storageRoot: String, deviceId: String, platform: String, devicePublicKey: Data, virtualFilePrefix: String?, im: MpWire2Config?) {
+        self.hostKey = hostKey
+        self.hostSecret = hostSecret
+        self.baseUrl = baseUrl
+        self.authIssuer = authIssuer
+        self.storageRoot = storageRoot
+        self.deviceId = deviceId
+        self.platform = platform
+        self.devicePublicKey = devicePublicKey
+        self.virtualFilePrefix = virtualFilePrefix
+        self.im = im
+    }
+}
+
+
+
+extension MpConfig: Equatable, Hashable {
+    public static func ==(lhs: MpConfig, rhs: MpConfig) -> Bool {
+        if lhs.hostKey != rhs.hostKey {
+            return false
+        }
+        if lhs.hostSecret != rhs.hostSecret {
+            return false
+        }
+        if lhs.baseUrl != rhs.baseUrl {
+            return false
+        }
+        if lhs.authIssuer != rhs.authIssuer {
+            return false
+        }
+        if lhs.storageRoot != rhs.storageRoot {
+            return false
+        }
+        if lhs.deviceId != rhs.deviceId {
+            return false
+        }
+        if lhs.platform != rhs.platform {
+            return false
+        }
+        if lhs.devicePublicKey != rhs.devicePublicKey {
+            return false
+        }
+        if lhs.virtualFilePrefix != rhs.virtualFilePrefix {
+            return false
+        }
+        if lhs.im != rhs.im {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(hostKey)
+        hasher.combine(hostSecret)
+        hasher.combine(baseUrl)
+        hasher.combine(authIssuer)
+        hasher.combine(storageRoot)
+        hasher.combine(deviceId)
+        hasher.combine(platform)
+        hasher.combine(devicePublicKey)
+        hasher.combine(virtualFilePrefix)
+        hasher.combine(im)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMpConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MpConfig {
+        return
+            try MpConfig(
+                hostKey: FfiConverterString.read(from: &buf),
+                hostSecret: FfiConverterString.read(from: &buf),
+                baseUrl: FfiConverterString.read(from: &buf),
+                authIssuer: FfiConverterOptionString.read(from: &buf),
+                storageRoot: FfiConverterString.read(from: &buf),
+                deviceId: FfiConverterString.read(from: &buf),
+                platform: FfiConverterString.read(from: &buf),
+                devicePublicKey: FfiConverterData.read(from: &buf),
+                virtualFilePrefix: FfiConverterOptionString.read(from: &buf),
+                im: FfiConverterOptionTypeMpWire2Config.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MpConfig, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.hostKey, into: &buf)
+        FfiConverterString.write(value.hostSecret, into: &buf)
+        FfiConverterString.write(value.baseUrl, into: &buf)
+        FfiConverterOptionString.write(value.authIssuer, into: &buf)
+        FfiConverterString.write(value.storageRoot, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+        FfiConverterString.write(value.platform, into: &buf)
+        FfiConverterData.write(value.devicePublicKey, into: &buf)
+        FfiConverterOptionString.write(value.virtualFilePrefix, into: &buf)
+        FfiConverterOptionTypeMpWire2Config.write(value.im, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpConfig_lift(_ buf: RustBuffer) throws -> MpConfig {
+    return try FfiConverterTypeMpConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpConfig_lower(_ value: MpConfig) -> RustBuffer {
+    return FfiConverterTypeMpConfig.lower(value)
+}
+
+
+public struct MpWire2Config {
+    public var appRef: String
+    public var noisePrivateKey: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(appRef: String, noisePrivateKey: Data) {
+        self.appRef = appRef
+        self.noisePrivateKey = noisePrivateKey
+    }
+}
+
+
+
+extension MpWire2Config: Equatable, Hashable {
+    public static func ==(lhs: MpWire2Config, rhs: MpWire2Config) -> Bool {
+        if lhs.appRef != rhs.appRef {
+            return false
+        }
+        if lhs.noisePrivateKey != rhs.noisePrivateKey {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(appRef)
+        hasher.combine(noisePrivateKey)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMpWire2Config: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MpWire2Config {
+        return
+            try MpWire2Config(
+                appRef: FfiConverterString.read(from: &buf),
+                noisePrivateKey: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MpWire2Config, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.appRef, into: &buf)
+        FfiConverterData.write(value.noisePrivateKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpWire2Config_lift(_ buf: RustBuffer) throws -> MpWire2Config {
+    return try FfiConverterTypeMpWire2Config.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMpWire2Config_lower(_ value: MpWire2Config) -> RustBuffer {
+    return FfiConverterTypeMpWire2Config.lower(value)
 }
 
 
@@ -12828,12 +16656,12 @@ public struct FfiConverterTypeNetworkStats: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NetworkStats {
         return
             try NetworkStats(
-                bytesSent: FfiConverterUInt64.read(from: &buf), 
-                bytesReceived: FfiConverterUInt64.read(from: &buf), 
-                requestsSent: FfiConverterUInt32.read(from: &buf), 
-                requestsReceived: FfiConverterUInt32.read(from: &buf), 
-                failedRequests: FfiConverterUInt32.read(from: &buf), 
-                averageResponseTimeMs: FfiConverterDouble.read(from: &buf), 
+                bytesSent: FfiConverterUInt64.read(from: &buf),
+                bytesReceived: FfiConverterUInt64.read(from: &buf),
+                requestsSent: FfiConverterUInt32.read(from: &buf),
+                requestsReceived: FfiConverterUInt32.read(from: &buf),
+                failedRequests: FfiConverterUInt32.read(from: &buf),
+                averageResponseTimeMs: FfiConverterDouble.read(from: &buf),
                 lastActivityAt: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -12862,6 +16690,96 @@ public func FfiConverterTypeNetworkStats_lift(_ buf: RustBuffer) throws -> Netwo
 #endif
 public func FfiConverterTypeNetworkStats_lower(_ value: NetworkStats) -> RustBuffer {
     return FfiConverterTypeNetworkStats.lower(value)
+}
+
+
+public struct OpenFileMetadata {
+    public var fileRef: String
+    public var filename: String
+    public var size: UInt64
+    public var contentType: String
+    public var createdAt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(fileRef: String, filename: String, size: UInt64, contentType: String, createdAt: String) {
+        self.fileRef = fileRef
+        self.filename = filename
+        self.size = size
+        self.contentType = contentType
+        self.createdAt = createdAt
+    }
+}
+
+
+
+extension OpenFileMetadata: Equatable, Hashable {
+    public static func ==(lhs: OpenFileMetadata, rhs: OpenFileMetadata) -> Bool {
+        if lhs.fileRef != rhs.fileRef {
+            return false
+        }
+        if lhs.filename != rhs.filename {
+            return false
+        }
+        if lhs.size != rhs.size {
+            return false
+        }
+        if lhs.contentType != rhs.contentType {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fileRef)
+        hasher.combine(filename)
+        hasher.combine(size)
+        hasher.combine(contentType)
+        hasher.combine(createdAt)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenFileMetadata: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenFileMetadata {
+        return
+            try OpenFileMetadata(
+                fileRef: FfiConverterString.read(from: &buf),
+                filename: FfiConverterString.read(from: &buf),
+                size: FfiConverterUInt64.read(from: &buf),
+                contentType: FfiConverterString.read(from: &buf),
+                createdAt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenFileMetadata, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.fileRef, into: &buf)
+        FfiConverterString.write(value.filename, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+        FfiConverterString.write(value.contentType, into: &buf)
+        FfiConverterString.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileMetadata_lift(_ buf: RustBuffer) throws -> OpenFileMetadata {
+    return try FfiConverterTypeOpenFileMetadata.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileMetadata_lower(_ value: OpenFileMetadata) -> RustBuffer {
+    return FfiConverterTypeOpenFileMetadata.lower(value)
 }
 
 
@@ -12910,8 +16828,8 @@ public struct FfiConverterTypePeerId: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PeerId {
         return
             try PeerId(
-                peerType: FfiConverterTypePeerType.read(from: &buf), 
-                id: FfiConverterInt64.read(from: &buf), 
+                peerType: FfiConverterTypePeerType.read(from: &buf),
+                id: FfiConverterInt64.read(from: &buf),
                 accessHash: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -12939,262 +16857,64 @@ public func FfiConverterTypePeerId_lower(_ value: PeerId) -> RustBuffer {
 }
 
 
-public struct SdkConfig {
-    public var appId: Int64
-    public var invokeLayer: Int32
-    public var apiEndpoint: String
-    public var storagePath: String?
-    public var cacheSizeLimit: UInt64
-    public var chunkSize: UInt32
-    public var enableAutoRetry: Bool
-    public var maxConcurrentUploads: UInt32
-    public var maxConcurrentDownloads: UInt32
-    public var messagingServerUrl: String?
-    public var maxMessageHistorySize: UInt32
-    public var reconnectMaxAttempts: UInt32
-    public var reconnectDelayMs: UInt64
-    public var deviceName: String
-    public var systemVersion: String?
-    public var appVersion: String?
-    public var deviceId: String?
-    public var refreshBeforeExpirySecs: Int64
-    public var connectTimeoutSecs: UInt64
-    public var requestTimeoutSecs: UInt64
-    public var fileOperationTimeoutSecs: UInt64
-    public var authTimeoutSecs: UInt64
-    public var messagingTimeoutSecs: UInt64
-    public var debugLogging: Bool
-    public var enableMetrics: Bool
-    public var enableCrashReporting: Bool
-    public var preferredStorageBackend: StorageBackendType?
-    public var fileTransportMode: FileTransportMode?
-    public var fileTransferConnections: FileTransferConnectionConfig
-    public var storageEncryptionKeySize: UInt64
-    public var enableStorageCompression: Bool
-    public var maxRetryAttempts: UInt32
-    public var retryDelayMs: UInt64
-    public var enableNetworkCaching: Bool
-    public var networkCacheSizeLimit: UInt64
-    public var verifySslCertificates: Bool
-    public var trustedCaCertificates: [String]?
-    public var enableCertificatePinning: Bool
-    public var legacySecretChatEnabled: Bool
-    public var allowPlaceholderRpcTransport: Bool
+public struct PlatformRequestFailure {
+    public var code: Int32
+    public var errorKey: String
+    public var displayMessage: String
+    public var requestId: String?
+    public var retryable: Bool
+    public var detailsJson: String?
+    public var retryClass: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(appId: Int64, invokeLayer: Int32, apiEndpoint: String, storagePath: String?, cacheSizeLimit: UInt64, chunkSize: UInt32, enableAutoRetry: Bool, maxConcurrentUploads: UInt32, maxConcurrentDownloads: UInt32, messagingServerUrl: String?, maxMessageHistorySize: UInt32, reconnectMaxAttempts: UInt32, reconnectDelayMs: UInt64, deviceName: String, systemVersion: String?, appVersion: String?, deviceId: String?, refreshBeforeExpirySecs: Int64, connectTimeoutSecs: UInt64, requestTimeoutSecs: UInt64, fileOperationTimeoutSecs: UInt64, authTimeoutSecs: UInt64, messagingTimeoutSecs: UInt64, debugLogging: Bool, enableMetrics: Bool, enableCrashReporting: Bool, preferredStorageBackend: StorageBackendType?, fileTransportMode: FileTransportMode?, fileTransferConnections: FileTransferConnectionConfig, storageEncryptionKeySize: UInt64, enableStorageCompression: Bool, maxRetryAttempts: UInt32, retryDelayMs: UInt64, enableNetworkCaching: Bool, networkCacheSizeLimit: UInt64, verifySslCertificates: Bool, trustedCaCertificates: [String]?, enableCertificatePinning: Bool, legacySecretChatEnabled: Bool, allowPlaceholderRpcTransport: Bool) {
-        self.appId = appId
-        self.invokeLayer = invokeLayer
-        self.apiEndpoint = apiEndpoint
-        self.storagePath = storagePath
-        self.cacheSizeLimit = cacheSizeLimit
-        self.chunkSize = chunkSize
-        self.enableAutoRetry = enableAutoRetry
-        self.maxConcurrentUploads = maxConcurrentUploads
-        self.maxConcurrentDownloads = maxConcurrentDownloads
-        self.messagingServerUrl = messagingServerUrl
-        self.maxMessageHistorySize = maxMessageHistorySize
-        self.reconnectMaxAttempts = reconnectMaxAttempts
-        self.reconnectDelayMs = reconnectDelayMs
-        self.deviceName = deviceName
-        self.systemVersion = systemVersion
-        self.appVersion = appVersion
-        self.deviceId = deviceId
-        self.refreshBeforeExpirySecs = refreshBeforeExpirySecs
-        self.connectTimeoutSecs = connectTimeoutSecs
-        self.requestTimeoutSecs = requestTimeoutSecs
-        self.fileOperationTimeoutSecs = fileOperationTimeoutSecs
-        self.authTimeoutSecs = authTimeoutSecs
-        self.messagingTimeoutSecs = messagingTimeoutSecs
-        self.debugLogging = debugLogging
-        self.enableMetrics = enableMetrics
-        self.enableCrashReporting = enableCrashReporting
-        self.preferredStorageBackend = preferredStorageBackend
-        self.fileTransportMode = fileTransportMode
-        self.fileTransferConnections = fileTransferConnections
-        self.storageEncryptionKeySize = storageEncryptionKeySize
-        self.enableStorageCompression = enableStorageCompression
-        self.maxRetryAttempts = maxRetryAttempts
-        self.retryDelayMs = retryDelayMs
-        self.enableNetworkCaching = enableNetworkCaching
-        self.networkCacheSizeLimit = networkCacheSizeLimit
-        self.verifySslCertificates = verifySslCertificates
-        self.trustedCaCertificates = trustedCaCertificates
-        self.enableCertificatePinning = enableCertificatePinning
-        self.legacySecretChatEnabled = legacySecretChatEnabled
-        self.allowPlaceholderRpcTransport = allowPlaceholderRpcTransport
+    public init(code: Int32, errorKey: String, displayMessage: String, requestId: String?, retryable: Bool, detailsJson: String?, retryClass: String) {
+        self.code = code
+        self.errorKey = errorKey
+        self.displayMessage = displayMessage
+        self.requestId = requestId
+        self.retryable = retryable
+        self.detailsJson = detailsJson
+        self.retryClass = retryClass
     }
 }
 
 
 
-extension SdkConfig: Equatable, Hashable {
-    public static func ==(lhs: SdkConfig, rhs: SdkConfig) -> Bool {
-        if lhs.appId != rhs.appId {
+extension PlatformRequestFailure: Equatable, Hashable {
+    public static func ==(lhs: PlatformRequestFailure, rhs: PlatformRequestFailure) -> Bool {
+        if lhs.code != rhs.code {
             return false
         }
-        if lhs.invokeLayer != rhs.invokeLayer {
+        if lhs.errorKey != rhs.errorKey {
             return false
         }
-        if lhs.apiEndpoint != rhs.apiEndpoint {
+        if lhs.displayMessage != rhs.displayMessage {
             return false
         }
-        if lhs.storagePath != rhs.storagePath {
+        if lhs.requestId != rhs.requestId {
             return false
         }
-        if lhs.cacheSizeLimit != rhs.cacheSizeLimit {
+        if lhs.retryable != rhs.retryable {
             return false
         }
-        if lhs.chunkSize != rhs.chunkSize {
+        if lhs.detailsJson != rhs.detailsJson {
             return false
         }
-        if lhs.enableAutoRetry != rhs.enableAutoRetry {
-            return false
-        }
-        if lhs.maxConcurrentUploads != rhs.maxConcurrentUploads {
-            return false
-        }
-        if lhs.maxConcurrentDownloads != rhs.maxConcurrentDownloads {
-            return false
-        }
-        if lhs.messagingServerUrl != rhs.messagingServerUrl {
-            return false
-        }
-        if lhs.maxMessageHistorySize != rhs.maxMessageHistorySize {
-            return false
-        }
-        if lhs.reconnectMaxAttempts != rhs.reconnectMaxAttempts {
-            return false
-        }
-        if lhs.reconnectDelayMs != rhs.reconnectDelayMs {
-            return false
-        }
-        if lhs.deviceName != rhs.deviceName {
-            return false
-        }
-        if lhs.systemVersion != rhs.systemVersion {
-            return false
-        }
-        if lhs.appVersion != rhs.appVersion {
-            return false
-        }
-        if lhs.deviceId != rhs.deviceId {
-            return false
-        }
-        if lhs.refreshBeforeExpirySecs != rhs.refreshBeforeExpirySecs {
-            return false
-        }
-        if lhs.connectTimeoutSecs != rhs.connectTimeoutSecs {
-            return false
-        }
-        if lhs.requestTimeoutSecs != rhs.requestTimeoutSecs {
-            return false
-        }
-        if lhs.fileOperationTimeoutSecs != rhs.fileOperationTimeoutSecs {
-            return false
-        }
-        if lhs.authTimeoutSecs != rhs.authTimeoutSecs {
-            return false
-        }
-        if lhs.messagingTimeoutSecs != rhs.messagingTimeoutSecs {
-            return false
-        }
-        if lhs.debugLogging != rhs.debugLogging {
-            return false
-        }
-        if lhs.enableMetrics != rhs.enableMetrics {
-            return false
-        }
-        if lhs.enableCrashReporting != rhs.enableCrashReporting {
-            return false
-        }
-        if lhs.preferredStorageBackend != rhs.preferredStorageBackend {
-            return false
-        }
-        if lhs.fileTransportMode != rhs.fileTransportMode {
-            return false
-        }
-        if lhs.fileTransferConnections != rhs.fileTransferConnections {
-            return false
-        }
-        if lhs.storageEncryptionKeySize != rhs.storageEncryptionKeySize {
-            return false
-        }
-        if lhs.enableStorageCompression != rhs.enableStorageCompression {
-            return false
-        }
-        if lhs.maxRetryAttempts != rhs.maxRetryAttempts {
-            return false
-        }
-        if lhs.retryDelayMs != rhs.retryDelayMs {
-            return false
-        }
-        if lhs.enableNetworkCaching != rhs.enableNetworkCaching {
-            return false
-        }
-        if lhs.networkCacheSizeLimit != rhs.networkCacheSizeLimit {
-            return false
-        }
-        if lhs.verifySslCertificates != rhs.verifySslCertificates {
-            return false
-        }
-        if lhs.trustedCaCertificates != rhs.trustedCaCertificates {
-            return false
-        }
-        if lhs.enableCertificatePinning != rhs.enableCertificatePinning {
-            return false
-        }
-        if lhs.legacySecretChatEnabled != rhs.legacySecretChatEnabled {
-            return false
-        }
-        if lhs.allowPlaceholderRpcTransport != rhs.allowPlaceholderRpcTransport {
+        if lhs.retryClass != rhs.retryClass {
             return false
         }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(appId)
-        hasher.combine(invokeLayer)
-        hasher.combine(apiEndpoint)
-        hasher.combine(storagePath)
-        hasher.combine(cacheSizeLimit)
-        hasher.combine(chunkSize)
-        hasher.combine(enableAutoRetry)
-        hasher.combine(maxConcurrentUploads)
-        hasher.combine(maxConcurrentDownloads)
-        hasher.combine(messagingServerUrl)
-        hasher.combine(maxMessageHistorySize)
-        hasher.combine(reconnectMaxAttempts)
-        hasher.combine(reconnectDelayMs)
-        hasher.combine(deviceName)
-        hasher.combine(systemVersion)
-        hasher.combine(appVersion)
-        hasher.combine(deviceId)
-        hasher.combine(refreshBeforeExpirySecs)
-        hasher.combine(connectTimeoutSecs)
-        hasher.combine(requestTimeoutSecs)
-        hasher.combine(fileOperationTimeoutSecs)
-        hasher.combine(authTimeoutSecs)
-        hasher.combine(messagingTimeoutSecs)
-        hasher.combine(debugLogging)
-        hasher.combine(enableMetrics)
-        hasher.combine(enableCrashReporting)
-        hasher.combine(preferredStorageBackend)
-        hasher.combine(fileTransportMode)
-        hasher.combine(fileTransferConnections)
-        hasher.combine(storageEncryptionKeySize)
-        hasher.combine(enableStorageCompression)
-        hasher.combine(maxRetryAttempts)
-        hasher.combine(retryDelayMs)
-        hasher.combine(enableNetworkCaching)
-        hasher.combine(networkCacheSizeLimit)
-        hasher.combine(verifySslCertificates)
-        hasher.combine(trustedCaCertificates)
-        hasher.combine(enableCertificatePinning)
-        hasher.combine(legacySecretChatEnabled)
-        hasher.combine(allowPlaceholderRpcTransport)
+        hasher.combine(code)
+        hasher.combine(errorKey)
+        hasher.combine(displayMessage)
+        hasher.combine(requestId)
+        hasher.combine(retryable)
+        hasher.combine(detailsJson)
+        hasher.combine(retryClass)
     }
 }
 
@@ -13202,94 +16922,28 @@ extension SdkConfig: Equatable, Hashable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeSdkConfig: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkConfig {
+public struct FfiConverterTypePlatformRequestFailure: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformRequestFailure {
         return
-            try SdkConfig(
-                appId: FfiConverterInt64.read(from: &buf), 
-                invokeLayer: FfiConverterInt32.read(from: &buf), 
-                apiEndpoint: FfiConverterString.read(from: &buf), 
-                storagePath: FfiConverterOptionString.read(from: &buf), 
-                cacheSizeLimit: FfiConverterUInt64.read(from: &buf), 
-                chunkSize: FfiConverterUInt32.read(from: &buf), 
-                enableAutoRetry: FfiConverterBool.read(from: &buf), 
-                maxConcurrentUploads: FfiConverterUInt32.read(from: &buf), 
-                maxConcurrentDownloads: FfiConverterUInt32.read(from: &buf), 
-                messagingServerUrl: FfiConverterOptionString.read(from: &buf), 
-                maxMessageHistorySize: FfiConverterUInt32.read(from: &buf), 
-                reconnectMaxAttempts: FfiConverterUInt32.read(from: &buf), 
-                reconnectDelayMs: FfiConverterUInt64.read(from: &buf), 
-                deviceName: FfiConverterString.read(from: &buf), 
-                systemVersion: FfiConverterOptionString.read(from: &buf), 
-                appVersion: FfiConverterOptionString.read(from: &buf), 
-                deviceId: FfiConverterOptionString.read(from: &buf), 
-                refreshBeforeExpirySecs: FfiConverterInt64.read(from: &buf), 
-                connectTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
-                requestTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
-                fileOperationTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
-                authTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
-                messagingTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
-                debugLogging: FfiConverterBool.read(from: &buf), 
-                enableMetrics: FfiConverterBool.read(from: &buf), 
-                enableCrashReporting: FfiConverterBool.read(from: &buf), 
-                preferredStorageBackend: FfiConverterOptionTypeStorageBackendType.read(from: &buf), 
-                fileTransportMode: FfiConverterOptionTypeFileTransportMode.read(from: &buf), 
-                fileTransferConnections: FfiConverterTypeFileTransferConnectionConfig.read(from: &buf), 
-                storageEncryptionKeySize: FfiConverterUInt64.read(from: &buf), 
-                enableStorageCompression: FfiConverterBool.read(from: &buf), 
-                maxRetryAttempts: FfiConverterUInt32.read(from: &buf), 
-                retryDelayMs: FfiConverterUInt64.read(from: &buf), 
-                enableNetworkCaching: FfiConverterBool.read(from: &buf), 
-                networkCacheSizeLimit: FfiConverterUInt64.read(from: &buf), 
-                verifySslCertificates: FfiConverterBool.read(from: &buf), 
-                trustedCaCertificates: FfiConverterOptionSequenceString.read(from: &buf), 
-                enableCertificatePinning: FfiConverterBool.read(from: &buf), 
-                legacySecretChatEnabled: FfiConverterBool.read(from: &buf), 
-                allowPlaceholderRpcTransport: FfiConverterBool.read(from: &buf)
+            try PlatformRequestFailure(
+                code: FfiConverterInt32.read(from: &buf),
+                errorKey: FfiConverterString.read(from: &buf),
+                displayMessage: FfiConverterString.read(from: &buf),
+                requestId: FfiConverterOptionString.read(from: &buf),
+                retryable: FfiConverterBool.read(from: &buf),
+                detailsJson: FfiConverterOptionString.read(from: &buf),
+                retryClass: FfiConverterString.read(from: &buf)
         )
     }
 
-    public static func write(_ value: SdkConfig, into buf: inout [UInt8]) {
-        FfiConverterInt64.write(value.appId, into: &buf)
-        FfiConverterInt32.write(value.invokeLayer, into: &buf)
-        FfiConverterString.write(value.apiEndpoint, into: &buf)
-        FfiConverterOptionString.write(value.storagePath, into: &buf)
-        FfiConverterUInt64.write(value.cacheSizeLimit, into: &buf)
-        FfiConverterUInt32.write(value.chunkSize, into: &buf)
-        FfiConverterBool.write(value.enableAutoRetry, into: &buf)
-        FfiConverterUInt32.write(value.maxConcurrentUploads, into: &buf)
-        FfiConverterUInt32.write(value.maxConcurrentDownloads, into: &buf)
-        FfiConverterOptionString.write(value.messagingServerUrl, into: &buf)
-        FfiConverterUInt32.write(value.maxMessageHistorySize, into: &buf)
-        FfiConverterUInt32.write(value.reconnectMaxAttempts, into: &buf)
-        FfiConverterUInt64.write(value.reconnectDelayMs, into: &buf)
-        FfiConverterString.write(value.deviceName, into: &buf)
-        FfiConverterOptionString.write(value.systemVersion, into: &buf)
-        FfiConverterOptionString.write(value.appVersion, into: &buf)
-        FfiConverterOptionString.write(value.deviceId, into: &buf)
-        FfiConverterInt64.write(value.refreshBeforeExpirySecs, into: &buf)
-        FfiConverterUInt64.write(value.connectTimeoutSecs, into: &buf)
-        FfiConverterUInt64.write(value.requestTimeoutSecs, into: &buf)
-        FfiConverterUInt64.write(value.fileOperationTimeoutSecs, into: &buf)
-        FfiConverterUInt64.write(value.authTimeoutSecs, into: &buf)
-        FfiConverterUInt64.write(value.messagingTimeoutSecs, into: &buf)
-        FfiConverterBool.write(value.debugLogging, into: &buf)
-        FfiConverterBool.write(value.enableMetrics, into: &buf)
-        FfiConverterBool.write(value.enableCrashReporting, into: &buf)
-        FfiConverterOptionTypeStorageBackendType.write(value.preferredStorageBackend, into: &buf)
-        FfiConverterOptionTypeFileTransportMode.write(value.fileTransportMode, into: &buf)
-        FfiConverterTypeFileTransferConnectionConfig.write(value.fileTransferConnections, into: &buf)
-        FfiConverterUInt64.write(value.storageEncryptionKeySize, into: &buf)
-        FfiConverterBool.write(value.enableStorageCompression, into: &buf)
-        FfiConverterUInt32.write(value.maxRetryAttempts, into: &buf)
-        FfiConverterUInt64.write(value.retryDelayMs, into: &buf)
-        FfiConverterBool.write(value.enableNetworkCaching, into: &buf)
-        FfiConverterUInt64.write(value.networkCacheSizeLimit, into: &buf)
-        FfiConverterBool.write(value.verifySslCertificates, into: &buf)
-        FfiConverterOptionSequenceString.write(value.trustedCaCertificates, into: &buf)
-        FfiConverterBool.write(value.enableCertificatePinning, into: &buf)
-        FfiConverterBool.write(value.legacySecretChatEnabled, into: &buf)
-        FfiConverterBool.write(value.allowPlaceholderRpcTransport, into: &buf)
+    public static func write(_ value: PlatformRequestFailure, into buf: inout [UInt8]) {
+        FfiConverterInt32.write(value.code, into: &buf)
+        FfiConverterString.write(value.errorKey, into: &buf)
+        FfiConverterString.write(value.displayMessage, into: &buf)
+        FfiConverterOptionString.write(value.requestId, into: &buf)
+        FfiConverterBool.write(value.retryable, into: &buf)
+        FfiConverterOptionString.write(value.detailsJson, into: &buf)
+        FfiConverterString.write(value.retryClass, into: &buf)
     }
 }
 
@@ -13297,15 +16951,129 @@ public struct FfiConverterTypeSdkConfig: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeSdkConfig_lift(_ buf: RustBuffer) throws -> SdkConfig {
-    return try FfiConverterTypeSdkConfig.lift(buf)
+public func FfiConverterTypePlatformRequestFailure_lift(_ buf: RustBuffer) throws -> PlatformRequestFailure {
+    return try FfiConverterTypePlatformRequestFailure.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeSdkConfig_lower(_ value: SdkConfig) -> RustBuffer {
-    return FfiConverterTypeSdkConfig.lower(value)
+public func FfiConverterTypePlatformRequestFailure_lower(_ value: PlatformRequestFailure) -> RustBuffer {
+    return FfiConverterTypePlatformRequestFailure.lower(value)
+}
+
+
+public struct ReadinessVector {
+    public var foundation: ReadinessFoundation
+    public var account: ReadinessAccount
+    public var connection: ReadinessConnection
+    public var im: ReadinessIm
+    public var p2p: ReadinessP2p
+    public var store: ReadinessStore
+    public var capabilities: [String]
+    public var contractReleaseId: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(foundation: ReadinessFoundation, account: ReadinessAccount, connection: ReadinessConnection, im: ReadinessIm, p2p: ReadinessP2p, store: ReadinessStore, capabilities: [String], contractReleaseId: String?) {
+        self.foundation = foundation
+        self.account = account
+        self.connection = connection
+        self.im = im
+        self.p2p = p2p
+        self.store = store
+        self.capabilities = capabilities
+        self.contractReleaseId = contractReleaseId
+    }
+}
+
+
+
+extension ReadinessVector: Equatable, Hashable {
+    public static func ==(lhs: ReadinessVector, rhs: ReadinessVector) -> Bool {
+        if lhs.foundation != rhs.foundation {
+            return false
+        }
+        if lhs.account != rhs.account {
+            return false
+        }
+        if lhs.connection != rhs.connection {
+            return false
+        }
+        if lhs.im != rhs.im {
+            return false
+        }
+        if lhs.p2p != rhs.p2p {
+            return false
+        }
+        if lhs.store != rhs.store {
+            return false
+        }
+        if lhs.capabilities != rhs.capabilities {
+            return false
+        }
+        if lhs.contractReleaseId != rhs.contractReleaseId {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(foundation)
+        hasher.combine(account)
+        hasher.combine(connection)
+        hasher.combine(im)
+        hasher.combine(p2p)
+        hasher.combine(store)
+        hasher.combine(capabilities)
+        hasher.combine(contractReleaseId)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessVector: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessVector {
+        return
+            try ReadinessVector(
+                foundation: FfiConverterTypeReadinessFoundation.read(from: &buf),
+                account: FfiConverterTypeReadinessAccount.read(from: &buf),
+                connection: FfiConverterTypeReadinessConnection.read(from: &buf),
+                im: FfiConverterTypeReadinessIm.read(from: &buf),
+                p2p: FfiConverterTypeReadinessP2p.read(from: &buf),
+                store: FfiConverterTypeReadinessStore.read(from: &buf),
+                capabilities: FfiConverterSequenceString.read(from: &buf),
+                contractReleaseId: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReadinessVector, into buf: inout [UInt8]) {
+        FfiConverterTypeReadinessFoundation.write(value.foundation, into: &buf)
+        FfiConverterTypeReadinessAccount.write(value.account, into: &buf)
+        FfiConverterTypeReadinessConnection.write(value.connection, into: &buf)
+        FfiConverterTypeReadinessIm.write(value.im, into: &buf)
+        FfiConverterTypeReadinessP2p.write(value.p2p, into: &buf)
+        FfiConverterTypeReadinessStore.write(value.store, into: &buf)
+        FfiConverterSequenceString.write(value.capabilities, into: &buf)
+        FfiConverterOptionString.write(value.contractReleaseId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessVector_lift(_ buf: RustBuffer) throws -> ReadinessVector {
+    return try FfiConverterTypeReadinessVector.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessVector_lower(_ value: ReadinessVector) -> RustBuffer {
+    return FfiConverterTypeReadinessVector.lower(value)
 }
 
 
@@ -13360,9 +17128,9 @@ public struct FfiConverterTypeSdkDialogId: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkDialogId {
         return
             try SdkDialogId(
-                appId: FfiConverterInt64.read(from: &buf), 
-                peerType: FfiConverterTypeDialogPeerType.read(from: &buf), 
-                peerId: FfiConverterInt64.read(from: &buf), 
+                appId: FfiConverterInt64.read(from: &buf),
+                peerType: FfiConverterTypeDialogPeerType.read(from: &buf),
+                peerId: FfiConverterInt64.read(from: &buf),
                 key: FfiConverterString.read(from: &buf)
         )
     }
@@ -13448,10 +17216,10 @@ public struct FfiConverterTypeSdkDialogPage: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkDialogPage {
         return
             try SdkDialogPage(
-                dialogs: FfiConverterSequenceTypeSdkDialogSummary.read(from: &buf), 
-                folderId: FfiConverterInt32.read(from: &buf), 
-                limit: FfiConverterUInt32.read(from: &buf), 
-                offset: FfiConverterUInt32.read(from: &buf), 
+                dialogs: FfiConverterSequenceTypeSdkDialogSummary.read(from: &buf),
+                folderId: FfiConverterInt32.read(from: &buf),
+                limit: FfiConverterUInt32.read(from: &buf),
+                offset: FfiConverterUInt32.read(from: &buf),
                 nextOffset: FfiConverterOptionUInt32.read(from: &buf)
         )
     }
@@ -13628,25 +17396,25 @@ public struct FfiConverterTypeSdkDialogSummary: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkDialogSummary {
         return
             try SdkDialogSummary(
-                dialogId: FfiConverterTypeSdkDialogId.read(from: &buf), 
-                appId: FfiConverterInt64.read(from: &buf), 
-                peerType: FfiConverterInt32.read(from: &buf), 
-                peerTypeName: FfiConverterString.read(from: &buf), 
-                peerId: FfiConverterInt64.read(from: &buf), 
-                topMessage: FfiConverterInt64.read(from: &buf), 
-                readInboxMax: FfiConverterInt64.read(from: &buf), 
-                readOutboxMax: FfiConverterInt64.read(from: &buf), 
-                unreadCount: FfiConverterInt32.read(from: &buf), 
-                unreadMentions: FfiConverterInt32.read(from: &buf), 
-                unreadReactions: FfiConverterInt32.read(from: &buf), 
-                pts: FfiConverterInt32.read(from: &buf), 
-                folderId: FfiConverterInt32.read(from: &buf), 
-                ttlPeriod: FfiConverterOptionInt32.read(from: &buf), 
-                hasDraft: FfiConverterBool.read(from: &buf), 
-                pinnedOrder: FfiConverterInt32.read(from: &buf), 
-                isPinned: FfiConverterBool.read(from: &buf), 
-                isUnreadMark: FfiConverterBool.read(from: &buf), 
-                notifyMuteUntil: FfiConverterOptionInt64.read(from: &buf), 
+                dialogId: FfiConverterTypeSdkDialogId.read(from: &buf),
+                appId: FfiConverterInt64.read(from: &buf),
+                peerType: FfiConverterInt32.read(from: &buf),
+                peerTypeName: FfiConverterString.read(from: &buf),
+                peerId: FfiConverterInt64.read(from: &buf),
+                topMessage: FfiConverterInt64.read(from: &buf),
+                readInboxMax: FfiConverterInt64.read(from: &buf),
+                readOutboxMax: FfiConverterInt64.read(from: &buf),
+                unreadCount: FfiConverterInt32.read(from: &buf),
+                unreadMentions: FfiConverterInt32.read(from: &buf),
+                unreadReactions: FfiConverterInt32.read(from: &buf),
+                pts: FfiConverterInt32.read(from: &buf),
+                folderId: FfiConverterInt32.read(from: &buf),
+                ttlPeriod: FfiConverterOptionInt32.read(from: &buf),
+                hasDraft: FfiConverterBool.read(from: &buf),
+                pinnedOrder: FfiConverterInt32.read(from: &buf),
+                isPinned: FfiConverterBool.read(from: &buf),
+                isUnreadMark: FfiConverterBool.read(from: &buf),
+                notifyMuteUntil: FfiConverterOptionInt64.read(from: &buf),
                 updatedAt: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -13730,7 +17498,7 @@ public struct FfiConverterTypeSdkUpdateEvent: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkUpdateEvent {
         return
             try SdkUpdateEvent(
-                kind: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf),
                 payloadJson: FfiConverterString.read(from: &buf)
         )
     }
@@ -13844,15 +17612,15 @@ public struct FfiConverterTypeSessionInfo: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionInfo {
         return
             try SessionInfo(
-                userId: FfiConverterString.read(from: &buf), 
-                username: FfiConverterString.read(from: &buf), 
-                displayName: FfiConverterOptionString.read(from: &buf), 
-                email: FfiConverterOptionString.read(from: &buf), 
-                createdAt: FfiConverterUInt64.read(from: &buf), 
-                lastAccessed: FfiConverterUInt64.read(from: &buf), 
-                expiresAt: FfiConverterOptionUInt64.read(from: &buf), 
-                deviceId: FfiConverterString.read(from: &buf), 
-                deviceName: FfiConverterString.read(from: &buf), 
+                userId: FfiConverterString.read(from: &buf),
+                username: FfiConverterString.read(from: &buf),
+                displayName: FfiConverterOptionString.read(from: &buf),
+                email: FfiConverterOptionString.read(from: &buf),
+                createdAt: FfiConverterUInt64.read(from: &buf),
+                lastAccessed: FfiConverterUInt64.read(from: &buf),
+                expiresAt: FfiConverterOptionUInt64.read(from: &buf),
+                deviceId: FfiConverterString.read(from: &buf),
+                deviceName: FfiConverterString.read(from: &buf),
                 userMetadata: FfiConverterOptionDictionaryStringString.read(from: &buf)
         )
     }
@@ -13956,12 +17724,12 @@ public struct FfiConverterTypeStorageStats: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageStats {
         return
             try StorageStats(
-                totalSize: FfiConverterUInt64.read(from: &buf), 
-                usedSize: FfiConverterUInt64.read(from: &buf), 
-                availableSize: FfiConverterUInt64.read(from: &buf), 
-                fileCount: FfiConverterUInt32.read(from: &buf), 
-                messageCount: FfiConverterUInt32.read(from: &buf), 
-                cacheSize: FfiConverterUInt64.read(from: &buf), 
+                totalSize: FfiConverterUInt64.read(from: &buf),
+                usedSize: FfiConverterUInt64.read(from: &buf),
+                availableSize: FfiConverterUInt64.read(from: &buf),
+                fileCount: FfiConverterUInt32.read(from: &buf),
+                messageCount: FfiConverterUInt32.read(from: &buf),
+                cacheSize: FfiConverterUInt64.read(from: &buf),
                 usagePercentage: FfiConverterDouble.read(from: &buf)
         )
     }
@@ -13992,11 +17760,543 @@ public func FfiConverterTypeStorageStats_lower(_ value: StorageStats) -> RustBuf
     return FfiConverterTypeStorageStats.lower(value)
 }
 
+
+public struct StoreInfo {
+    public var keys: UInt64
+    public var bytes: UInt64
+    public var limitBytes: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(keys: UInt64, bytes: UInt64, limitBytes: UInt64) {
+        self.keys = keys
+        self.bytes = bytes
+        self.limitBytes = limitBytes
+    }
+}
+
+
+
+extension StoreInfo: Equatable, Hashable {
+    public static func ==(lhs: StoreInfo, rhs: StoreInfo) -> Bool {
+        if lhs.keys != rhs.keys {
+            return false
+        }
+        if lhs.bytes != rhs.bytes {
+            return false
+        }
+        if lhs.limitBytes != rhs.limitBytes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(keys)
+        hasher.combine(bytes)
+        hasher.combine(limitBytes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStoreInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StoreInfo {
+        return
+            try StoreInfo(
+                keys: FfiConverterUInt64.read(from: &buf),
+                bytes: FfiConverterUInt64.read(from: &buf),
+                limitBytes: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StoreInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.keys, into: &buf)
+        FfiConverterUInt64.write(value.bytes, into: &buf)
+        FfiConverterUInt64.write(value.limitBytes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStoreInfo_lift(_ buf: RustBuffer) throws -> StoreInfo {
+    return try FfiConverterTypeStoreInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStoreInfo_lower(_ value: StoreInfo) -> RustBuffer {
+    return FfiConverterTypeStoreInfo.lower(value)
+}
+
+
+public struct SyncReport {
+    public var pushed: UInt64
+    public var pulled: UInt64
+    public var conflicts: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(pushed: UInt64, pulled: UInt64, conflicts: UInt64) {
+        self.pushed = pushed
+        self.pulled = pulled
+        self.conflicts = conflicts
+    }
+}
+
+
+
+extension SyncReport: Equatable, Hashable {
+    public static func ==(lhs: SyncReport, rhs: SyncReport) -> Bool {
+        if lhs.pushed != rhs.pushed {
+            return false
+        }
+        if lhs.pulled != rhs.pulled {
+            return false
+        }
+        if lhs.conflicts != rhs.conflicts {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(pushed)
+        hasher.combine(pulled)
+        hasher.combine(conflicts)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncReport {
+        return
+            try SyncReport(
+                pushed: FfiConverterUInt64.read(from: &buf),
+                pulled: FfiConverterUInt64.read(from: &buf),
+                conflicts: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncReport, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.pushed, into: &buf)
+        FfiConverterUInt64.write(value.pulled, into: &buf)
+        FfiConverterUInt64.write(value.conflicts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncReport_lift(_ buf: RustBuffer) throws -> SyncReport {
+    return try FfiConverterTypeSyncReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncReport_lower(_ value: SyncReport) -> RustBuffer {
+    return FfiConverterTypeSyncReport.lower(value)
+}
+
+
+public struct TranscodeVideoOptions {
+    public var path: String
+    public var container: VideoContainer
+    public var videoCodec: VideoCodec?
+    public var audioCodec: VideoAudioCodec?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, container: VideoContainer, videoCodec: VideoCodec?, audioCodec: VideoAudioCodec?) {
+        self.path = path
+        self.container = container
+        self.videoCodec = videoCodec
+        self.audioCodec = audioCodec
+    }
+}
+
+
+
+extension TranscodeVideoOptions: Equatable, Hashable {
+    public static func ==(lhs: TranscodeVideoOptions, rhs: TranscodeVideoOptions) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.container != rhs.container {
+            return false
+        }
+        if lhs.videoCodec != rhs.videoCodec {
+            return false
+        }
+        if lhs.audioCodec != rhs.audioCodec {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(container)
+        hasher.combine(videoCodec)
+        hasher.combine(audioCodec)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTranscodeVideoOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TranscodeVideoOptions {
+        return
+            try TranscodeVideoOptions(
+                path: FfiConverterString.read(from: &buf),
+                container: FfiConverterTypeVideoContainer.read(from: &buf),
+                videoCodec: FfiConverterOptionTypeVideoCodec.read(from: &buf),
+                audioCodec: FfiConverterOptionTypeVideoAudioCodec.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TranscodeVideoOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterTypeVideoContainer.write(value.container, into: &buf)
+        FfiConverterOptionTypeVideoCodec.write(value.videoCodec, into: &buf)
+        FfiConverterOptionTypeVideoAudioCodec.write(value.audioCodec, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTranscodeVideoOptions_lift(_ buf: RustBuffer) throws -> TranscodeVideoOptions {
+    return try FfiConverterTypeTranscodeVideoOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTranscodeVideoOptions_lower(_ value: TranscodeVideoOptions) -> RustBuffer {
+    return FfiConverterTypeTranscodeVideoOptions.lower(value)
+}
+
+
+public struct TrustedRequestHeader {
+    public var name: String
+    public var value: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, value: Data) {
+        self.name = name
+        self.value = value
+    }
+}
+
+
+
+extension TrustedRequestHeader: Equatable, Hashable {
+    public static func ==(lhs: TrustedRequestHeader, rhs: TrustedRequestHeader) -> Bool {
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.value != rhs.value {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(value)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestHeader: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestHeader {
+        return
+            try TrustedRequestHeader(
+                name: FfiConverterString.read(from: &buf),
+                value: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TrustedRequestHeader, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterData.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestHeader_lift(_ buf: RustBuffer) throws -> TrustedRequestHeader {
+    return try FfiConverterTypeTrustedRequestHeader.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestHeader_lower(_ value: TrustedRequestHeader) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestHeader.lower(value)
+}
+
+
+public struct TrustedRequestOptions {
+    public var url: String
+    public var method: TrustedRequestMethod
+    public var headers: [TrustedRequestHeader]
+    public var body: Data?
+    public var timeoutMs: UInt64
+    public var tokenScopes: [String]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(url: String, method: TrustedRequestMethod, headers: [TrustedRequestHeader], body: Data?, timeoutMs: UInt64, tokenScopes: [String]?) {
+        self.url = url
+        self.method = method
+        self.headers = headers
+        self.body = body
+        self.timeoutMs = timeoutMs
+        self.tokenScopes = tokenScopes
+    }
+}
+
+
+
+extension TrustedRequestOptions: Equatable, Hashable {
+    public static func ==(lhs: TrustedRequestOptions, rhs: TrustedRequestOptions) -> Bool {
+        if lhs.url != rhs.url {
+            return false
+        }
+        if lhs.method != rhs.method {
+            return false
+        }
+        if lhs.headers != rhs.headers {
+            return false
+        }
+        if lhs.body != rhs.body {
+            return false
+        }
+        if lhs.timeoutMs != rhs.timeoutMs {
+            return false
+        }
+        if lhs.tokenScopes != rhs.tokenScopes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(url)
+        hasher.combine(method)
+        hasher.combine(headers)
+        hasher.combine(body)
+        hasher.combine(timeoutMs)
+        hasher.combine(tokenScopes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestOptions {
+        return
+            try TrustedRequestOptions(
+                url: FfiConverterString.read(from: &buf),
+                method: FfiConverterTypeTrustedRequestMethod.read(from: &buf),
+                headers: FfiConverterSequenceTypeTrustedRequestHeader.read(from: &buf),
+                body: FfiConverterOptionData.read(from: &buf),
+                timeoutMs: FfiConverterUInt64.read(from: &buf),
+                tokenScopes: FfiConverterOptionSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TrustedRequestOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterTypeTrustedRequestMethod.write(value.method, into: &buf)
+        FfiConverterSequenceTypeTrustedRequestHeader.write(value.headers, into: &buf)
+        FfiConverterOptionData.write(value.body, into: &buf)
+        FfiConverterUInt64.write(value.timeoutMs, into: &buf)
+        FfiConverterOptionSequenceString.write(value.tokenScopes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestOptions_lift(_ buf: RustBuffer) throws -> TrustedRequestOptions {
+    return try FfiConverterTypeTrustedRequestOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestOptions_lower(_ value: TrustedRequestOptions) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestOptions.lower(value)
+}
+
+
+public struct TrustedRequestResponse {
+    public var statusCode: UInt16
+    public var headers: [TrustedRequestHeader]
+    public var body: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(statusCode: UInt16, headers: [TrustedRequestHeader], body: Data) {
+        self.statusCode = statusCode
+        self.headers = headers
+        self.body = body
+    }
+}
+
+
+
+extension TrustedRequestResponse: Equatable, Hashable {
+    public static func ==(lhs: TrustedRequestResponse, rhs: TrustedRequestResponse) -> Bool {
+        if lhs.statusCode != rhs.statusCode {
+            return false
+        }
+        if lhs.headers != rhs.headers {
+            return false
+        }
+        if lhs.body != rhs.body {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(statusCode)
+        hasher.combine(headers)
+        hasher.combine(body)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestResponse: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestResponse {
+        return
+            try TrustedRequestResponse(
+                statusCode: FfiConverterUInt16.read(from: &buf),
+                headers: FfiConverterSequenceTypeTrustedRequestHeader.read(from: &buf),
+                body: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TrustedRequestResponse, into buf: inout [UInt8]) {
+        FfiConverterUInt16.write(value.statusCode, into: &buf)
+        FfiConverterSequenceTypeTrustedRequestHeader.write(value.headers, into: &buf)
+        FfiConverterData.write(value.body, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestResponse_lift(_ buf: RustBuffer) throws -> TrustedRequestResponse {
+    return try FfiConverterTypeTrustedRequestResponse.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestResponse_lower(_ value: TrustedRequestResponse) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestResponse.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AuthPrompt {
+
+    case none
+    case consent
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthPrompt: FfiConverterRustBuffer {
+    typealias SwiftType = AuthPrompt
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthPrompt {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .none
+
+        case 2: return .consent
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AuthPrompt, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .none:
+            writeInt(&buf, Int32(1))
+
+
+        case .consent:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthPrompt_lift(_ buf: RustBuffer) throws -> AuthPrompt {
+    return try FfiConverterTypeAuthPrompt.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthPrompt_lower(_ value: AuthPrompt) -> RustBuffer {
+    return FfiConverterTypeAuthPrompt.lower(value)
+}
+
+
+
+extension AuthPrompt: Equatable, Hashable {}
+
+
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum AuthStatus {
-    
+
     case notAuthenticated
     case authenticating
     case authenticated
@@ -14015,50 +18315,50 @@ public struct FfiConverterTypeAuthStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .notAuthenticated
-        
+
         case 2: return .authenticating
-        
+
         case 3: return .authenticated
-        
+
         case 4: return .tokenExpired
-        
+
         case 5: return .refreshingToken
-        
+
         case 6: return .authenticationFailed
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: AuthStatus, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .notAuthenticated:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .authenticating:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .authenticated:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .tokenExpired:
             writeInt(&buf, Int32(4))
-        
-        
+
+
         case .refreshingToken:
             writeInt(&buf, Int32(5))
-        
-        
+
+
         case .authenticationFailed:
             writeInt(&buf, Int32(6))
-        
+
         }
     }
 }
@@ -14084,11 +18384,76 @@ extension AuthStatus: Equatable, Hashable {}
 
 
 
+
+public enum BridgeCallError {
+
+
+
+    case Rejected(failureJson: String
+    )
+    case Runtime(reason: SdkError
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBridgeCallError: FfiConverterRustBuffer {
+    typealias SwiftType = BridgeCallError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BridgeCallError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .Rejected(
+            failureJson: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .Runtime(
+            reason: try FfiConverterTypeSdkError.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: BridgeCallError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .Rejected(failureJson):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(failureJson, into: &buf)
+
+
+        case let .Runtime(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSdkError.write(reason, into: &buf)
+
+        }
+    }
+}
+
+
+extension BridgeCallError: Equatable, Hashable {}
+
+extension BridgeCallError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum ConnectionState {
-    
+
     case disconnected
     case connecting
     case connected
@@ -14106,44 +18471,44 @@ public struct FfiConverterTypeConnectionState: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConnectionState {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .disconnected
-        
+
         case 2: return .connecting
-        
+
         case 3: return .connected
-        
+
         case 4: return .reconnecting
-        
+
         case 5: return .error
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: ConnectionState, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .disconnected:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .connecting:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .connected:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .reconnecting:
             writeInt(&buf, Int32(4))
-        
-        
+
+
         case .error:
             writeInt(&buf, Int32(5))
-        
+
         }
     }
 }
@@ -14172,8 +18537,75 @@ extension ConnectionState: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum ConsentDecision {
+
+    case deny
+    case approve(grantedScopes: [String]
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConsentDecision: FfiConverterRustBuffer {
+    typealias SwiftType = ConsentDecision
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConsentDecision {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .deny
+
+        case 2: return .approve(grantedScopes: try FfiConverterSequenceString.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ConsentDecision, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .deny:
+            writeInt(&buf, Int32(1))
+
+
+        case let .approve(grantedScopes):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(grantedScopes, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConsentDecision_lift(_ buf: RustBuffer) throws -> ConsentDecision {
+    return try FfiConverterTypeConsentDecision.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConsentDecision_lower(_ value: ConsentDecision) -> RustBuffer {
+    return FfiConverterTypeConsentDecision.lower(value)
+}
+
+
+
+extension ConsentDecision: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum DialogPeerType {
-    
+
     case user
     case chat
     case channel
@@ -14190,38 +18622,38 @@ public struct FfiConverterTypeDialogPeerType: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DialogPeerType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .user
-        
+
         case 2: return .chat
-        
+
         case 3: return .channel
-        
+
         case 4: return .secretChat
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: DialogPeerType, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .user:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .chat:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .channel:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .secretChat:
             writeInt(&buf, Int32(4))
-        
+
         }
     }
 }
@@ -14250,79 +18682,8 @@ extension DialogPeerType: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
-public enum E2eePrivateStoreBackendType {
-    
-    case memory
-    case sqlite
-    case redb
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeE2eePrivateStoreBackendType: FfiConverterRustBuffer {
-    typealias SwiftType = E2eePrivateStoreBackendType
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> E2eePrivateStoreBackendType {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .memory
-        
-        case 2: return .sqlite
-        
-        case 3: return .redb
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: E2eePrivateStoreBackendType, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .memory:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .sqlite:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .redb:
-            writeInt(&buf, Int32(3))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeE2eePrivateStoreBackendType_lift(_ buf: RustBuffer) throws -> E2eePrivateStoreBackendType {
-    return try FfiConverterTypeE2eePrivateStoreBackendType.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeE2eePrivateStoreBackendType_lower(_ value: E2eePrivateStoreBackendType) -> RustBuffer {
-    return FfiConverterTypeE2eePrivateStoreBackendType.lower(value)
-}
-
-
-
-extension E2eePrivateStoreBackendType: Equatable, Hashable {}
-
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
 public enum FileOperationStatus {
-    
+
     case pending
     case inProgress
     case completed
@@ -14340,44 +18701,44 @@ public struct FfiConverterTypeFileOperationStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileOperationStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .pending
-        
+
         case 2: return .inProgress
-        
+
         case 3: return .completed
-        
+
         case 4: return .failed
-        
+
         case 5: return .cancelled
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileOperationStatus, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .pending:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .inProgress:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .completed:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .failed:
             writeInt(&buf, Int32(4))
-        
-        
+
+
         case .cancelled:
             writeInt(&buf, Int32(5))
-        
+
         }
     }
 }
@@ -14407,7 +18768,7 @@ extension FileOperationStatus: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileTransferKind {
-    
+
     case upload
     case download
 }
@@ -14422,26 +18783,26 @@ public struct FfiConverterTypeFileTransferKind: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .upload
-        
+
         case 2: return .download
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileTransferKind, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .upload:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .download:
             writeInt(&buf, Int32(2))
-        
+
         }
     }
 }
@@ -14471,7 +18832,7 @@ extension FileTransferKind: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileTransferStatus {
-    
+
     case pending
     case running
     case pausing
@@ -14492,62 +18853,62 @@ public struct FfiConverterTypeFileTransferStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .pending
-        
+
         case 2: return .running
-        
+
         case 3: return .pausing
-        
+
         case 4: return .paused
-        
+
         case 5: return .cancelling
-        
+
         case 6: return .cancelled
-        
+
         case 7: return .completed
-        
+
         case 8: return .failed
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileTransferStatus, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .pending:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .running:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .pausing:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .paused:
             writeInt(&buf, Int32(4))
-        
-        
+
+
         case .cancelling:
             writeInt(&buf, Int32(5))
-        
-        
+
+
         case .cancelled:
             writeInt(&buf, Int32(6))
-        
-        
+
+
         case .completed:
             writeInt(&buf, Int32(7))
-        
-        
+
+
         case .failed:
             writeInt(&buf, Int32(8))
-        
+
         }
     }
 }
@@ -14577,7 +18938,7 @@ extension FileTransferStatus: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileTransportMode {
-    
+
     case auto
     case http
     case rpc
@@ -14593,32 +18954,32 @@ public struct FfiConverterTypeFileTransportMode: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransportMode {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .auto
-        
+
         case 2: return .http
-        
+
         case 3: return .rpc
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileTransportMode, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .auto:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .http:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .rpc:
             writeInt(&buf, Int32(3))
-        
+
         }
     }
 }
@@ -14641,6 +19002,63 @@ public func FfiConverterTypeFileTransportMode_lower(_ value: FileTransportMode) 
 
 
 extension FileTransportMode: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum HostTokenRefreshReason {
+
+    case rejected
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHostTokenRefreshReason: FfiConverterRustBuffer {
+    typealias SwiftType = HostTokenRefreshReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HostTokenRefreshReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .rejected
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HostTokenRefreshReason, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .rejected:
+            writeInt(&buf, Int32(1))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHostTokenRefreshReason_lift(_ buf: RustBuffer) throws -> HostTokenRefreshReason {
+    return try FfiConverterTypeHostTokenRefreshReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHostTokenRefreshReason_lower(_ value: HostTokenRefreshReason) -> RustBuffer {
+    return FfiConverterTypeHostTokenRefreshReason.lower(value)
+}
+
+
+
+extension HostTokenRefreshReason: Equatable, Hashable {}
 
 
 
@@ -14857,11 +19275,161 @@ extension ImSendState: Equatable, Hashable {}
 
 
 
+
+public enum LaunchCheckError {
+
+
+
+    case Platform(code: Int32
+    )
+    case Sdk(reason: SdkError
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaunchCheckError: FfiConverterRustBuffer {
+    typealias SwiftType = LaunchCheckError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaunchCheckError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .Platform(
+            code: try FfiConverterInt32.read(from: &buf)
+            )
+        case 2: return .Sdk(
+            reason: try FfiConverterTypeSdkError.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LaunchCheckError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .Platform(code):
+            writeInt(&buf, Int32(1))
+            FfiConverterInt32.write(code, into: &buf)
+
+
+        case let .Sdk(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSdkError.write(reason, into: &buf)
+
+        }
+    }
+}
+
+
+extension LaunchCheckError: Equatable, Hashable {}
+
+extension LaunchCheckError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum LaunchTrackEventKind {
+
+    case launch
+    case updateCheck
+    case updateDownloaded
+    case updateApplied
+    case updateFailed
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaunchTrackEventKind: FfiConverterRustBuffer {
+    typealias SwiftType = LaunchTrackEventKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaunchTrackEventKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .launch
+
+        case 2: return .updateCheck
+
+        case 3: return .updateDownloaded
+
+        case 4: return .updateApplied
+
+        case 5: return .updateFailed
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LaunchTrackEventKind, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .launch:
+            writeInt(&buf, Int32(1))
+
+
+        case .updateCheck:
+            writeInt(&buf, Int32(2))
+
+
+        case .updateDownloaded:
+            writeInt(&buf, Int32(3))
+
+
+        case .updateApplied:
+            writeInt(&buf, Int32(4))
+
+
+        case .updateFailed:
+            writeInt(&buf, Int32(5))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEventKind_lift(_ buf: RustBuffer) throws -> LaunchTrackEventKind {
+    return try FfiConverterTypeLaunchTrackEventKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEventKind_lower(_ value: LaunchTrackEventKind) -> RustBuffer {
+    return FfiConverterTypeLaunchTrackEventKind.lower(value)
+}
+
+
+
+extension LaunchTrackEventKind: Equatable, Hashable {}
+
+
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum LogLevel {
-    
+
     case trace
     case debug
     case info
@@ -14879,44 +19447,44 @@ public struct FfiConverterTypeLogLevel: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LogLevel {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .trace
-        
+
         case 2: return .debug
-        
+
         case 3: return .info
-        
+
         case 4: return .warn
-        
+
         case 5: return .error
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: LogLevel, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .trace:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .debug:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .info:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .warn:
             writeInt(&buf, Int32(4))
-        
-        
+
+
         case .error:
             writeInt(&buf, Int32(5))
-        
+
         }
     }
 }
@@ -14945,8 +19513,79 @@ extension LogLevel: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum MediaImageFormat {
+
+    case jpeg
+    case png
+    case webp
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMediaImageFormat: FfiConverterRustBuffer {
+    typealias SwiftType = MediaImageFormat
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaImageFormat {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .jpeg
+
+        case 2: return .png
+
+        case 3: return .webp
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MediaImageFormat, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .jpeg:
+            writeInt(&buf, Int32(1))
+
+
+        case .png:
+            writeInt(&buf, Int32(2))
+
+
+        case .webp:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaImageFormat_lift(_ buf: RustBuffer) throws -> MediaImageFormat {
+    return try FfiConverterTypeMediaImageFormat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaImageFormat_lower(_ value: MediaImageFormat) -> RustBuffer {
+    return FfiConverterTypeMediaImageFormat.lower(value)
+}
+
+
+
+extension MediaImageFormat: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum MediaTaskStatus {
-    
+
     case pending
     case running
     case cancelled
@@ -14964,44 +19603,44 @@ public struct FfiConverterTypeMediaTaskStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaTaskStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .pending
-        
+
         case 2: return .running
-        
+
         case 3: return .cancelled
-        
+
         case 4: return .completed
-        
+
         case 5: return .failed
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: MediaTaskStatus, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .pending:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .running:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .cancelled:
             writeInt(&buf, Int32(3))
-        
-        
+
+
         case .completed:
             writeInt(&buf, Int32(4))
-        
-        
+
+
         case .failed:
             writeInt(&buf, Int32(5))
-        
+
         }
     }
 }
@@ -15027,11 +19666,274 @@ extension MediaTaskStatus: Equatable, Hashable {}
 
 
 
+
+public enum NativeAccountError {
+
+
+
+    case Platform(code: Int32
+    )
+    case Sdk(reason: SdkError
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNativeAccountError: FfiConverterRustBuffer {
+    typealias SwiftType = NativeAccountError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NativeAccountError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .Platform(
+            code: try FfiConverterInt32.read(from: &buf)
+            )
+        case 2: return .Sdk(
+            reason: try FfiConverterTypeSdkError.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NativeAccountError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .Platform(code):
+            writeInt(&buf, Int32(1))
+            FfiConverterInt32.write(code, into: &buf)
+
+
+        case let .Sdk(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSdkError.write(reason, into: &buf)
+
+        }
+    }
+}
+
+
+extension NativeAccountError: Equatable, Hashable {}
+
+extension NativeAccountError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum NativeLoginIdKind {
+
+    case email
+    case phone
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNativeLoginIdKind: FfiConverterRustBuffer {
+    typealias SwiftType = NativeLoginIdKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NativeLoginIdKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .email
+
+        case 2: return .phone
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NativeLoginIdKind, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .email:
+            writeInt(&buf, Int32(1))
+
+
+        case .phone:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNativeLoginIdKind_lift(_ buf: RustBuffer) throws -> NativeLoginIdKind {
+    return try FfiConverterTypeNativeLoginIdKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNativeLoginIdKind_lower(_ value: NativeLoginIdKind) -> RustBuffer {
+    return FfiConverterTypeNativeLoginIdKind.lower(value)
+}
+
+
+
+extension NativeLoginIdKind: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum NativeLoginProof {
+
+    case password(password: String
+    )
+    case otp(otp: String
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNativeLoginProof: FfiConverterRustBuffer {
+    typealias SwiftType = NativeLoginProof
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NativeLoginProof {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .password(password: try FfiConverterString.read(from: &buf)
+        )
+
+        case 2: return .otp(otp: try FfiConverterString.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NativeLoginProof, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case let .password(password):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(password, into: &buf)
+
+
+        case let .otp(otp):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(otp, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNativeLoginProof_lift(_ buf: RustBuffer) throws -> NativeLoginProof {
+    return try FfiConverterTypeNativeLoginProof.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNativeLoginProof_lower(_ value: NativeLoginProof) -> RustBuffer {
+    return FfiConverterTypeNativeLoginProof.lower(value)
+}
+
+
+
+extension NativeLoginProof: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum NativeOtpPurpose {
+
+    case register
+    case login
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNativeOtpPurpose: FfiConverterRustBuffer {
+    typealias SwiftType = NativeOtpPurpose
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NativeOtpPurpose {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .register
+
+        case 2: return .login
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NativeOtpPurpose, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .register:
+            writeInt(&buf, Int32(1))
+
+
+        case .login:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNativeOtpPurpose_lift(_ buf: RustBuffer) throws -> NativeOtpPurpose {
+    return try FfiConverterTypeNativeOtpPurpose.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNativeOtpPurpose_lower(_ value: NativeOtpPurpose) -> RustBuffer {
+    return FfiConverterTypeNativeOtpPurpose.lower(value)
+}
+
+
+
+extension NativeOtpPurpose: Equatable, Hashable {}
+
+
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum PeerType {
-    
+
     case user
     case chat
     case channel
@@ -15047,32 +19949,32 @@ public struct FfiConverterTypePeerType: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PeerType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .user
-        
+
         case 2: return .chat
-        
+
         case 3: return .channel
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: PeerType, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .user:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .chat:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .channel:
             writeInt(&buf, Int32(3))
-        
+
         }
     }
 }
@@ -15107,6 +20009,8 @@ public enum PlatformImOpenError {
     )
     case OpenFailed(reason: SdkError
     )
+    case PlatformRejected(failure: PlatformRequestFailure
+    )
 }
 
 
@@ -15129,6 +20033,9 @@ public struct FfiConverterTypePlatformImOpenError: FfiConverterRustBuffer {
         case 2: return .OpenFailed(
             reason: try FfiConverterTypeSdkError.read(from: &buf)
             )
+        case 3: return .PlatformRejected(
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -15150,6 +20057,11 @@ public struct FfiConverterTypePlatformImOpenError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(2))
             FfiConverterTypeSdkError.write(reason, into: &buf)
 
+
+        case let .PlatformRejected(failure):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
         }
     }
 }
@@ -15163,65 +20075,540 @@ extension PlatformImOpenError: Foundation.LocalizedError {
     }
 }
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessAccount {
+
+    case unbound
+    case binding
+    case authenticated
+    case reauthRequired
+    case revoked
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessAccount: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessAccount
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessAccount {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .unbound
+
+        case 2: return .binding
+
+        case 3: return .authenticated
+
+        case 4: return .reauthRequired
+
+        case 5: return .revoked
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessAccount, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .unbound:
+            writeInt(&buf, Int32(1))
+
+
+        case .binding:
+            writeInt(&buf, Int32(2))
+
+
+        case .authenticated:
+            writeInt(&buf, Int32(3))
+
+
+        case .reauthRequired:
+            writeInt(&buf, Int32(4))
+
+
+        case .revoked:
+            writeInt(&buf, Int32(5))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessAccount_lift(_ buf: RustBuffer) throws -> ReadinessAccount {
+    return try FfiConverterTypeReadinessAccount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessAccount_lower(_ value: ReadinessAccount) -> RustBuffer {
+    return FfiConverterTypeReadinessAccount.lower(value)
+}
+
+
+
+extension ReadinessAccount: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessConnection {
+
+    case offline
+    case connecting
+    case online
+    case degraded
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessConnection: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessConnection
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessConnection {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .offline
+
+        case 2: return .connecting
+
+        case 3: return .online
+
+        case 4: return .degraded
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessConnection, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .offline:
+            writeInt(&buf, Int32(1))
+
+
+        case .connecting:
+            writeInt(&buf, Int32(2))
+
+
+        case .online:
+            writeInt(&buf, Int32(3))
+
+
+        case .degraded:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessConnection_lift(_ buf: RustBuffer) throws -> ReadinessConnection {
+    return try FfiConverterTypeReadinessConnection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessConnection_lower(_ value: ReadinessConnection) -> RustBuffer {
+    return FfiConverterTypeReadinessConnection.lower(value)
+}
+
+
+
+extension ReadinessConnection: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessFoundation {
+
+    case cold
+    case ready
+    case stopping
+    case stopped
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessFoundation: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessFoundation
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessFoundation {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .cold
+
+        case 2: return .ready
+
+        case 3: return .stopping
+
+        case 4: return .stopped
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessFoundation, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .cold:
+            writeInt(&buf, Int32(1))
+
+
+        case .ready:
+            writeInt(&buf, Int32(2))
+
+
+        case .stopping:
+            writeInt(&buf, Int32(3))
+
+
+        case .stopped:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessFoundation_lift(_ buf: RustBuffer) throws -> ReadinessFoundation {
+    return try FfiConverterTypeReadinessFoundation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessFoundation_lower(_ value: ReadinessFoundation) -> RustBuffer {
+    return FfiConverterTypeReadinessFoundation.lower(value)
+}
+
+
+
+extension ReadinessFoundation: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessIm {
+
+    case disabled
+    case syncing
+    case caughtUp
+    case recovering
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessIm: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessIm
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessIm {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .disabled
+
+        case 2: return .syncing
+
+        case 3: return .caughtUp
+
+        case 4: return .recovering
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessIm, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .disabled:
+            writeInt(&buf, Int32(1))
+
+
+        case .syncing:
+            writeInt(&buf, Int32(2))
+
+
+        case .caughtUp:
+            writeInt(&buf, Int32(3))
+
+
+        case .recovering:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessIm_lift(_ buf: RustBuffer) throws -> ReadinessIm {
+    return try FfiConverterTypeReadinessIm.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessIm_lower(_ value: ReadinessIm) -> RustBuffer {
+    return FfiConverterTypeReadinessIm.lower(value)
+}
+
+
+
+extension ReadinessIm: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessP2p {
+
+    case disabled
+    case stopped
+    case discovering
+    case running
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessP2p: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessP2p
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessP2p {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .disabled
+
+        case 2: return .stopped
+
+        case 3: return .discovering
+
+        case 4: return .running
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessP2p, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .disabled:
+            writeInt(&buf, Int32(1))
+
+
+        case .stopped:
+            writeInt(&buf, Int32(2))
+
+
+        case .discovering:
+            writeInt(&buf, Int32(3))
+
+
+        case .running:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessP2p_lift(_ buf: RustBuffer) throws -> ReadinessP2p {
+    return try FfiConverterTypeReadinessP2p.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessP2p_lower(_ value: ReadinessP2p) -> RustBuffer {
+    return FfiConverterTypeReadinessP2p.lower(value)
+}
+
+
+
+extension ReadinessP2p: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessStore {
+
+    case disabled
+    case ready
+    case migrating
+    case failed
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessStore: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessStore
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessStore {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .disabled
+
+        case 2: return .ready
+
+        case 3: return .migrating
+
+        case 4: return .failed
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessStore, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .disabled:
+            writeInt(&buf, Int32(1))
+
+
+        case .ready:
+            writeInt(&buf, Int32(2))
+
+
+        case .migrating:
+            writeInt(&buf, Int32(3))
+
+
+        case .failed:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessStore_lift(_ buf: RustBuffer) throws -> ReadinessStore {
+    return try FfiConverterTypeReadinessStore.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessStore_lower(_ value: ReadinessStore) -> RustBuffer {
+    return FfiConverterTypeReadinessStore.lower(value)
+}
+
+
+
+extension ReadinessStore: Equatable, Hashable {}
+
+
+
 
 public enum SdkError {
 
-    
-    
-    case NetworkError(message: String)
-    
-    case AuthenticationError(message: String)
-    
-    case FileOperationError(message: String)
-    
-    case InvalidInput(message: String)
-    
-    case OperationCancelled(message: String)
-    
-    case StorageError(message: String)
-    
-    case NotInitialized(message: String)
-    
-    case ConfigurationError(message: String)
-    
-    case SerializationError(message: String)
-    
-    case Timeout(message: String)
-    
-    case PermissionDenied(message: String)
-    
-    case NotFound(message: String)
-    
-    case AlreadyExists(message: String)
-    
-    case Internal(message: String)
-    
-    case Unknown(message: String)
-    
-    case ApiError(message: String)
-    
-    case ApiError501(message: String)
-    
-    case RateLimitExceeded(message: String)
-    
-    case QuotaExceeded(message: String)
-    
-    case ServiceUnavailable(message: String)
-    
-    case MaintenanceMode(message: String)
-    
-    case VersionMismatch(message: String)
-    
-    case FeatureNotSupported(message: String)
-    
-    case CryptographicError(message: String)
-    
-    case DatabaseError(message: String)
-    
-    case NetworkConnectivityError(message: String)
-    
-    case CertificateError(message: String)
-    
+
+
+    case NetworkError(failure: PlatformRequestFailure
+    )
+    case AuthenticationError(failure: PlatformRequestFailure
+    )
+    case FileOperationError(failure: PlatformRequestFailure
+    )
+    case InvalidInput(failure: PlatformRequestFailure
+    )
+    case OperationCancelled(failure: PlatformRequestFailure
+    )
+    case StorageError(failure: PlatformRequestFailure
+    )
+    case NotInitialized(failure: PlatformRequestFailure
+    )
+    case ConfigurationError(failure: PlatformRequestFailure
+    )
+    case SerializationError(failure: PlatformRequestFailure
+    )
+    case Timeout(failure: PlatformRequestFailure
+    )
+    case PermissionDenied(failure: PlatformRequestFailure
+    )
+    case NotFound(failure: PlatformRequestFailure
+    )
+    case AlreadyExists(failure: PlatformRequestFailure
+    )
+    case Internal(failure: PlatformRequestFailure
+    )
+    case Unknown(failure: PlatformRequestFailure
+    )
+    case ApiError(failure: PlatformRequestFailure
+    )
+    case ApiError501(failure: PlatformRequestFailure
+    )
+    case RateLimitExceeded(failure: PlatformRequestFailure
+    )
+    case QuotaExceeded(failure: PlatformRequestFailure
+    )
+    case ServiceUnavailable(failure: PlatformRequestFailure
+    )
+    case MaintenanceMode(failure: PlatformRequestFailure
+    )
+    case VersionMismatch(failure: PlatformRequestFailure
+    )
+    case FeatureNotSupported(failure: PlatformRequestFailure
+    )
+    case CryptographicError(failure: PlatformRequestFailure
+    )
+    case DatabaseError(failure: PlatformRequestFailure
+    )
+    case NetworkConnectivityError(failure: PlatformRequestFailure
+    )
+    case CertificateError(failure: PlatformRequestFailure
+    )
 }
 
 
@@ -15235,184 +20622,236 @@ public struct FfiConverterTypeSdkError: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
 
-        
 
-        
+
+
         case 1: return .NetworkError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 2: return .AuthenticationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 3: return .FileOperationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 4: return .InvalidInput(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 5: return .OperationCancelled(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 6: return .StorageError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 7: return .NotInitialized(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 8: return .ConfigurationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 9: return .SerializationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 10: return .Timeout(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 11: return .PermissionDenied(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 12: return .NotFound(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 13: return .AlreadyExists(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 14: return .Internal(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 15: return .Unknown(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 16: return .ApiError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 17: return .ApiError501(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 18: return .RateLimitExceeded(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 19: return .QuotaExceeded(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 20: return .ServiceUnavailable(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 21: return .MaintenanceMode(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 22: return .VersionMismatch(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 23: return .FeatureNotSupported(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 24: return .CryptographicError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 25: return .DatabaseError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 26: return .NetworkConnectivityError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 27: return .CertificateError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
 
-        default: throw UniffiInternalError.unexpectedEnumCase
+         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: SdkError, into buf: inout [UInt8]) {
         switch value {
 
-        
 
-        
-        case .NetworkError(_ /* message is ignored*/):
+
+
+
+        case let .NetworkError(failure):
             writeInt(&buf, Int32(1))
-        case .AuthenticationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(2))
-        case .FileOperationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(3))
-        case .InvalidInput(_ /* message is ignored*/):
-            writeInt(&buf, Int32(4))
-        case .OperationCancelled(_ /* message is ignored*/):
-            writeInt(&buf, Int32(5))
-        case .StorageError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(6))
-        case .NotInitialized(_ /* message is ignored*/):
-            writeInt(&buf, Int32(7))
-        case .ConfigurationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(8))
-        case .SerializationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(9))
-        case .Timeout(_ /* message is ignored*/):
-            writeInt(&buf, Int32(10))
-        case .PermissionDenied(_ /* message is ignored*/):
-            writeInt(&buf, Int32(11))
-        case .NotFound(_ /* message is ignored*/):
-            writeInt(&buf, Int32(12))
-        case .AlreadyExists(_ /* message is ignored*/):
-            writeInt(&buf, Int32(13))
-        case .Internal(_ /* message is ignored*/):
-            writeInt(&buf, Int32(14))
-        case .Unknown(_ /* message is ignored*/):
-            writeInt(&buf, Int32(15))
-        case .ApiError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(16))
-        case .ApiError501(_ /* message is ignored*/):
-            writeInt(&buf, Int32(17))
-        case .RateLimitExceeded(_ /* message is ignored*/):
-            writeInt(&buf, Int32(18))
-        case .QuotaExceeded(_ /* message is ignored*/):
-            writeInt(&buf, Int32(19))
-        case .ServiceUnavailable(_ /* message is ignored*/):
-            writeInt(&buf, Int32(20))
-        case .MaintenanceMode(_ /* message is ignored*/):
-            writeInt(&buf, Int32(21))
-        case .VersionMismatch(_ /* message is ignored*/):
-            writeInt(&buf, Int32(22))
-        case .FeatureNotSupported(_ /* message is ignored*/):
-            writeInt(&buf, Int32(23))
-        case .CryptographicError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(24))
-        case .DatabaseError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(25))
-        case .NetworkConnectivityError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(26))
-        case .CertificateError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(27))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
 
-        
+
+        case let .AuthenticationError(failure):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .FileOperationError(failure):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .InvalidInput(failure):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .OperationCancelled(failure):
+            writeInt(&buf, Int32(5))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .StorageError(failure):
+            writeInt(&buf, Int32(6))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .NotInitialized(failure):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ConfigurationError(failure):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .SerializationError(failure):
+            writeInt(&buf, Int32(9))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .Timeout(failure):
+            writeInt(&buf, Int32(10))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .PermissionDenied(failure):
+            writeInt(&buf, Int32(11))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .NotFound(failure):
+            writeInt(&buf, Int32(12))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .AlreadyExists(failure):
+            writeInt(&buf, Int32(13))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .Internal(failure):
+            writeInt(&buf, Int32(14))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .Unknown(failure):
+            writeInt(&buf, Int32(15))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ApiError(failure):
+            writeInt(&buf, Int32(16))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ApiError501(failure):
+            writeInt(&buf, Int32(17))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .RateLimitExceeded(failure):
+            writeInt(&buf, Int32(18))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .QuotaExceeded(failure):
+            writeInt(&buf, Int32(19))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ServiceUnavailable(failure):
+            writeInt(&buf, Int32(20))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .MaintenanceMode(failure):
+            writeInt(&buf, Int32(21))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .VersionMismatch(failure):
+            writeInt(&buf, Int32(22))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .FeatureNotSupported(failure):
+            writeInt(&buf, Int32(23))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .CryptographicError(failure):
+            writeInt(&buf, Int32(24))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .DatabaseError(failure):
+            writeInt(&buf, Int32(25))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .NetworkConnectivityError(failure):
+            writeInt(&buf, Int32(26))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .CertificateError(failure):
+            writeInt(&buf, Int32(27))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
         }
     }
 }
@@ -15429,8 +20868,107 @@ extension SdkError: Foundation.LocalizedError {
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum SdkModule {
+
+    case file
+    case media
+    case store
+    case request
+    case updates
+    case im
+    case p2p
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSdkModule: FfiConverterRustBuffer {
+    typealias SwiftType = SdkModule
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkModule {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .file
+
+        case 2: return .media
+
+        case 3: return .store
+
+        case 4: return .request
+
+        case 5: return .updates
+
+        case 6: return .im
+
+        case 7: return .p2p
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SdkModule, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .file:
+            writeInt(&buf, Int32(1))
+
+
+        case .media:
+            writeInt(&buf, Int32(2))
+
+
+        case .store:
+            writeInt(&buf, Int32(3))
+
+
+        case .request:
+            writeInt(&buf, Int32(4))
+
+
+        case .updates:
+            writeInt(&buf, Int32(5))
+
+
+        case .im:
+            writeInt(&buf, Int32(6))
+
+
+        case .p2p:
+            writeInt(&buf, Int32(7))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkModule_lift(_ buf: RustBuffer) throws -> SdkModule {
+    return try FfiConverterTypeSdkModule.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkModule_lower(_ value: SdkModule) -> RustBuffer {
+    return FfiConverterTypeSdkModule.lower(value)
+}
+
+
+
+extension SdkModule: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum StorageBackendType {
-    
+
     case memory
     case sqlite
     case indexedDb
@@ -15446,32 +20984,32 @@ public struct FfiConverterTypeStorageBackendType: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageBackendType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-        
+
         case 1: return .memory
-        
+
         case 2: return .sqlite
-        
+
         case 3: return .indexedDb
-        
+
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: StorageBackendType, into buf: inout [UInt8]) {
         switch value {
-        
-        
+
+
         case .memory:
             writeInt(&buf, Int32(1))
-        
-        
+
+
         case .sqlite:
             writeInt(&buf, Int32(2))
-        
-        
+
+
         case .indexedDb:
             writeInt(&buf, Int32(3))
-        
+
         }
     }
 }
@@ -15494,6 +21032,418 @@ public func FfiConverterTypeStorageBackendType_lower(_ value: StorageBackendType
 
 
 extension StorageBackendType: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum TrackFlushResult {
+
+    case empty
+    case deferred(notBeforeMs: Int64
+    )
+    case delivered(accepted: UInt32, dropped: UInt32
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrackFlushResult: FfiConverterRustBuffer {
+    typealias SwiftType = TrackFlushResult
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrackFlushResult {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .empty
+
+        case 2: return .deferred(notBeforeMs: try FfiConverterInt64.read(from: &buf)
+        )
+
+        case 3: return .delivered(accepted: try FfiConverterUInt32.read(from: &buf), dropped: try FfiConverterUInt32.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TrackFlushResult, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .empty:
+            writeInt(&buf, Int32(1))
+
+
+        case let .deferred(notBeforeMs):
+            writeInt(&buf, Int32(2))
+            FfiConverterInt64.write(notBeforeMs, into: &buf)
+
+
+        case let .delivered(accepted,dropped):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt32.write(accepted, into: &buf)
+            FfiConverterUInt32.write(dropped, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackFlushResult_lift(_ buf: RustBuffer) throws -> TrackFlushResult {
+    return try FfiConverterTypeTrackFlushResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackFlushResult_lower(_ value: TrackFlushResult) -> RustBuffer {
+    return FfiConverterTypeTrackFlushResult.lower(value)
+}
+
+
+
+extension TrackFlushResult: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum TrustedRequestMethod {
+
+    case get
+    case post
+    case put
+    case patch
+    case delete
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestMethod: FfiConverterRustBuffer {
+    typealias SwiftType = TrustedRequestMethod
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestMethod {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .get
+
+        case 2: return .post
+
+        case 3: return .put
+
+        case 4: return .patch
+
+        case 5: return .delete
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TrustedRequestMethod, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .get:
+            writeInt(&buf, Int32(1))
+
+
+        case .post:
+            writeInt(&buf, Int32(2))
+
+
+        case .put:
+            writeInt(&buf, Int32(3))
+
+
+        case .patch:
+            writeInt(&buf, Int32(4))
+
+
+        case .delete:
+            writeInt(&buf, Int32(5))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestMethod_lift(_ buf: RustBuffer) throws -> TrustedRequestMethod {
+    return try FfiConverterTypeTrustedRequestMethod.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestMethod_lower(_ value: TrustedRequestMethod) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestMethod.lower(value)
+}
+
+
+
+extension TrustedRequestMethod: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoAudioCodec {
+
+    case aac
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoAudioCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoAudioCodec
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoAudioCodec {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .aac
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoAudioCodec, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .aac:
+            writeInt(&buf, Int32(1))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoAudioCodec_lift(_ buf: RustBuffer) throws -> VideoAudioCodec {
+    return try FfiConverterTypeVideoAudioCodec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoAudioCodec_lower(_ value: VideoAudioCodec) -> RustBuffer {
+    return FfiConverterTypeVideoAudioCodec.lower(value)
+}
+
+
+
+extension VideoAudioCodec: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoCodec {
+
+    case h264
+    case hevc
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoCodec
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoCodec {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .h264
+
+        case 2: return .hevc
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoCodec, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .h264:
+            writeInt(&buf, Int32(1))
+
+
+        case .hevc:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoCodec_lift(_ buf: RustBuffer) throws -> VideoCodec {
+    return try FfiConverterTypeVideoCodec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoCodec_lower(_ value: VideoCodec) -> RustBuffer {
+    return FfiConverterTypeVideoCodec.lower(value)
+}
+
+
+
+extension VideoCodec: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoContainer {
+
+    case mp4
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoContainer: FfiConverterRustBuffer {
+    typealias SwiftType = VideoContainer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoContainer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .mp4
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoContainer, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .mp4:
+            writeInt(&buf, Int32(1))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoContainer_lift(_ buf: RustBuffer) throws -> VideoContainer {
+    return try FfiConverterTypeVideoContainer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoContainer_lower(_ value: VideoContainer) -> RustBuffer {
+    return FfiConverterTypeVideoContainer.lower(value)
+}
+
+
+
+extension VideoContainer: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoQuality {
+
+    case low
+    case medium
+    case high
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoQuality: FfiConverterRustBuffer {
+    typealias SwiftType = VideoQuality
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoQuality {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .low
+
+        case 2: return .medium
+
+        case 3: return .high
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoQuality, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .low:
+            writeInt(&buf, Int32(1))
+
+
+        case .medium:
+            writeInt(&buf, Int32(2))
+
+
+        case .high:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoQuality_lift(_ buf: RustBuffer) throws -> VideoQuality {
+    return try FfiConverterTypeVideoQuality.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoQuality_lower(_ value: VideoQuality) -> RustBuffer {
+    return FfiConverterTypeVideoQuality.lower(value)
+}
+
+
+
+extension VideoQuality: Equatable, Hashable {}
 
 
 
@@ -15660,30 +21610,6 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterData.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypeAuthEventListener: FfiConverterRustBuffer {
-    typealias SwiftType = AuthEventListener?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeAuthEventListener.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeAuthEventListener.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -15860,30 +21786,6 @@ fileprivate struct FfiConverterOptionTypeSdkUpdateListener: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeAuthToken: FfiConverterRustBuffer {
-    typealias SwiftType = AuthToken?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeAuthToken.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeAuthToken.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterOptionTypeImSendStatus: FfiConverterRustBuffer {
     typealias SwiftType = ImSendStatus?
 
@@ -15932,6 +21834,30 @@ fileprivate struct FfiConverterOptionTypeMessage: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMpWire2Config: FfiConverterRustBuffer {
+    typealias SwiftType = MpWire2Config?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMpWire2Config.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMpWire2Config.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSdkDialogSummary: FfiConverterRustBuffer {
     typealias SwiftType = SdkDialogSummary?
 
@@ -15948,30 +21874,6 @@ fileprivate struct FfiConverterOptionTypeSdkDialogSummary: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSdkDialogSummary.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypeSessionInfo: FfiConverterRustBuffer {
-    typealias SwiftType = SessionInfo?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeSessionInfo.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeSessionInfo.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -16028,8 +21930,8 @@ fileprivate struct FfiConverterOptionTypeFileTransferStatus: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeFileTransportMode: FfiConverterRustBuffer {
-    typealias SwiftType = FileTransportMode?
+fileprivate struct FfiConverterOptionTypeMediaImageFormat: FfiConverterRustBuffer {
+    typealias SwiftType = MediaImageFormat?
 
     public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
         guard let value = value else {
@@ -16037,13 +21939,13 @@ fileprivate struct FfiConverterOptionTypeFileTransportMode: FfiConverterRustBuff
             return
         }
         writeInt(&buf, Int8(1))
-        FfiConverterTypeFileTransportMode.write(value, into: &buf)
+        FfiConverterTypeMediaImageFormat.write(value, into: &buf)
     }
 
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
-        case 1: return try FfiConverterTypeFileTransportMode.read(from: &buf)
+        case 1: return try FfiConverterTypeMediaImageFormat.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -16068,6 +21970,78 @@ fileprivate struct FfiConverterOptionTypeStorageBackendType: FfiConverterRustBuf
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeStorageBackendType.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVideoAudioCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoAudioCodec?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVideoAudioCodec.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVideoAudioCodec.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVideoCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoCodec?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVideoCodec.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVideoCodec.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVideoQuality: FfiConverterRustBuffer {
+    typealias SwiftType = VideoQuality?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVideoQuality.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVideoQuality.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -16273,6 +22247,56 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAuthorization: FfiConverterRustBuffer {
+    typealias SwiftType = [Authorization]
+
+    public static func write(_ value: [Authorization], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAuthorization.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Authorization] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Authorization]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAuthorization.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeConsentScope: FfiConverterRustBuffer {
+    typealias SwiftType = [ConsentScope]
+
+    public static func write(_ value: [ConsentScope], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeConsentScope.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ConsentScope] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ConsentScope]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeConsentScope.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFileInfo: FfiConverterRustBuffer {
     typealias SwiftType = [FileInfo]
 
@@ -16398,6 +22422,81 @@ fileprivate struct FfiConverterSequenceTypeFileTransferTask: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeImHistoryMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [ImHistoryMessage]
+
+    public static func write(_ value: [ImHistoryMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeImHistoryMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ImHistoryMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ImHistoryMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeImHistoryMessage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKvEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [KvEntry]
+
+    public static func write(_ value: [KvEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKvEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KvEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KvEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKvEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLaunchTrackEvent: FfiConverterRustBuffer {
+    typealias SwiftType = [LaunchTrackEvent]
+
+    public static func write(_ value: [LaunchTrackEvent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLaunchTrackEvent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LaunchTrackEvent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LaunchTrackEvent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLaunchTrackEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMessage: FfiConverterRustBuffer {
     typealias SwiftType = [Message]
 
@@ -16465,6 +22564,56 @@ fileprivate struct FfiConverterSequenceTypeSdkDialogSummary: FfiConverterRustBuf
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSdkDialogSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTrustedRequestHeader: FfiConverterRustBuffer {
+    typealias SwiftType = [TrustedRequestHeader]
+
+    public static func write(_ value: [TrustedRequestHeader], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTrustedRequestHeader.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TrustedRequestHeader] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TrustedRequestHeader]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTrustedRequestHeader.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSdkModule: FfiConverterRustBuffer {
+    typealias SwiftType = [SdkModule]
+
+    public static func write(_ value: [SdkModule], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSdkModule.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SdkModule] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SdkModule]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSdkModule.read(from: &buf))
         }
         return seq
     }
@@ -16541,13 +22690,6 @@ fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: In
         print("uniffiFutureContinuationCallback invalid handle")
     }
 }
-public func createClient(config: SdkConfig) -> SdkClient {
-    return try!  FfiConverterTypeSdkClient.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_func_create_client(
-        FfiConverterTypeSdkConfig.lower(config),$0
-    )
-})
-}
 public func initLogging(level: LogLevel) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_func_init_logging(
         FfiConverterTypeLogLevel.lower(level),$0
@@ -16581,9 +22723,6 @@ private var initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_mp_sdk_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_func_create_client() != 64322) {
-        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_func_init_logging() != 22689) {
         return InitializationResult.apiChecksumMismatch
@@ -16642,91 +22781,103 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 19765) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_download_file_to_path() != 20381) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed() != 41389) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_file_metadata() != 3546) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_success() != 31830) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_open_file_queue() != 54660) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_logout() != 14084) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_upload_file() != 13432) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_expired() != 54341) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_app_id() != 7260) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_refreshed() != 56848) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_auth() != 62904) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_change_password() != 48585) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_download_file_to_path() != 1602) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_disable_mfa() != 2252) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_file() != 42787) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 13834) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_file_metadata() != 59972) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43530) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_im() != 14740) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 34399) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent() != 30951) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 54929) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details() != 34164) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 37859) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_media() != 12856) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 19557) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue() != 52368) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 60073) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_readiness() != 45440) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 50422) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 45778) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_request() != 12322) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 62355) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_resolve_virtual_path() != 8792) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 40137) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_store() != 39697) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 16956) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages() != 52258) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 1539) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_to_virtual_path() != 60852) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 20669) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_track() != 61536) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 48315) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_upload_file() != 62428) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 38833) {
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref() != 55654) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 25962) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_authorize() != 49646) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 34680) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_get_authorizations() != 49534) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_update_session_metadata() != 54565) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info() != 36767) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials() != 28089) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_login() != 56318) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code() != 36916) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_revoke_authorization() != 65403) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code() != 20314) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code_verifier() != 36431) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_expires_in() != 65025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_granted_scopes() != 23629) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error() != 27496) {
@@ -16741,79 +22892,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 55127) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 57941) {
+    if (uniffi_mp_sdk_ffi_checksum_method_consentcallback_complete() != 44109) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 46967) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 62915) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 11850) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 7095) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 25596) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 43078) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 15267) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 53792) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics() != 5609) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id() != 14043) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 40190) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 52249) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 9040) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 26591) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 23822) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 45378) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id() != 24066) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener() != 41297) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 44820) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 14111) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 31843) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 35499) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 47121) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 57503) {
+    if (uniffi_mp_sdk_ffi_checksum_method_eventlistener_on_event() != 26130) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 22266) {
@@ -17146,6 +23228,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect() != 535) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_imclient_history() != 36241) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 38909) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17156,6 +23241,36 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_imclient_send_status() != 15983) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_imclient_user_id() != 56682) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required() != 4347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_animation() != 49048) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compose_video_json() != 3612) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image() != 23759) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video() != 31094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_transcode_video() != 28987) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task() != 60199) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022) {
@@ -17228,39 +23343,6 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 35173) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 61111) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 8453) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 50494) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 7028) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 48071) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 15460) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 9239) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 791) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 23639) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 4792) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 35582) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 38464) {
@@ -17716,9 +23798,6 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 44837) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 19313) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 27464) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17726,6 +23805,138 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers() != 22095) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_app() != 34042) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_native_app() != 52046) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke() != 53991) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke_with_details() != 43896) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe() != 21016) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe_with_details() != 1270) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket() != 33383) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_login_native_account() != 29112) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout() != 30375) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch() != 27530) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details() != 36954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness() != 17569) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json() != 12697) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_register_native_account() != 19418) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_request_native_otp() != 18573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_shutdown() != 20309) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_unbind_app() != 36053) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_update_host_user_token() != 24810) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_verify_launch_ticket() != 38128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build() != 27595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale() != 54880) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_log_sink() != 25611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_logging() != 39521) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_modules() != 21471) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver() != 49955) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_storage() != 60355) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend() != 17498) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes() != 58019) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task() != 24359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_enqueue_upload() != 28380) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_get_task() != 23893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_list_tasks() != 36882) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_pause_task() != 34595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_remove_task() != 20112) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_resume_task() != 27509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_retry_task() != 59012) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformconsentui_show_consent() != 12963) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformdevicesigner_sign_device() != 50966) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformhostusertokenprovider_current_token() != 35475) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformhostusertokenprovider_request_refresh() != 45470) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_platformimdevicesigner_sign_im_device_proof() != 3544) {
@@ -17749,6 +23960,15 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_process_video_upload_json() != 3089) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformsecurecredentialstore_delete_credential() != 53560) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformsecurecredentialstore_read_credential() != 56159) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_platformsecurecredentialstore_write_credential() != 34264) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_cancelled() != 52395) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17767,202 +23987,94 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 41283) {
+    if (uniffi_mp_sdk_ffi_checksum_method_requestclient_send() != 32063) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 50254) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_cache() != 5889) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_user_data() != 19683) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_create_backup() != 14961) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 52460) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 4635) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 12259) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_decrypt_private() != 64014) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_encrypt_private_with_auto_session() != 64990) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_init_private_runtime() != 10943) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_runtime_capabilities() != 18162) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_candidates() != 34977) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_mapping() != 18165) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_enable_feature() != 29159) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_export_data() != 54459) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_api_version() != 26286) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_auth_manager() != 12347) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_config() != 14553) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_diagnostics() != 57979) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 56467) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 29560) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 963) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_lifecycle_state() != 17317) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 28512) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 19771) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 44356) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_sdk_version() != 734) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_storage_stats() != 6166) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_import_data() != 2777) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize() != 41946) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize_with_options() != 55711) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_api_compatible() != 60602) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_feature_enabled() != 11401) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_initialized() != 25193) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 32468) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 54800) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 20271) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 14682) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 22587) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 12164) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 21064) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 4188) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 20788) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 23614) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart() != 24171) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 56007) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 10676) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 2716) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 65441) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 56399) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 25936) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 52444) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events() != 10514) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 6459) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 35962) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 50758) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config() != 48075) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config_partial() != 58710) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_validate_configuration() != 38050) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log() != 3439) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_securestorage_delete() != 30507) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_securestorage_get() != 65514) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_securestorage_put() != 50888) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_clear() != 31346) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_delete() != 2352) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_get() != 27876) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_info() != 972) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_query() != 33090) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_set() != 7241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_sync() != 34130) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_flush() != 39346) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_pending_count() != 47382) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_track() != 8344) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_track_batch() != 56812) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url() != 36291) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_email() != 54329) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_locale() != 31439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_nickname() != 37151) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_openid() != 65199) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_phone_number() != 40820) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_unionid() != 15081) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_resolve() != 28425) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_sandbox_root() != 22365) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_to_virtual() != 42702) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_authmanager_create() != 63007) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1298) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 24000) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create() != 25480) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_open_local() != 57918) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_create() != 40980) {
@@ -17974,22 +24086,36 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption() != 47472) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_create() != 41617) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_for_wire2() != 20148) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 55147) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_mapped_account() != 20020) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_native_account() != 49198) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_new() != 3188) {
         return InitializationResult.apiChecksumMismatch
     }
 
-    uniffiCallbackInitAuthEventListener()
     uniffiCallbackInitConnectionStateListener()
+    uniffiCallbackInitEventListener()
     uniffiCallbackInitFileOperationListener()
+    uniffiCallbackInitImMessageListener()
     uniffiCallbackInitMessageListener()
+    uniffiCallbackInitPlatformConsentUi()
+    uniffiCallbackInitPlatformDeviceSigner()
+    uniffiCallbackInitPlatformHostUserTokenProvider()
     uniffiCallbackInitPlatformImDeviceSigner()
     uniffiCallbackInitPlatformMediaCompositionProcessor()
     uniffiCallbackInitPlatformMediaProcessor()
+    uniffiCallbackInitPlatformSecureCredentialStore()
     uniffiCallbackInitProgressListener()
+    uniffiCallbackInitSdkLogSink()
     uniffiCallbackInitSdkUpdateListener()
+    uniffiCallbackInitSecureStorage()
+    uniffiCallbackInitVirtualPathResolver()
     return InitializationResult.ok
 }()
 

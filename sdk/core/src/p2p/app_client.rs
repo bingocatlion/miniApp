@@ -86,8 +86,9 @@ impl P2pClient {
             .call_with_response(ApiMethodId::ApiP2pPeerlist as i32, request.encode_to_vec())
             .await;
         self.session.require_capability("p2p")?;
+        let response = result.map_err(SdkError::into_host_error)?;
         let response =
-            P2pPeerListResponse::decode(result?.as_slice()).map_err(|_| invalid_peer_list())?;
+            P2pPeerListResponse::decode(response.as_slice()).map_err(|_| invalid_peer_list())?;
         let mut peers = Vec::with_capacity(response.peers.len());
         for peer in response.peers {
             let endpoint = peer.endpoint.ok_or_else(invalid_peer_list)?;
@@ -156,8 +157,5 @@ fn invalid_peer_list() -> SdkError {
 /// Reports the native-only capability on the Web SDK.
 #[cfg(target_arch = "wasm32")]
 fn web_disabled() -> SdkError {
-    SdkError::Api {
-        code: 9012,
-        message: "platform P2P is unavailable on the Web SDK".into(),
-    }
+    crate::SdkError::api_failure(9012, "platform P2P is unavailable on the Web SDK".into())
 }

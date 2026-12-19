@@ -1027,7 +1027,7 @@ impl FileManager {
             } else {
                 // 分片上传
                 let chunk_size = crate::file_client::DEFAULT_CHUNK_SIZE;
-                let total_parts = ((file_size + chunk_size - 1) / chunk_size) as i32;
+                let total_parts = file_size.div_ceil(chunk_size) as i32;
 
                 let client = self.client.clone();
                 let base_url = client.get_base_url().to_string();
@@ -1279,7 +1279,7 @@ impl FileManager {
                     handler.on_progress(resume_at as u64, resume_at as u64);
                 }
             }
-            return Ok(final_data);
+            Ok(final_data)
         }
 
         // WASM Implementation (Simple fetch for now, browser handles caching mostly or we use CacheStorage? But we used IndexedDB for meta)
@@ -1411,7 +1411,7 @@ impl FileManager {
                     if current_total <= max_size as i64 {
                         break;
                     }
-                    if let Ok(_) = self.delete_local_file(&file).await {
+                    if self.delete_local_file(&file).await.is_ok() {
                         current_total -= file.file_size;
                         deleted_count += 1;
                     }
@@ -1472,9 +1472,9 @@ impl FileManager {
         Ok(all
             .into_iter()
             .filter(|f| {
-                let bucket_match = bucket.map_or(true, |b| f.bucket == b);
+                let bucket_match = bucket.is_none_or(|b| f.bucket == b);
                 // Simple match for mime
-                let mime_match = mime_type.map_or(true, |m| f.content_type.contains(m));
+                let mime_match = mime_type.is_none_or(|m| f.content_type.contains(m));
                 bucket_match && mime_match
             })
             .collect())

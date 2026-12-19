@@ -15,11 +15,10 @@ class LibraryLoadingTest {
     }
 
     @Test
-    fun `sdk config fixture is stable for tests`() {
-        val config = TestFixtures.sdkConfig("/tmp/android-sdk")
+    fun `host storage root fixture is stable`() {
+        val config = TestFixtures.platformConfig("/tmp/android-sdk")
 
-        assertEquals("/tmp/android-sdk", config.storagePath)
-        assertEquals(262_144u, config.chunkSize)
-        assertEquals(3u, config.maxConcurrentUploads)
+        assertEquals("/tmp/android-sdk", config.storageRoot)
+        assertEquals(32, config.devicePublicKey.size)
     }
 }

@@ -1,8 +1,33 @@
 #!/bin/bash
-# Runs one Wire2 test node from the image built on this Linux host.
+# Runs one Wire2 test node from a local image on Linux or Docker Desktop.
 set -euo pipefail
 : "${MP_TEST_STANDALONE_GATEWAY_IMAGE:?}" "${IM_JWT_KEY_FILE:?}" "${MP_WIRE2_SIGNED_KEYSET:?}"
 : "${TLS_CERT_PATH:?}" "${TLS_KEY_PATH:?}"
+
+# Rewrites the host of a loopback-only fixture URL without printing its credentials.
+desktop_fixture_url() {
+  local pattern='^((postgres|postgresql|redis|rediss|http|https)://([^/?#]*@)?)(127\.0\.0\.1|localhost)(:[0-9]+)?([/?#].*)?$'
+  if [[ ! "$2" =~ $pattern ]]; then
+    printf 'Docker Desktop requires a loopback %s\n' "$1" >&2
+    return 1
+  fi
+  printf '%shost.docker.internal%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[5]:-}" "${BASH_REMATCH[6]:-}"
+}
+
+network_args=(--network host --env SERVER_HOST=127.0.0.1)
+if [[ "$(uname -s)" == Darwin ]]; then
+  : "${SERVER_PORT:?}" "${DATABASE_URL:?}" "${REDIS_URL:?}"
+  DATABASE_URL=$(desktop_fixture_url DATABASE_URL "$DATABASE_URL")
+  REDIS_URL=$(desktop_fixture_url REDIS_URL "$REDIS_URL")
+  export DATABASE_URL REDIS_URL
+  if [[ -n "${DEVICE_TOKEN_VAULT_ADDR:-}" ]]; then
+    DEVICE_TOKEN_VAULT_ADDR=$(desktop_fixture_url DEVICE_TOKEN_VAULT_ADDR "$DEVICE_TOKEN_VAULT_ADDR")
+    export DEVICE_TOKEN_VAULT_ADDR
+  fi
+  # The Rust fixture clears its child environment, including the user's usual Docker CLI paths.
+  export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"
+  network_args=(--publish "127.0.0.1:$SERVER_PORT:$SERVER_PORT" --env SERVER_HOST=0.0.0.0)
+fi
 
 # The test's enclosing directory remains private on the host. The container's
 # non-root user sees only this child directory via the read-only bind mount.
@@ -15,9 +40,8 @@ install -m 0444 "$TLS_KEY_PATH" "$keys/tls.key"
 
 mount_path=/run/mp-im-fixture
 args=(
-  run --rm --pull=never --network host --label mp.im-image-test=true
+  run --rm --pull=never --label mp.im-image-test=true "${network_args[@]}"
   --volume "$keys:$mount_path:ro"
-  --env SERVER_HOST=127.0.0.1
   --env "IM_JWT_KEY_FILE=$mount_path/im-jwt.key"
   --env "MP_WIRE2_SIGNED_KEYSET=$mount_path/keyset.json"
   --env "TLS_CERT_PATH=$mount_path/cert.pem"

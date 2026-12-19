@@ -9,7 +9,7 @@ mod wire2_socket;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use diesel::connection::SimpleConnection;
@@ -1980,6 +1980,58 @@ async fn postgres_transient_push_queues_three_retries_with_exponential_backoff()
     queue.enqueue_retry(first).unwrap();
     assert_eq!(worker.run_once(first_due + 1_000).await.unwrap().due, 0);
     assert_eq!(queue.list_failures(10).unwrap(), records);
+}
+
+/// Measures committed retry inserts and verifies every record from a separate worker pool.
+#[test]
+fn postgres_measures_durable_push_retry_enqueue() {
+    const SAMPLES: usize = 100;
+    const FAILED_AT: i64 = 1_800_000_000;
+    const DUE_AT: i64 = FAILED_AT + 60;
+    let url = fresh_updates_postgres_url("push_retry_enqueue_baseline");
+    let writer = open_postgres_backend(&format!("{url}&options=-c%20role%3Dab_im_app"));
+    let mut keys = Vec::with_capacity(SAMPLES);
+    let mut times = Vec::with_capacity(SAMPLES);
+    for index in 0..SAMPLES {
+        let record = ExternalPushFailureRecord::terminal(
+            93_000,
+            42,
+            vec![7],
+            Some(7),
+            PushType::PtsUpdate,
+            "fcm",
+            "fixture HTTP 503",
+            FAILED_AT,
+            "transient",
+        )
+        .schedule_retry(format!("push-retry-enqueue-{index}"), DUE_AT);
+        keys.push(record.failure_key());
+        let started = Instant::now();
+        writer.enqueue_retry(record).expect("commit a new retry");
+        times.push(started.elapsed());
+    }
+    drop(writer);
+
+    let reopened = open_postgres_backend(&format!("{url}&options=-c%20role%3Dab_im_worker"));
+    assert!(reopened.list_due(DUE_AT - 1, SAMPLES).unwrap().is_empty());
+    let rows = reopened.list_due(DUE_AT, SAMPLES + 1).unwrap();
+    assert_eq!(rows.len(), SAMPLES);
+    assert!(rows.iter().all(|row| {
+        row.status == ExternalPushFailureStatus::Pending
+            && row.attempt_count == 0
+            && row.next_retry_at == Some(DUE_AT)
+    }));
+    keys.sort_unstable();
+    let mut stored_keys: Vec<_> = rows.iter().map(|row| row.failure_key()).collect();
+    stored_keys.sort_unstable();
+    assert_eq!(keys, stored_keys);
+
+    times.sort_unstable();
+    let p95 = times[(95 * SAMPLES).div_ceil(100) - 1].as_secs_f64() * 1000.0;
+    assert!(p95 > 0.0);
+    let receipt =
+        serde_json::json!({"samples": SAMPLES, "verifiedPending": rows.len(), "p95Ms": p95});
+    println!("IM_PUSH_RETRY_ENQUEUE_RECEIPT {receipt}");
 }
 
 /// Uses the deployed constructor with a PostgreSQL login that has no DDL or inherited worker rights.

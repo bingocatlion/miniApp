@@ -61,7 +61,8 @@ unsafe fn write_out(out: *mut *mut c_char, value: Option<String>) {
 ///
 /// # Safety
 /// `config_json` must be null or a NUL-terminated string; `err_json` null or writable; `user`
-/// must stay valid (and usable from any thread) until the handle is freed.
+/// must stay valid (and usable from any thread) until the handle is freed and any accepted
+/// asynchronous operations using its Port callback have finished.
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_create(
     config_json: *const c_char,
@@ -74,14 +75,13 @@ pub unsafe extern "C" fn mp_sdk_ffi_create(
         Err(FfiError::general("panic")),
         || -> Result<*mut MpSdkHandle, FfiError> {
             let config = read_str(config_json, "config_json")?;
-            tracing::debug!(target: LOG, config = %scrub(&config), has_ports = ports.is_some(), "create");
+            tracing::debug!(target: LOG, has_ports = ports.is_some(), "create");
             let host_ports: Arc<dyn HostPorts> =
                 match CPortBridge::from_c(ports, UserData(user), ThreadPolicy::for_build()) {
                     Some(bridge) => Arc::new(bridge),
                     None => Arc::new(NoPorts),
                 };
-            let kernel = kernel_factory()(&config, host_ports)?;
-            Ok(Box::into_raw(Box::new(MpSdkHandle { kernel })))
+            create_with_host_ports(&config, host_ports)
         },
     );
     match result {
@@ -96,6 +96,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_create(
             ptr::null_mut()
         }
     }
+}
+
+/// Creates the shared opaque handle for bindings that marshal ports themselves.
+/// The binding releases the returned handle with [`mp_sdk_ffi_free`].
+pub fn create_with_host_ports(
+    config: &str,
+    ports: Arc<dyn HostPorts>,
+) -> Result<*mut MpSdkHandle, FfiError> {
+    let kernel = kernel_factory()(config, ports)?;
+    Ok(Box::into_raw(Box::new(MpSdkHandle { kernel })))
 }
 
 /// Frees a handle (null is ignored). Pending callbacks may still fire afterwards; the caller keeps
@@ -274,6 +284,320 @@ pub unsafe extern "C" fn mp_sdk_ffi_verify_launch_ticket(
         tracing::debug!(target: LOG, ticket = %scrub(&ticket), code, "verify_launch_ticket");
         code
     })
+}
+
+/// Revokes one exact, canonical launch ticket and its application session. Returns the SDK code.
+/// # Safety
+/// `handle` must be null or live and strings null or NUL-terminated.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_close_launch_ticket(
+    handle: *mut MpSdkHandle,
+    ticket: *const c_char,
+    app_id: *const c_char,
+) -> i32 {
+    guard("close_launch_ticket", codes::GENERAL, || {
+        let Some(kernel) = kernel(handle) else {
+            return codes::NOT_INITIALIZED;
+        };
+        let (Ok(ticket), Ok(app_id)) = (read_str(ticket, "ticket"), read_str(app_id, "app_id"))
+        else {
+            return codes::INVALID_PARAMS;
+        };
+        let code = kernel
+            .close_launch_ticket(&ticket, &app_id)
+            .map_or_else(|error| error.code, |()| codes::OK);
+        tracing::debug!(target: LOG, code, "close_launch_ticket");
+        code
+    })
+}
+
+/// Binds the admitted app using options JSON with `launch_ticket` and `host_user_token`.
+/// Completes with `{"session_id":"…"}`. The native SDK instance owns the returned handle.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_bind_app(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    app_id: *const c_char,
+    options_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request("bind_app", handle, req_id, cb, user, |kernel, done| match (
+        read_str(app_id, "app_id"),
+        read_str(options_json, "options_json"),
+    ) {
+        (Ok(app_id), Ok(options)) => kernel.bind_app(app_id, options, done),
+        (Err(error), _) | (_, Err(error)) => done.reject_err(&error),
+    });
+}
+
+/// Dispatches native account JSON from the trusted host and returns its result asynchronously.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_native_account_invoke(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    request_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "native_account_invoke",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match read_str(request_json, "request_json") {
+            Ok(request) => kernel.native_account_invoke(request, done),
+            Err(error) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Exchanges the trusted host's refreshed mapped token and returns an asynchronous result.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_update_host_user_token(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    token: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "update_host_user_token",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match read_str(token, "host_user_token") {
+            Ok(token) => kernel.update_host_user_token(token, done),
+            Err(error) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Reads the bound session without network work. Returns the SDK code and writes the
+/// `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
+/// Frees the output with `mp_sdk_ffi_free_string`.
+/// # Safety
+/// `handle` must be null or live, `session_id` null or NUL-terminated, and `out_json` null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_session_json(
+    handle: *mut MpSdkHandle,
+    session_id: *const c_char,
+    out_json: *mut *mut c_char,
+) -> i32 {
+    let result = guard("app_session_json", Err(FfiError::general("panic")), || {
+        let kernel = kernel(handle).ok_or_else(FfiError::not_initialized)?;
+        kernel.app_session_json(&read_str(session_id, "session_id")?)
+    });
+    match result {
+        Ok(body) => {
+            write_out(out_json, Some(body));
+            codes::OK
+        }
+        Err(error) => {
+            write_out(out_json, Some(error.to_json()));
+            error.code
+        }
+    }
+}
+
+/// Runs a host-only IM command for the opaque bound app handle and completes with JSON.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_im_invoke(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    session_id: *const c_char,
+    request_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "app_im_invoke",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match (
+            read_str(session_id, "session_id"),
+            read_str(request_json, "request_json"),
+        ) {
+            (Ok(id), Ok(request)) => kernel.app_im_invoke(id, request, done),
+            (Err(error), _) | (_, Err(error)) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Subscribes to committed IM messages and writes the nonzero subscription ID on success.
+/// Cancel through `mp_sdk_ffi_unsubscribe`.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_subscribe`]. `sub_id` must be null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_im_subscribe(
+    handle: *mut MpSdkHandle,
+    session_id: *const c_char,
+    cb: mp_event_cb,
+    user: *mut c_void,
+    sub_id: *mut u64,
+) -> i32 {
+    guard("app_im_subscribe", codes::GENERAL, || {
+        let (Some(cb), Some(sub_id)) = (cb, sub_id.as_mut()) else {
+            return codes::INVALID_PARAMS;
+        };
+        *sub_id = 0;
+        let Some(kernel) = kernel(handle) else {
+            return codes::NOT_INITIALIZED;
+        };
+        let Ok(session_id) = read_str(session_id, "session_id") else {
+            return codes::INVALID_PARAMS;
+        };
+        match kernel.app_im_subscribe(&session_id, EventSink::new(cb, UserData(user))) {
+            Ok(id) => {
+                *sub_id = id;
+                codes::OK
+            }
+            Err(error) => error.code,
+        }
+    })
+}
+
+/// Runs a host-only P2P command for the opaque bound app handle and completes with JSON.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_p2p_invoke(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    session_id: *const c_char,
+    request_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "app_p2p_invoke",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match (
+            read_str(session_id, "session_id"),
+            read_str(request_json, "request_json"),
+        ) {
+            (Ok(id), Ok(request)) => kernel.app_p2p_invoke(id, request, done),
+            (Err(error), _) | (_, Err(error)) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Subscribes to application peer directory changes and writes the nonzero subscription ID on success.
+/// Cancel through `mp_sdk_ffi_unsubscribe`.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_subscribe`]. `sub_id` must be null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_p2p_subscribe(
+    handle: *mut MpSdkHandle,
+    session_id: *const c_char,
+    cb: mp_event_cb,
+    user: *mut c_void,
+    sub_id: *mut u64,
+) -> i32 {
+    guard("app_p2p_subscribe", codes::GENERAL, || {
+        let (Some(cb), Some(sub_id)) = (cb, sub_id.as_mut()) else {
+            return codes::INVALID_PARAMS;
+        };
+        *sub_id = 0;
+        let Some(kernel) = kernel(handle) else {
+            return codes::NOT_INITIALIZED;
+        };
+        let Ok(session_id) = read_str(session_id, "session_id") else {
+            return codes::INVALID_PARAMS;
+        };
+        match kernel.app_p2p_subscribe(&session_id, EventSink::new(cb, UserData(user))) {
+            Ok(id) => {
+                *sub_id = id;
+                codes::OK
+            }
+            Err(error) => error.code,
+        }
+    })
+}
+
+/// Ends all bindings for the canonical app. Completes with an empty JSON object on success.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_unbind_app(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    app_id: *const c_char,
+    keep_data: bool,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "unbind_app",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match read_str(app_id, "app_id") {
+            Ok(app_id) => kernel.unbind_app(app_id, keep_data, done),
+            Err(error) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Clears the host account and revokes its application handles and tickets.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_on_host_logout(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "on_host_logout",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| {
+            kernel.on_host_logout(done);
+        },
+    );
+}
+
+/// Validates the common callback and handle before dispatching trusted host work.
+unsafe fn host_request(
+    name: &str,
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    cb: mp_result_cb,
+    user: *mut c_void,
+    action: impl FnOnce(&dyn SdkKernel, Completion),
+) {
+    let Some(cb) = cb else {
+        tracing::warn!(target: LOG, req_id, operation = name, "host request without callback ignored");
+        return;
+    };
+    guard(name, (), || {
+        let done = Completion::new(req_id, cb, UserData(user));
+        let Some(kernel) = kernel(handle) else {
+            return done.reject_err(&FfiError::not_initialized());
+        };
+        tracing::debug!(target: LOG, req_id, operation = name, "host request");
+        action(kernel.as_ref(), done);
+    });
 }
 
 /// Current launch ticket of `app_id` (caller frees), or null when none / bad arguments.

@@ -1,0 +1,23 @@
+{
+  "name": "@mp/web-shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./menu-routes": "./src/menu-routes.ts",
+    "./locale-router": "./src/locale-router.ts",
+    "./async-state": "./src/async-state/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mp/web-locales": "workspace:*",
+    "naive-ui": "2.45.3",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "vue-router": "5.4.0"
+  }
+}

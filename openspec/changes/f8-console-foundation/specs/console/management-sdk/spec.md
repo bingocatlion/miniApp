@@ -43,7 +43,7 @@
 同一请求 fixture 分别在 wasm 引擎（headless Chrome）与 TS 回退（Node）上执行时，响应数据、错误对象、重试次数与请求头 MUST 逐项相等。
 
 #### Scenario: 同 fixture 双跑
-- **WHEN** 对 dev 与 tenant 包执行控制台 SDK 面矩阵用例（CS-01、CS-04–CS-09、CS-13）
+- **WHEN** 对 dev、tenant 与 ops 包执行控制台 SDK 面矩阵用例（CS-01、CS-04–CS-09、CS-13）
 - **THEN** wasm 与 TS 两引擎的断言结果全部一致（CS-09）
 
 ### Requirement: 多实例隔离

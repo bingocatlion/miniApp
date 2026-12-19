@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "task": "F4 12.4 ClickHouse Compose runtime contracts",
+  "analytics_source_revision": "7100aa8959fd27d09076fb1e8d923862b4a3ca4a",
+  "started_at": "2026-12-05 12:17:28 CST",
+  "finished_at": "2026-12-05 12:19:54 CST",
+  "compose_profile": "analytics",
+  "image_id": "sha256:2113951827761e37c386b37f716dbdf8522b9172488a44b97a96fe6059e172a8",
+  "architecture": "arm64",
+  "clickhouse_version": "24.10.2.80",
+  "compose_health": "healthy",
+  "http_scope": "authenticated loopback",
+  "command": "cargo test --locked -p mp-server --features analytics-clickhouse --test analytics_clickhouse_schema_test",
+  "exit_code": 0,
+  "tests": {
+    "passed": [
+      "standalone_schema_is_idempotent",
+      "launch_replay_does_not_inflate_events_or_materialized_views"
+    ],
+    "failed": 0,
+    "ignored": 0
+  },
+  "replay": {
+    "stored_outbox_ids": [
+      3,
+      4,
+      7,
+      9,
+      20,
+      22,
+      30
+    ],
+    "watermark_after_recovery": 30,
+    "launches": 7,
+    "active_devices": 1
+  },
+  "raw_artifacts": [
+    {
+      "file": "test.log",
+      "sha256": "39ac0ef86c8b8e95d65d164126e78b1e8ee7a5cb2e7562132cb68b1ad11de624"
+    },
+    {
+      "file": "compose-start.log",
+      "sha256": "4ba6a9763a240594d439ec9ad9b7737ea377389a4f3284d1bf77356ba31c79e6"
+    },
+    {
+      "file": "container-receipt.txt",
+      "sha256": "4053d212a34c300dc53bf70cf1d50a002d61de0061e5df09be75ca95cb775459"
+    },
+    {
+      "file": "cleanup.log",
+      "sha256": "978acf9997b04ff5897882ab915e0ed31f0c8a813cb3c53733f18c915049c25d"
+    }
+  ]
+}

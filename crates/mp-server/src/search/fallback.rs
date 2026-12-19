@@ -10,7 +10,9 @@ use diesel::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{db::DbPool, errors::ErrorCode, repository::diesel_impl::TenantTx};
+use crate::{
+    db::DbPool, errors::ErrorCode, repository::diesel_impl::TenantTx, search_index::IndexKind,
+};
 
 use super::models::SearchResponse;
 
@@ -59,6 +61,55 @@ SELECT (SELECT count(*) FROM matched) AS total_hits,
 FROM page
 "#;
 
+const VERSIONS_SQL: &str = r#"
+WITH conditions AS (
+    SELECT * FROM jsonb_to_recordset($4) AS c(field text, candidates text[])
+), matched AS (
+    SELECT v.id, v.tenant_id, a.org_id, a.app_id, v.version_name, v.updated_at,
+           greatest(public.similarity(v.version_name, $2), public.similarity(a.name, $2)) AS score
+    FROM mp_miniapp.miniapp_version v
+    JOIN mp_miniapp.miniapp a ON a.tenant_id = v.tenant_id AND a.id = v.miniapp_id
+    WHERE v.tenant_id = $1 AND a.state <> 'tombstoned'
+      AND (v.version_name ILIKE $3 ESCAPE E'\\' OR a.name ILIKE $3 ESCAPE E'\\')
+      AND NOT EXISTS (
+          SELECT 1 FROM conditions c
+          WHERE NOT COALESCE(c.field = 'org_id' AND a.org_id::text = ANY(c.candidates), false)
+      )
+), page AS MATERIALIZED (
+    SELECT * FROM matched ORDER BY score DESC, updated_at DESC, id LIMIT $5 OFFSET $6
+), release_codes AS (
+    SELECT r.tenant_id, r.version_id, max(r.version_code) AS version_code
+    FROM mp_release.release r JOIN page p ON r.tenant_id = p.tenant_id AND r.version_id = p.id
+    GROUP BY r.tenant_id, r.version_id
+)
+SELECT (SELECT count(*) FROM matched) AS total_hits,
+       COALESCE(jsonb_agg(jsonb_build_object(
+           'id', id, 'app_id', app_id, 'version_name', version_name, 'org_id', org_id,
+           'version_code', release_codes.version_code
+       ) ORDER BY score DESC, updated_at DESC, id), '[]'::jsonb) AS hits
+FROM page
+LEFT JOIN release_codes ON release_codes.tenant_id = page.tenant_id AND release_codes.version_id = page.id
+"#;
+
+const ORGS_SQL: &str = r#"
+WITH conditions AS (
+    SELECT * FROM jsonb_to_recordset($4) AS c(field text, candidates text[])
+), matched AS (
+    SELECT id, org_ref, name, updated_at,
+           greatest(public.similarity(name, $2), public.similarity(org_ref, $2)) AS score
+    FROM mp_developer.developer_org
+    WHERE tenant_id = $1 AND state <> 'tombstoned'
+      AND (name ILIKE $3 ESCAPE E'\\' OR org_ref ILIKE $3 ESCAPE E'\\')
+      AND NOT EXISTS (SELECT 1 FROM conditions)
+), page AS (
+    SELECT * FROM matched ORDER BY score DESC, updated_at DESC, id LIMIT $5 OFFSET $6
+)
+SELECT (SELECT count(*) FROM matched) AS total_hits,
+       COALESCE(jsonb_agg(jsonb_build_object('org_ref', org_ref, 'name', name)
+                         ORDER BY score DESC, updated_at DESC, id), '[]'::jsonb) AS hits
+FROM page
+"#;
+
 #[derive(QueryableByName)]
 struct Page {
     #[diesel(sql_type = BigInt)]
@@ -70,6 +121,7 @@ struct Page {
 /// Queries the bounded page under the runtime role with a transaction-local tenant.
 pub(super) async fn keyword(
     pool: &DbPool,
+    kind: IndexKind,
     tenant_id: Uuid,
     query: String,
     conditions: Value,
@@ -81,11 +133,16 @@ pub(super) async fn keyword(
     let offset = i64::from(page - 1) * i64::from(per_page);
     let pattern = contains_literal(&query);
     let pool = pool.clone();
+    let sql = match kind {
+        IndexKind::MiniApps => SEARCH_SQL,
+        IndexKind::Versions => VERSIONS_SQL,
+        IndexKind::Orgs => ORGS_SQL,
+    };
 
     let result = tokio::task::spawn_blocking(move || {
         let mut conn = pool.get().map_err(|_| ErrorCode::SearchUnavailable)?;
         TenantTx::run_with(&mut conn, tenant_id, |db| {
-            sql_query(SEARCH_SQL)
+            sql_query(sql)
                 .bind::<SqlUuid, _>(tenant_id)
                 .bind::<Text, _>(query)
                 .bind::<Text, _>(pattern)
@@ -101,6 +158,7 @@ pub(super) async fn keyword(
     .and_then(|result| result);
     tracing::debug!(
         %tenant_id,
+        index = kind.as_str(),
         page,
         per_page,
         total_hits = result.as_ref().ok().map(|page| page.total_hits),

@@ -30,10 +30,15 @@ target_include_directories(${PLUGIN_NAME} INTERFACE
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter)
 target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GTK)
 
-# List of absolute paths to libraries that should be bundled with the plugin.
-# This list could contain prebuilt libraries, or libraries created by an
-# external build triggered from this build file.
-set(mp_sdk_bundled_libraries
-  ""
-  PARENT_SCOPE
-)
+# Stage the matching platform library in Flutter's application lib directory.
+set(PLATFORM_ARCH "x64")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(PLATFORM_ARCH "arm64")
+endif()
+set(PLATFORM_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../lib/native/linux-${PLATFORM_ARCH}/libmp_sdk_dart_platform.so")
+set(BUNDLED_LIBRARIES "")
+if(EXISTS "${PLATFORM_DLL}")
+  get_filename_component(PLATFORM_DLL "${PLATFORM_DLL}" ABSOLUTE)
+  list(APPEND BUNDLED_LIBRARIES "${PLATFORM_DLL}")
+endif()
+set(mp_sdk_bundled_libraries "${BUNDLED_LIBRARIES}" PARENT_SCOPE)

@@ -24,6 +24,8 @@ wasm_bindgen_test_configure!(run_in_browser);
 export function installAppStoreFixture(fixtureJson) {
     const fixture = JSON.parse(fixtureJson);
     const original = globalThis.fetch;
+    const cloud = new Map();
+    let version = 0;
     globalThis.fetch = async function (request, ...options) {
         const url = new URL(request.url);
         if (!fixture.origins.includes(url.origin)) {
@@ -36,6 +38,31 @@ export function installAppStoreFixture(fixtureJson) {
             Object.defineProperty(response, 'url', { value: request.url });
             return response;
         };
+        if (fixture.access_token) {
+            switch (url.pathname) {
+                case '/oauth2/authorize':
+                    if ((await request.json()).scope !== 'store.sync') throw new Error('incorrect Store scope');
+                    return reply({status:'code', code:fixture.code, expires_in:60});
+                case '/oauth2/token':
+                    return new Response(JSON.stringify({token_type:'Bearer', access_token:fixture.access_token, scope:'store.sync', expires_in:900}), {status:200});
+                case '/v1/open/store:push': {
+                    if (!request.headers.has('x-request-id')) throw new Error('missing request ID');
+                    if (request.headers.get('authorization') !== `Bearer ${fixture.access_token}`) throw new Error('incorrect Store bearer');
+                    const {items} = await request.json();
+                    const applied = items.map(({key, value, base_version}) => {
+                        if ((cloud.get(key)?.version ?? 0) !== base_version) throw new Error('incorrect Store base version');
+                        cloud.set(key, {key, value, version:++version, deleted:value === null});
+                        return {key, version};
+                    });
+                    return reply({applied, conflicts:[]});
+                }
+                case '/v1/open/store': {
+                    const since = Number(url.searchParams.get('since'));
+                    const items = Array.from(cloud.values()).filter(item => item.version > since).sort((a,b) => a.version - b.version);
+                    return reply({items, next_since: items.at(-1)?.version ?? since, has_more:false});
+                }
+            }
+        }
         if (!request.headers.has('x-host-sign') || request.method !== 'POST') {
             throw new Error('expected a signed platform POST');
         }
@@ -51,7 +78,7 @@ export function installAppStoreFixture(fixtureJson) {
                 return reply({
                     allowed: true, app_id: body.app_id, path: 'pages/index',
                     launch_ticket: ticket, ticket_expires_at: fixture.ticket_expires_at,
-                    capabilities: ['store', 'p2p'], scopes: [],
+                    capabilities: ['store', 'p2p'], scopes: fixture.access_token ? ['store.sync'] : [],
                     allowed_domains: {request: [], download: [], upload: [], socket: []},
                 });
             }
@@ -100,6 +127,7 @@ async fn host(origin: &str) -> Arc<MpSdk> {
         storage_root: format!("app-store-fixture-{}", uuid::Uuid::new_v4()).into(),
     })
     .device("browser-store-contract", "web", Arc::new(BrowserSigner))
+    .store_limit_bytes(1024)
     .build()
     .await
     .unwrap()
@@ -177,6 +205,62 @@ async fn should_persist_and_clear_only_the_bound_browser_store() {
     b.set("key", vec![2], None).await.unwrap();
     c.set("key", vec![3], None).await.unwrap();
 
+    assert_eq!(
+        a.set("key", vec![4; 1022], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert_eq!(a.get("key").await.unwrap(), Some(vec![1]));
+    let usage = a.info().await.unwrap();
+    assert_eq!((usage.keys, usage.bytes, usage.limit_bytes), (1, 4, 1024));
+    a.set("key", vec![1; 1021], None).await.unwrap();
+    assert_eq!(a.info().await.unwrap().bytes, 1024);
+    assert_eq!(b.info().await.unwrap().bytes, 4);
+    a.set("key", vec![1], None).await.unwrap();
+
+    let prefix = "draft%_\u{ffff}";
+    let before = format!("{prefix}\u{10ffff}");
+    let after = format!("{before}draft");
+    a.set(&before, vec![4], None).await.unwrap();
+    a.set(&after, vec![5], None).await.unwrap();
+    a.set(&format!("{prefix}expired"), vec![6], Some(0))
+        .await
+        .unwrap();
+    a.set("draftAB", vec![7], None).await.unwrap();
+    let first_page = a.query(prefix, 1, None).await.unwrap();
+    assert_eq!(first_page.items.len(), 1);
+    assert_eq!(first_page.items[0].key, before);
+    assert_eq!(first_page.items[0].value, vec![4]);
+    let last_page = a
+        .query(prefix, 1, first_page.next_cursor.as_deref())
+        .await
+        .unwrap();
+    assert_eq!(last_page.items.len(), 1);
+    assert_eq!(last_page.items[0].key, after);
+    assert!(last_page.next_cursor.is_none());
+    assert_eq!(a.clear().await.unwrap(), 5);
+    assert!(a.query("", 0, None).await.unwrap().items.is_empty());
+    assert_eq!(b.get("key").await.unwrap(), Some(vec![2]));
+    assert_eq!(c.get("key").await.unwrap(), Some(vec![3]));
+    for index in 0..66 {
+        a.set(&format!("x{index:02}"), Vec::new(), None)
+            .await
+            .unwrap();
+    }
+    let usage = a.info().await.unwrap();
+    assert_eq!((usage.keys, usage.bytes), (66, 198));
+    assert_eq!(
+        a.set("x66", vec![0; 824], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert_eq!(a.clear().await.unwrap(), 66);
+    a.set("key", vec![1], None).await.unwrap();
+
     first.unbind_app(&app, true).await.unwrap();
     assert_eq!(a.get("key").await.unwrap_err().error_code(), 9010);
     let reopened = bind(&first, &app).await.store().unwrap();
@@ -192,4 +276,40 @@ async fn should_persist_and_clear_only_the_bound_browser_store() {
     second.unbind_app(&app, false).await.unwrap();
     first.shutdown().await.unwrap();
     second.shutdown().await.unwrap();
+}
+
+/// Saves an IndexedDB checkpoint, then uses it to publish a delete after rebinding.
+#[wasm_bindgen_test]
+async fn should_sync_indexeddb_batches_across_a_binding_reopen() {
+    let origin = "https://cloud-store.invalid";
+    let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+    let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let tickets: Vec<_> = (0..2)
+        .map(|_| OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap())
+        .collect();
+    let now = mp_sdk_core::time::utc_now();
+    let fixture = json!({
+        "origins": [origin], "code": code.expose(), "access_token": access.expose(),
+        "enrollment": {"device_key_ref": PublicIdKind::DeviceKey.encode(81), "manifest_token": manifest.expose(),
+            "manifest_token_expires_at": (now + chrono::Duration::days(30)).to_rfc3339()},
+        "device_session": {"device_session":session.expose(), "expires_in":86_400, "user_ref":PublicIdKind::EndUser.encode(82)},
+        "tickets":tickets.iter().map(OpaqueToken::expose).collect::<Vec<_>>(),
+        "ticket_expires_at":(now + chrono::Duration::hours(24)).to_rfc3339(),
+    });
+    let _fetch = RestoreFetch(install_app_store_fixture(&fixture.to_string()));
+    let sdk = host(origin).await;
+    let app = PublicIdKind::MiniApp.encode(83);
+    let store = bind(&sdk, &app).await.store().unwrap();
+    store.set("draft", vec![9, 0, 199], None).await.unwrap();
+    assert_eq!(store.sync().await.unwrap().pushed, 1);
+    sdk.unbind_app(&app, true).await.unwrap();
+    let reopened = bind(&sdk, &app).await.store().unwrap();
+    assert_eq!(reopened.get("draft").await.unwrap(), Some(vec![9, 0, 199]));
+    reopened.delete("draft").await.unwrap();
+    assert_eq!(reopened.sync().await.unwrap().pushed, 1);
+    assert!(reopened.get("draft").await.unwrap().is_none());
+    sdk.unbind_app(&app, false).await.unwrap();
+    sdk.shutdown().await.unwrap();
 }

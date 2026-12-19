@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { build, classify, walk } from './gen-log-fields.mjs';
 
 test('secrets are redacted, refs and counts are not', () => {
-  for (const n of ['password', 'access_token', 'refresh_token', 'client_secret', 'code_verifier', 'totp', 'sign', 'mt']) {
+  for (const n of ['password', 'access_token', 'refresh_token', 'client_secret', 'code_verifier', 'totp', 'sign', 'sign_key', 'sign_key_enc', 'mt']) {
     assert.equal(classify(n).class, 'D', n);
   }
   for (const n of ['token_ref', 'secret_hash', 'token_count', 'session_id']) {

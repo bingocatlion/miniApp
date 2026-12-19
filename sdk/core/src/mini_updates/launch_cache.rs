@@ -32,7 +32,7 @@ pub(crate) struct CachedLaunch {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) enum CachedGrant {
-    Allowed(OfflineLaunch),
+    Allowed(Box<OfflineLaunch>),
     Refused(RefusedLaunch),
 }
 
@@ -259,6 +259,9 @@ impl LaunchCache {
             .write(true)
             .open(self.root.join(format!("{}.lock", self.name)))
             .map_err(|_| storage_error())?;
+        #[cfg(target_os = "android")]
+        lock_android_guard(&guard).map_err(|_| storage_error())?;
+        #[cfg(not(target_os = "android"))]
         guard.lock().map_err(|_| storage_error())?;
         let mut snapshot = match File::open(&destination) {
             Ok(file) => {
@@ -345,6 +348,23 @@ impl LaunchCache {
     }
 }
 
+/// Android's Rust standard library does not implement `File::lock` on this target.
+#[cfg(target_os = "android")]
+fn lock_android_guard(guard: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    loop {
+        // SAFETY: the borrowed File owns the descriptor for the call and releases the lock on drop.
+        if unsafe { libc::flock(guard.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
 /// Reports persistence errors without carrying a path, identifier, or credential.
 fn storage_error() -> SdkError {
     SdkError::StorageError("launch cache unavailable".into())
@@ -362,7 +382,7 @@ mod tests {
                 decision: LaunchDecision::Allowed,
                 checked_at_ms: checked.timestamp_millis(),
             },
-            grant: CachedGrant::Allowed(OfflineLaunch {
+            grant: CachedGrant::Allowed(Box::new(OfflineLaunch {
                 app_id: "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ".into(),
                 path: "pages/index".into(),
                 expires_at: checked + TimeDelta::hours(24),
@@ -378,7 +398,7 @@ mod tests {
                     socket: vec![],
                 },
                 info: None,
-            }),
+            })),
         }
     }
 

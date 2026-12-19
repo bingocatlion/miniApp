@@ -54,7 +54,7 @@ sqlite / bundled-sqlite / indexeddb / js / native-tls / rustls-tls   # [搬]
 | `conversations.rs`、`p2p/*` | — | 0 | gate(p2p)（已有） | |
 | `platform_adapter.rs` | 6502 | 30 | modify | 最大文件：平台检测 / 传输选择保留，IM 存储与协议注入（约 30 处）抽到 `platform_adapter_im.rs` gate(im) |
 | `im/session_rpc.rs` | — | — | gate(im) | DC 发现、账号会话与差量同步通过同一异步 RPC 传输提交请求。平台适配器解析 DC 响应，协议传输管理回执与超时。 |
-| `bin/updates_migration_audit.rs` | — | — | gate(im) | |
+| `bin/`、`src/bin/`、`examples/*_harness`、`sdk-difference-harness` | — | — | remove | 删除上游审计和差量测试的 SDK 构建入口 |
 | e2ee | — | — | **缺失** | 上游 `uk-sdk-crypto` 拒绝（UX-60），`src/e2ee` 已删；bindings 用 `crypto_unavailable.rs` 占位。D15：P7 取回或 MLS 重写 |
 | `management/` | — | — | [新] gate(management) | `ManagementClient{dev,tenant,ops}`，由 `scripts/gen-sdk.mjs` 从 `docs/contracts/catalog.json` 生成方法与 DTO |
 | `request/` | — | — | [新] gate(request) | `mp.request`：校验 `allowed_domains.request`（`3416`），附 `Authorization` 用户 token |
@@ -110,10 +110,13 @@ cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features
 cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,indexeddb,js           # Web 宿主（默认，不含 IM）
 cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,im,client-storage-indexeddb,js   # Web 宿主 + IM（opt-in）
 # bindings
-cargo check -p mp-sdk-ffi --target aarch64-linux-android --features android
+# Android uses the release AAR feature set and the Android TLS backend.
+cargo check -p mp-sdk-ffi --target aarch64-linux-android --no-default-features --features android,host,im-group,animation
 cargo check -p mp-sdk-ffi --target aarch64-apple-ios
 cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features console-dev   # console-tenant / console-ops 同理
-cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown                  # host 默认
+cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features host,js,single-threaded
+cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features host,js,single-threaded,client-storage-indexeddb
+cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown                  # 既有消息客户端兼容构建
 # 反向断言：非 im 构建不链接 im-protocol
 cargo tree -p mp-sdk-core --target aarch64-linux-android --no-default-features --features file,media,store,updates,request -i mp-im-protocol  # 期望：无输出 / 报错 not found
 bash sdk/scripts/verify-feature-matrix.sh
@@ -122,15 +125,15 @@ bash sdk/scripts/verify-feature-matrix.sh
 ## 6. 体积测量
 
 ```bash
-# Android .so（release, strip）
-cargo build -p mp-sdk-ffi --release --target aarch64-linux-android --features android
-llvm-strip target/aarch64-linux-android/release/libmp_sdk_ffi.so && ls -l $_
-# iOS staticlib → 通过 example app 的 IPA 增量测量（Xcode App Thinking Size Report）
-bash sdk/scripts/build-xcframework.sh
+# Android ARM64 非 IM Release 库，使用 AAR 的 API 21 下限
+bash sdk/scripts/measure-android-host-size.sh "$ANDROID_NDK_HOME" /path/to/new-android-size-directory
+# iOS 设备版控制组与 SDK 组，输出本机 IPA 增量
+CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+  bash sdk/scripts/measure-ios-host-ipa.sh /path/to/new-ios-size-directory
 # wasm
 wasm-pack build sdk/bindings-wasm --release --target web -- --no-default-features --features console-dev
 wasm-opt -Oz -o out.wasm pkg/mp_sdk_wasm_bg.wasm && gzip -9 -c out.wasm | wc -c
-node sdk/bindings-wasm/scripts/check-bundle-size.js        # 阈值 2 MB gzip [搬]
+node sdk/bindings-wasm/scripts/check-bundle-size.js --host /path/to/wasm-bindgen-web-output
 ```
 
 | 产物 | 预算 | 说明 |
@@ -142,6 +145,41 @@ node sdk/bindings-wasm/scripts/check-bundle-size.js        # 阈值 2 MB gzip [�
 | wasm `host`（gzip） | ≤ 2 MB | 现有门禁 |
 
 每次 PR 记录到 `sdk/size-report.json`，超出预算 10% CI 失败。
+
+SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen --target web` 产物运行 `wasm-opt -Oz`，再以 gzip level 9 计量 WASM 二进制及 JS 加载器。两文件须存在且非空，合计不得超过 2 MiB。作业保留 `host-wasm-size` JSON 报告。
+
+`sdk-native-size` 在独立作业中测量 Android API 21 的完整非 IM ARM64 库和 iOS 16 的非 IM 单架构 IPA 增量。`sdk-size` 汇总这两个报告、三个控制台 WASM 以及 Web 宿主，共六项。每项记录预算、实测和阻断上限。实测超过预算的 110% 时作业失败，输入缺失、源码版本不一致或错误的制品配置也会失败。即使门禁失败，作业仍上传本次生成的 `sdk/size-report.json`，供评审查看实测数据和失效原因。 [SDK 工作流](../../../.github/workflows/sdk.yml) [Actions 状态条件](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions)
+
+Android 体积作业使用相同源码、API 21、NDK、Rust 和链接参数测量五个增量。`animation` 和 `im` 都对照非 IM 宿主，估值分别为 1,000,000 和 2,000,000 字节。`im-group` 以 `im` 制品为基准，估值 600,000 字节。两份库都验证 `AppSession.im()` 导出，群组入口随 `im-group` 启用。`p2p` 对照 `im-group`，估值 800,000 字节。`p2p-iroh` 对照同一 P2P 制品，估值 3,000,000 字节。汇总将剥离符号后的字节差填入 `featureDeltas`。差值在估值上下各 20% 的闭区间内才通过。缺少当前项或其依赖制品的报告，以及构建配置不同，都会使对应比较失败。其他 feature 的增量继续在 F6 11.1 验收。 [估值表](../sdk/mp-sdk-core.md#3-feature-矩阵)
+
+Android 子报告的 `native_compiler_flags_sha256` 记录全局、交叉目标和 ARM64 专用的 C/C++ 编译参数，以及控制参数解析和默认选项的环境变量。两份报告的指纹必须一致才能计算增量。已有报告如果缺少指纹，需重新测量后再用于门禁。
+
+ARM64 Release AAR 和体积脚本共用 `sdk/scripts/android-sqlite.flags`，默认关闭 SDK 自有数据库未使用的 FTS3、FTS5、RTree 和 DBSTAT 扩展。体积对照可以通过显式设置 `LIBSQLITE3_FLAGS=` 使用 SQLite 上游默认值，调用方指定的其他 SQLite 编译选项也会照常传入。报告的 `sqlite_cflags` 记录实际参数。
+
+iOS 本机测量需要完整 Xcode、`aarch64-apple-ios` Rust 目标和当前 Rust 工具链的 `llvm-tools`。两个 IPA 使用同一个 Swift 宿主、iOS 16 最低系统和 ARM64 设备目标。SDK 组使用 `host,native-tls,bundled-sqlite` 及同次构建生成的 Swift 绑定。链接器保留 SDK 的全部公开 Rust FFI 符号。脚本验证签名、设备架构和符号差异，记录压缩包和解压后 Payload 的增量。正式分发尺寸仍由带分发签名的 Xcode App Thinning Size Report 验证。
+
+省略 Cargo 的三个配置变量可按默认 Release 对照。2026-12-06 的本机测量使用 Xcode 27.2。剥离局部符号后，默认 Rust Release 的 IPA 增量约 9.16 MiB。采用上述 Rust 体积配置后为 5.13 MiB。 [两组测量记录](../../../sdk/size-report.json)
+
+Android ARM64 体积对比可在同一工具链及同一 feature 集下使用下列命令。`ndk_bin` 指向 NDK LLVM 工具目录。查看剥离前后的 `.so` 体积和运行时依赖，并用 `llvm-nm -D --defined-only` 核对导出名称。
+
+```bash
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android24-clang" \
+CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android24-clang" \
+AR_aarch64_linux_android="$ndk_bin/llvm-ar" \
+CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+cargo rustc --locked -p mp-sdk-ffi --lib --crate-type cdylib --release \
+  --target aarch64-linux-android --no-default-features --features android,host -- \
+  -Cllvm-args=-outliner-benefit-threshold=32 \
+  -Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,--icf=safe -Clink-arg=-Wl,-O2
+"$ndk_bin/llvm-strip" --strip-all -o "$stripped_library" target/aarch64-linux-android/release/libmp_sdk_ffi.so
+wc -c "$stripped_library"
+```
+
+2026-12-06 的对照记录包含原构建、仅修改链接参数的构建，以及调整正则依赖后的构建。三份均保留相同的非 IM 宿主 UDL。 [实测数据](../../../sdk/size-report.json)
+
+Android 测量脚本默认使用 SDK AAR 的 API 21 下限，输出剥离后的库、ELF 段、导出名称、UDL 和 JSON 报告。第四个参数接受 `animation`、`im-group`、`p2p` 或 `p2p-iroh`。IM 和 P2P 变体会核对各自的公开入口。所有变体使用相同体积配置。ARM64 构建把 LLVM 重复指令提取的最小收益设为 32 字节，并记录在 `profile_overrides`。对照测量中，减少短函数的异常展开条目让整库缩小 380,592 字节。 [构建与设备回执](../../gates/evidence/f6-android-arm64-outlining-20261206/receipt.json)
+
+第三个参数可指定较高的 API 下限。API 23 起可使用 Android 压缩重定位，脚本按下限选择编码并核对 ELF 标记。报告按实际的 API 下限记录。 [Android NDK 构建系统指南](https://android.googlesource.com/platform/ndk/+/ndk-r28-release/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)
 
 ## 7. 验收清单
 

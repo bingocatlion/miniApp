@@ -3,12 +3,14 @@
 use std::sync::Arc;
 
 use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
+use chrono::{DateTime, TimeDelta, Utc};
 use diesel::{
     pg::PgConnection,
     sql_types::{BigInt, Bool, Integer, Nullable, Text, Uuid as SqlUuid},
     OptionalExtension, QueryableByName, RunQueryDsl,
 };
 use mp_kernel::{
+    clock::{Clock, SystemClock},
     host_key::{derive_sign_key, GeneratedHostKey},
     ids::PublicIdKind,
 };
@@ -22,8 +24,10 @@ use zeroize::Zeroizing;
 use mp_infra::cache::CacheClient;
 
 use crate::{
+    audit::{AuditDetails, AuditEntry, AuditWriter},
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
+    outbox::TenantTxConn,
     repository::{
         diesel_impl::TenantTx, HostApp, HostAppRepository, HostKey, HostKeyTarget, NewHostApp,
         NewHostKey, RepositoryError,
@@ -71,6 +75,7 @@ pub struct HostAppService {
     repository: Arc<dyn HostAppRepository>,
     kms: Arc<dyn KmsEnvelope>,
     key_ref: String,
+    clock: Arc<dyn Clock>,
     #[cfg(feature = "redis-cache")]
     cache: Option<HostKeyCache>,
 }
@@ -88,9 +93,16 @@ impl HostAppService {
             repository,
             kms,
             key_ref: key_ref.into(),
+            clock: Arc::new(SystemClock),
             #[cfg(feature = "redis-cache")]
             cache: None,
         }
+    }
+
+    /// Uses the supplied clock for the host credential lifecycle.
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Send credential invalidations through the configured deployment cache namespace.
@@ -106,7 +118,7 @@ impl HostAppService {
         tenant_id: Uuid,
         data: CreateHostApp,
     ) -> Result<HostApp, JsonApiError> {
-        self.in_tenant_transaction(tenant_id, move |conn, repo| {
+        self.in_tenant_transaction(tenant_id, move |conn, repo, clock| {
             HostAppQuotaGuard::check(conn, tenant_id)?;
             let id = Uuid::now_v7();
             let host = repo.create_host_with_id(
@@ -121,6 +133,7 @@ impl HostAppService {
                     user_source: data.user_source,
                 },
             )?;
+            audit_host_creation(conn, &host, clock.now())?;
             tracing::debug!(%tenant_id, host_app_id = %host.id, "host app registered");
             Ok(host)
         })
@@ -148,9 +161,34 @@ impl HostAppService {
         host_app_id: Uuid,
         suspended: bool,
     ) -> Result<bool, JsonApiError> {
-        self.in_tenant_transaction(tenant_id, move |conn, repo| {
+        self.in_tenant_transaction(tenant_id, move |conn, repo, clock| {
             match repo.set_suspended(conn, tenant_id, host_app_id, suspended) {
-                Ok(changed) => Ok(changed),
+                Ok(changed) => {
+                    if changed {
+                        let (action, from, to, reason) = if suspended {
+                            ("host_app.suspend", "active", "suspended", "host_suspended")
+                        } else {
+                            (
+                                "host_app.unsuspend",
+                                "suspended",
+                                "active",
+                                "host_unsuspended",
+                            )
+                        };
+                        write_audit(
+                            conn,
+                            tenant_id,
+                            action,
+                            PublicIdKind::Host.encode(host_app_id.as_u128()),
+                            AuditDetails::State {
+                                before: json!({"from": from}),
+                                after: json!({"to": to, "reason": reason}),
+                            },
+                            clock.now(),
+                        )?;
+                    }
+                    Ok(changed)
+                }
                 Err(RepositoryError::NotFound(_)) => {
                     Err(JsonApiError::new(ErrorCode::ResourceNotFound).into())
                 }
@@ -168,16 +206,17 @@ impl HostAppService {
         environment: HostKeyEnvironment,
     ) -> Result<IssuedHostKey, JsonApiError> {
         let environment = environment.as_str();
-        self.in_tenant_transaction(tenant_id, move |conn, repo| {
+        self.in_tenant_transaction(tenant_id, move |conn, repo, _| {
             require_open_key_slot(conn, repo, tenant_id, host_app_id, environment)
         })
         .await?;
 
         let (data, secret) = self.prepare_host_key(environment).await?;
-        let key = self.in_tenant_transaction(tenant_id, move |conn, repo| {
+        let key = self.in_tenant_transaction(tenant_id, move |conn, repo, clock| {
             repo.lock_host(conn, tenant_id, host_app_id)?;
             require_open_key_slot(conn, repo, tenant_id, host_app_id, environment)?;
             let key = repo.insert_key(conn, tenant_id, host_app_id, &data)?;
+            audit_key_change(conn, tenant_id, "host_key.create", key.id, key.id, clock.now())?;
             tracing::debug!(%tenant_id, %host_app_id, key_id = %key.id, environment, "host key issued");
             Ok(key)
         }).await?;
@@ -191,7 +230,7 @@ impl HostAppService {
         key_id: Uuid,
     ) -> Result<IssuedHostKey, JsonApiError> {
         let target = self
-            .in_tenant_transaction(tenant_id, move |conn, repo| {
+            .in_tenant_transaction(tenant_id, move |conn, repo, _| {
                 let target = find_key_target(conn, repo, tenant_id, key_id)?;
                 require_rotation_target(&target)?;
                 Ok(target.key)
@@ -201,17 +240,34 @@ impl HostAppService {
 
         let host_app_id = target.host_app_id;
         let (key, changed) = self
-            .in_tenant_transaction(tenant_id, move |conn, repo| {
+            .in_tenant_transaction(tenant_id, move |conn, repo, clock| {
                 repo.lock_host(conn, tenant_id, host_app_id)?;
                 let target = find_key_target(conn, repo, tenant_id, key_id)?;
                 require_rotation_target(&target)?;
+                let now = clock.now();
+                let expires_at =
+                    now.checked_add_signed(TimeDelta::hours(168))
+                        .ok_or_else(|| {
+                            RepositoryError::Validation("host key rotation expiry overflow".into())
+                        })?;
                 let mut changed =
                     repo.retire_rotating_keys(conn, tenant_id, host_app_id, &data.environment)?;
-                if !repo.start_key_rotation(conn, tenant_id, key_id)? {
+                for retired in &changed {
+                    audit_key_change(
+                        conn,
+                        tenant_id,
+                        "host_key.revoke",
+                        retired.id,
+                        retired.id,
+                        now,
+                    )?;
+                }
+                if !repo.start_key_rotation(conn, tenant_id, key_id, expires_at)? {
                     return Err(JsonApiError::new(ErrorCode::HostKeyInvalid).into());
                 }
                 changed.push(target.key);
                 let key = repo.insert_key(conn, tenant_id, host_app_id, &data)?;
+                audit_key_change(conn, tenant_id, "host_key.rotate", key_id, key.id, now)?;
                 Ok((key, changed))
             })
             .await?;
@@ -224,11 +280,20 @@ impl HostAppService {
     /// Revoke the specified key under its authenticated tenant.
     pub async fn revoke_key(&self, tenant_id: Uuid, key_id: Uuid) -> Result<(), JsonApiError> {
         let key = self
-            .in_tenant_transaction(tenant_id, move |conn, repo| {
+            .in_tenant_transaction(tenant_id, move |conn, repo, clock| {
                 let target = find_key_target(conn, repo, tenant_id, key_id)?;
                 repo.lock_host(conn, tenant_id, target.key.host_app_id)?;
                 let target = find_key_target(conn, repo, tenant_id, key_id)?;
-                repo.revoke_key(conn, tenant_id, key_id)?;
+                if repo.revoke_key(conn, tenant_id, key_id)? {
+                    audit_key_change(
+                        conn,
+                        tenant_id,
+                        "host_key.revoke",
+                        key_id,
+                        key_id,
+                        clock.now(),
+                    )?;
+                }
                 Ok(target.key)
             })
             .await?;
@@ -296,22 +361,92 @@ impl HostAppService {
     ) -> Result<T, JsonApiError>
     where
         T: Send + 'static,
-        F: FnOnce(&mut PgConnection, &dyn HostAppRepository) -> Result<T, HostWriteError>
+        F: FnOnce(
+                &mut PgConnection,
+                &dyn HostAppRepository,
+                &dyn Clock,
+            ) -> Result<T, HostWriteError>
             + Send
             + 'static,
     {
         let pool = self.pool.clone();
         let repo = self.repository.clone();
+        let clock = self.clock.clone();
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepositoryError::from)?;
             conn.build_transaction().read_committed().run(|conn| {
-                TenantTx::run_with(conn, tenant_id, |conn| operation(conn, repo.as_ref()))
+                TenantTx::run_with(conn, tenant_id, |conn| {
+                    operation(conn, repo.as_ref(), clock.as_ref())
+                })
             })
         })
         .await
         .map_err(|_| unavailable("database task"))?
         .map_err(HostWriteError::into_api_error)
     }
+}
+
+/// Audits a newly registered host in the transaction that persisted it.
+pub(crate) fn audit_host_creation(
+    conn: &mut PgConnection,
+    host: &HostApp,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    write_audit(
+        conn,
+        host.tenant_id,
+        "host_app.create",
+        host.host_ref.clone(),
+        AuditDetails::State {
+            before: json!({"from": "absent"}),
+            after: json!({"to": host.state, "reason": "host_registered"}),
+        },
+        now,
+    )
+}
+
+/// Records only the internal key identifiers; the audit writer supplies the mask.
+fn audit_key_change(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    action: &'static str,
+    resource_id: Uuid,
+    key_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    write_audit(
+        conn,
+        tenant_id,
+        action,
+        format!("host_key:{resource_id}"),
+        AuditDetails::Secret {
+            key_id: key_id.to_string(),
+        },
+        now,
+    )
+}
+
+/// Appends the authoritative audit row for an internal host operation.
+fn write_audit(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    action: &'static str,
+    resource_ref: String,
+    details: AuditDetails,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    AuditWriter.write_in(
+        &mut TenantTxConn::new(conn, tenant_id),
+        AuditEntry {
+            surface: "admin".into(),
+            actor_kind: "system".into(),
+            actor_id: "host_identity".into(),
+            action: action.into(),
+            resource_ref,
+            created_at: now,
+            details,
+        },
+    )
 }
 
 #[derive(Debug, thiserror::Error)]

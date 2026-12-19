@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "gate": "F4 5.5 local Docker Redis cache topology contracts",
+  "source_revision": "5a2cbd8c61f94a9045e1b4a6a9ea4bcbb07c77a3",
+  "started_at": "2026-12-05T11:19:59+08:00",
+  "finished_at": "2026-12-05T11:22:28+08:00",
+  "fixture": {
+    "image_id": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+    "version": "7.4.12",
+    "architecture": "arm64",
+    "listen_scope": "loopback",
+    "cluster_primaries": 3,
+    "container_removed": true
+  },
+  "cargo_exit_code": 0,
+  "test_results": {
+    "cache_contract_test": {"passed": 3, "failed": 0, "ignored": 0, "filtered": 0},
+    "passed_tests": ["standalone_cache_contract", "sentinel_cache_contract", "cluster_cache_contract"]
+  },
+  "log_sha256": "80e25f2caaa61e699d1c82020c7f5d65a576e0e05343486343cd12586c98c32a"
+}

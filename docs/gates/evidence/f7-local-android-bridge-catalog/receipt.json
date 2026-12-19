@@ -1,0 +1,74 @@
+{
+  "checkedDate": "2026-12-03",
+  "sdkSourceRevision": "6aed887f",
+  "androidApi": 34,
+  "androidAbi": "arm64-v8a",
+  "diminaVersion": "1.8.0",
+  "nonLoopbackIpv4AndIpv6Rejected": true,
+  "catalogSha256": "ae90faed60076bf3a3cb98a1d3976cf3c218579dcf6d05c01a473030b5b18760",
+  "adapterAarSha256": "2d0138312a676a8d17fa77bfa290a69581d8d13972ebb49fd6de5231d925b3b0",
+  "fullArtifact": {
+    "gradleTask": ":app:connectedCheck",
+    "method": "shouldCheckTheCompleteBridgeCatalog",
+    "passed": 1,
+    "sdkAarSha256": "fa46de2138ea299225577f542c745d589d11036c2bca75a58c981050e1c2cf76",
+    "workerOneShotEvents": 75,
+    "workerStreams": 6,
+    "developerConsentCancelCode": 9003,
+    "approvedLoopbackHttpsStatus": 200,
+    "imCredentialDenialCode": 3801,
+    "streamOverflowRecoveryCode": 9015
+  },
+  "reducedArtifact": {
+    "gradleTask": ":app:connectedCheck",
+    "method": "shouldRejectCompiledOutCatalogSurface",
+    "passed": 1,
+    "sdkAarSha256": "b4e3015fa4d1030324d59dc29c4bb3e49120c09f71939e71cec36d5e70a05a50",
+    "compiledOutModule": "MPP2P"
+  },
+  "verifiedFailureFixtures": [
+    "ticket_mismatch",
+    "capability_missing",
+    "invalid_virtual_path",
+    "surface_disabled",
+    "not_implemented",
+    "unknown_event",
+    "bridge_too_old",
+    "payload_too_large",
+    "event_overflow",
+    "im_session_not_allowed",
+    "account_not_bound",
+    "user_cancelled",
+    "invalid_scope",
+    "manifest_domain_denied",
+    "launch_info_unavailable"
+  ],
+  "br06": {
+    "handshakes": 1032,
+    "warmup": 32,
+    "handler": {
+      "samples": 1000,
+      "mainLooper": 0,
+      "threadCount": 1,
+      "threadNames": [
+        "JSThread-1"
+      ],
+      "p50Ns": 30750,
+      "p95Ns": 66708,
+      "p99Ns": 115792,
+      "maxNs": 360333
+    },
+    "callback": {
+      "samples": 1000,
+      "mainLooper": 1000,
+      "threadCount": 1,
+      "threadNames": [
+        "main"
+      ],
+      "p50Ns": 178250,
+      "p95Ns": 258958,
+      "p99Ns": 435834,
+      "maxNs": 1195500
+    }
+  }
+}

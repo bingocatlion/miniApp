@@ -1,0 +1,56 @@
+{
+  "baseRevision": "b5477dbbc1d1a261d4e2ff6c86a08a602a68e532",
+  "checkedDate": "2026-12-06",
+  "scope": "F7 12.2 bidirectional iOS P2P demo screens in two app containers on one simulator",
+  "simulator": {
+    "architecture": "arm64",
+    "modelName": "iPhone 17e",
+    "osBuildNumber": "24B114",
+    "osVersion": "27.2"
+  },
+  "xcodeVersion": [
+    "Xcode 27.2",
+    "Build version 27B48"
+  ],
+  "postgresVersion": "17.12",
+  "network": "Loopback Auth, Wire2 WSS and Iroh with relay and port mapping disabled",
+  "apps": {
+    "sender": {
+      "bundleId": "co.mp.demo.host-im.p2psender",
+      "keychainAccessGroup": "MINIAPPDEV.co.mp.demo.host-im.p2psender",
+      "testedAppDebugDylibSha256": "ff2ada6a96b111db6f805fcca3fd04d9f2f58eb8a6ef4d7d936c9a94c7c9da61"
+    },
+    "receiver": {
+      "bundleId": "co.mp.demo.host-im",
+      "keychainAccessGroup": "MINIAPPDEV.co.mp.demo.host-im",
+      "testedAppDebugDylibSha256": "bdf80f4597dbbc123c779b01f410b1554680362df555617d83d942450052c978"
+    }
+  },
+  "loopbackSdkArchiveSha256": "c9cf77ddeb5d16d2c4760af7fbfb4b4ed74270677b1c2627afab012da79dd566",
+  "loopbackFixturePatchSha256": "f84a62f8e5454bd13501ec22ac56f0c2f9555ef404cc603df84c9c0715b6ff93",
+  "negativeControl": {
+    "description": "Old app missing the P2P fixture import control failed in the actual XCTest",
+    "appDebugDylibSha256": "4873940276f7219a2a1b628d13367a5322814508deb85e81dcdbc582128d036b",
+    "failedTests": 1
+  },
+  "iosUiTestsPassed": {
+    "dualScreenP2p": 1,
+    "stockConfigurationPicker": 1
+  },
+  "iosRustPostgresWire2TestPassed": true,
+  "iosReceipt": "BOUND_IOS_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1",
+  "androidSharedFixtureRegression": {
+    "rustPostgresWire2TestsPassed": 1,
+    "androidInstrumentationTestsPassed": 2,
+    "receipt": "BOUND_ANDROID_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1"
+  },
+  "swiftPayloadContractPassed": true,
+  "postgresRowsRemainingForAcknowledgedTrace": 0,
+  "testContainersRemoved": true,
+  "discardedDedicatedIosSimulator": true,
+  "stoppedDedicatedAndroidEmulator": true,
+  "remaining": [
+    "Exercise complete Harmony P2P screens",
+    "Verify direct send and receive between two physical devices"
+  ]
+}

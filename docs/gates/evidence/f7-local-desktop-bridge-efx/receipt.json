@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-02",
+  "checkoutBaseRevision": "6ba02f3a534deee3446dd0c835988195afdc9cfd",
+  "target": "aarch64-apple-darwin",
+  "macOS": "27.2.1",
+  "rustc": "1.96.0",
+  "scope": "Desktop SDK core with signed loopback distribution and Auth fixtures",
+  "catalog": {
+    "path": "sdk/tests/bridge-fixtures/catalog.json",
+    "sha256": "7486f7680c7a56ee390d1a8ab211d1454487e5171231dd76daaa2c50e12dadf0",
+    "events": 81,
+    "failureFixtures": 15,
+    "catalogValidationTestsPassed": 6,
+    "generatedArtifactsCurrent": true
+  },
+  "profiles": [
+    {
+      "command": "cargo test --offline --locked -j2 -p mp-sdk-core --test bridge_fixtures",
+      "passed": 16,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "command": "cargo test --offline --locked -j2 -p mp-sdk-core --test bridge_fixtures --features im-group,p2p,animation",
+      "passed": 17,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "developerAuthorization": {
+    "partialApprovalAndS256": "passed",
+    "userCancelledFixtureCode": 9003,
+    "invalidScopeFixtureCode": 3412
+  }
+}

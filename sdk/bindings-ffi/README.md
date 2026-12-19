@@ -68,18 +68,15 @@ cargo build --release --target aarch64-apple-ios
 
 ### Generate Language Bindings
 
-```bash
-# Generate Kotlin bindings
-cargo run --bin uniffi-bindgen generate \
-    --library target/release/libmp_sdk_ffi.so \
-    --language kotlin \
-    --out-dir ./generated/kotlin
+Cargo assembles `src/api.udl` and the feature-gated `src/api_im.udl` into `OUT_DIR/api.udl`.
+Pass the definition emitted by the same build as the native library when using UDL mode.
 
-# Generate Swift bindings
-cargo run --bin uniffi-bindgen generate \
-    --library target/release/libmp_sdk_ffi.a \
-    --language swift \
-    --out-dir ./generated/swift
+The default Cargo features build a platform host. Enable `host,im` for application-bound IM through `AppSession.im()`.
+The upstream integrated client and the original Dart ABI use the explicit `legacy-client` profile.
+
+```bash
+cargo run -p mp-sdk-ffi --bin uniffi-bindgen -- generate "$SDK_BUILD_OUT/api.udl" \
+    --language kotlin --language swift --out-dir ./generated
 ```
 
 ## Project Structure
@@ -87,7 +84,8 @@ cargo run --bin uniffi-bindgen generate \
 ```
 bindings-ffi/
 ├── src/
-│   ├── api.udl           # UniFFI interface definition
+│   ├── api.udl           # Shared UniFFI interface and host extensions
+│   ├── api_im.udl        # IM declarations composed by the build script
 │   ├── lib.rs            # Main entry point
 │   ├── error.rs          # Error types
 │   ├── runtime.rs        # Async runtime management

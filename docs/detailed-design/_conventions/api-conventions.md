@@ -64,7 +64,7 @@
 | 头 | 方向 | 含义 |
 |---|---|---|
 | `Authorization: Bearer <token>` | 请求 | JWT（控制台）、`mpat_`（开放 API） |
-| `X-Tenant-Id` | 请求 | 仅运营面；切换租户上下文；非 system tenant 忽略 |
+| `X-Tenant-Id` | 请求 | 仅运营面；system tenant 可传公开 `mp_tnt_…` 引用或兼容 UUID 切换上下文；格式无效返回 1001，未知引用返回 1300；其他调用方忽略 |
 | `X-Request-Id` | 双向 | 幂等键与追踪 |
 | `X-Host-Key`、`X-Host-Ts`、`X-Host-Sign` | 请求 | 分发面服务端到服务端；终端 GET 用 query `host/ts/sign` |
 | `Accept-Language` / `Content-Language` | 双向 | 语言协商 |

@@ -230,7 +230,7 @@ mod tests {
                 .expect("calls lock")
                 .push((method_id, payload));
             if *self.fail.lock().expect("fail lock") {
-                return Err(SdkError::network("mock rpc failure"));
+                return Err(SdkError::Network("mock rpc failure".into()));
             }
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(completed) = &self.async_completed {
@@ -337,7 +337,13 @@ mod tests {
         confirmer.accumulate(11);
         rpc.set_fail(true);
         let err = confirmer.flush().await.expect_err("flush should fail");
-        assert!(matches!(err, SdkError::Network(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Network(_),
+                ..
+            }
+        ));
         assert_eq!(rpc.call_count(), 1);
 
         rpc.set_fail(false);

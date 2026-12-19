@@ -1,0 +1,14 @@
+{
+  "name": "@mp/web-locales",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./languages": "./src/languages.ts",
+    "./website": "./src/website.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

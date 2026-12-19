@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("../../../sdk/platforms/android/dimina-launch-log-redaction")
     repositories {
         google()
         mavenCentral()

@@ -8,7 +8,7 @@ use diesel::{
 use uuid::Uuid;
 
 use super::{
-    revocation::{RevocationCause, RevocationChain},
+    revocation::{RevocationCause, RevocationChain, RevokedCredentialDigests},
     TenantTx,
 };
 use crate::repository::RepositoryError;
@@ -51,7 +51,8 @@ struct CurrentUserState {
 }
 
 impl TerminalUserRepository {
-    /// Updates a scoped user and synchronously revokes R2 credentials for ban or delete.
+    /// Updates a scoped user and revokes R2 credentials within a database transaction.
+    /// Use the terminal-user service when the caller owns the post-commit cache invalidation.
     pub fn transition(
         conn: &mut PgConnection,
         tenant_id: Uuid,
@@ -59,6 +60,18 @@ impl TerminalUserRepository {
         target: TerminalUserState,
         now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
+        Self::transition_with_effects(conn, tenant_id, user_id, target, now)
+            .map(|(changed, _)| changed)
+    }
+
+    /// Returns exact cache digests for the terminal-user service to evict after commit.
+    pub(crate) fn transition_with_effects(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        target: TerminalUserState,
+        now: DateTime<Utc>,
+    ) -> Result<(bool, RevokedCredentialDigests), RepositoryError> {
         let result = TenantTx::run(conn, tenant_id, |conn| {
             let current = diesel::sql_query(
                 "SELECT state FROM mp_auth.mp_user WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
@@ -69,7 +82,7 @@ impl TerminalUserRepository {
             .optional()?
             .ok_or_else(|| RepositoryError::NotFound("terminal user in tenant scope".into()))?;
             if current.state == target.as_str() {
-                return Ok(false);
+                return Ok((false, RevokedCredentialDigests::default()));
             }
             if current.state == TerminalUserState::Deleted.as_str() {
                 return Err(RepositoryError::Validation(
@@ -87,13 +100,16 @@ impl TerminalUserRepository {
             .bind::<Text, _>(target.as_str())
             .bind::<Timestamptz, _>(now)
             .execute(conn)?;
-            if let Some(cause) = target.revocation_cause(user_id) {
-                RevocationChain::execute(conn, tenant_id, cause, now)?;
-            }
-            Ok(true)
+            let revoked = match target.revocation_cause(user_id) {
+                Some(cause) => {
+                    RevocationChain::execute_with_effects(conn, tenant_id, cause, now)?.digests
+                }
+                None => RevokedCredentialDigests::default(),
+            };
+            Ok((true, revoked))
         });
         tracing::debug!(%tenant_id, state = target.as_str(),
-            changed = matches!(result, Ok(true)), "terminal user state transition resolved");
+            changed = matches!(result, Ok((true, _))), "terminal user state transition resolved");
         result
     }
 }

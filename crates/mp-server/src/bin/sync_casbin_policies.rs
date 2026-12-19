@@ -40,11 +40,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let enforcer = Enforcer::new(model, adapter).await?;
     let enforcer = Arc::new(RwLock::new(enforcer));
 
-    let casbin_service = CasbinService::new(enforcer, casbin_repo);
+    let backend = db_manager.backend();
+    let casbin_service = CasbinService::new(enforcer, casbin_repo).with_backend(backend);
+    #[cfg(feature = "diesel-backend")]
+    if let Some(pool) = db_manager.diesel_pool().cloned() {
+        use mp_server::repository::diesel_impl::DieselCasbinRepository;
+        let tenants = DieselCasbinRepository::catalog_tenants(pool).await?;
+        casbin_service
+            .init_platform_policies()
+            .await
+            .map_err(|err| format!("Failed to sync global Casbin policies: {err:?}"))?;
+        casbin_service
+            .init_catalog_for_tenants(&tenants)
+            .await
+            .map_err(|err| format!("Failed to sync tenant Casbin policies: {err:?}"))?;
+        println!(
+            "Casbin policy sync completed for {} tenants.",
+            tenants.len()
+        );
+        return Ok(());
+    }
 
     let mut domains = BTreeSet::new();
     domains.insert("default".to_string());
-
     match casbin_service.list_domains().await {
         Ok(list) => {
             for domain in list {
@@ -54,10 +72,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Err(err) => {
-            log::warn!(
-                "Failed to list domains before policy sync: {:?}, fallback to default domain",
-                err
-            );
+            log::warn!("Failed to list policy domains before sync: {:?}", err);
         }
     }
 

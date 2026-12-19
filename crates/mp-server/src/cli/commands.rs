@@ -572,7 +572,7 @@ supported_locales = ["zh-CN", "en-US", "ja-JP"]
 }
 
 /// 内部密码哈希函数
-fn hash_password_internal(password: &str) -> Result<String, Box<dyn std::error::Error>> {
+pub(super) fn hash_password_internal(password: &str) -> Result<String, Box<dyn std::error::Error>> {
     use argon2::{
         password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
         Argon2,

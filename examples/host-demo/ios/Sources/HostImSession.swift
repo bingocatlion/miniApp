@@ -10,6 +10,7 @@ final class HostImSession {
     private let app: AppSession
     private let appID: String
     private let ticket: String
+    private let interactiveConsent: Bool
     private var messages: Subscription?
     private var readiness: Subscription?
     private var im: ImClient?
@@ -25,11 +26,12 @@ final class HostImSession {
     }
 
     /// Retains only this launch's SDK and application handles.
-    private init(sdk: MpSdk, app: AppSession, appID: String, ticket: String) {
+    init(sdk: MpSdk, app: AppSession, appID: String, ticket: String, interactiveConsent: Bool = false) {
         self.sdk = sdk
         self.app = app
         self.appID = appID
         self.ticket = ticket
+        self.interactiveConsent = interactiveConsent
     }
 
     /// Initializes callbacks before the first connection so initial synchronization is observable.
@@ -57,12 +59,39 @@ final class HostImSession {
 
     /// Opens or reopens the SDK connection with the same ticket, subscriptions and outbox.
     func connect() async throws {
-        im = try await app.im()
+        im = try await interactiveConsent ? app.imWithConsent() : app.im()
+    }
+
+    /// Reads the account confirmed by the current Wire2 session.
+    func userID() throws -> String {
+        String(try requireClient().userId())
     }
 
     /// Pauses the current transport without discarding the ticket or cached history.
     func disconnect() async throws {
         try await requireClient().disconnect()
+    }
+
+    /// Registers this device for the APNs environment used by the signed host build.
+    func registerPushToken(_ token: String) async throws {
+        #if MP_HOST_APNS_PRODUCTION
+        let provider = ImPushTokenProvider.apns
+        #else
+        let provider = ImPushTokenProvider.apnsSandbox
+        #endif
+        try await requireClient().registerPushToken(provider: provider, token: token)
+    }
+
+    /// Reopens the bound channel and resolves a notification after account synchronization.
+    func resolveNotification(_ reference: String) async throws -> String? {
+        try await connect()
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(10))
+        while try app.readiness().im != .caughtUp {
+            guard clock.now < deadline else { throw SessionError.synchronizationTimeout }
+            try await clock.sleep(for: .milliseconds(100))
+        }
+        return try await requireClient().resolvePrivatePushPeer(sessionRef: reference).map { String($0) }
     }
 
     /// Reads the most recent messages from the authenticated conversation.
@@ -99,5 +128,6 @@ final class HostImSession {
 
     private enum SessionError: Error {
         case notConnected
+        case synchronizationTimeout
     }
 }

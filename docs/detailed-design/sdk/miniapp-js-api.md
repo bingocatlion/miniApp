@@ -180,7 +180,7 @@ interface MpMedia {
   compressImage(o: { path: string; quality?: number /*0–1，默认0.8*/; maxWidth?: number; maxHeight?: number; format?: 'jpeg'|'png'|'webp' }): Promise<{ path: string; width: number; height: number; size: number }>
   compressVideo(o: { path: string; quality?: 'low'|'medium'|'high'; bitrateKbps?: number; maxResolution?: number; onProgress?: (p: number) => void }): MediaTask
   transcode(o: { path: string; container: 'mp4'; videoCodec?: 'h264'|'hevc'; audioCodec?: 'aac'; onProgress?: (p: number) => void }): MediaTask
-  compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number] }; onProgress?: (p: number) => void }): MediaTask
+  compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number]; fps?: number; audioCodec?: 'aac'|'none'; audioMixPolicy?: 'none'|'replace'|'mix'|'keep_original' }; onProgress?: (p: number) => void }): MediaTask
   probe(): Promise<{ videoEncode: string[]; maxResolution: { width: number; height: number }; ffmpeg: boolean }>
   animation: {
     load(o: { path?: string; stickerId?: string; format?: 'lottie'|'apng' }): Promise<{ assetId: string; width: number; height: number; frameRate: number; durationMs: number }>
@@ -199,6 +199,91 @@ type CompositionTimeline = Record<string, unknown>   // 结构见 mp-sdk-core me
 渲染说明：动画帧由原生 `AnimationManager` 渲染；首版（P7，feature `animation`）`<mp-animation player-id>` 自定义组件采用逐帧 `canvas` 绘制（原生每帧经 `MPMedia.onEvent{kind:'frame'}` 推送 `frame_b64` RGBA 帧，≤ 30 fps、≤ 256×256，单帧低于桥 512 KB 上限），不依赖 dimina 原生组件槽位；原生同层渲染作为后续优化，不在 v1 范围。
 
 `MediaTask.taskId` 在宿主接受任务后可用。提交期间取消时，若宿主随后返回任务 ID，SDK 会取消该任务并释放订阅。媒体结果由任务流提供，订阅建立后再读取一次宿主状态，覆盖订阅前已经完成的任务。`AnimationPlayer.seek(ms)` 按素材帧率定位到协议的帧编号。
+
+配置沙箱解析器的 iOS 和 Android 宿主支持小程序压缩本地视频。返回的 `path` 指向当前应用临时目录中的 MP4。`onProgress` 当前报告运行前后的 0 和 100，终态区分成功、失败与取消。
+
+```ts
+const task = sdk.media.compressVideo({ path: selectedVirtualPath, quality: 'medium', maxResolution: 720 })
+const { path: compressedVideo } = await task
+```
+
+显式转码使用同一种任务回执。`videoCodec` 默认 `h264`，音轨默认 AAC。设备编码能力不足时，Promise 按媒体错误码 9016 拒绝。
+
+```ts
+const { path: mp4 } = await sdk.media.transcode({ path: selectedVirtualPath, container: 'mp4', videoCodec: 'h264' })
+```
+
+`compose` 需要合成处理器以及应用的 `media`、`file` 能力和 `file.read` 授权。配置沙箱解析器的 iOS 和 Android Dimina 宿主自带处理器。使用上传后获得的文件引用填充 `source.file_id`。时间线内的字段沿用桥协议的下划线命名。成功结果返回当前应用临时目录中的 MP4 虚拟路径。 [宿主支持范围](bindings.md#swift-和-kotlin-的应用视频合成)
+
+`audioMixPolicy` 默认是 `replace`，有外部音轨时用它替换原声。`mix` 保留原声并混合外部音轨。`keep_original` 只保留原声，`none` 移除音轨。`audioCodec: 'none'` 也可直接输出静音视频。
+
+`output.fps` 可指定 1 至 240 的整数帧率，实际可用值取决于设备和输出画布。
+
+```ts
+const task = sdk.media.compose({
+  timeline: {
+    duration_ms: 1500,
+    canvas: { width: 640, height: 360 },
+    tracks: [{
+      id: 'base', kind: 'video', source: { file_id: uploadedFileRef },
+      time: { start_ms: 0, duration_ms: 1500, source_start_ms: 500 },
+    }, {
+      id: 'voice', kind: 'audio', source: { file_id: uploadedAudioRef },
+      time: { start_ms: 200, duration_ms: 1000, source_start_ms: 100 },
+      mix: { volume: 0.7, fade_in_ms: 100, fade_out_ms: 100 },
+    }],
+  },
+  output: { container: 'mp4', resolution: [640, 360], fps: 29, audioMixPolicy: 'mix' },
+})
+const { path: composition } = await task
+```
+
+<a id="ios-图片图层"></a>
+
+### 图片图层
+
+在 iOS 或 Android 宿主上，把图片轨道加入 `timeline.tracks`。以下图层从输出视频第 300 毫秒开始显示，从画布右上方移到画布中央，完成移动后停留在中央。
+
+```ts
+const imageTrack = {
+  id: 'logo', kind: 'image', source: { file_id: uploadedImageRef },
+  time: { start_ms: 300, duration_ms: 1000 },
+  transform: {
+    center: { x: 0.8, y: 0.2 }, size: { width: 0.15, height: 0.15 },
+    opacity: 0.8, z_index: 2,
+  },
+  keyframes: [
+    { at_ms: 0, center: { x: 0.8, y: 0.2 }, interpolation: 'linear' },
+    { at_ms: 400, center: { x: 0.5, y: 0.5 } },
+  ],
+}
+```
+
+<a id="android-tgs-动态素材"></a>
+
+### TGS 动态素材
+
+iOS 和 Android 宿主可将已上传的 TGS 素材作为图层。以下示例从素材第 120 毫秒开始播放一次，并沿用图片示例的图层变换。
+
+```ts
+const stickerTrack = {
+  ...imageTrack,
+  id: 'sticker', kind: 'tgs', source: { file_id: uploadedTgsRef },
+  time: { start_ms: 300, duration_ms: 1000, source_start_ms: 120 },
+  render: { loop: false, background: 'transparent' },
+}
+```
+
+### WebM 动态素材
+
+iOS 和 Android 宿主可使用已发布的 VP8 或 VP9 WebM 文件作为透明图层。通过平台文件接口上传时，`platform_settings.file_content_types` 需允许 `video/webm`。以下轨道沿用贴纸示例的素材偏移、位置和播放设置。
+
+```ts
+const webmTrack = {
+  ...stickerTrack,
+  id: 'webm-sticker', kind: 'webm', source: { file_id: uploadedWebmRef },
+}
+```
 
 ## 8. mp.store
 

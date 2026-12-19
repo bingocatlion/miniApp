@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use im_protocol::server::session_auth::AuthenticatedIdentity;
+use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
 use tokio::{
     sync::{broadcast, mpsc, Mutex, Notify},
     task::JoinHandle,
@@ -26,15 +26,23 @@ pub type PlatformSockets = parking_lot::Mutex<BTreeMap<String, PlatformSocket>>;
 /// Weak control handle for an online socket, owned by the gateway's revocation sweep.
 #[derive(Clone)]
 pub struct PlatformSocket {
+    connection_id: String,
     link: Weak<Mutex<Wire2Socket>>,
+    auth: Weak<Wire2SessionAuth>,
     outbound: mpsc::WeakUnboundedSender<Vec<u8>>,
 }
 
 impl PlatformSocket {
     /// Tracks the actor without extending the life of its state or outbound queue.
-    pub fn new(link: &Wire2WebSocketLink, outbound: &mpsc::UnboundedSender<Vec<u8>>) -> Self {
+    pub fn new(
+        link: &Wire2WebSocketLink,
+        auth: &Arc<Wire2SessionAuth>,
+        outbound: &mpsc::UnboundedSender<Vec<u8>>,
+    ) -> Self {
         Self {
+            connection_id: link.connection_id.clone(),
             link: Arc::downgrade(&link.state),
+            auth: Arc::downgrade(auth),
             outbound: outbound.downgrade(),
         }
     }
@@ -53,13 +61,19 @@ impl PlatformSocket {
 
     /// Queues the terminal SESSION and close in nonce order if the checked identity is still bound.
     async fn revoke(&self, expected: &AuthenticatedIdentity) -> bool {
-        let (Some(link), Some(outbound)) = (self.link.upgrade(), self.outbound.upgrade()) else {
+        let (Some(link), Some(auth), Some(outbound)) = (
+            self.link.upgrade(),
+            self.auth.upgrade(),
+            self.outbound.upgrade(),
+        ) else {
             return false;
         };
         let Ok(mut link) = tokio::time::timeout(Duration::from_secs(1), link.lock()).await else {
             return false;
         };
-        link.channel.revoke(expected, &outbound).await
+        link.channel
+            .revoke(&self.connection_id, expected, &auth, &outbound)
+            .await
     }
 }
 

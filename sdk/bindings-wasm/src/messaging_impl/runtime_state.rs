@@ -44,6 +44,7 @@ use self::crypto_unavailable::WasmCryptoMachine;
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
 
+#[cfg(feature = "legacy-client")]
 use crate::auth::AuthManager;
 use crate::error::SdkError;
 use crate::utils::init_panic_hook;
@@ -274,7 +275,7 @@ fn log_messaging_warn(step: &str) {
 fn is_persistent_timestamp_invalid_error(error: &mp_sdk_core::errors::SdkError) -> bool {
     matches!(
         error,
-        mp_sdk_core::errors::SdkError::Api { code: 400, message }
+        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, message }, .. }
             if message.contains(PERSISTENT_TIMESTAMP_INVALID_MARKER)
     )
 }

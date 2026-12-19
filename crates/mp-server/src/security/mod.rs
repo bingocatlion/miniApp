@@ -5,6 +5,7 @@ use uuid::Uuid;
 pub mod host_signature;
 pub mod isolation;
 pub mod kms;
+pub(crate) mod password;
 
 #[allow(unused_imports)]
 pub use isolation::{

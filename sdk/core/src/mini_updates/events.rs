@@ -3,12 +3,14 @@
 mod queue;
 mod reporter;
 mod send;
+mod track_event;
 
 pub use mp_contract::DistEventsBatchRequestEvents as DistEvent;
 pub use queue::AppEventQueue;
 pub use reporter::EventReporter;
 pub use send::EventFlush;
 use serde::{Deserialize, Serialize};
+pub use track_event::{LaunchTrackEvent, LaunchTrackEventKind};
 
 /// Maximum number of events in one `dist.events.batch` request.
 pub const EVENT_BATCH_MAX: usize = 500;
@@ -16,6 +18,8 @@ pub const EVENT_BATCH_MAX: usize = 500;
 pub const EVENT_QUEUE_MAX_ENTRIES: usize = 5000;
 /// Maximum queued event bytes per app before FIFO eviction (§10).
 pub const EVENT_QUEUE_MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum number of events in one ticket-scoped recording call.
+pub(crate) const TRACK_BATCH_MAX: usize = 50;
 
 /// One tracked event as sent in `dist.events.batch`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,0 +1,56 @@
+{
+  "checkedDate": "2026-12-04",
+  "checkoutBaseRevision": "f78288c5beb8128d014746d9613c8959e0d980d3",
+  "scope": "F3 14.1 local identity and distribution gate",
+  "runner": "scripts/gates/g3-identity-dist.sh",
+  "localExitCode": 0,
+  "dockerFixtures": [
+    "PostgreSQL 17",
+    "Redis 7",
+    "MinIO"
+  ],
+  "rustTests": {
+    "passed": 164,
+    "failed": 0,
+    "ignored": 5
+  },
+  "phases": {
+    "postgres": {
+      "sha256": "194256297d11e522f172bae62e254b8237d5067333b5bb485c263f8b7612c3b6",
+      "passed": 94,
+      "failed": 0,
+      "ignored": 5
+    },
+    "rust-bucketing": {
+      "sha256": "291f6e43e39661501df1bfd3d13f1dc4482b9fec1f7f9a12de77a88169fa41cd",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "origin-and-cdn": {
+      "sha256": "74a3c42a44b1046fd3c781e6664119d3fec5bcfae0825a79323f3fc2d287b515",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "sdk-launch": {
+      "sha256": "fa666c7cac417920bea37ddd6a73e31af88ec1fd11725182b93b349d8b2e27ef",
+      "passed": 56,
+      "failed": 0,
+      "ignored": 0
+    },
+    "portable-bucketing": {
+      "sha256": "0bef499b71291f02e77dd9be009ded526acd6785c5586a43dabf4b0773d39a60",
+      "vectors": {
+        "TypeScript": 20,
+        "Swift": 20,
+        "Kotlin": 20
+      }
+    }
+  },
+  "ci": {
+    "workflow": "rust.yml",
+    "job": "g3-identity-dist",
+    "workflowStateObserved": "disabled_manually"
+  }
+}

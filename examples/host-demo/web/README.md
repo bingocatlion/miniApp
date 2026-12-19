@@ -21,11 +21,10 @@ pnpm --filter @mp/host-web test:demo
 
 ## 接入真实分发
 
-使用已开通 Web 平台的演示宿主和已发布的小程序。把演示宿主首次签发的 `host_key`、`host_key_secret` 保存在本地凭据文件中。以下命令连接本机运行的分发服务。
+使用已开通 Web 平台的演示宿主和已发布的小程序。在本地 JSON 文件中填写分发服务源地址 `base_url`，以及演示宿主首次签发的 `host_key` 和 `host_key_secret`。命令行的 `--dist-origin` 可覆盖文件中的源地址，也兼容只包含凭据的种子回执。
 
 ```sh
 node examples/host-demo/web/server.mjs \
-  --dist-origin http://127.0.0.1:8080 \
   --host-credentials "$demo_host_credentials" --app-id "$published_app_alias" \
   --dimina-dist "$dimina_dist" --mitt-path "$dimina_mitt" --wasm-pkg "$wasm_pkg"
 ```
@@ -35,6 +34,25 @@ node examples/host-demo/web/server.mjs \
 分发端需要提供已批准的宿主绑定和可用发布。清单中的 Web 资源地址需要允许 demo 来源读取。凭据文件由演示服务读取，浏览器在本机 demo 页面中获取。
 
 同源转发及 mock 回归可运行 `node --test examples/host-demo/{web,mock-dist}/server.test.mjs`。
+
+### 启动、清单轮换与下架验收
+
+在隔离本机 PostgreSQL 数据库 `mp_platform` 上执行迁移，使用 `mp-server seed sample-app --package "$sample_zip"` 发布示例包。示例包的 ZIP 名称与相邻 `config.json` 的应用别名一致。保存首次输出的完整种子回执，并按前面的真实分发配置准备同一份编译产物的本地 CDN。测试会调整本次浏览器登记令牌的到期时间及示例应用的上架状态，测试库应为一次性夹具。
+
+```sh
+MP_TEST_BR11_DIST_ORIGIN=http://127.0.0.1:8080 \
+MP_TEST_BR11_CDN_ORIGIN="$local_cdn_origin" MP_TEST_BR11_DEMO_PORT=5130 \
+MP_TEST_BR11_SEED="$demo_host_credentials" MP_TEST_BR11_PSQL="$(command -v psql)" \
+MP_TEST_BR11_PG_SOCKET="$fixture_socket_dir" MP_TEST_BR11_PG_PORT="$fixture_pg_port" \
+MP_TEST_WASM_HOST_PKG="$wasm_pkg" MP_TEST_DIMINA_DIST="$dimina_dist" MP_TEST_DIMINA_MITT="$dimina_mitt" \
+node --test sdk/platforms/web/browser/manifest-rotation.mjs
+```
+
+测试先模拟一次临时轮换失败以取得 SDK 实际使用的旧 URL，再由真实分发服务验证浏览器签名并持久化新令牌。新旧 URL 轮换后分别回读，校验同一发布的版本与包摘要，以及查询参数集合。测试回执只输出状态码和次数。
+
+E-HOST-02 先在线打开应用，随后把示例设为下架，等待分发快照过期。在线拒绝返回 `delisted/keep` 后，断开浏览器的分发请求，再次启动仍返回 9018。两次拒绝都不挂载 Dimina 页面或请求清单。
+
+E-HOST-01 核对真实发布包的 SHA-256，并在 Dimina worker 调用 `MPAuth.__hello`、`MPUpdate.getLaunchInfo`、`MPUpdate.track` 和 `MPUpdate.flush`。事件经同源代理转发签名请求，由本地分发服务写入 PostgreSQL 收件箱和分析 outbox。
 
 ## Web 宿主私聊
 

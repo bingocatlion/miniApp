@@ -10,6 +10,7 @@ sdk/console-sdk/                          npm: @mp/console-sdk
 ├── wasm/                                 由 bindings-wasm 产出：mp_console_{dev,tenant,ops}_bg.wasm + glue
 ├── src/
 │   ├── index.ts                          initConsoleSdk、类型导出
+│   ├── {dev,tenant,ops}.ts               各管理面入口与生成方法
 │   ├── loader.ts                         [参: sdk/src/wasm-adapter.ts `initWasm`/`WasmSdk`] 懒加载、多实例注册表
 │   ├── instance.ts                       [参: services.impl.ts getSdkInstance/getSdkInstances/setActiveSdkInstance] 按 (surface, baseUrl, tenant) 建实例，去掉全局单例
 │   ├── credential.ts                     [参: services.impl.ts setExternalTokenGetter/setExternalAuthRefresher] CredentialProvider
@@ -19,7 +20,7 @@ sdk/console-sdk/                          npm: @mp/console-sdk
 │   │   ├── http-client.ts                [搬: services.impl.ts HttpClientService 3348–3570] fetch 实现，401 single-flight
 │   │   └── management.ts                 生成：与 wasm 同签名的 TS 实现
 │   ├── realtime/                         仅 ops 包：[参: messaging.ts、services.impl.ts PeerMessagingService]
-│   ├── vue/composables.ts                [参: sdk/src/composables.ts] useSdk/useAuth/useMenus/useAccessCodes + 新增 useList/useMutation
+│   ├── vue/                             依赖宿主 Vue 的 useSdk/useAuth/useMenus/useAccessCodes/useList/useMutation
 │   └── auth/flows.ts                     [参: api-client/src/auth-flows.ts] 登录 / MFA / 刷新流程（Bearer 模式）
 └── scripts/gen-sdk.mjs                   [参: api-client scripts/gen-api.mjs] 读 docs/contracts/catalog.json
 ```
@@ -37,7 +38,9 @@ export interface ConsoleSdkOptions {
   locale?: string                        // Accept-Language；默认 navigator.language
   tenantId?: string                      // 仅 ops：X-Tenant-Id 默认值
   engine?: 'wasm' | 'ts' | 'auto'        // auto：wasm 加载失败或 SSR 时用 TS 回退
-  wasmUrl?: string                       // CDN 自定义
+  wasmUrl?: string                       // 指定所选管理面对应版本的 WASM 二进制 URL
+  wasmAssetBase?: string                 // 自定义浏览器产物目录，默认使用 SDK 包内 wasm/
+  canLoadWasm?: () => boolean             // 宿主可等待 MFA 和授权菜单初始化完成
   realtime?: RealtimeOptions             // 仅 ops 包可传；其他包类型里不存在该字段
   onUnauthorized?: () => void            // 刷新失败（ReauthRequired）
 }
@@ -59,9 +62,24 @@ export interface ConsoleSdk<S extends Surface> {
 }
 ```
 
-- wasm 加载：`loader.ts` 按 surface 动态 `import('../wasm/mp_console_tenant.js')`，同一 surface 的 wasm 模块只实例化一次（`WebAssembly.Module` 缓存），实例（Rust `ManagementClient`）可多个。
+- `loader.ts` 在首次符合条件的管理请求上加载所选管理面的 WASM 二进制和 ESM 绑定。相同管理面和产物 URL 共享一个 `WebAssembly.Module` 和一次初始化，每个 SDK 实例单独创建 Rust `ManagementClient`。默认用 SDK 包内产物，控制台产物按管理面部署到 `console-wasm/`。
 - 多实例键 `(surface, baseUrl, tenantId?)`；同页两个环境（预发 / 生产）各自 token 与 baseUrl，不串（`P-ENV-ISO`）。来源 `services.impl.ts` 的模块级 `inflightAuthRefreshPromise` 改为实例字段。
-- 首屏：wasm 估 0.8–1.2 MB（gzip 约 350 KB），在登录页之后懒加载；登录页本身用 TS 回退的 `auth.login`。
+- `@mp/console-sdk/{dev,tenant,ops}` 的 `initConsoleSdk(options)` 固定管理面，构建时只加载本面的生成方法。三面入口和根入口共享实例注册表。`sdk.management.tenant.reviews.decide` 与租户实例的 `sdk.management.reviews.decide` 调用同一生成方法。
+- 登录、资料确认和授权菜单初始化使用 TS 管线。控制台在登录及 MFA 完成后的首次管理请求加载 WASM。`engine: 'auto'` 在加载失败时通过 TS 继续请求，并为该实例上报一次 `console.sdk.fallback`。`engine: 'ts'` 不加载 WASM。浏览器内 `engine: 'wasm'` 在首次符合加载条件的请求上用 9012 报告初始化失败。
+
+宿主已有管理面会话时，可以直接发起管理请求。
+
+```ts
+const sdk = await initConsoleSdk({
+  surface: 'dev',
+  baseUrl: window.location.origin,
+  wasmAssetBase: '/console-wasm/',
+  engine: 'auto',
+  credential: consoleSessionProvider,
+});
+const profile = await sdk.management.auth.userInfo();
+const { engine } = sdk.readiness();
+```
 
 ## 3. 生成器（catalog → Rust → TS）
 
@@ -109,7 +127,11 @@ struct RefreshGate { inflight: Mutex<Option<Shared<BoxFuture<'static, Result<Str
 // 第一个 1101 创建 future，其余 await 同一个；完成后清空。wasm 用 RefCell + futures::Shared。
 ```
 
-Rust WASM 的 `ManagementPipeline` 按实例保存票据。登录后用 `set_credentials` 安装当前管理面的访问令牌和刷新令牌。HTTP 401 携带 1101 时，同一会话只发送一次对应管理面的 `auth.refresh`，随后各请求用新 Bearer 重放一次。写请求沿用原正文和 `X-Request-Id`。自动刷新请求省略 Cookie 和旧 Bearer，拒绝重定向。刷新失败时清空该会话，已等待的请求收到各自原有的错误。清空令牌或换账号后，旧回执不能更新新会话。
+直接调用 Rust WASM 生成方法时，`ManagementPipeline` 按实例保存票据。登录后用 `set_credentials` 安装当前管理面的访问令牌和刷新令牌。HTTP 401 携带 1101 时，同一会话只发送一次对应管理面的 `auth.refresh`，随后各请求用新 Bearer 重放一次。写请求沿用原正文和 `X-Request-Id`。自动刷新请求省略 Cookie 和旧 Bearer，拒绝重定向。刷新失败时清空该会话，已等待的请求收到各自原有的错误。清空令牌或换账号后，旧回执不能更新新会话。
+
+通过 `@mp/console-sdk` 调用时，宿主的 `CredentialProvider` 持有令牌并负责轮换。SDK 的两种传输共用同一套请求策略。TS 负责会话刷新、重试、解析信封和速率事件。WASM 模式把一次请求分派给 Rust `ManagementPipeline`，按编译进产物的 catalog 方法和参数构造地址，通过 `web-sys` 发送并返回浏览器 `Response`。这条路径保留查询参数、请求 ID、取消信号和 multipart 正文。登录后的引擎切换沿用同一刷新门闩和账号会话。
+
+每次交换记录实际发送的 Bearer 和当时最近一次已完成的刷新。迟到的 `1101` 使用其发出后已完成的同会话刷新结果，刷新成功时只用仍有效的轮换后令牌重放一次，刷新失败时保留原错误。切换到另一个会话后，旧响应不会触发新会话的刷新。
 
 ```rust
 use mp_contract::{Empty, Surface};
@@ -143,32 +165,25 @@ export function isPendingApproval(r: unknown): r is PendingApproval   // 生成�
 
 ## 6. Vue composables
 
+`@mp/console-sdk/vue` 使用宿主的 Vue 3.5。应用在启动时将 SDK 加载器交给 `provideConsoleSdk`，组件用 `useSdk(surface)` 取得该加载器。`useMenus` 返回可加载的原始菜单，路由映射由宿主负责。
+
 ```ts
-export function useSdk<S extends Surface>(): {
-  sdk: ShallowRef<ConsoleSdk<S> | null>; ready: ComputedRef<boolean>; error: Ref<Error | null>
-  init(o: ConsoleSdkOptions & { surface: S }): Promise<ConsoleSdk<S>>
-}
-export function useAuth(): {
-  user: ShallowRef<AuthUserDto | null>; isAuthenticated: ComputedRef<boolean>; mfaChallenge: Ref<string | null>
-  login(p: { username: string; password: string; captcha?: string; totp?: string }): Promise<'ok' | 'mfa_required'>
-  verifyMfa(code: string): Promise<void>
-  logout(): Promise<void>
-  refreshUser(): Promise<void>               // auth.user_info
-}
-export function useMenus(): { menus: ShallowRef<MenuTree[]>; load(): Promise<void> }            // auth.menu → elegant-router 动态路由
-export function useAccessCodes(): { codes: ComputedRef<Set<string>>; has(code: string): boolean } // auth.user_info.buttons；v-auth 指令读这里
-export function useList<T, Q extends PageQuery>(
-  fetcher: (q: Q) => Promise<Page<T>>, initial: Q, o?: { immediate?: boolean; pollMs?: number }
-): { items: Ref<T[]>; pagination: Ref<Pagination>; loading: Ref<boolean>; error: Ref<ConsoleSdkError | null>
-     query: Q; refresh(): Promise<void>; setPage(p: number, size?: number): Promise<void>; setSort(s: string): Promise<void> }
-export function useMutation<A extends unknown[], R>(
-  cmd: (...a: A) => Promise<R>, o?: { onSuccess?(r: R): void; invalidates?: Array<{ refresh(): Promise<void> }>; permission?: string }
-): { run(...a: A): Promise<R | undefined>; loading: Ref<boolean>; error: Ref<ConsoleSdkError | null>
-     state: Ref<'idle' | 'running' | 'success' | 'error' | 'conflict' | 'awaiting_approval'>; approvalId: Ref<string | null> }
+import { initConsoleSdk } from '@mp/console-sdk/tenant';
+import { provideConsoleSdk, useMenus, useSdk } from '@mp/console-sdk/vue';
+
+provideConsoleSdk(app, () => initConsoleSdk({
+  baseUrl: window.location.origin,
+  credential: consoleSessionProvider,
+}));
+
+// 在 Vue 组件的 setup 中读取当前应用的租户菜单。
+const { menus, load, loading, error } = useMenus(useSdk('tenant'));
+await load();
 ```
 
+- `useAuth({ api, storage, effects })` 管理登录、MFA 挑战、资料刷新及退出。`useAccessCodes({ profile, bypass, explain })` 从资料派生 `accessCodes`、`hasAuth()` 与 `gateReason()`。`useList(query, { sdk, immediate, pollMs })` 按 Vue 作用域取消请求并根据 SDK 限流观测调整轮询。
 - `useMutation` 在 `permission` 不在 `useAccessCodes` 中时直接拒绝（不发请求）；`run` 期间同一实例防重入（重复点击复用 promise 与 request_id）。
-- soybean 适配（与 `frontend/consoles.md` §3 同一方案）：控制台 app 不再用 `createFlatRequest`；`@mp/console-sdk-adapter` 的 `createMpApi()` 暴露 `api = sdk.management` 与 `flat(call)`（把生成方法包装成 soybean 的 `{data, error}`），`src/service/api/*.ts` 只调用 `flat(() => api.<resource>.<verb>(…))`；登出码处理（1102 静默、1200/1301/1303 弹窗）在 adapter 的 `mapSdkError`，1101 由 SDK R1 处理。不提供任意 URL 的 `http.call`。错误提示统一 `window.$message.error(toUserMessage(e, $t))`。
+- soybean 适配器复用 SDK 的组合函数。`@mp/console-sdk-adapter` 的 `createMpApi()` 为应用提供带登出效果的 `flat(call)`，并管理静默登出、弹窗和权限说明。elegant-router 的菜单转换继续由适配包负责。
 
 ## 7. TS 回退（HttpClientService）
 
@@ -203,6 +218,30 @@ interface RealtimeSurface {
 
 不得同时开 `management`（= 三子 feature 之和，只用于 CI 全量编译）。CI 断言：`mp_console_dev.wasm` 与 `mp_console_tenant.wasm` 字符串表不含 `/api/v1/admin`；dev 包不含 `/api/v1/tenant`，反之亦然；宿主 native 产物不含 `management`（mp-sdk-core §13）。
 
+`mp-sdk-wasm` 的 `console-dev`、`console-tenant` 和 `console-ops` 分别编译。`scripts/gen-sdk.mjs --check` 同时校验三份 WASM 绑定及编译进各自管理面的路由表。包里的 `ManagementClient` 新建独立会话，`setCredentials` 安装当前管理面的令牌，`clearCredentials` 清除令牌，ops 包另提供 `setTenant`。公开方法独立调用匿名管线。
+
+```sh
+pnpm -F @mp/console-sdk build:wasm
+node --test sdk/platforms/web/browser/console-contract.mjs
+```
+
+构建命令需要与 Cargo.lock 同版的 `wasm-bindgen`、WASM Rust 目标及 LLVM。每个管理面使用独立的 Cargo 目标目录，构建并检查三套产物后，将 `mp_console_<surface>_bg.wasm`、ESM 和 TypeScript 声明写入 `sdk/console-sdk/wasm/`。发布构建先用 Rust `opt-level=z`、fat LTO 和单个 codegen unit 编译，再执行 Binaryen `wasm-opt -Oz`。发布脚本默认按当前提交和契约哈希生成 `MP_CONTRACT_RELEASE_ID`，并与服务端使用同一个值。浏览器复验使用本机 Chrome 和回环 HTTP。 [wasm-bindgen 浏览器模块](https://wasm-bindgen.github.io/wasm-bindgen/reference/deployment.html#without-a-bundler)
+
+直接向 `sdk/scripts/build-console-wasm.sh` 传入诊断输出目录时，脚本保留 `dev/`、`tenant/`、`ops/` 子目录布局。浏览器验收可用 `MP_TEST_CONSOLE_WASM_DIR` 指向该目录。
+
+`sdk-wasm` CI 作业使用 Node 22 和固定版本的 Binaryen 133 构建和检查发布产物。检查脚本读取优化后的同一份 WASM，核对各面的路由前缀，并按 gzip level 6 检查 380,000、380,000、400,000 字节预算。检查失败时生成 JSON 和作业摘要，构建在复制产物前退出。CI 将 JSON 保存为 `console-wasm-report-<提交>`。 [Binaryen 133 发布](https://github.com/WebAssembly/binaryen/releases/tag/version_133)
+
+TypeScript 入口由前端 CI 在 `pnpm -F @mp/console-sdk build` 后检查。从仓库根目录运行 `pnpm -F @mp/console-sdk check:size --report "$PWD/output/console-ts-budget.json"` 可本地复验。命令从 `package.json` 的 ESM `exports` 逐项生成压缩后的浏览器 bundle，计入入口引用的内部模块及运行时依赖，并按 gzip level 6 执行每入口 60,000 字节预算。宿主提供的 peer 依赖由宿主打包。CI 将 JSON 保存为 `console-ts-budget-<提交>`，超限时报告仍可下载。 [验收记录](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-ts-budget.md)
+
+复验 SDK 包内的发布产物可运行以下命令。检查诊断目录时加 `--grouped`。
+
+```sh
+node sdk/scripts/check-console-wasm.mjs --report /tmp/console-wasm-report.json sdk/console-sdk/wasm
+node --test sdk/scripts/check-console-wasm.test.mjs
+```
+
+构建控制台前运行 `pnpm -F @mp/console-sdk build:wasm` 和 `pnpm --dir web build:console-sdk`。Vite 将对应管理面的 ESM 和 WASM 放入应用 `dist/console-wasm/`。TS-only 构建允许产物目录为空。本地 Chrome 执行 `node web/e2e/contract-version.mjs --wasm` 可验证资源 404 回退、会话隔离和三面的 WASM 请求。
+
 ## 10. 测试计划
 
 | 编号 | 内容 | 来源 |
@@ -221,6 +260,12 @@ interface RealtimeSurface {
 | CS-12 | RateLimit 429 + Retry-After 遵守；列表轮询降频 | api-conventions §5 |
 | CS-13 | 登出码：1102 → `onUnauthorized` 静默；1200/1301/1303 抛给 adapter 弹窗；1100 不触发登出 | R23 |
 | CS-14 | 每个 `{dev,tenant,admin}.inbox.*` 与 R16 新增方法（upload_sessions、auth_policy、featured、push_credentials、admin users/roles/policies/menus 动作）均有生成 fn | catalog §3–§5、§8b |
+
+`pnpm -F @mp/console-sdk test` 执行 CS-14，逐个调用三面 TS 生成方法并比较 catalog 的方法 ID、路径、HTTP 方法和幂等标记。同时核对 Rust/WASM 生成绑定的函数和分派表，其中每面含公开 catalog 路由。`dd` 工作流的生成物漂移检查和权限码集合检查分别由 `gen-sdk.mjs --check` 与 `product-check.mjs` 执行。 [覆盖测试](../../../sdk/console-sdk/tests/unit/catalog-coverage.test.ts) · [门禁验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-catalog-ci.md)
+
+本地运行 `node --test web/e2e/console-engine-parity.mjs`，需要先编译 Console SDK 的 TS 与 WASM 产物。测试在同一套回环 HTTP 夹具上对照 Node TS 与 Chrome WASM。三面均检查 HTTP-only、跨面凭据、两环境隔离、20 路并发刷新、幂等重试、未知结果后的显式重试、修订冲突和登出码。运营面额外跟踪第二审批直至执行。夹具复用已有 JSON 响应样本并比较请求头、查询、正文、错误字段和请求次数。对随机请求 ID 和链路 ID 校验格式，并比较它们在各次请求间的相等关系。 [对照用例](../../../web/e2e/console-engine-parity.mjs)
+
+本地真实环境运行 `node --test web/e2e/console-live-engine-matrix.mjs`，需要同时准备 `mp-server`、`mp-migrate`、Chrome 和本地 PostgreSQL 17／Redis Docker 镜像。每组在两个独立的 F3 环境中登录，经实际 API 验证访问令牌轮换、跨面拒绝、实例隔离和退出。回环网关控制 `1101`、`1003` 及响应延迟的时序。真实修订冲突和审批轮询的覆盖状态见矩阵记录。 [真实服务矩阵](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-engine-matrix.md)
 
 ## 11. 决定
 

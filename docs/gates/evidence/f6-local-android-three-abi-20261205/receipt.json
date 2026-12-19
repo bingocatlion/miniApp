@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-05",
+  "scope": "F6 7.3 and local evidence for F6 7.8 and 7.9",
+  "sourceRevision": "fd0ba86f9ee8dc50d37514a34411eef924af998d",
+  "androidSdk": 34,
+  "androidNdk": "27.2.12479018",
+  "jdk": 17,
+  "release": {
+    "version": "0.1.0",
+    "coordinates": "co.mp:mp-sdk:0.1.0",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86_64"
+    ],
+    "sha256": {
+      "mp-sdk.aar": "b5966bbe879821ef0bc7cb0e429c85af931deebb457ca06ae04cbbd0cc1169a9",
+      "pom.xml": "d3e56dddf5e86e3a9698b0ee438291128de395fcffaf55f6bc120e3f235b54ad"
+    }
+  },
+  "uniffiExportsVerified": {
+    "arm64-v8a": 1054,
+    "armeabi-v7a": 1054,
+    "x86_64": 1054
+  },
+  "elfLoadAlignmentBytesAtLeast": 16384,
+  "suspendBytecodeVerified": [
+    "MpSdkBuilder.build",
+    "MpSdk.bindApp"
+  ],
+  "managementPathHits": {
+    "admin": 0,
+    "tenant": 0,
+    "dev": 0
+  },
+  "gradleUnitTests": {
+    "testDebugUnitTest": {
+      "passed": 57,
+      "skipped": 1,
+      "failed": 0,
+      "errors": 0
+    },
+    "testReleaseUnitTest": {
+      "passed": 57,
+      "skipped": 1,
+      "failed": 0,
+      "errors": 0
+    }
+  },
+  "keystoreInstrumentation": {
+    "runtime": "Android API 34 ARM64 emulator",
+    "passed": 5
+  },
+  "offlineConsumer": {
+    "compiledKotlin": true,
+    "resolvedSdk": "co.mp:mp-sdk:0.1.0@aar",
+    "resolvedJna": "net.java.dev.jna:jna:5.14.0@aar"
+  }
+}

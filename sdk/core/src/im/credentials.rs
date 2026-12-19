@@ -7,6 +7,8 @@ use super::transport::manager::TransportConfig;
 use crate::config::FileTransferConnectionConfig;
 use crate::errors::{Result, SdkError};
 use crate::platform_adapter::TransportType;
+use crate::platform_error::{read_envelope, EnvelopeError};
+use crate::platform_http::{SDK_VERSION, SDK_VERSION_HEADER};
 use im_protocol::{
     client::{ClientConfig, WireClientConfig},
     time::Instant,
@@ -68,12 +70,6 @@ pub struct ImCredentials {
 pub(crate) type CredentialExchange = Pin<Box<dyn Future<Output = Result<ImCredentials>> + Send>>;
 #[cfg(target_arch = "wasm32")]
 pub(crate) type CredentialExchange = Pin<Box<dyn Future<Output = Result<ImCredentials>>>>;
-
-#[derive(serde::Deserialize)]
-struct Envelope {
-    code: i32,
-    data: Option<OauthImCredentialsResponse>,
-}
 
 impl ImCredentialProvider {
     /// Opens a platform-authorized Wire2 session and starts automatic renewal.
@@ -473,7 +469,7 @@ impl ImCredentialProvider {
         let mut headers = vec![
             ("authorization", authorization.as_str()),
             ("content-type", "application/json"),
-            ("x-sdk-version", env!("CARGO_PKG_VERSION")),
+            (SDK_VERSION_HEADER, SDK_VERSION),
             ("x-wire2-device-key", noise_public_key.as_str()),
             ("x-wire2-device-proof", proof.as_str()),
         ];
@@ -487,27 +483,20 @@ impl ImCredentialProvider {
         let requested_at = Instant::now();
         let (status, bytes) = self.post(&headers).await?;
         let body = Zeroizing::new(bytes);
-        let envelope: Envelope = serde_json::from_slice(&body).map_err(|_| {
-            if status == 200 {
-                SdkError::Serialization("invalid platform IM credential response".into())
-            } else {
-                exchange_http_error(status)
+        let response = match read_envelope(&body, (400..600).contains(&status)) {
+            Err(EnvelopeError::Rejected(error)) => return Err(error.into()),
+            _ if status != 200 => return Err(exchange_http_error(status)),
+            Ok(Some(data)) => {
+                serde_json::from_str(data.get()).map_err(|_| invalid_credentials())?
             }
-        })?;
-        if envelope.code != 0 {
-            return Err(SdkError::Api {
-                code: envelope.code,
-                message: "platform IM credential exchange rejected".into(),
-            });
-        }
-        if status != 200 {
-            return Err(exchange_http_error(status));
-        }
-        let credentials = ImCredentials::from_response(
-            envelope.data.ok_or_else(invalid_credentials)?,
-            noise_private_key,
-            requested_at,
-        )?;
+            Ok(None) => return Err(invalid_credentials()),
+            Err(EnvelopeError::Invalid) => {
+                return Err(SdkError::Serialization(
+                    "invalid platform IM credential response".into(),
+                ));
+            }
+        };
+        let credentials = ImCredentials::from_response(response, noise_private_key, requested_at)?;
         if self
             .expected_gateway
             .as_ref()
@@ -606,7 +595,7 @@ impl ImCredentials {
             .await
             .map_err(|error| match error {
                 im_protocol::ProtocolError::RpcError { code, message } => {
-                    SdkError::Api { code, message }
+                    crate::SdkError::api_failure(code, message)
                 }
                 other => SdkError::ConnectionError(other.to_string()),
             })
@@ -764,14 +753,29 @@ fn is_transient(error: &SdkError) -> bool {
     use im_protocol::wire2::control::error_code;
     const AUTH_UNAVAILABLE: i32 = 1003;
     const AUTH_RATE_LIMITED: i32 = 1005;
-    matches!(error, SdkError::Network(_) | SdkError::ConnectionError(_))
+    matches!(
+        error,
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        } | crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Network(_),
+            ..
+        } | crate::SdkError {
+            diagnostic: crate::SdkErrorKind::ConnectionError(_),
+            ..
+        }
+    ) || matches!(error, crate::SdkError { diagnostic: crate::SdkErrorKind::Platform, record: failure, .. } if matches!(failure.code, AUTH_UNAVAILABLE | AUTH_RATE_LIMITED))
         || matches!(
             error,
-            SdkError::Api {
-                code: AUTH_UNAVAILABLE
-                    | AUTH_RATE_LIMITED
-                    | error_code::UNAVAILABLE
-                    | error_code::RATE_LIMITED,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api {
+                    code: AUTH_UNAVAILABLE
+                        | AUTH_RATE_LIMITED
+                        | error_code::UNAVAILABLE
+                        | error_code::RATE_LIMITED,
+                    ..
+                },
                 ..
             }
         )

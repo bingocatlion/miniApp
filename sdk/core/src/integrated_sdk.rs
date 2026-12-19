@@ -39,28 +39,51 @@ use crate::transport_manager::{TransportConfig, TransportManager, TransportState
 
 fn map_core_sdk_error(error: CoreSdkError) -> SdkError {
     match error {
-        CoreSdkError::NetworkError(message) => SdkError::Network(message),
-        CoreSdkError::AuthenticationError(message) => SdkError::Auth(message),
-        CoreSdkError::FileOperationError(message) => SdkError::FileOperationError(message),
-        CoreSdkError::InvalidInput(message) => SdkError::InvalidInput(message),
-        CoreSdkError::Validation(message) => SdkError::Validation(message),
-        CoreSdkError::OperationCancelled => SdkError::OperationCancelled,
-        CoreSdkError::StorageError(message) => SdkError::StorageError(message),
-        CoreSdkError::ConfigurationError(message) => SdkError::Config(message),
-        CoreSdkError::SerializationError(message) => SdkError::Serialization(message),
-        CoreSdkError::Parse(message) => SdkError::Parse(message),
-        CoreSdkError::Api { code, message } => SdkError::Api { code, message },
-        CoreSdkError::Timeout => SdkError::RpcTimeout,
-        CoreSdkError::PermissionDenied(message) => SdkError::Auth(message),
-        CoreSdkError::NotFound(message) => SdkError::InvalidInput(message),
-        CoreSdkError::AlreadyExists(message) => SdkError::InvalidInput(message),
-        CoreSdkError::AlreadyInitialized => SdkError::Api {
-            code: 9021,
-            message: error.to_string(),
-        },
-        CoreSdkError::Internal(message) => SdkError::InternalError(message),
-        CoreSdkError::Unknown(message) => SdkError::Unknown(message),
-        CoreSdkError::NotInitialized => SdkError::NotConnected("SDK not initialized".to_string()),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(message),
+            ..
+        } => SdkError::Network(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AuthenticationError(message),
+            ..
+        } => SdkError::Auth(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::ConfigurationError(message),
+            ..
+        } => SdkError::Config(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::SerializationError(message),
+            ..
+        } => SdkError::Serialization(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Timeout,
+            ..
+        } => crate::SdkError::rpc_timeout(),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::PermissionDenied(message),
+            ..
+        } => SdkError::Auth(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NotFound(message),
+            ..
+        } => SdkError::InvalidInput(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AlreadyExists(message),
+            ..
+        } => SdkError::InvalidInput(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AlreadyInitialized,
+            ..
+        } => crate::SdkError::api_failure(9021, error.to_string()),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Internal(message),
+            ..
+        } => SdkError::InternalError(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NotInitialized,
+            ..
+        } => SdkError::NotConnected("SDK not initialized".to_string()),
+        other => other,
     }
 }
 

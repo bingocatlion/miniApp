@@ -11,7 +11,7 @@
 
 #### Scenario: 首次注册
 - **WHEN** 新设备首次调用 `dist.device.register`
-- **THEN** 返回 `device_key_ref`、以 `mpmt_` 开头的 `manifest_token` 与约 30 天后的 `manifest_token_expires_at`
+- **THEN** 返回 `device_key_ref`、以 `mpmt_` 开头的 `manifest_token` 与按 `MANIFEST_TOKEN_TTL_DAYS` 计算的 `manifest_token_expires_at`，默认约 30 天后
 
 #### Scenario: 相同公钥重复注册
 - **WHEN** 同一设备以相同公钥再次注册

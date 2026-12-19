@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 12.1 Android and iOS demo interoperability",
+  "base_revision": "14dc4117570111f45587243787bacfc4a3d8d85c",
+  "services": ["local Auth", "loopback Wire2 WSS", "isolated Docker PostgreSQL 17"],
+  "actors": {
+    "android": {
+      "device": "Pixel 6 emulator",
+      "api": 34,
+      "abi": "arm64-v8a",
+      "test": "HostImRuntimeTest.shouldExchangeOnlineAndOfflineMessagesThroughHostScreens",
+      "passed": 1,
+      "demo_apk_sha256": "84759d17b8b0f8541981bcefb872077aec70fbc01562077d3f606fb9b4082487",
+      "test_apk_sha256": "b9269ee32da6a7d992095765c725c1e64abcd0769ce54d4db3430b0b65f0f351"
+    },
+    "ios": {
+      "device": "iPhone 17 simulator",
+      "os": "27.2 (24B114)",
+      "abi": "arm64",
+      "test": "BoundImUITests.testPrivateChatWithBoundPeer",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "elapsed_seconds": 51.549
+    }
+  },
+  "backend_contract": {
+    "name": "should_exchange_bound_android_and_ios_host_im_over_wss",
+    "passed": 1,
+    "elapsed_seconds": 37.55,
+    "receipt": "BOUND_ANDROID_IOS_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "journal_receipt": "BOUND_IM_MESSAGE_JOURNAL_PASS rows=7 first=1 last=7",
+    "android_logout_cleared_screen": true,
+    "ios_close_returned_to_import": true
+  },
+  "android_regression": {
+    "name": "should_reconnect_bound_android_im_over_wss",
+    "passed": 1,
+    "elapsed_seconds": 6.48,
+    "receipt": "BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5"
+  }
+}

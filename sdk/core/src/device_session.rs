@@ -10,7 +10,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use mp_contract::{
     DistDeviceRegister, DistDeviceRegisterRequest, DistManifestTokenRotate,
     DistManifestTokenRotateRequest, OauthDeviceChallenge, OauthDeviceChallengeRequest,
-    OauthDeviceSession, OauthDeviceSessionRequest,
+    OauthDeviceSession, OauthDeviceSessionRequest, OauthDeviceSessionResponse,
 };
 use mp_kernel::{
     ids::{OpaqueToken, PublicIdKind, TokenPrefix},
@@ -29,6 +29,12 @@ const SESSION_TTL: u64 = 24 * 3600;
 const SESSION_RENEWAL_LEAD: u64 = 3600;
 const CHALLENGE_TTL: u64 = 60;
 const MANIFEST_RENEWAL_LEAD: TimeDelta = TimeDelta::days(7);
+
+/// Tells a device-authenticated caller to retire an expired or revoked receipt.
+#[cfg(feature = "updates")]
+pub(crate) fn rejected_device(code: i32) -> bool {
+    matches!(code, 1101 | 1102 | 3414)
+}
 
 /// An enrolled device's Ed25519 operations, implemented by the host.
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -49,6 +55,35 @@ pub struct DeviceSession {
 }
 
 impl DeviceSession {
+    /// Validates the opaque receipt before any account state is published.
+    fn parse(
+        response: OauthDeviceSessionResponse,
+        requested_at: Instant,
+        binding_required: bool,
+    ) -> SdkResult<Arc<Self>> {
+        let token = Zeroizing::new(response.device_session);
+        let seconds = u64::try_from(response.expires_in)
+            .ok()
+            .filter(|ttl| (1..=SESSION_TTL).contains(ttl))
+            .ok_or_else(|| invalid_receipt("device session"))?;
+        if OpaqueToken::presented_hash(TokenPrefix::DeviceSession, &token).is_none()
+            || response
+                .user_ref
+                .as_deref()
+                .is_some_and(|user| PublicIdKind::EndUser.decode(user).is_none())
+            || (binding_required && response.user_ref.is_none())
+        {
+            return Err(invalid_receipt("device session"));
+        }
+        let renew_at =
+            requested_at + Duration::from_secs(seconds.saturating_sub(SESSION_RENEWAL_LEAD));
+        Ok(Arc::new(Self {
+            token,
+            user_ref: response.user_ref,
+            renew_at,
+        }))
+    }
+
     /// Borrow the opaque token for an authenticated platform request.
     pub fn token(&self) -> &str {
         &self.token
@@ -119,7 +154,11 @@ pub struct ManifestTokenProvider<'a> {
 impl ManifestTokenProvider<'_> {
     /// Return the current manifest token, rotating it when it nears expiry.
     pub async fn current(&self) -> SdkResult<Arc<ManifestCredential>> {
-        let sdk = self.device.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .device
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         let mut state = self.device.state.lock().await;
         let enrollment = self.device.enrollment(&sdk, &mut state).await?;
         let now = crate::time::utc_now();
@@ -147,15 +186,16 @@ impl ManifestTokenProvider<'_> {
             Ok(response) => response,
             Err(error)
                 if enrollment.manifest.expires_at() > crate::time::utc_now()
-                    && matches!(
+                    && (matches!(
                         error,
-                        SdkError::NetworkError(_)
-                            | SdkError::Timeout
-                            | SdkError::Api {
-                                code: 1003 | 1005,
-                                ..
-                            }
-                    ) =>
+                        crate::SdkError {
+                            diagnostic: crate::SdkErrorKind::NetworkError(_),
+                            ..
+                        } | crate::SdkError {
+                            diagnostic: crate::SdkErrorKind::Timeout,
+                            ..
+                        }
+                    ) || matches!(error.api_code(), Some(1003 | 1005))) =>
             {
                 tracing::debug!(
                     code = error.error_code(),
@@ -224,7 +264,10 @@ impl DeviceSessionProvider {
     /// Return the enrolled device reference used by distribution launches.
     #[cfg(feature = "updates")]
     pub(crate) async fn enrolled_ref(&self) -> SdkResult<String> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         Ok(self
@@ -245,9 +288,78 @@ impl DeviceSessionProvider {
             .map(|(_, receipt)| receipt)
     }
 
+    /// Discards only the receipt used for a rejected Auth request.
+    #[cfg(feature = "updates")]
+    pub(crate) async fn retire(&self, rejected: &Arc<DeviceSession>) {
+        let mut state = self.state.lock().await;
+        if state
+            .session
+            .as_ref()
+            .is_some_and(|(_, current)| Arc::ptr_eq(current, rejected))
+        {
+            state.session = None;
+        }
+    }
+
     /// Return a current session, enrolling the device if needed.
     pub async fn current(&self, host_user_token: Option<&str>) -> SdkResult<Arc<DeviceSession>> {
         self.session(host_user_token, None).await
+    }
+
+    /// Obtains a fresh device proof if necessary and rejects operations on bound devices.
+    #[cfg(feature = "updates")]
+    pub(crate) async fn anonymous(&self) -> SdkResult<Arc<DeviceSession>> {
+        let receipt = self.current(None).await?;
+        if receipt.user_ref().is_some() {
+            return Err(crate::SdkError::api_failure(
+                9011,
+                "native authentication requires an anonymous device".into(),
+            ));
+        }
+        Ok(receipt)
+    }
+
+    /// Serializes a native login exchange with other reads and writes of the device receipt.
+    #[cfg(feature = "updates")]
+    pub(crate) async fn bind_native<F>(
+        &self,
+        sdk: &MpSdk,
+        anonymous: Arc<DeviceSession>,
+        exchange: impl FnOnce(Arc<DeviceSession>) -> F,
+    ) -> SdkResult<Arc<DeviceSession>>
+    where
+        F: std::future::Future<Output = SdkResult<OauthDeviceSessionResponse>>,
+    {
+        let mut state = self.state.lock().await;
+        sdk.ensure_open()?;
+        if !state
+            .session
+            .as_ref()
+            .is_some_and(|(binding, current)| binding.is_none() && Arc::ptr_eq(&anonymous, current))
+        {
+            return Err(missing_binding());
+        }
+        // A cancellation or an unconfirmed response can leave the anonymous session revoked.
+        state.session = None;
+        let requested_at = Instant::now();
+        let reply = match exchange(anonymous.clone()).await {
+            Err(error)
+                if error
+                    .api_code()
+                    .is_some_and(|code| !matches!(code, 1000 | 1003) && !rejected_device(code)) =>
+            {
+                state.session = Some((None, anonymous));
+                return Err(error);
+            }
+            result => result?,
+        };
+        let receipt = DeviceSession::parse(reply, requested_at, true)?;
+        if receipt.token() == anonymous.token() {
+            return Err(invalid_receipt("device session"));
+        }
+        sdk.ensure_open()?;
+        state.session = Some((None, receipt.clone()));
+        Ok(receipt)
     }
 
     /// Shares the registered signing port with the platform IM proof exchange.
@@ -259,7 +371,10 @@ impl DeviceSessionProvider {
     /// Borrow or renew the currently bound account without taking a new host identity.
     #[cfg(feature = "updates")]
     pub(crate) async fn current_bound(&self, user_ref: &str) -> SdkResult<Arc<DeviceSession>> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         sdk.ensure_open()?;
@@ -273,7 +388,15 @@ impl DeviceSessionProvider {
         let host_user = *host_user;
         state.session = None;
         let enrollment = self.enrollment(&sdk, &mut state).await?;
-        let receipt = self.issue(&sdk, &enrollment.device_key_ref, None).await?;
+        let issued = self.issue(&sdk, &enrollment.device_key_ref, None).await;
+        let receipt = match issued {
+            Err(error) if host_user.is_some() && error.error_code() == 3414 => {
+                drop(state);
+                sdk.request_host_token_refresh();
+                return Err(error);
+            }
+            outcome => outcome?,
+        };
         if receipt.user_ref() != Some(user_ref) {
             return Err(missing_binding());
         }
@@ -296,7 +419,10 @@ impl DeviceSessionProvider {
         host_user_token: Option<&str>,
         rejected: Option<&DeviceSession>,
     ) -> SdkResult<Arc<DeviceSession>> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let host_user = host_user_token
             .map(|token| {
@@ -328,7 +454,10 @@ impl DeviceSessionProvider {
 
     /// Return the cached manifest credential, enrolling the device if needed.
     pub async fn initial_manifest(&self) -> SdkResult<Arc<ManifestCredential>> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         let enrollment = self.enrollment(&sdk, &mut state).await?;
@@ -402,9 +531,9 @@ impl DeviceSessionProvider {
         let remaining = expires.saturating_sub(requested_at.elapsed());
         let signature = crate::time::timeout(remaining, self.signer.sign(&message))
             .await
-            .map_err(|_| SdkError::Timeout)??;
+            .map_err(|_| crate::SdkError::timeout())??;
         if requested_at.elapsed() >= expires {
-            return Err(SdkError::Timeout);
+            return Err(crate::SdkError::timeout());
         }
         let body = ProofRequest(OauthDeviceSessionRequest {
             challenge: challenge.challenge,
@@ -414,27 +543,7 @@ impl DeviceSessionProvider {
         });
         let requested_at = Instant::now();
         let response = sdk.post_host::<OauthDeviceSession>(&body.0).await?;
-        let token = Zeroizing::new(response.device_session);
-        let seconds = u64::try_from(response.expires_in)
-            .ok()
-            .filter(|ttl| (1..=SESSION_TTL).contains(ttl))
-            .ok_or_else(|| invalid_receipt("device session"))?;
-        if OpaqueToken::presented_hash(TokenPrefix::DeviceSession, &token).is_none()
-            || response
-                .user_ref
-                .as_deref()
-                .is_some_and(|user| PublicIdKind::EndUser.decode(user).is_none())
-            || (host_user_token.is_some() && response.user_ref.is_none())
-        {
-            return Err(invalid_receipt("device session"));
-        }
-        let renew_at =
-            requested_at + Duration::from_secs(seconds.saturating_sub(SESSION_RENEWAL_LEAD));
-        Ok(Arc::new(DeviceSession {
-            token,
-            user_ref: response.user_ref,
-            renew_at,
-        }))
+        DeviceSession::parse(response, requested_at, host_user_token.is_some())
     }
 }
 
@@ -456,8 +565,8 @@ fn invalid_receipt(stage: &'static str) -> SdkError {
 /// Reject an operation whose app account no longer matches the device binding.
 #[cfg(feature = "updates")]
 fn missing_binding() -> SdkError {
-    SdkError::Api {
-        code: 9011,
-        message: "application account is no longer bound to the device".into(),
-    }
+    crate::SdkError::api_failure(
+        9011,
+        "application account is no longer bound to the device".into(),
+    )
 }

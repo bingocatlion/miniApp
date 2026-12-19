@@ -8,58 +8,24 @@ final class SwiftBindingsTests: XCTestCase {
         XCTAssertFalse(sdkGitSha().isEmpty)
     }
 
-    func testSdkConfigModel() {
-        let config = SdkConfig(
-            appId: 1,
-            invokeLayer: 1,
-            apiEndpoint: "https://api.example.com",
-            storagePath: nil,
-            cacheSizeLimit: 50 * 1024 * 1024,
-            chunkSize: 512 * 1024,
-            enableAutoRetry: true,
-            maxConcurrentUploads: 2,
-            maxConcurrentDownloads: 2,
-            messagingServerUrl: nil,
-            maxMessageHistorySize: 1000,
-            reconnectMaxAttempts: 5,
-            reconnectDelayMs: 1_000,
-            deviceName: "iOS Test",
-            systemVersion: "iOS Test",
-            appVersion: "0.1.0-test",
-            deviceId: nil,
-            refreshBeforeExpirySecs: 300,
-            connectTimeoutSecs: 30,
-            requestTimeoutSecs: 30,
-            fileOperationTimeoutSecs: 60,
-            authTimeoutSecs: 30,
-            messagingTimeoutSecs: 30,
-            debugLogging: true,
-            enableMetrics: false,
-            enableCrashReporting: false,
-            preferredStorageBackend: nil,
-            fileTransportMode: .auto,
-            fileTransferConnections: FileTransferConnectionConfig(
-                maxConnectionsPerDevice: 4,
-                idleTimeoutMs: 30_000,
-                requestTimeoutMs: 30_000
-            ),
-            storageEncryptionKeySize: 256,
-            enableStorageCompression: false,
-            maxRetryAttempts: 3,
-            retryDelayMs: 1_000,
-            enableNetworkCaching: true,
-            networkCacheSizeLimit: 10 * 1024 * 1024,
-            verifySslCertificates: true,
-            trustedCaCertificates: nil,
-            enableCertificatePinning: false,
-            legacySecretChatEnabled: false,
-            allowPlaceholderRpcTransport: true
+    func testPlatformConfigModel() {
+        let config = MpConfig(
+            hostKey: "hk_" + String(repeating: "A", count: 24),
+            hostSecret: String(repeating: "A", count: 43),
+            baseUrl: "http://127.0.0.1:1",
+            authIssuer: nil,
+            storageRoot: "/tmp/swift-platform-test",
+            deviceId: "swift-bindings-test",
+            platform: "ios",
+            devicePublicKey: Data(repeating: 2, count: 32),
+            virtualFilePrefix: nil,
+            im: nil
         )
 
-        XCTAssertEqual(config.apiEndpoint, "https://api.example.com")
-        XCTAssertEqual(config.deviceName, "iOS Test")
-        XCTAssertTrue(config.enableAutoRetry)
-        XCTAssertEqual(config.fileTransferConnections.maxConnectionsPerDevice, 4)
+        XCTAssertEqual(config.baseUrl, "http://127.0.0.1:1")
+        XCTAssertEqual(config.storageRoot, "/tmp/swift-platform-test")
+        XCTAssertEqual(config.platform, "ios")
+        XCTAssertEqual(config.devicePublicKey.count, 32)
     }
 
     func testMessageModel() {
@@ -85,8 +51,8 @@ final class SwiftBindingsTests: XCTestCase {
     }
 
     func testMessagingStorageRuntimeApiSurfaceIsReachable() {
-        let constructor: (String, AuthManager, StorageBackendType?, String?) async throws -> MessagingClient =
-            MessagingClient.newWithStorageConfig
+        let constructor: (String, StorageBackendType?, String?) async throws -> MessagingClient =
+            MessagingClient.forWire2
         let configure: (MessagingClient) -> (String, String, String?, StorageBackendType?, String?) async throws -> Void =
             MessagingClient.configureProtocolRuntimeWithStorage
         let backendName: (MessagingClient) -> () async -> String =
@@ -122,8 +88,8 @@ final class SwiftBindingsTests: XCTestCase {
     }
 
     func testSdkUpdateListenerRecoveryEventSurfaceIsReachable() {
-        let setListener: (SdkClient) -> (SdkUpdateListener?) async throws -> Void =
-            SdkClient.setUpdateListener
+        let setListener: (MessagingClient) -> (SdkUpdateListener?) async throws -> Void =
+            MessagingClient.setUpdateListener
         let listener = RecordingSdkUpdateListener()
         let historyInvalidated = SdkUpdateEvent(
             kind: "history_invalidated",
@@ -145,7 +111,7 @@ final class SwiftBindingsTests: XCTestCase {
         XCTAssertTrue(listener.events[1].payloadJson.contains("from_qts"))
     }
 
-    func testRealBackendDifferenceHarnessApiShapeIsStable() {
+    func testRealBackendDifferenceHarnessApiShapeIsStable() async throws {
         let config = RealBackendDifferenceHarnessConfig(
             apiEndpoint: "ws://127.0.0.1:18082/ws/integrated",
             appId: 9,
@@ -164,14 +130,51 @@ final class SwiftBindingsTests: XCTestCase {
         XCTAssertTrue(config.requireE2eeQtsFailureMetrics)
         XCTAssertEqual(config.e2eeChatId, 7007)
         XCTAssertNotNil(run)
+        do {
+            _ = try await run(config)
+            XCTFail("reserved E2EE mode unexpectedly succeeded")
+        } catch PlatformImOpenError.EncryptionUnavailable(let code) {
+            XCTAssertEqual(code, 9012)
+        }
+    }
+
+    /// The generated entry must reject E2EE before asking the host to sign.
+    func testPlatformImRejectsReservedModeBeforeSigning() async throws {
+        final class UnexpectedSigner: PlatformImDeviceSigner {
+            func signImDeviceProof(input: Data) throws -> Data {
+                XCTFail("reserved E2EE mode requested a device signature")
+                return Data()
+            }
+        }
+
+        do {
+            _ = try await ImClient.fromPlatformWithEncryption(
+                authOrigin: "https://127.0.0.1:1",
+                wireAppRef: "app_test",
+                deviceSession: "mpdv_test",
+                appAccessToken: nil,
+                noisePrivateKey: Data(),
+                deviceSigner: UnexpectedSigner(),
+                encryption: .e2ee
+            )
+            XCTFail("reserved E2EE mode unexpectedly succeeded")
+        } catch PlatformImOpenError.EncryptionUnavailable(let code) {
+            XCTAssertEqual(code, 9012)
+        }
     }
 
     func testApiError501BindingCarriesStableStatusMessage() {
-        let error = SdkError.ApiError501(message: "Backend API error: 501")
-        guard case let .ApiError501(message) = error else {
+        let failure = PlatformRequestFailure(
+            code: 501, errorKey: "error.general", displayMessage: "Backend API error: 501",
+            requestId: "fixture-501", retryable: false, detailsJson: nil, retryClass: "R0"
+        )
+        let error = SdkError.ApiError501(failure: failure)
+        guard case let .ApiError501(record) = error else {
             return XCTFail("ApiError501 binding changed shape")
         }
-        XCTAssertTrue(message.contains("501"))
+        XCTAssertEqual(record.code, 501)
+        XCTAssertEqual(record.displayMessage, "Backend API error: 501")
+        XCTAssertEqual(record.requestId, "fixture-501")
     }
 
     func testAuthTokenModel() {

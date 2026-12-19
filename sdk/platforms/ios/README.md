@@ -2,6 +2,12 @@
 
 Swift bindings for the Owl SDK, providing authentication, file management, and messaging capabilities for iOS applications.
 
+Platform hosts use `MpSdkBuilder`, `MpSdk.bindApp`, and `AppSession.im()`. See the [native host binding guide](../../../docs/detailed-design/sdk/bindings.md#21-新增-udl节选).
+
+Use `AppSession` for authorized file transfers and `FileManager.openLocal(storageRoot:)` for local media and cache operations.
+
+The upstream examples and authentication and file snippets below use a compatibility XCFramework. Set `MP_SDK_LEGACY_CLIENT=true` for `sdk/scripts/build-ios.sh`, or include `legacy-client` in `MP_SDK_FFI_FEATURES` for `sdk/scripts/build-xcframework.sh --sync-swift`. To compile the legacy HTTP logout contract tests with that artifact, pass `-Xswiftc -DMP_SDK_LEGACY_CLIENT` to SwiftPM.
+
 ## Features
 
 - **Authentication**: User login, logout, and token management
@@ -33,6 +39,8 @@ Add to your `Podfile`:
 ```ruby
 pod 'MpSdk', '~> 0.1.0'
 ```
+
+SwiftPM and CocoaPods declare Lottie 4.3.4 for TGS composition on iOS, macOS, and tvOS. [Application composition guide](../../../docs/detailed-design/sdk/bindings.md#swift-和-kotlin-的应用视频合成)
 
 ## Quick Start
 
@@ -171,51 +179,21 @@ Native compression is available on iOS/tvOS targets through AVFoundation. The fa
 
 ### Messaging
 
+Open messaging from an admitted application. Pass the conversation reference returned by the platform.
+
 ```swift
-let messagingClient = try await MessagingClient.create(apiEndpoint: "https://your-api-endpoint.com", authManager: authManager)
-
-// Set up listeners
-class MyMessageListener: MessageListener {
-    func onMessage(_ message: Message) {
-        print("Received message: \(message.content) from \(message.sender)")
-    }
-}
-
-class MyConnectionListener: ConnectionStateListener {
-    func onStateChange(_ state: ConnectionState) {
-        switch state {
-        case .connected:
-            print("Connected to messaging service")
-        case .disconnected:
-            print("Disconnected from messaging service")
-        case .connecting:
-            print("Connecting...")
-        case .reconnecting:
-            print("Reconnecting...")
-        }
-    }
-}
-
-messagingClient.messageListener = MyMessageListener()
-messagingClient.connectionStateListener = MyConnectionListener()
-
-// Connect and send messages
-try messagingClient.connect()
-try messagingClient.sendMessage(content: "Hello!", recipient: "user123")
-
-// Get scoped private history. Pass the peer user id as conversationId so the
-// native runtime enters the core hole-aware history path.
-let messages = try messagingClient.getMessageHistoryWithCursor(
-    limit: 50,
-    cursor: nil,
-    conversationId: "user123"
+let im = try await appSession.im()
+try await im.send(conversation: conversation, clientMessageId: messageId, text: "Hello!")
+let history = try await im.history(
+    conversation: conversation,
+    query: ImHistoryQuery(beforeConvSeq: nil, afterConvSeq: nil, aroundConvSeq: nil, limit: 50)
 )
 ```
 
 ### App-facing Difference Harness
 
 `RealBackendDifferenceHarness` is a validation harness for the iOS API surface.
-It creates a storage-configured `MessagingClient`, configures the protocol
+It creates a storage-configured client with `MessagingClient.forWire2`, configures the protocol
 runtime with an `AUTH_JSON:` token, reads scoped private history with
 `getMessageHistoryWithCursor(...)`, and asserts that local hole open / close
 metrics increase while `historyFetchTotal` stays unchanged. That makes the

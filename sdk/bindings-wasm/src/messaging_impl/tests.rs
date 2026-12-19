@@ -26,8 +26,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn should_reject_browser_im_e2ee_before_configuring_the_runtime() {
         let origin = "https://auth.example.test";
-        let auth = AuthManager::new(origin.into());
-        let client = MessagingClient::new(origin.into(), &auth);
+        let client = MessagingClient::for_wire2(origin.into());
         let error = JsFuture::from(client.configure_protocol_runtime_with_encryption(
             "invalid-user".into(),
             "invalid-token".into(),
@@ -47,8 +46,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn should_reject_invalid_browser_im_device_proof_before_exchange() {
         let origin = "http://127.0.0.1:1";
-        let auth = AuthManager::new(origin.into());
-        let client = MessagingClient::new(origin.into(), &auth);
+        let client = MessagingClient::for_wire2(origin.into());
         let signer = js_sys::Function::new_with_args(
             "input",
             "return Promise.resolve(new Uint8Array(input.length === 0 ? 0 : 63));",
@@ -488,8 +486,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn test_messaging_client_creation() {
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let messaging_client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let messaging_client = MessagingClient::for_wire2("https://api.example.com".to_string());
         assert_eq!(messaging_client.api_endpoint, "https://api.example.com");
         let metrics = messaging_client.get_hole_metrics_snapshot();
         let hole_open_total = js_sys::Reflect::get(&metrics, &JsValue::from_str("hole_open_total"))
@@ -513,8 +510,7 @@ mod tests {
     #[wasm_bindgen_test(async)]
     async fn account_set_authorization_ttl_raw_rejects_malformed_request_before_runtime_lookup() {
         *protocol_runtime_state().lock().await = None;
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
 
         expect_promise_error_kind(
             client.account_set_authorization_ttl_raw(vec![0x80]),
@@ -532,8 +528,7 @@ mod tests {
     #[wasm_bindgen_test(async)]
     async fn init_connection_raw_rejects_malformed_request_before_runtime_lookup() {
         *protocol_runtime_state().lock().await = None;
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
 
         expect_promise_error_kind(client.init_connection_raw(vec![0x80]), "InvalidInput").await;
     }
@@ -547,8 +542,7 @@ mod tests {
     #[wasm_bindgen_test(async)]
     async fn messages_get_dh_config_raw_rejects_malformed_request_before_runtime_lookup() {
         *protocol_runtime_state().lock().await = None;
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
 
         expect_promise_error_kind(
             client.messages_get_dh_config_raw(vec![0x80]),
@@ -647,8 +641,7 @@ mod tests {
 
     #[wasm_bindgen_test(async)]
     async fn test_message_query_promises_reject_with_stable_errors_without_runtime() {
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
         let chat_peer = PeerId::new(PeerType::Chat, 1001, 0);
 
         expect_promise_error_kind(
@@ -850,8 +843,7 @@ mod tests {
         core.trigger_updates_sync_once()
             .await
             .expect("first Wire2 sync should establish history readiness");
-        let auth = crate::auth::AuthManager::new("https://api.example.com".into());
-        let client = MessagingClient::new("https://api.example.com".into(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".into());
         *client.protocol_sdk_api.lock().await = Some(Rc::new(core));
 
         let input = |limit| {
@@ -903,7 +895,7 @@ mod tests {
             "InvalidInput",
         )
         .await;
-        let other_client = MessagingClient::new("https://other.example.com".into(), &auth);
+        let other_client = MessagingClient::for_wire2("https://other.example.com".into());
         expect_promise_error_kind(
             other_client.mark_envelope_history_read(conversation.clone(), pos.to_string()),
             "NotReady",
@@ -957,8 +949,7 @@ mod tests {
     /// Rejects ambiguous or lossy JavaScript queries before they reach the protocol runtime.
     #[wasm_bindgen_test(async)]
     async fn should_reject_invalid_web_history_coordinates() {
-        let auth = crate::auth::AuthManager::new("https://api.example.com".into());
-        let client = MessagingClient::new("https://api.example.com".into(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".into());
         for (conversation, query) in [
             ("dm:30:11", r#"{"limit":20}"#),
             ("dm:0:30", r#"{"limit":20}"#),
@@ -991,8 +982,7 @@ mod tests {
         let current_user_id = 1001;
         let peer_user_id = 9001;
         let (rpc, storage) = install_test_history_runtime(current_user_id, peer_user_id).await;
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
         bind_test_runtime_to_client(&client).await;
 
         let value = JsFuture::from(client.get_message_history(20, Some(peer_user_id.to_string())))
@@ -1089,10 +1079,9 @@ mod tests {
             .await
             .expect("seed pinned chat dialog");
 
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let mut client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let mut client = MessagingClient::for_wire2("https://api.example.com".to_string());
         bind_test_runtime_to_client(&client).await;
-        let second = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let second = MessagingClient::for_wire2("https://api.example.com".to_string());
         install_test_history_runtime_with_app_id(app_id + 1, current_user_id + 1, peer_user_id + 1)
             .await;
         bind_test_runtime_to_client(&second).await;
@@ -1238,7 +1227,7 @@ mod tests {
             .await
             .expect("second client must query its own cache");
         assert!(other_dialog.is_null() || other_dialog.is_undefined());
-        let unconfigured = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let unconfigured = MessagingClient::for_wire2("https://api.example.com".to_string());
         expect_promise_error_kind(unconfigured.get_local_dialogs_page(0, 1, 0), "NotReady").await;
         let shared = client.duplicate();
         JsFuture::from(client.disconnect()).await.unwrap();
@@ -1257,8 +1246,7 @@ mod tests {
         let peer_user_id = 9003;
         let (rpc, storage) =
             install_test_history_runtime_with_app_id(app_id, current_user_id, peer_user_id).await;
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
         bind_test_runtime_to_client(&client).await;
 
         let value = JsFuture::from(client.get_message_history(20, Some(peer_user_id.to_string())))
@@ -1313,8 +1301,7 @@ mod tests {
                 "from wasm difference rpc",
             ),
         );
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
         bind_test_runtime_to_client(&client).await;
 
         let value = JsFuture::from(client.get_message_history(1, Some(peer_user_id.to_string())))
@@ -1395,8 +1382,7 @@ mod tests {
                 "from empty profile difference",
             ),
         );
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
         bind_test_runtime_to_client(&client).await;
 
         let value = JsFuture::from(client.get_message_history(20, Some(peer_user_id.to_string())))
@@ -1457,8 +1443,7 @@ mod tests {
         let (rpc, storage) = install_test_history_runtime(current_user_id, peer_user_id).await;
         let response_gate = Arc::new(Notify::new());
         rpc.block_next_response_until(response_gate.clone());
-        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let client = MessagingClient::for_wire2("https://api.example.com".to_string());
         bind_test_runtime_to_client(&client).await;
 
         let first = JsFuture::from(client.get_message_history(20, Some(peer_user_id.to_string())));

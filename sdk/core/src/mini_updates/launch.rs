@@ -174,9 +174,9 @@ struct AllowedLaunch {
 /// The selected release and scene bound to one launch ticket.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LaunchInfo {
-    version_code: i64,
+    pub(crate) version_code: i64,
     version_name: String,
-    scene: u32,
+    pub(crate) scene: u32,
     from_cache: bool,
 }
 
@@ -291,7 +291,7 @@ impl TicketBook {
     fn insert(&self, digest: [u8; 32], record: TicketRecord, now: DateTime<Utc>) -> SdkResult<()> {
         let mut tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
         if self.closed.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         tickets.retain(|_, stored| stored.expires_at > now);
         if tickets.contains_key(&digest) {
@@ -438,10 +438,10 @@ impl TicketBook {
                 .iter()
                 .any(|value| matches!(value.as_str(), "im" | "im.session"))
             {
-                return Err(SdkError::Api {
-                    code: 3004,
-                    message: "IM capability not approved".into(),
-                });
+                return Err(crate::SdkError::api_failure(
+                    3004,
+                    "IM capability not approved".into(),
+                ));
             }
             Ok((record.closed.clone(), record.expires_at))
         })?
@@ -466,8 +466,11 @@ impl TicketBook {
 impl MpSdk {
     /// Prepare a launch using the default host options.
     pub async fn prepare_launch(&self, app_id: &str) -> SdkResult<LaunchPlan> {
-        self.prepare_launch_with(app_id, LaunchOptions::default())
-            .await
+        let mut options = LaunchOptions::default();
+        if let Some(locale) = self.configured_locale() {
+            options.locale = locale;
+        }
+        self.prepare_launch_with(app_id, options).await
     }
 
     /// Check the platform policy and return the data needed by the host container.
@@ -482,6 +485,19 @@ impl MpSdk {
 
     /// Prepares a launch and records the scene passed to the host container.
     pub async fn prepare_launch_in_scene(
+        &self,
+        app_id: &str,
+        options: LaunchOptions<'_>,
+        scene: u32,
+    ) -> SdkResult<LaunchPlan> {
+        let launch = self.prepare_launch_for_app(app_id, options, scene);
+        #[cfg(not(target_arch = "wasm32"))]
+        let launch = self.trace_app(app_id, launch);
+        launch.await
+    }
+
+    /// Applies the launch policy and cache under the current application operation.
+    async fn prepare_launch_for_app(
         &self,
         app_id: &str,
         options: LaunchOptions<'_>,
@@ -558,7 +574,7 @@ impl MpSdk {
             app_id,
             checked,
             LaunchDecision::Allowed,
-            CachedGrant::Allowed(grant),
+            CachedGrant::Allowed(Box::new(grant)),
         )
         .await;
         Ok(plan)
@@ -618,7 +634,7 @@ impl MpSdk {
 
     /// Keeps an explicit host or device rejection from becoming an offline allowance later.
     async fn reject_online_error(&self, error: SdkError) -> SdkResult<LaunchPlan> {
-        if matches!(error, SdkError::Api { code: 3400, .. }) {
+        if error.api_code() == Some(3400) {
             self.tickets.revoke_all()?;
             if let Some(cache) = &self.launch_cache {
                 let now = crate::time::utc_now().timestamp_millis();
@@ -715,7 +731,7 @@ impl MpSdk {
         let mut endpoint = self.base_url().clone();
         endpoint.set_path(&format!(
             "{}{}",
-            DistManifestGet::SURFACE.prefix(),
+            const { DistManifestGet::SURFACE.prefix() },
             DistManifestGet::PATH.replace("{appId}", namespace.app_id())
         ));
         let manifest_url =
@@ -795,10 +811,10 @@ fn invalid_launch() -> SdkError {
 
 /// Reports loss of the platform without a usable cached decision.
 fn offline_unavailable() -> SdkError {
-    SdkError::Api {
-        code: 9001,
-        message: "network unavailable and no usable launch decision".into(),
-    }
+    crate::SdkError::api_failure(
+        9001,
+        "network unavailable and no usable launch decision".into(),
+    )
 }
 
 /// Report a poisoned index without leaking ticket contents.
@@ -809,10 +825,7 @@ fn unavailable_ticket_book() -> SdkError {
 /// Use one public error and a redacted security log for all invalid or foreign receipts.
 pub(crate) fn ticket_mismatch() -> SdkError {
     tracing::warn!("launch ticket rejected");
-    SdkError::Api {
-        code: 1302,
-        message: "ticket_mismatch".into(),
-    }
+    crate::SdkError::api_failure(1302, "ticket_mismatch".into())
 }
 
 impl LaunchPlan {

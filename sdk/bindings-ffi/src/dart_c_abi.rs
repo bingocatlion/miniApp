@@ -128,23 +128,31 @@ fn set_last_error_message(message: impl Into<String>) {
 fn map_error(error: SdkError) -> i32 {
     set_last_error(&error);
     match error {
-        SdkError::NetworkError
-        | SdkError::NetworkConnectivityError
-        | SdkError::CertificateError
-        | SdkError::Timeout
-        | SdkError::ServiceUnavailable
-        | SdkError::MaintenanceMode
-        | SdkError::RateLimitExceeded => SDK_ERROR_NETWORK,
-        SdkError::AuthenticationError | SdkError::PermissionDenied => SDK_ERROR_AUTHENTICATION,
-        SdkError::FileOperationError | SdkError::QuotaExceeded => SDK_ERROR_FILE_OPERATION,
-        SdkError::InvalidInput
-        | SdkError::ConfigurationError
-        | SdkError::SerializationError
-        | SdkError::VersionMismatch => SDK_ERROR_INVALID_INPUT,
-        SdkError::OperationCancelled | SdkError::NotInitialized => SDK_ERROR_OPERATION_CANCELLED,
-        SdkError::StorageError | SdkError::DatabaseError | SdkError::Internal => SDK_ERROR_STORAGE,
-        SdkError::FeatureNotSupported => SDK_ERROR_FEATURE_NOT_SUPPORTED,
-        SdkError::ApiError | SdkError::ApiError501 => SDK_ERROR_API,
+        SdkError::NetworkError { .. }
+        | SdkError::NetworkConnectivityError { .. }
+        | SdkError::CertificateError { .. }
+        | SdkError::Timeout { .. }
+        | SdkError::ServiceUnavailable { .. }
+        | SdkError::MaintenanceMode { .. }
+        | SdkError::RateLimitExceeded { .. } => SDK_ERROR_NETWORK,
+        SdkError::AuthenticationError { .. } | SdkError::PermissionDenied { .. } => {
+            SDK_ERROR_AUTHENTICATION
+        }
+        SdkError::FileOperationError { .. } | SdkError::QuotaExceeded { .. } => {
+            SDK_ERROR_FILE_OPERATION
+        }
+        SdkError::InvalidInput { .. }
+        | SdkError::ConfigurationError { .. }
+        | SdkError::SerializationError { .. }
+        | SdkError::VersionMismatch { .. } => SDK_ERROR_INVALID_INPUT,
+        SdkError::OperationCancelled { .. } | SdkError::NotInitialized { .. } => {
+            SDK_ERROR_OPERATION_CANCELLED
+        }
+        SdkError::StorageError { .. }
+        | SdkError::DatabaseError { .. }
+        | SdkError::Internal { .. } => SDK_ERROR_STORAGE,
+        SdkError::FeatureNotSupported { .. } => SDK_ERROR_FEATURE_NOT_SUPPORTED,
+        SdkError::ApiError { .. } | SdkError::ApiError501 { .. } => SDK_ERROR_API,
         _ => SDK_ERROR_UNKNOWN,
     }
 }
@@ -268,7 +276,7 @@ where
         let (result, detail) = capture_async_result(action(client.clone())).await;
         let (code, payload) = match result {
             Ok(payload) => (SDK_ERROR_NONE, payload),
-            Err(SdkError::AlreadyExists) => (
+            Err(SdkError::AlreadyExists { .. }) => (
                 SDK_ERROR_API,
                 Some("API error: 409 - an IM value with this identity already exists".into()),
             ),
@@ -343,7 +351,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_send_status(
         client
             .send_status(client_message_id)
             .await?
-            .map(|status| serde_json::to_string(&status).map_err(|_| SdkError::SerializationError))
+            .map(|status| {
+                serde_json::to_string(&status).map_err(|_| SdkError::serialization_error())
+            })
             .transpose()
     })
 }
@@ -992,7 +1002,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_drain_file_runtime_diagnostics_json_a
         let diagnostics = client.drain_file_runtime_diagnostics().await?;
         file_runtime_diagnostics_to_json(diagnostics)
             .map(Some)
-            .map_err(|_| SdkError::Unknown)
+            .map_err(|_| SdkError::unknown())
     })
 }
 
@@ -1799,7 +1809,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_json_as
         let messages = client.get_message_history(limit).await?;
         messages_to_json(messages)
             .map(Some)
-            .map_err(|_| SdkError::Internal)
+            .map_err(|_| SdkError::internal())
     })
 }
 
@@ -1825,7 +1835,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_with_cu
             .await?;
         messages_to_json(messages)
             .map(Some)
-            .map_err(|_| SdkError::Internal)
+            .map_err(|_| SdkError::internal())
     })
 }
 

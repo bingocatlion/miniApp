@@ -59,6 +59,7 @@ use mp_im::push::{
 };
 use mp_im::updates::{backends::diesel_unified_backend::DieselUpdatesBackend, types::PushType};
 use mp_infra::cache::{CacheClient, CacheKeyspace};
+use mp_kernel::device_certificate::SignedDeviceCertificate;
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use mp_server::oauth_revocation::{OAuthRevocationWorker, IM_REVOCATION_CHANNEL};
 use mp_server::repository::diesel_impl::{
@@ -68,6 +69,9 @@ use mp_server::repository::diesel_impl::{
     host_session::{HostSessionRepository, HostSessionRequest},
 };
 use mp_server::security::kms::{KmsEnvelope, LocalKmsEnvelope};
+use mp_server::services::device_certificate::{
+    DeviceCertificateStatus, DeviceCertificateStatusService,
+};
 use mp_server::worker::{lease, SystemClock, Worker, WorkerCtx};
 use prost::Message;
 use serde::Deserialize;
@@ -99,6 +103,7 @@ pub(crate) struct PackagedG4 {
     auth: Auth,
     node: Node,
     gateway_mode: &'static str,
+    pub(crate) interrupted_link: Option<crate::InterruptedWssLink>,
     _logins: [Login; 2],
 }
 
@@ -111,6 +116,7 @@ impl PackagedG4 {
         app_id: i64,
         app_ref: &str,
         secret: &[u8; 32],
+        interrupt_first_link: bool,
     ) -> Self {
         assert!(
             std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some(),
@@ -120,6 +126,7 @@ impl PackagedG4 {
         let mut db = PgConnection::establish(database).unwrap();
         let auth_login = Login::create(database, &mut db);
         let (directory, https, _) = prepare_tls(secret).await;
+        let telemetry = directory.path().join("gateway-mobile.log");
         let hosts =
             serde_json::json!([{ "app_ref": app_ref, "app_id": app_id, "tenant_id": tenant }]);
         let root = SigningKey::from_bytes(&[0x72; 32]);
@@ -142,7 +149,10 @@ impl PackagedG4 {
                     &hosts.to_string(),
                     0x81,
                     &root,
-                    NodeOptions::default(),
+                    NodeOptions {
+                        telemetry: interrupt_first_link.then_some(telemetry.as_path()),
+                        ..Default::default()
+                    },
                 );
                 (node, im_login, "packaged", "redis")
             }
@@ -165,11 +175,18 @@ impl PackagedG4 {
         node.wait_ready_for(&https, readiness).await;
         let key = discover(&https, &node, &root.verifying_key()).await;
         let endpoint = format!("wss://{}/ws/integrated", node.address);
+        let interrupted_link = if interrupt_first_link {
+            Some(crate::InterruptedWssLink::relay(&endpoint).await)
+        } else {
+            None
+        };
         let mut auth = Auth::start(
             directory.path(),
             &auth_login.url,
             secret,
-            &endpoint,
+            interrupted_link
+                .as_ref()
+                .map_or(endpoint.as_str(), |link| &link.endpoint),
             &key,
             None,
             None,
@@ -181,6 +198,7 @@ impl PackagedG4 {
             auth,
             node,
             gateway_mode,
+            interrupted_link,
             _logins: [auth_login, im_login],
         }
     }
@@ -193,6 +211,29 @@ impl PackagedG4 {
     /// Identifies the actual Wire2 listener used by the packaged gate.
     pub(crate) fn gateway_endpoint(&self) -> String {
         format!("wss://{}/ws/integrated", self.node.address)
+    }
+
+    /// Returns the public TLS certificate that the native test adapters should trust.
+    pub(crate) fn tls_certificate(&self) -> std::path::PathBuf {
+        self.directory.path().join("cert.pem")
+    }
+
+    /// Confirms the independent gateway delivered messages and stops the child processes.
+    pub(crate) async fn finish_host_pair(self, receipt: &str) {
+        self.node.stop().await;
+        let mut auth = self.auth;
+        auth.process.kill().await.unwrap();
+        let log =
+            std::fs::read_to_string(self.directory.path().join("gateway-mobile.log")).unwrap();
+        let enqueues = log
+            .lines()
+            .filter(|line| line.contains("push_enqueue_us="))
+            .count();
+        assert!(
+            enqueues >= 2,
+            "the standalone gateway must enqueue both online deliveries"
+        );
+        println!("{receipt} gateway_push_enqueues={enqueues}");
     }
 
     /// Runs the operator probe with the gateway's TLS trust and then stops both processes.
@@ -247,6 +288,7 @@ impl Account {
             device,
             &public,
             Some(&host.token.hash()),
+            "production",
             now,
         )
         .unwrap();
@@ -331,6 +373,46 @@ struct Credential {
     im_device_id: String,
     protocol_token: String,
     device_certificate: Option<String>,
+}
+
+/// Reads online status for certificates returned by the Auth process using a restricted login.
+struct CertificateStatusProbe {
+    authority: DeviceCertificateStatusService,
+    scope: DeviceScope,
+    issuer: [u8; 32],
+    _reader: Login,
+}
+
+impl CertificateStatusProbe {
+    /// Verifies the original credential's issuer and scope before consulting the live primary.
+    async fn status(&self, certificate: &str) -> DeviceCertificateStatus {
+        let signed = SignedDeviceCertificate::decode(certificate).unwrap();
+        let verified = signed
+            .verify(
+                &self.issuer,
+                &PublicIdKind::Tenant.encode(self.scope.tenant_id.as_u128()),
+                &PublicIdKind::Host.encode(self.scope.host_app_id.as_u128()),
+                chrono::Utc::now().timestamp(),
+            )
+            .unwrap();
+        self.authority.status_from_primary(&verified).await.unwrap()
+    }
+
+    /// Checks the committed change against the original certificate within the G4 deadline.
+    async fn revocation_latency(
+        &self,
+        certificate: &str,
+        committed_at: tokio::time::Instant,
+    ) -> Duration {
+        let deadline = Duration::from_secs(5);
+        let status = tokio::time::timeout_at(committed_at + deadline, self.status(certificate))
+            .await
+            .expect("certificate status must be available within five seconds of commit");
+        assert_eq!(status, DeviceCertificateStatus::Revoked);
+        let elapsed = committed_at.elapsed();
+        assert!(elapsed <= deadline);
+        elapsed
+    }
 }
 
 struct Auth {
@@ -1320,28 +1402,59 @@ fn position(update: &UkUpdate) -> (i64, String) {
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
-    Box::pin(exercise_separate_im_processes(false, None)).await;
+    Box::pin(exercise_separate_im_processes(OfflineExit::Continue, None)).await;
 }
 
 /// Interrupts the real gateway while the database is holding an offline provider lookup.
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_finish_offline_push_when_the_gateway_stops() {
-    Box::pin(exercise_separate_im_processes(true, None)).await;
+    Box::pin(exercise_separate_im_processes(OfflineExit::Drain, None)).await;
 }
 
 /// Delegates endpoint settlements to a broker without dropping locally committed alerts.
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_finish_offline_push_with_external_endpoint_broker() {
-    Box::pin(exercise_separate_im_processes(true, Some("nats"))).await;
+    Box::pin(exercise_separate_im_processes(
+        OfflineExit::Drain,
+        Some("nats"),
+    ))
+    .await;
+}
+
+/// Replays the gateway's unacknowledged intents when another process claims the expired lease.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_recover_offline_intents_after_a_gateway_crashes() {
+    Box::pin(exercise_separate_im_processes(OfflineExit::Crash, None)).await;
+}
+
+/// A failed write for one channel must leave completed channels settled on replay.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_retry_only_unsettled_offline_push_endpoints() {
+    Box::pin(exercise_separate_im_processes(
+        OfflineExit::PartialDispatch,
+        None,
+    ))
+    .await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OfflineExit {
+    Continue,
+    Drain,
+    Crash,
+    PartialDispatch,
 }
 
 /// Runs the common Auth, WSS and Redis contract until the selected offline delivery check.
 async fn exercise_separate_im_processes(
-    drain_shutdown: bool,
+    offline_exit: OfflineExit,
     sender_event_bus_backend: Option<&str>,
 ) {
+    let drain_shutdown = offline_exit != OfflineExit::Continue;
     let transit = (!drain_shutdown).then(TransitFixture::from_env).flatten();
     let p2p_enabled = !drain_shutdown
         && (transit.is_some() || std::env::var("MP_TEST_STANDALONE_P2P").as_deref() == Ok("1"));
@@ -1442,6 +1555,7 @@ async fn exercise_separate_im_processes(
                 } else {
                     None
                 },
+                heartbeat_interval_seconds: (offline_exit == OfflineExit::Crash).then_some(1),
             },
         )
     };
@@ -1465,20 +1579,43 @@ async fn exercise_separate_im_processes(
     )
     .await;
     auth.wait_live(&https).await;
-    if p2p_enabled {
+    let certificate_status = p2p_enabled.then(|| {
         let issuer = auth
             .transit_certificate_key
-            .unwrap_or_else(|| SigningKey::from_bytes(&[0x21; 32]).verifying_key());
+            .unwrap_or_else(|| SigningKey::from_bytes(&[0x21; 32]).verifying_key())
+            .to_bytes();
         DeviceCertificateKeyRepository::activate(
             &mut db,
             "fixture:standalone-p2p",
-            &issuer.to_bytes(),
+            &issuer,
             chrono::Utc::now(),
         )
         .unwrap();
-    }
+        let reader = Login::create_with_grants(&database, &mut db, "GRANT mp_auth_readonly TO");
+        let pool = Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(reader.url.as_str()))
+            .unwrap();
+        CertificateStatusProbe {
+            authority: DeviceCertificateStatusService::new(pool, Arc::new(SystemClock)),
+            scope,
+            issuer,
+            _reader: reader,
+        }
+    });
     let sending = sender.issue(&https, &auth, &left_url, &left_key).await;
     let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
+    if let Some(probe) = &certificate_status {
+        for credential in [&sending, &receiving] {
+            assert_eq!(
+                probe
+                    .status(credential.device_certificate.as_deref().unwrap())
+                    .await,
+                DeviceCertificateStatus::Valid
+            );
+        }
+        println!("G4_DEVICE_CERTIFICATE_STATUS sender=valid receiver=valid");
+    }
     let sender_id = sending.im_user_id.parse().unwrap();
     let sender_device = sending.im_device_id.parse().unwrap();
     let receiver_id = receiving.im_user_id.parse().unwrap();
@@ -2054,6 +2191,23 @@ async fn exercise_separate_im_processes(
         assert_eq!(state.state, "connecting");
     }
 
+    if offline_exit == OfflineExit::PartialDispatch {
+        let second_endpoint: AccountRegisterDeviceResponse = rpc(
+            &mut recv_socket,
+            &recv_wire,
+            35,
+            ApiMethodId::ApiAccountRegisterdevice,
+            AccountRegisterDeviceRequest {
+                token_type: mp_im::push::token_registration::HARMONY_TOKEN_TYPE,
+                token: "standalone-harmony-fixture".into(),
+                use_verified_device_owners: true,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(second_endpoint.result);
+    }
     recv_socket.send(Ws::Close(None)).await.unwrap();
     drop(recv_socket);
     right.stop().await;
@@ -2110,6 +2264,84 @@ async fn exercise_separate_im_processes(
     );
     assert!(unknown_profile.status.is_none());
     println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1 unanswered=1");
+    println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1");
+    if offline_exit == OfflineExit::PartialDispatch {
+        // Given: FCM can record its outcome and the first Harmony write is interrupted.
+        db.batch_execute(
+            "CREATE SEQUENCE public.fcm_outcome_writes;
+             CREATE SEQUENCE public.harmony_outcome_writes;
+             CREATE FUNCTION public.interrupt_first_harmony_outcome() RETURNS trigger
+             LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+             BEGIN
+                 IF NEW.provider = 'fcm' THEN
+                     PERFORM nextval('public.fcm_outcome_writes');
+                 ELSIF NEW.provider = 'harmony' THEN
+                     IF nextval('public.harmony_outcome_writes') = 1 THEN
+                         RAISE EXCEPTION 'fixture interrupts the first Harmony outcome write';
+                     END IF;
+                 END IF;
+                 RETURN NEW;
+             END $$;
+             CREATE TRIGGER interrupt_first_harmony_outcome
+             BEFORE INSERT ON ab_im.external_push_failures
+             FOR EACH ROW EXECUTE FUNCTION public.interrupt_first_harmony_outcome();",
+        )
+        .unwrap();
+        // When: the recipient is offline and the real gateway dispatches a message.
+        let sent: MessagesSendResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            34,
+            ApiMethodId::ApiMessagesSend,
+            batch(sender_id, receiver_id, 2..=2),
+        )
+        .await;
+        assert_eq!(sent.results.len(), 1);
+        // Then: the intent is cleared after retrying Harmony, with one FCM outcome write.
+        #[derive(diesel::QueryableByName)]
+        struct Writes {
+            #[diesel(sql_type = diesel::sql_types::Bool)]
+            unsettled: bool,
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            fcm: i64,
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            harmony: i64,
+        }
+        let writes = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let writes: Writes = diesel::sql_query(
+                    "SELECT EXISTS (SELECT FROM ab_im.im_offline_push_intents
+                       WHERE user_id=$1 AND pts>$2) AS unsettled,
+                       (SELECT CASE WHEN is_called THEN last_value ELSE 0 END
+                          FROM public.fcm_outcome_writes) AS fcm,
+                       (SELECT CASE WHEN is_called THEN last_value ELSE 0 END
+                          FROM public.harmony_outcome_writes) AS harmony",
+                )
+                .bind::<diesel::sql_types::BigInt, _>(receiver_id)
+                .bind::<diesel::sql_types::BigInt, _>(local.pts)
+                .get_result(&mut db)
+                .unwrap();
+                if !writes.unsettled && writes.harmony >= 2 {
+                    break writes;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("gateway must complete the offline intent after the injected write failure");
+        assert_eq!(writes.fcm, 1, "completed FCM outcome must not be repeated");
+        assert_eq!(
+            writes.harmony, 2,
+            "only unsettled Harmony outcome may repeat"
+        );
+        send_socket.send(Ws::Close(None)).await.unwrap();
+        drop(send_socket);
+        left.stop().await;
+        vault_handle.stop(false).await;
+        println!("STANDALONE_OFFLINE_ENDPOINT_SETTLEMENT_PASS fcm=1 harmony=2");
+        return;
+    }
+
     let offline_mailbox = mailbox_item(
         "p2p-offline-after-node-shutdown",
         (sender_id, sender_device),
@@ -2211,6 +2443,38 @@ async fn exercise_separate_im_processes(
             #[diesel(sql_type = diesel::sql_types::Bool)]
             present: bool,
         }
+        let durable_queue: Flag = diesel::sql_query(
+            "SELECT to_regclass('ab_im.im_offline_push_intents') IS NOT NULL AS present",
+        )
+        .get_result(&mut db)
+        .unwrap();
+        assert!(
+            durable_queue.present,
+            "committed offline messages require a durable dispatch queue"
+        );
+        #[derive(diesel::QueryableByName)]
+        struct IntentCount {
+            #[diesel(sql_type = BigInt)]
+            total: i64,
+        }
+        let count_intents = |conn: &mut PgConnection| {
+            diesel::sql_query(
+                "SELECT count(*) AS total FROM ab_im.im_offline_push_intents
+                 WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3 AND pts>$4",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(local.pts)
+            .get_result::<IntentCount>(conn)
+            .unwrap()
+            .total
+        };
+        assert_eq!(
+            count_intents(&mut db),
+            5,
+            "one durable intent per committed message"
+        );
         tokio::time::timeout(Duration::from_secs(4), async {
             loop {
                 let waiting: Flag = diesel::sql_query(
@@ -2229,6 +2493,85 @@ async fn exercise_separate_im_processes(
         })
         .await
         .expect("first offline attempt must be waiting for the provider lookup");
+        if offline_exit == OfflineExit::Crash {
+            for (request_id, first) in (60..).zip((7..=301).step_by(25)) {
+                let last = (first + 24).min(301);
+                let sent: MessagesSendResponse = rpc(
+                    &mut send_socket,
+                    &send_wire,
+                    request_id,
+                    ApiMethodId::ApiMessagesSend,
+                    batch(sender_id, receiver_id, first..=last),
+                )
+                .await;
+                assert_eq!(sent.results.len(), (last - first + 1) as usize);
+            }
+            let replay: MessagesSendResponse = rpc(
+                &mut send_socket,
+                &send_wire,
+                99,
+                ApiMethodId::ApiMessagesSend,
+                batch(sender_id, receiver_id, 2..=6),
+            )
+            .await;
+            assert_eq!(replay.results.len(), 5);
+            assert!(replay.results.iter().all(|entry| entry.duplicate));
+            assert_eq!(
+                count_intents(&mut db),
+                300,
+                "every new message has one intent"
+            );
+            left.process.kill().await.unwrap();
+            drop(send_socket);
+            lock.batch_execute("COMMIT").unwrap();
+            assert_eq!(
+                count_intents(&mut db),
+                300,
+                "a killed process cannot acknowledge intents"
+            );
+            let expired = diesel::sql_query(
+                "UPDATE ab_im.im_offline_push_intents
+                    SET next_attempt_at=now() - interval '1 second'
+                  WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3 AND pts>$4
+                    AND claim_id IS NOT NULL AND next_attempt_at>now()",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(local.pts)
+            .execute(&mut db)
+            .unwrap();
+            assert_eq!(expired, 5, "the interrupted gateway leased the full batch");
+            let mut replacement = start(0x83, false);
+            replacement.wait_ready(&https).await;
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while count_intents(&mut db) != 0 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .expect("the replacement gateway must settle the full recovered backlog");
+            let outcome: Flag = diesel::sql_query(
+                "SELECT EXISTS (SELECT FROM ab_im.external_push_failures
+                   WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3
+                     AND device_id=$4 AND next_retry_at_or_status='terminal:provider_unavailable'
+                     AND endpoint_identity IS NOT NULL) AS present",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(receiver_device)
+            .get_result(&mut db)
+            .unwrap();
+            assert!(
+                outcome.present,
+                "recovery must dispatch to the offline endpoint"
+            );
+            replacement.stop().await;
+            vault_handle.stop(false).await;
+            println!("STANDALONE_OFFLINE_INTENT_RECOVERY_PASS expired=5 settled=300");
+            return;
+        }
         send_socket.send(Ws::Close(None)).await.unwrap();
         drop(send_socket);
         let stop = left.stop();
@@ -2267,6 +2610,38 @@ async fn exercise_separate_im_processes(
         assert!(
             recorded.present,
             "shutdown must finish the first offline push attempt"
+        );
+        let has_claims: Flag = diesel::sql_query(
+            "SELECT EXISTS (SELECT FROM ab_im.im_offline_push_intents
+               WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3 AND pts>$4
+                 AND claim_id IS NOT NULL) AS present",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(APP_ID)
+        .bind::<BigInt, _>(receiver_id)
+        .bind::<BigInt, _>(local.pts)
+        .get_result(&mut db)
+        .unwrap();
+        assert!(
+            !has_claims.present,
+            "shutdown must settle or release every claim"
+        );
+        if count_intents(&mut db) > 0 {
+            let mut replacement = start(0x83, false);
+            replacement.wait_ready(&https).await;
+            tokio::time::timeout(Duration::from_secs(12), async {
+                while count_intents(&mut db) != 0 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .expect("a replacement gateway must finish any delayed intents");
+            replacement.stop().await;
+        }
+        assert_eq!(
+            count_intents(&mut db),
+            0,
+            "all intents are settled after shutdown and any needed recovery"
         );
         vault_handle.stop(false).await;
         println!("STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1");
@@ -2759,7 +3134,22 @@ async fn exercise_separate_im_processes(
         .bind::<diesel::sql_types::Binary, _>(sender.signer.verifying_key().as_bytes().as_slice())
         .execute(&mut db)
         .unwrap();
+        let committed_at = tokio::time::Instant::now();
         assert_eq!(changed, 1);
+        let probe = certificate_status.as_ref().unwrap();
+        let elapsed = probe
+            .revocation_latency(sending.device_certificate.as_deref().unwrap(), committed_at)
+            .await;
+        assert_eq!(
+            probe
+                .status(receiving.device_certificate.as_deref().unwrap())
+                .await,
+            DeviceCertificateStatus::Valid
+        );
+        println!(
+            "G4_DEVICE_CERTIFICATE_REVOCATION cause=device_rekey status=revoked peer=valid elapsed_ms={}",
+            elapsed.as_millis()
+        );
         let mut revocation_node = start(0x83, false);
         revocation_node.wait_ready(&https).await;
         let message = next_message(&mut resumed_socket, &resume_wire).await;
@@ -2851,6 +3241,19 @@ async fn exercise_separate_im_processes(
         chrono::Utc::now()
     )
     .unwrap());
+    let committed_at = tokio::time::Instant::now();
+    if let Some(probe) = &certificate_status {
+        let elapsed = probe
+            .revocation_latency(
+                receiving.device_certificate.as_deref().unwrap(),
+                committed_at,
+            )
+            .await;
+        println!(
+            "G4_DEVICE_CERTIFICATE_REVOCATION cause=host_session_revoked status=revoked elapsed_ms={}",
+            elapsed.as_millis()
+        );
+    }
     assert_eq!(worker.tick(&context).await.unwrap(), 0);
     let receipt = tokio::time::timeout(Duration::from_secs(2), receipts.next_payload())
         .await

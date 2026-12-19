@@ -7,35 +7,20 @@
  * added; `field` / `reason` dropped (they live in `details`). `toUserMessage` and `PendingApproval` are new
  * (console-sdk.md §5).
  */
-import { ERROR_CODES } from './generated/error-codes';
+import { ERROR_CODES } from './generated/error-codes.js';
+import { LOCAL_ERROR_INFO } from './generated/local-error-codes.js';
+
+export { LOCAL_ERROR_CODES } from './generated/local-error-codes.js';
 
 /** Retry class of an error code (error-codes.md "重试类别"). */
 export type RetryClass = 'R0' | 'R1' | 'R2' | 'R3' | 'R4';
-
-/** Client-local SDK codes used by the console SDK (mp-sdk-core.md §9, reserved range 9000–9099). */
-export const LOCAL_ERROR_CODES = {
-  NetworkUnreachable: 9001,
-  Timeout: 9002,
-  Cancelled: 9003,
-  NotInitialized: 9010,
-  SurfaceDisabled: 9012,
-} as const;
-
-/** Dictionary entries of the local codes (mp-sdk-core.md §9 table). */
-const LOCAL_ERROR_INFO: Readonly<Record<number, { errorKey: string; retryable: boolean }>> = {
-  9001: { errorKey: 'sdk.network_unreachable', retryable: true },
-  9002: { errorKey: 'sdk.timeout', retryable: true },
-  9003: { errorKey: 'sdk.cancelled', retryable: false },
-  9010: { errorKey: 'sdk.not_initialized', retryable: false },
-  9012: { errorKey: 'sdk.surface_disabled', retryable: false },
-};
 
 /** `General` (1000): used when a payload carries no usable integer code. */
 const GENERAL_CODE = 1000;
 const GENERAL_KEY = 'error.general';
 
-/** Codes retried with backoff (R2): server codes from error-codes.md plus the local transport codes 9001/9002. */
-const R2_CODES: ReadonlySet<number> = new Set([1003, 1005, 3501, 3601, 9001, 9002]);
+/** Server codes retried with backoff (R2) from error-codes.md. */
+const R2_CODES: ReadonlySet<number> = new Set([1003, 1005, 3501, 3601]);
 
 /**
  * Maps an error code to its retry class.
@@ -43,6 +28,8 @@ const R2_CODES: ReadonlySet<number> = new Set([1003, 1005, 3501, 3601, 9001, 900
  * @returns R1 for 1101, R2 for the backoff codes, R3 for 3901, R4 for 3902, otherwise R0
  */
 export function retryClassOf(code: number): RetryClass {
+  const local = LOCAL_ERROR_INFO[code];
+  if (local) return local.retryClass;
   if (code === 1101) return 'R1';
   if (R2_CODES.has(code)) return 'R2';
   if (code === 3901) return 'R3';
@@ -64,6 +51,8 @@ export interface ConsoleSdkErrorInit {
   details?: Record<string, unknown>;
   /** HTTP status when the error came from a response */
   httpStatus?: number;
+  /** Server-provided delay before making another attempt. */
+  retryAfterMs?: number;
   /** underlying cause (transport error) */
   cause?: unknown;
 }
@@ -91,6 +80,7 @@ export class ConsoleSdkError extends Error {
   readonly retryClass: RetryClass;
   readonly details?: Record<string, unknown>;
   readonly httpStatus?: number;
+  readonly retryAfterMs?: number;
 
   /**
    * @param init envelope fields; a non-integer code becomes 1000 General
@@ -107,6 +97,7 @@ export class ConsoleSdkError extends Error {
     if (init.requestId !== undefined) this.requestId = init.requestId;
     if (init.details !== undefined) this.details = init.details;
     if (init.httpStatus !== undefined) this.httpStatus = init.httpStatus;
+    if (init.retryAfterMs !== undefined) this.retryAfterMs = init.retryAfterMs;
   }
 }
 

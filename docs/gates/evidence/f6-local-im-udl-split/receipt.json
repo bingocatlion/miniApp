@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-03",
+  "task": "F6 7.2 IM UniFFI source split",
+  "comparisonBase": "7c8d81a7",
+  "sourceIsolation": {
+    "before": { "failed": 1, "assertion": "IM declaration in host source: interface ImClient {" },
+    "filterTestsPassed": 16,
+    "unchangedDeclarationSets": 64
+  },
+  "byteIdenticalGeneratedBindings": {
+    "formats": ["Swift", "C header and module map", "Kotlin"],
+    "featureSets": [
+      ["host"],
+      ["host", "im"],
+      ["im", "animation"],
+      ["host", "im", "p2p", "animation"]
+    ]
+  },
+  "nativeRegressions": {
+    "hostOnly": { "udlUnitTestsPassed": 19, "hostFoundationIntegrationTestsPassed": 4 },
+    "hostImP2p": { "udlUnitTestsPassed": 20, "hostFoundationIntegrationTestsPassed": 4 }
+  },
+  "appleBuildScriptContract": {
+    "selectedUdlFromMatchingCargoPackageAndBuild": true,
+    "detectedTargetDriftBeforeSwiftGeneration": true
+  },
+  "xcframework": {
+    "xcode": "27.2 (27B48)",
+    "iosDeploymentTargetsBuilt": ["12.0", "16.0"],
+    "profile": "dev",
+    "targets": ["aarch64-apple-darwin", "aarch64-apple-ios", "aarch64-apple-ios-sim", "x86_64-apple-ios"],
+    "swiftTypecheck": "passed with the iOS 16.0 simulator target",
+    "macosSwiftRuntimeSdkVersion": "0.1.0",
+    "managementSurfaceScan": "no management paths"
+  },
+  "pendingUnderTask7_2": ["migration of legacy SdkClient and create_client consumers in IM builds"]
+}

@@ -43,6 +43,34 @@ test('check reports Unlocked, Changed and Missing; add refuses Changed', () => {
   rmSync(root, { recursive: true });
 });
 
+test('the lock protects optional transaction metadata for new migrations and rejects grafting it onto a locked migration', (t) => {
+  const { root, mk } = repo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const current = '2026-10-30-000001_0001_index';
+  mk('core', current, {
+    'up.sql': 'CREATE INDEX CONCURRENTLY test_idx ON test_table (id);',
+    'down.sql': 'DROP INDEX CONCURRENTLY test_idx;',
+    'metadata.toml': 'run_in_transaction = false\n',
+  });
+  const key = `core/${current}/metadata.toml`;
+  assert.ok(run('check', root).lines.includes(`Unlocked: ${key}`));
+  assert.equal(run('add', root).code, 0);
+  assert.match(readLock(root).files[key], /^[0-9a-f]{64}$/);
+  assert.equal(run('check', root).code, 0);
+
+  const metadata = join(root, 'db/migrations', key);
+  writeFileSync(metadata, 'run_in_transaction = true\n');
+  assert.ok(run('add', root).lines.includes(`Changed: ${key}`));
+  rmSync(metadata);
+  assert.ok(run('check', root).lines.includes(`Missing: ${key}`));
+  writeFileSync(metadata, 'run_in_transaction = false\n');
+
+  const historicalKey = 'core/2026-10-30-000000_0000_a/metadata.toml';
+  writeFileSync(join(root, 'db/migrations', historicalKey), 'run_in_transaction = false\n');
+  assert.equal(run('add', root).code, 1);
+  assert.equal(readLock(root).files[historicalKey], undefined);
+});
+
 test('the repository lock matches db/migrations', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   assert.deepEqual(run('check', root).code, 0, run('check', root).lines.join('\n'));

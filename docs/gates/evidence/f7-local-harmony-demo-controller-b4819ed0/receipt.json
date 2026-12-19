@@ -1,0 +1,21 @@
+{
+  "checkoutBaseRevision": "b4819ed0",
+  "checkedDate": "2026-12-02",
+  "scope": "Harmony demo's HostImController.ets compiled with strict TypeScript, running through real Harmony N-API and Rust SDK in macOS Node",
+  "baselineRed": "The controller's explicit open stub rejected at runtime.",
+  "controllerLifecycleTestsPassed": 4,
+  "nodeVersion": "26.7.0",
+  "typescriptVersion": "5.9.3",
+  "nativeLibrarySha256": "86077b7da18da41f84c2a4c4a68c37a24fe261ba8f8588b1e784634867671aa3",
+  "actualWire2Run": {
+    "fixture": "should_reconnect_bound_harmony_im_over_wss",
+    "runtime": ["local Auth", "isolated PostgreSQL 17.12", "Wire2 WSS", "two demo controllers"],
+    "receipt": "BOUND_HARMONY_NAPI_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "elapsedSeconds": 2.92,
+    "onlineAndCaughtUpState": true,
+    "transportInterrupted": true,
+    "reopenedSameBinding": true,
+    "logoutClearedMessagesAndTicket": true
+  },
+  "pendingValidations": ["ArkUI page build and device navigation", "Harmony device dual-host UI test"]
+}

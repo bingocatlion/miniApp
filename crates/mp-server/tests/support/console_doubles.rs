@@ -5,6 +5,7 @@
 
 use futures_util::future::LocalBoxFuture;
 use mp_server::errors::ErrorCode;
+use mp_server::services::auth::console::Audience;
 use mp_server::surfaces::console::{
     ConsolePrincipal, ConsoleTokenVerifier, PermissionChecker, TenantDirectory, TenantInfo,
 };
@@ -22,7 +23,11 @@ pub const SYSTEM: Uuid = Uuid::nil();
 pub struct TokenTable(pub HashMap<&'static str, ConsolePrincipal>);
 
 impl ConsoleTokenVerifier for TokenTable {
-    fn verify(&self, token: &str) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
+    fn verify(
+        &self,
+        _audience: Audience,
+        token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
         let found = self.0.get(token).cloned().ok_or(ErrorCode::TokenInvalid);
         Box::pin(async move { found })
     }
@@ -84,6 +89,8 @@ fn principal(user_id: i64, tenant_id: Uuid, aud: &str) -> ConsolePrincipal {
         user_id,
         tenant_id,
         aud: aud.to_string(),
+        mfa_restricted: false,
+        identity: None,
         locale: None,
     }
 }

@@ -1,0 +1,31 @@
+{
+  "relay": "http://127.0.0.1:61443/",
+  "streamsWithData": 2,
+  "binaryFrames": 91,
+  "payloadMarkersHex": [
+    "6e",
+    "6f"
+  ],
+  "fixtureTraceIds": [
+    "01a249dd-eada-7011-88d2-462bb5e2a9fa",
+    "01a249dd-e95f-742e-8475-67ed3950fc29"
+  ],
+  "markerVisible": false,
+  "captures": [
+    {
+      "file": "relay-to-simulator-1.bin",
+      "bytes": 27967,
+      "sha256": "81f3d51073d973d0cc9abcadf64edafeb648e0bcb91a0e898f872a5002bf5c90"
+    },
+    {
+      "file": "relay-to-simulator-3.bin",
+      "bytes": 28070,
+      "sha256": "885c0f2512d8094e66db82aeadfe15e30399c138d0d917946660efe5e218418a"
+    },
+    {
+      "file": "relay-to-simulator-5.bin",
+      "bytes": 454,
+      "sha256": "e464339259ca53cd39df6112fb7947871b850841935227356893652a4dd8edf9"
+    }
+  ]
+}

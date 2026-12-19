@@ -6,20 +6,21 @@
 // `-- contract` (a contract migration ships alone, in the train after the code stopped using the object).
 //
 //   node scripts/migrate/expand-only.mjs <path/to/up.sql>...       # check the given files
-//   node scripts/migrate/expand-only.mjs --base <git ref>          # check up.sql added or changed since <ref>
+//   node scripts/migrate/expand-only.mjs --base <git ref>          # check migration directories changed since <ref>
 //
 // Statements are found with regexes after comments, string literals and dollar-quoted bodies are blanked. When an
 // npm `libpg-query` (pg_query) module is resolvable it is used as well (syntax + AST statement kinds); it is optional
 // and not a dependency of this repository.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runsInTransaction } from './transaction-mode.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Blanks comments, quoted strings / identifiers and dollar-quoted bodies (keeps statement keywords). */
-export function stripSql(sql) {
+/** Blanks comments, strings and dollar-quoted bodies, optionally masking quoted identifiers too. */
+export function stripSql(sql, maskIdentifiers = false) {
   let out = '';
   let i = 0;
   while (i < sql.length) {
@@ -50,10 +51,29 @@ export function stripSql(sql) {
       out += " '' ";
       continue;
     }
+    if (sql[i] === '"') {
+      let j = i + 1;
+      while (j < sql.length && !(sql[j] === '"' && sql[j + 1] !== '"')) j += sql[j] === '"' ? 2 : 1;
+      out += maskIdentifiers ? ' identifier ' : sql.slice(i, j + 1);
+      i = j + 1;
+      continue;
+    }
     out += sql[i];
     i += 1;
   }
   return out;
+}
+
+/** Checks the transaction mode and batch shape for concurrent index SQL in one direction. */
+function checkConcurrentIndex(sql, transactional) {
+  const statements = stripSql(sql, true).split(';').map((st) => st.trim()).filter(Boolean);
+  const statement = statements.find((st) => /^(?:CREATE\s+(?:UNIQUE\s+)?INDEX|DROP\s+INDEX)\s+CONCURRENTLY\b/i.test(st));
+  if (!statement) return [];
+  if (transactional) {
+    return [{ statement, rule: 'concurrent index requires metadata.toml with run_in_transaction = false' }];
+  }
+  return statements.length === 1 ? []
+    : [{ statement, rule: 'concurrent index operation must be the only SQL statement' }];
 }
 
 const RULES = [
@@ -134,11 +154,14 @@ export async function checkWithPgQuery(sql) {
   return out;
 }
 
-/** up.sql files under db/migrations added or modified since `base`. */
+/** Selects the up.sql for each changed migration, including changes to rollback SQL and Diesel metadata. */
 export function changedSince(base, root = ROOT) {
-  const out = execFileSync('git', ['diff', '--name-only', '--diff-filter=AM', base, '--', 'db/migrations'], { cwd: root, encoding: 'utf8' });
-  const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '--', 'db/migrations'], { cwd: root, encoding: 'utf8' });
-  return [...new Set(`${out}\n${untracked}`.split('\n').filter((f) => f.endsWith('/up.sql')))].sort().map((f) => resolve(root, f));
+  const out = execFileSync('git', ['diff', '-z', '--name-only', '--no-renames', '--diff-filter=AMDT', base, '--', 'db/migrations'], { cwd: root, encoding: 'utf8' });
+  const untracked = execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard', '--', 'db/migrations'], { cwd: root, encoding: 'utf8' });
+  const files = `${out}${untracked}`.split('\0')
+    .filter((f) => /\/(?:up\.sql|down\.sql|metadata\.toml)$/.test(f))
+    .map((f) => resolve(root, dirname(f), 'up.sql'));
+  return [...new Set(files)].sort().filter(existsSync);
 }
 
 async function main(argv) {
@@ -153,6 +176,22 @@ async function main(argv) {
   for (const f of files) {
     const sql = readFileSync(f, 'utf8');
     const found = checkSql(sql);
+    let transactional;
+    try {
+      transactional = runsInTransaction(f);
+    } catch (error) {
+      console.error(error.message);
+      bad++;
+      continue;
+    }
+    found.push(...checkConcurrentIndex(sql, transactional));
+    const down = resolve(dirname(f), 'down.sql');
+    if (existsSync(down)) {
+      for (const v of checkConcurrentIndex(readFileSync(down, 'utf8'), transactional)) {
+        console.error(`${down}: ${v.rule}: ${v.statement.slice(0, 160)}`);
+        bad++;
+      }
+    }
     const ast = await checkWithPgQuery(sql).catch((e) => [{ statement: String(e.message ?? e), rule: 'pg_query parse error' }]);
     if (ast) {
       parser = 'regex+pg_query';
@@ -162,7 +201,7 @@ async function main(argv) {
     bad += found.length;
   }
   if (bad) {
-    console.error(`expand-only: ${bad} violation(s); move destructive changes to a separate migration whose first line is "-- contract"`);
+    console.error(`expand-only: ${bad} violation(s); see docs/detailed-design/ops/cicd-and-migrations.md §6.2`);
     return 1;
   }
   console.log(`expand-only ok (${parser}): ${files.length} file(s)`);

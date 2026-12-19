@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-04",
+  "gate": "F3 15.2 local G4 device certificate status",
+  "runtimeSourceRevision": "a52cc4a81749342c7689a97ac616a99524f38aa8",
+  "testSourceBlob": "5de7a0e02fc828181dab4790c91b544a08479cce",
+  "environment": {
+    "scope": "loopback",
+    "postgres": "17.12",
+    "redis": "7.4.12",
+    "authProcesses": 1,
+    "wire2GatewayProcesses": 2,
+    "certificateReadRole": "mp_auth_readonly",
+    "certificateStatusSource": "primary",
+    "buildTargetsIsolated": true
+  },
+  "processBinarySha256": {
+    "mp-server": "55dd99bfa7c8efaaa1827f2068c03b9a2fab56ee30a0bbefb31f969279efc877",
+    "mp-im-gateway": "d885fdc1761e62e1a60a72b2c1c8a55c80e6ff868a37547127dbe2ca895b22d0"
+  },
+  "hostUsers": 2,
+  "certificateStatusesBeforeRevocation": {
+    "sender": "valid",
+    "receiver": "valid"
+  },
+  "revocations": [
+    {
+      "cause": "device_rekey",
+      "status": "revoked",
+      "peerStatus": "valid",
+      "elapsedMsSinceCommit": 2
+    },
+    {
+      "cause": "host_session_revoked",
+      "status": "revoked",
+      "elapsedMsSinceCommit": 2
+    }
+  ],
+  "deadlineMs": 5000,
+  "gateway": {
+    "expiredPeerNotifications": 1,
+    "oldProofOperationsDenied": [
+      "register",
+      "mailbox_put"
+    ],
+    "liveMessagesDelivered": 1,
+    "recoveredMessages": 5,
+    "onlineRevocationPaths": [
+      "redis_notification",
+      "postgres_sweep"
+    ]
+  },
+  "deviceCertificateCacheContract": "passed",
+  "testsPassed": 2
+}

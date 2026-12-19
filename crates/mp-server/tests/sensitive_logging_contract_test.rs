@@ -119,6 +119,7 @@ fn credential_config_deserializes_values_without_printing_them() {
 /// Persisted audit entries mask credential fields and all documented token prefixes.
 #[tokio::test]
 async fn should_redact_credentials_when_writing_audit_records() {
+    use mp_observability::{class::class_of, scrub::scrub_field};
     use mp_server::{
         audit::{AuditAction, AuditLog, AuditLogger, FileAuditLogger},
         config::FileLogConfig,
@@ -139,6 +140,8 @@ async fn should_redact_credentials_when_writing_audit_records() {
         "mpat_", "mprt_", "mpdv_", "mpcr_", "mpmt_", "mplt_", "mphu_", "mps_", "whsec_",
     ];
     let tokens = prefixes.map(|prefix| format!("{prefix}fixture-sentinel"));
+    let host_secret = "fixture-host-key-secret";
+    let signing_material = "fixture-derived-host-signing-key";
     let entry = AuditLog::new(
         Uuid::from_u128(7),
         42,
@@ -150,7 +153,9 @@ async fn should_redact_credentials_when_writing_audit_records() {
         "before": {
             "Password": "fixture-password",
             "privateKey": {"data": "fixture-key-bytes"},
-            "secret_ref": "kms://keys/42"
+            "secret_ref": "kms://keys/42",
+            "host_key_secret": host_secret,
+            "sign_key": signing_material
         },
         "after": [
             {"tokens_seen": tokens, "note": "received mprt_fixture-sentinel from provider"},
@@ -170,10 +175,22 @@ async fn should_redact_credentials_when_writing_audit_records() {
         "fixture-password",
         "fixture-key-bytes",
         "fixture-key-material",
+        host_secret,
+        signing_material,
     ] {
         assert!(
             !audit_content.contains(secret),
             "credential leaked to audit file"
+        );
+    }
+    for (field, raw) in [
+        ("host_key_secret", host_secret),
+        ("sign_key", signing_material),
+    ] {
+        let (_, logged) = scrub_field(field, &json!(raw), class_of(field), b"ct-27");
+        assert_eq!(
+            logged, "[REDACTED]",
+            "sensitive field {field} was not masked"
         );
     }
     let rows: Vec<Value> = audit_content
@@ -190,7 +207,9 @@ async fn should_redact_credentials_when_writing_audit_records() {
                 "before": {
                     "Password": "[REDACTED]",
                     "privateKey": "[REDACTED]",
-                    "secret_ref": "kms://keys/42"
+                    "secret_ref": "kms://keys/42",
+                    "host_key_secret": "[REDACTED]",
+                    "sign_key": "[REDACTED]"
                 },
                 "after": [
                     {"tokens_seen": vec!["[REDACTED]"; 9], "note": "received [REDACTED] from provider"},

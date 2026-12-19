@@ -3,8 +3,8 @@
 use super::Wire2WebSocketGateway;
 use crate::envelope::activity::spawn_online_envelope_activity;
 use crate::envelope::rpc::{
-    dialog_pin_handler, dialog_unread_handler, message_handlers, message_search_handler,
-    read_handlers, read_receipt_handler, sync_handlers, PgPool,
+    dialog_pin_handler, dialog_unread_handler, message_handlers_with_durable_dispatch,
+    message_search_handler, read_handlers, read_receipt_handler, sync_handlers, PgPool,
 };
 use crate::groups::GroupStateUpdate;
 use crate::protocol::group_admin::edit_chat_admin_handler;
@@ -54,10 +54,11 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         let removal_quota = Arc::clone(&check_quota);
         let role_quota = Arc::clone(&check_quota);
         let info_quota = Arc::clone(&check_quota);
-        for handler in message_handlers(
+        for handler in message_handlers_with_durable_dispatch(
             pool.clone(),
             move |app_id| check_quota(app_id),
             move |message| publish(message),
+            self.durable_offline_dispatch,
         )
         .into_iter()
         .chain(sync_handlers(pool.clone(), config))

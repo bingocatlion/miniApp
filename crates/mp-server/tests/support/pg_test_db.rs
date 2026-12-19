@@ -231,16 +231,21 @@ pub fn reclaim_orphan_databases() -> usize {
 
 /// Create a fresh, fully migrated database and return its URL.
 pub fn fresh_database_url(label: &str) -> String {
-    fresh_database_with(label, false)
+    fresh_database_with(label, false, None)
 }
 
 /// Uses the real migration runner and its ledger for contracts that start a service process.
 pub fn fresh_database_url_with_runner(label: &str) -> String {
-    fresh_database_with(label, true)
+    fresh_database_with(label, true, None)
+}
+
+/// Builds the schema immediately before a data migration so contracts can seed legacy rows.
+pub fn fresh_database_url_before_migration(label: &str, migration: &str) -> String {
+    fresh_database_with(label, false, Some(migration))
 }
 
 /// Shares database allocation and fixture post-processing between migration strategies.
-fn fresh_database_with(label: &str, use_runner: bool) -> String {
+fn fresh_database_with(label: &str, use_runner: bool, stop_before: Option<&str>) -> String {
     RECLAIM_ONCE.call_once(|| {
         reclaim_orphan_databases();
     });
@@ -279,7 +284,19 @@ fn fresh_database_with(label: &str, use_runner: bool) -> String {
     if use_runner {
         migrate_with_runner(&url, &name, &mut conn);
     } else {
-        for file in migration_files() {
+        let mut files = migration_files();
+        if let Some(migration) = stop_before {
+            let position = files
+                .iter()
+                .position(|file| {
+                    file.parent()
+                        .and_then(Path::file_name)
+                        .is_some_and(|name| name == migration)
+                })
+                .expect("upgrade fixture migration exists");
+            files.truncate(position);
+        }
+        for file in files {
             let sql = std::fs::read_to_string(&file).expect("read migration");
             conn.batch_execute(&sql)
                 .unwrap_or_else(|e| panic!("apply {}: {e}", file.display()));

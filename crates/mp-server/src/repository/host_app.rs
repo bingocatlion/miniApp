@@ -214,21 +214,22 @@ pub trait HostAppRepository: Send + Sync {
         environment: &str,
     ) -> Result<Vec<HostKey>, RepositoryError>;
 
-    /// Give the locked host's active key a 168-hour rotation grace period.
+    /// Move the locked host's active key into its grace period with the supplied deadline.
     fn start_key_rotation(
         &self,
         conn: &mut PgConnection,
         tenant_id: Uuid,
         key_id: Uuid,
+        expires_at: DateTime<Utc>,
     ) -> Result<bool, RepositoryError>;
 
-    /// Revoke a key while the caller holds its host lock.
+    /// Revoke a key while the caller holds its host lock, returning whether it changed.
     fn revoke_key(
         &self,
         conn: &mut PgConnection,
         tenant_id: Uuid,
         key_id: Uuid,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<bool, RepositoryError>;
 
     /// List metadata for a host's keys, including revoked keys.
     fn list_keys(

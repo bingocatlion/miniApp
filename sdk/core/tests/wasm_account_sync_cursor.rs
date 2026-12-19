@@ -209,7 +209,10 @@ async fn should_persist_wasm_history_invalidation_across_baseline_failure() {
     );
     assert!(matches!(
         manager.trigger_get_difference().await,
-        Err(mp_sdk_core::errors::SdkError::NotConnected(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::NotConnected(_),
+            ..
+        })
     ));
     drop(manager);
     drop(store);

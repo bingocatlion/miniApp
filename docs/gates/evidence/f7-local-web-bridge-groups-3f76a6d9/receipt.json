@@ -1,0 +1,36 @@
+{
+  "checkoutBaseRevision": "3f76a6d9",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 9.3 Chrome bridge fixture routes through the actual Dimina worker and prebuilt WASM",
+  "chromeVersion": "158.0.8127.38",
+  "nodeVersion": "26.7.0",
+  "hostWasmSha256": "dbcebe0b59191af73498e4515194d72140e46e86f76b1bb320d3b2d252bbc11c",
+  "imWasmSha256": "fa906a05f37131bb5443f7c59e7a81d45aed531a4dbf0f6d60c9f5a87d11325c",
+  "compiledCatalog": {
+    "events": 81,
+    "failureExamples": 15,
+    "hostSliceEventsThroughWorker": 21,
+    "hostSliceEventsThroughBrowserWasm": 60,
+    "validatorAndGeneratorTestsPassed": 6,
+    "generatedFilesMatch": true
+  },
+  "localChromeContractsPassed": 5,
+  "webHostVitestTestsPassed": 13,
+  "diminaWorkerImGroup": {
+    "routes": ["MPIM.groupCreate", "MPIM.groupInvite", "MPIM.groupLeave", "MPIM.groupOpen"],
+    "baselineRed": "The explicit IM group worker fixture stub threw after the real Dimina worker started.",
+    "liveTicketFailure": {"code": 9012, "reason": "not_implemented"},
+    "mismatchedTicketFailure": {"code": 1302, "reason": "ticket_mismatch"},
+    "fullCatalogFailureEnvelopesMatched": true
+  },
+  "pendingWorkerFixtures": [
+    "MPAuth.authorize/9003 user cancellation",
+    "MPAuth.authorize/3412 invalid scope"
+  ],
+  "authorizationPrerequisites": {
+    "bridgeHandler": "MPAuth.authorize remains implemented:false",
+    "developerClient": "The live server authorization route only admits the SDK suffix client",
+    "consentEndpoint": "Generated contract only, no server mount",
+    "localAcceptance": "A real developer-client authorization and consent flow must produce the two responses before the browser gate can pass."
+  }
+}

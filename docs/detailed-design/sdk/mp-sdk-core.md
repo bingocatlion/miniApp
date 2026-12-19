@@ -45,7 +45,7 @@ mp-sdk-core/
     │   ├── transfer.rs            [搬: file_transfer.rs] FileTransferQueue、MultipartTransferSession、续传
     │   ├── client.rs              [搬: file_client.rs + file_client_enhanced.rs] 分片 PUT 到签名 URL（`open.files.presign/complete`）
     │   ├── resource_task.rs       [搬: file_resource_task.rs]
-    │   └── models.rs              [搬: file_models.rs]；删除 file_protocol_client.rs（走 IM 协议的文件通道，mp 不用）
+    │   └── models.rs              [搬: file_models.rs]；IM 文件 RPC 由 `file_protocol_client.rs` 在 `im` 下提供
     ├── store/                     feature `store`
     │   ├── kv.rs                  [搬: app_kv.rs] scoped_key 改为 `appkv::v1::{app_id}::{key}`，app_id 为字符串
     │   ├── backend.rs, factory.rs, redb_impl.rs, rusqlite_impl.rs, indexeddb_impl.rs, sqlite_wasm_impl.rs, memory_impl.rs  [搬: storage/*]
@@ -82,10 +82,12 @@ mp-sdk-core/
     ├── log/
     │   ├── mod.rs                 [参: lib.rs init_logging] tracing 订阅器，按实例 span
     │   └── scrub.rs               [新] 脱敏（§11）
-    └── sdk_api/                   删除（UakWeb 对话 API，被 im/ 取代）
+    └── sdk_api/                   `im` 下的绑定兼容模块，由平台 IM 会话和原生、Web 绑定使用
 ```
 
-**删除清单**（不进入 fork）：`integrated_sdk.rs`、`sdk_api/`（5647 行）、`file_protocol_client.rs`、`storage_legacy.rs`、`wire2_config.rs` 中 UakWeb 专用常量、`group_channel_session` 里 Bot/Matchmaking/Feed/Assistant 的 Summary 与方法、`platform_adapter.rs` 的 Rpc callback 桥、`bin/`、examples/`*_harness`、`sdk-difference-harness` feature。
+按 [逐模块迁移表 §2](../migration/sdk-fork-plan.md#2-core-逐模块处置src)，`integrated_sdk.rs`、`sdk_api.rs` 与 `sdk_api/`、`file_protocol_client.rs`、`storage_legacy.rs` 仅在 `im` 下编译。原生和 Web 的 IM 运行态仍使用其中的会话装配、对话读取、协议文件 RPC 和本地库兼容入口。默认平台宿主从 `facade.rs` 进入，应用文件可用 `AppSession` 的 Open HTTP 入口。
+
+F6 1.2 移除 SDK crate 的 `bin/`、`src/bin/`、`examples/*_harness` 和 `sdk-difference-harness` feature。上游专用符号的清理范围继续包括 `wire2_config.rs` 中的 UakWeb 专用常量、`group_channel_session` 的 Bot、Matchmaking、Feed 和 Assistant Summary 与方法，以及 `platform_adapter.rs` 的 Rpc callback 桥。
 
 IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 装配票据授权的应用会话，`adapter` 连接 Wire2 协议与 SDK，`transport` 负责端点设置、套接字和连接状态。`group` 提供账号、群组和频道的协议会话，`dialog` 定义对话身份，`sync` 管理游标与增量，`outbox` 持久化待发消息。Cargo 的 `im`、`updates` 和 `p2p` 门控继续按各入口生效。
 
@@ -136,7 +138,7 @@ pub trait SecureStorage: Send + Sync {            // token 族、device_key 落�
 }
 pub trait HostUserTokenProvider: Send + Sync {    // HostIdentity::Mapped；宿主同步返回缓存，SDK 不在 UI 线程等它
     fn current_token(&self) -> Option<String>;
-    fn request_refresh(&self, reason: RefreshReason);   // 宿主异步刷新后调 MpSdk::update_host_user_token
+    fn request_refresh(&self, reason: HostTokenRefreshReason); // 宿主异步刷新后调 MpSdk::update_host_user_token
 }
 pub trait ConsentUi: Send + Sync {                // SDK UI Kit 默认实现；宿主可换肤或自绘
     fn show_consent(&self, req: ConsentRequest, done: Box<dyn FnOnce(ConsentDecision) + Send>);
@@ -166,14 +168,11 @@ pub struct MpConfig {
                                           // 宿主半可信（security/threat-model.md），AppSecret / client_secret 仍绝不进客户端
     pub base_url: String,                 // https://dist.example.com；派生 /v1/dist、/oauth2、/v1/open
     pub auth_issuer: Option<String>,      // 缺省从 public.tenant_branding.get 发现
-    pub locale: String,                   // Accept-Language
     pub device: DeviceMetadata,           // [搬: SdkDeviceMetadata] + dimina_version
     pub storage_root: PathBuf,            // native；wasm 用 database_name
-    pub storage_backend: StorageBackend,  // [搬: storage/backend.rs]
     pub identity: HostIdentity,           // Mapped{provider} | Native
     pub modules: ModuleSet,               // 位集；未编译的 feature 置位 → ConfigurationError
     pub timeouts: TimeoutConfig,          // [搬]
-    pub logging: LoggingConfig,           // [搬] + scrub 开关
     pub offline_queue: OfflineQueueConfig,
 }
 pub enum HostIdentity { Mapped { provider: Arc<dyn HostUserTokenProvider> }, Native }
@@ -181,11 +180,15 @@ pub enum HostIdentity { Mapped { provider: Arc<dyn HostUserTokenProvider> }, Nat
 pub struct MpSdkBuilder { /* MpConfig + ports */ }
 impl MpSdkBuilder {
     pub fn new(config: MpConfig) -> Self;
+    pub fn locale(self, locale: impl Into<String>) -> Self; // 平台请求的 Accept-Language 与默认清单语言
+    pub fn store_limit_bytes(self, limit_bytes: u64) -> Self; // 本地 Store 每应用的逻辑字节上限
+    pub fn store_backend(self, backend: AppStoreBackend) -> Self; // 原生应用 Store 使用 SQLite 磁盘或实例内存
     pub fn secure_storage(self, s: Arc<dyn SecureStorage>) -> Self;
     pub fn consent_ui(self, ui: Arc<dyn ConsentUi>) -> Self;
     pub fn media_processor(self, p: Arc<dyn PlatformMediaProcessor>) -> Self;
     pub fn composition_processor(self, p: Arc<dyn PlatformMediaCompositionProcessor>) -> Self;
     pub fn path_resolver(self, r: Arc<dyn VirtualPathResolver>) -> Self;
+    pub fn logging(self, config: LoggingConfig) -> Self;
     pub fn log_sink(self, s: Arc<dyn SdkLogSink>) -> Self;
     pub fn runtime(self, rt: tokio::runtime::Handle) -> Self;   // 可选：宿主共享 runtime（引用计数，不 drop 宿主执行器）
     /// 阶段一 Foundation：装配配置、HTTP、存储 factory、能力表；不登录、不同步、不扫描宿主数据。
@@ -217,9 +220,11 @@ impl MpSdk {
 
 当前 Rust 入口接收 Host Key、配对密钥、平台 origin 和专用存储根。原生宿主可通过 `MpSdkBuilder::runtime` 注入已有 Tokio 执行器。构建期间只解析目录标识，按实例装配执行器和签名密钥。存储根由存活实例持有，同一根目录上的凭据、origin 或执行器配置冲突返回 `AlreadyInitialized`（本地码 9021）。采用不同存储根的实例可以同时运行。
 
+Rust 宿主可以通过 `MpSdkBuilder::modules` 传入 `ModuleSet`。默认选择当前制品支持的模块。配置中请求未编译的模块时，构建在注册实例前返回 9012。原生 P2P 同时要求启用 IM。同一存储根只能复用模块集相同的实例。模块选择只限制该宿主对小程序开放的能力。平台启动、设备登记和授权仍使用已有接口，SQLite 或 IndexedDB 在首次 Store 操作时打开。
+
 ```rust,no_run
 use std::{path::PathBuf, sync::Arc};
-use mp_sdk_core::{MpConfig, MpSdk, MpSdkBuilder, SdkResult};
+use mp_sdk_core::{ModuleSet, MpConfig, MpSdk, MpSdkBuilder, SdkModule, SdkResult};
 use zeroize::Zeroizing;
 
 async fn foundation(
@@ -233,6 +238,7 @@ async fn foundation(
         base_url: "https://dist.example.com".into(),
         storage_root,
     })
+    .modules(ModuleSet::empty().with(SdkModule::Store).with(SdkModule::Updates))
     .build()
     .await
 }
@@ -252,6 +258,20 @@ sdk.on_host_logout().await?;
 
 使用平台原生账号的宿主在 Rust 构建时选择 `.identity(HostIdentity::Native)`，在 Kotlin 和 Swift 使用 `MpSdkBuilder.forNativeAccount`，在 Web 设置 `nativeAccount: true`。此模式绑定已登录设备时省略 `host_user_token`。登出先清除当前实例的应用凭据、设备会话和票据，再使用退出前的设备会话调用 `oauth.session.logout`。Auth 返回失败时，SDK 保持本地退出并将错误返回给宿主。
 
+Rust 宿主可从 `sdk.native_account()` 获取账号端口，在受信的宿主登录界面调用 `request_code`、`register` 或 `login`。SDK 用现有登记和 Ed25519 证明取得匿名设备会话，通过配置的 Auth issuer 发码及提交凭据。成功后校验并缓存新设备会话，账号端口只返回平台用户引用。应用仍需有效启动票据才能调用 `bind_app`。
+
+```rust,ignore
+use mp_sdk_core::native_account::{NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose};
+
+let account = sdk.native_account()?;
+let ttl = account.request_code(login_id, NativeOtpPurpose::Register).await?;
+// 宿主在 ttl 内收集用户输入的验证码，再提交注册。
+let user_ref = account.register(login_id, NativeLoginIdKind::Email, password, otp).await?;
+// 已有账号可提交 NativeLoginProof::Password(password) 或 NativeLoginProof::Otp(otp)。
+```
+
+口令登录收到 1104 后，宿主以 `NativeOtpPurpose::Login` 请求验证码，再提交 `NativeLoginProof::Otp`。SDK 保留服务端拒绝码和同一个有效的匿名设备会话。认证请求没有自动重放。设备凭据失效，或注册、登录发生网络或回执校验错误时，下一次操作通过新签名证明获取当前设备绑定。已登录设备续期后变为匿名时，SDK 退役旧应用句柄与启动票据。
+
 `AppSession` 是每个 appId 的句柄，所有模块 facade 从它派生，天然带 namespace：
 
 ```rust
@@ -259,10 +279,11 @@ pub struct AppSession { ns: AppNamespace, sdk: Weak<MpSdk>, epoch: u64 }
 impl AppSession {
     pub fn auth(&self) -> AuthClient;                 // §8
     #[cfg(feature = "file")]    pub fn file(&self) -> FileClient;
-    #[cfg(feature = "media")]   pub fn media(&self) -> MediaClient;
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    pub fn media(&self) -> SdkResult<MediaClient>;
     #[cfg(feature = "store")]   pub fn store(&self) -> StoreClient;
     #[cfg(feature = "request")] pub fn request(&self) -> TrustedRequestClient;
-    #[cfg(feature = "updates")] pub fn track(&self) -> TrackClient;
+    #[cfg(feature = "updates")] pub fn track(&self) -> SdkResult<TrackClient>;
     #[cfg(feature = "im")]      pub fn im(&self) -> ImClient;
     #[cfg(feature = "p2p")]     pub fn p2p(&self) -> P2pClient;
     pub fn readiness(&self) -> ReadinessVector;
@@ -287,11 +308,15 @@ impl StoreClient {
     pub async fn delete(&self, key: &str) -> SdkResult<()>;
     pub async fn query(&self, prefix: &str, limit: u32, cursor: Option<String>) -> SdkResult<Page<KvEntry>>; // [新]
     pub async fn clear(&self) -> SdkResult<u64>;
-    pub async fn info(&self) -> SdkResult<StoreInfo>;    // 字节数、条目数、上限（本地上限 `MpConfig.store_limit_bytes`，默认 10 MB / appId；超限 1304 `details.quota.name=store_bytes`）
+    pub async fn info(&self) -> SdkResult<StoreInfo>;    // 字节数、条目数、上限（默认 10 MiB / appId；超限 1304 `details.quota.name=store_bytes`）
     pub async fn sync(&self) -> SdkResult<SyncReport>;   // feature store + scope store.sync：open.store.sync.push / pull
 }
 impl MediaClient {
-    pub async fn compress_image(&self, req: CompressImageRequest) -> SdkResult<LocalFile>;
+    pub async fn compress_image(&self, options: CompressImageOptions) -> SdkResult<CompressedImage>;
+    pub async fn compress_video(&self, options: CompressVideoOptions) -> SdkResult<AppVideoTask>;
+    pub async fn transcode_video(&self, options: TranscodeVideoOptions) -> SdkResult<AppVideoTask>;
+    pub fn video_task(&self, task_id: &str) -> SdkResult<AppVideoTask>;
+    pub fn cancel_video_task(&self, task_id: &str) -> SdkResult<AppVideoTask>;
     pub async fn submit(&self, req: MediaTaskRequest) -> SdkResult<MediaTask>;   // [搬: media/types.rs] op ∈ compress_video | transcode | compose
     pub async fn task(&self, task_id: &str) -> SdkResult<MediaTask>;
     pub fn cancel(&self, task_id: &str) -> SdkResult<()>;
@@ -299,8 +324,19 @@ impl MediaClient {
 impl TrustedRequestClient {
     pub async fn send(&self, req: HttpRequest) -> SdkResult<HttpResponse>;   // 白名单 + Bearer 注入 + 1101 刷新重放一次
 }
-impl TrackClient { pub fn track(&self, ev: SdkEvent) -> SdkResult<()>; pub async fn flush(&self) -> SdkResult<u32>; }
+impl TrackClient {
+    pub async fn track(&self, event: LaunchTrackEvent) -> SdkResult<usize>;
+    pub async fn track_batch(&self, events: Vec<LaunchTrackEvent>) -> SdkResult<usize>;
+    pub async fn pending_count(&self) -> SdkResult<usize>;
+    pub async fn flush(&self) -> SdkResult<EventFlush>;
+}
 ```
+
+具备 `store.sync` 授权的启动会话使用当前应用账号的本地 Store。旧的仅限本地 Store 继续使用原有命名空间。SDK 在 SQLite 或 IndexedDB 的同一事务中保存值与待推送变更。待发送批次保存完整请求及请求 ID，回执丢失后可在重开绑定时重放。客户端持久化服务端版本和读取游标，提交一页结果时同时推进游标。
+
+服务端返回冲突时，SDK 将败方值以 `__conflict::{key}` 保存 7 天，并按最新服务端版本重试本地变更。按实际提交的服务端版本确定最终值。SDK 值封装携带绝对过期时间，同步到其他设备时沿用原过期时间。同步日志只记录变更与冲突计数。
+
+原生视频任务由当前 `BoundContainer` 持有。编码器写入任务状态后唤醒该票据的媒体流，流按各逻辑订阅关联的任务 ID 读取快照，并按订阅独立编号。新订阅先读取当前状态，覆盖编码器在注册回调前已完成的情况。票据关闭或解绑后，媒体流丢弃待送快照并发送 `end`。
 
 ## 6. 就绪向量
 
@@ -330,13 +366,20 @@ pub struct ReadinessVector {
 | shutdown | `Runtime::shutdown_timeout(5s)`；未完成的上传任务写回持久队列 |
 | wasm | 无 runtime，`wasm_bindgen_futures::spawn_local`；`single-threaded` feature |
 
-Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后停止本实例的宿主签名请求、应用绑定和启动票据。关闭自建运行时的等待最长 5 秒，宿主注入的执行器继续可调度。实例进入 `Stopped` 后可在同一存储根构建新实例。单独集成文件传输可调用 `FileManager::shutdown().await` 保存队列进度。
+Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后拒绝新请求，并在取消应用绑定和启动票据之前写回未完成的上传。调用等待最长 5 秒，宿主注入的执行器继续可调度。自有执行器上的关闭调用共用关闭结果，最后一个等待者返回或取消后触发执行器退出。实例进入 `Stopped` 后可在同一存储根构建新实例。单独集成文件传输可调用 `FileManager::shutdown().await` 保存队列进度。
+
+```rust,ignore
+let closing = sdk.clone();
+sdk.runtime().spawn(async move { closing.shutdown().await }).await??;
+```
 
 原生文件队列按需启动一个线程绑定的异步工作线程。该线程并发轮询上传、下载和文件资源任务，支持跨 `.await` 保存线程本地数据的传输实现。文件队列关闭时等待这些任务保存检查点，并在完成或到达截止时间后释放执行器。IM 接收循环的本地执行器随连接结束释放。QTS 批量及定时确认共享确认器的执行器，确认器释放时结束后台工作。浏览器将任务提交给浏览器事件循环。
 
 原生平台 `ImClient` 为每个客户端持有自建执行器。连接、凭据更新、宿主登出及 Dart outbox 回调通过该实例的执行器调度。Dart 平台凭据构造器在接收请求后通过完成回调返回客户端句柄或错误。Rust Foundation 与原生绑定共用自建运行时的线程数、命名和释放逻辑。
 
 旧版绑定的 `SdkClient` 在首次操作时启动本实例的原生执行器。它返回的认证及文件对象持有同一个运行时。独立创建的认证对象建立自己的运行时，由基于该凭据创建的文件对象继承。最后一个绑定对象释放后，运行时结束其剩余任务。
+
+原生绑定在执行器内部使用同一种装箱结果，让不同返回类型共享 Tokio 任务调度代码。绑定在等待完成后恢复请求对应的类型。普通调用随等待者取消，已接受的持久任务保留实例直到完成。固定线程任务仍在目标线程创建并执行非 `Send` future。 [Android 体积与回归](../../handoff/TASK-SNAPSHOT-2026-12-10-f6-android-worker-output.md)
 
 `MessagingClient` 继承认证对象的运行时。独立 P2P 聊天及发现对象各自持有运行时。使用本地请求 ID 的同步消息兼容方法在调用线程执行，绑定的异步导出迁移由 F6 3.3 和 3.4 跟踪。
 
@@ -390,6 +433,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 媒体任务和合成任务可以异步等待终态。调用方停止等待后，已接收的任务继续记录结果。可在另一协程中按状态查询任务，并用任务 ID 请求取消运行中的作业。Swift 使用 `try await fileManager.enqueueMediaTaskJson(requestJson: request)`，Kotlin 在协程里调用 `enqueueMediaTaskJson(request)`。
 
+应用会话的 `MediaClient::compose_video` 使用同一时间线协议。`source.file_id` 指向应用可以读取的 Open API 已发布文件。SDK 使用当前票据的 `file.read` 授权下载各个素材，再将任务目录内的路径交给宿主注册的合成处理器。处理器结束后校验分配的输出路径及 MP4 文件，并清理暂存素材。任务取消后等待处理器退出，回收未发布文件。
+
 导入本地媒体、探测媒体及解码 WebM 首帧、PNG 或 RGBA 序列均可异步等待。SDK 解码在缓存线程上完成，Swift 播放器从后台准备首帧，再在主线程显示当前加载结果。Kotlin 播放器由 UI 协程调用。Swift 示例使用 `try await player.loadFromFileManager(fileManager, fileId: id, autoplay: true)`。
 
 独立使用文件模块时，Swift 用 `try await FileManager.create(fileClient: client)` 初始化缓存，Kotlin 在协程中调用 `FileManager.create(client)`。从已初始化的 SDK 获取文件管理器时等待 `getFileManager()`，返回的句柄继承该 SDK 的实例运行时。
@@ -438,7 +483,17 @@ store.delete("theme").await?;
 
 同一进程两个 `MpSdk`（不同 host_key / base_url）互不共享 provider、Store 路径、token（`P-ENV-ISO`）。
 
+Rust 映射宿主通过 `MpSdkBuilder::host_user_token_provider(Arc<dyn HostUserTokenProvider>)` 接入现有登录缓存。Foundation 构建及无效票据请求均不调用缓存。有效票据绑定先用显式 `BindOptions.host_user_token`，省略时读该端口。已配置的缓存为空时返回 9011，由宿主取得令牌后重试。绑定或已绑定设备续期收到 3414 时，SDK 在释放设备锁后调用 `request_refresh(HostTokenRefreshReason::Rejected)`。宿主应立即返回，再异步取得新令牌。已绑定账号可调用 `MpSdk::update_host_user_token`。同账号保留现有应用会话，换账号继续遵守原有重新绑定校验。
+
 应用 OAuth 回执由实例内的应用绑定和 scope 集合持有。即使同一进程中 app ID 和 scope 同时相同，另一实例的 SDK 子客户端仍需用自己的设备授权请求凭据。解绑使指定应用代数的凭据门面失效，退出清除当前实例剩余应用的授权缓存。
+
+Rust 宿主可通过 `MpSdkBuilder::secure_credential_store` 注入受保护的存储。只有取得 `offline_access` 的应用刷新令牌会持久化。记录按分发 origin、Auth issuer、宿主密钥标识、SDK 存储根和登记设备分区，内部再按账号、应用和规范化 scope 集合隔离。访问令牌、设备会话、PKCE 验证串和授权码留在内存。
+
+原生统一 `SecureStorage` 回调接收不透明命名空间和 SDK 固定的 `grants` 键。Swift、Kotlin 和共享 C ABI 使用同一个刷新记录键。UniFFI 原有凭据端口通过相同的存储工作线程与生命周期规则接入。
+
+冷启动先重新验证应用票据和设备账号，之后才能从受保护的存储恢复刷新令牌。每次刷新都先持久化移除旧令牌，再调用 OAuth 兑换。兑换结果不确定时，下一次获取走新的授权流程。成功兑换后，SDK 保存通过验证的新刷新令牌。解绑清除本应用的凭据，退出清除整个 SDK 账号的凭据。普通关闭等待正在执行的持久化写入，保留可恢复的刷新令牌。
+
+宿主存储需要在返回前提交替换或删除，同一凭据命名空间由一个活跃 SDK 进程独占。没有注入端口的宿主使用进程内缓存。SDK 不会把刷新记录写入普通 KV 或应用文件。 [持久化合同与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md)
 
 启用原生 `p2p` 时，`AppSession::register_p2p_endpoint` 要求启动票据批准 `p2p` 和当前 IM 会话。SDK 从平台获取新设备证书，确认回执的应用、账号和设备与已认证 Wire2 通道一致，通过登记时配置的 `DeviceSigner` 签署端点 ID。重新调用会更新端点与证书。租户停用 P2P 时，端点登记返回 9012，已有普通 IM 通道保持可用。
 
@@ -766,6 +821,8 @@ Rust WASM 的应用会话使用相同的 IndexedDB 发件箱。应用级 `unbind
 
 宿主可以直接打开已认证的 IM 运行时。该入口使用 Auth 回执中的 WSS 地址、服务端公钥和协议 App ID，要求网关协商 `im.envelope.v2`。原生 WebSocket 使用系统信任与内置公开根校验证书。
 
+原生 Wire2 传输在 WebSocket 接收一个二进制帧后确认该次写入的字节数。发送循环随后单独等待刷写完成。底层 TCP 回压只延迟刷写，下一次轮询继续推进已接受的帧。发送或刷写失败按传输错误结束连接，由既有重连和发件箱恢复逻辑处理。
+
 ```rust
 let (runtime, renewals) = provider
     .connect(wire_app_ref, device_session, app_access_token, noise_private_key, device_signer)
@@ -867,17 +924,13 @@ let renewals = provider.start_renewal(
 
 ## 9. 错误类型与 error-codes.md 映射
 
+`SdkError` 是平台和 IM SDK 共用的 Rust 错误结构体。调用方可直接读取 `code`、`error_key`、`message`、`request_id`、`retryable`、`details` 和 `retry_class`，也可以调用 `record()` 借用同一份 `SdkErrorRecord`。本地故障在构造时按目录生成记录，服务端拒绝沿用收到的记录。
+
 ```rust
-#[derive(Debug, thiserror::Error, Clone)]
-#[error("{code} {error_key}: {message}")]
-pub struct SdkError {
-    pub code: i32,                 // error-codes.md 的码；客户端本地错误用保留段 9000–9099（下表）
-    pub error_key: String,         // 如 error.oauth.consent_required
-    pub message: String,           // 本地化文本，仅展示
-    pub request_id: Option<String>,
-    pub retryable: bool,
-    pub details: Option<serde_json::Value>,
-    pub retry_class: RetryClass,   // R0..R4
+use mp_sdk_core::SdkError;
+
+fn launch_failure(error: &SdkError) -> (i32, &str, Option<&str>) {
+    (error.code, &error.message, error.request_id.as_deref())
 }
 ```
 
@@ -890,6 +943,20 @@ pub struct SdkError {
 | 白名单外域名（本地拦截） | `3416 OAuthDomainNotAllowed` |
 | 启动票据不符 | `1302 TenantAccessDenied`（`details.reason=ticket_mismatch`） |
 | 参数 | `1001 InvalidParams`（与服务端同码，`details.fields[]`） |
+
+Rust 宿主可通过 `SdkError::as_platform_error()` 读取宿主签名请求、Auth 或 IM 凭据交换的服务端拒绝记录。`retry_class` 来自错误码词典，调用方应用类别时仍须遵守请求自身的重放条件。日志使用 `Display` 或 `Debug`，显示服务端文案时读取 `message`。
+
+```rust
+fn platform_retry_class(error: &mp_sdk_core::SdkError) -> Option<mp_sdk_core::RetryClass> {
+    error.as_platform_error().map(|failure| failure.retry_class)
+}
+```
+
+Rust 可以调用 `SdkErrorRecord::from(error)` 取得结构体中的记录。C ABI、WASM Host 和通用 UniFFI 错误共同采用该记录。旧 IM JSON 和 WASM 接口使用 `legacy_im_error_code()` 保留约定的诊断编号。Rust 新调用方使用 `error.code` 读取目录编号。
+
+IM 本地参数校验、撤回超时和助理应答解析可在 Rust `Debug` 中附带源码定义的固定原因。宿主适配保留该原因，公共错误记录沿用目录字段。助理应答解析错误的 `Display` 同样使用固定描述，原始回复字段留在协议层。
+
+Rust 的 `codes.rs` 和 `docs/contracts/error-codes.json` 由 `node scripts/gen-sdk.mjs` 生成。OAuth 错误名对应多个码时，无数字字段的响应使用词典同一行的首个码，例如 `invalid_client` 对应 `3410`，`invalid_grant` 对应 `3411`。有数字字段时保留具体的服务端码。未知数字码保留原值，恢复类别为 R0。
 
 **SDK 本地错误码（`error-codes.md` 保留段 9000–9099 的唯一定义处）**；均不经服务端，i18n key 前缀 `sdk.`，三语言词条随 SDK 发布：
 
@@ -912,6 +979,18 @@ pub struct SdkError {
 | 9022 | StoreEpochFenced | `sdk.store_epoch_fenced` | 否 | 旧 epoch 写入被栅栏拒绝 |
 | 9030 | BindingThreadViolation | `sdk.binding_thread` | 否 | 绑定层在禁止线程同步等待（debug 构建断言，release 记录后返回） |
 
+`gen-sdk.mjs` 读取此表及 `sdk/locales/error-messages.json`，生成 Rust 和 TypeScript 的本地错误目录。三语词条在生成时校验，并随 Rust SDK 与 Web 词条一同分发。Rust 调用方通过 `SdkError::local_error()` 读取本地错误目录项。
+
+```rust
+fn localized_sdk_error(error: &mp_sdk_core::SdkError, locale: &str) -> Option<&'static str> {
+    error.local_error().map(|info| info.message(locale))
+}
+```
+
+同一应用建立新绑定后，前一代的 Store 句柄执行 `set`、`delete` 或 `clear` 时返回 `9022`。Store 在进入写入前于设备绑定门闩下复核代次。应用已解绑且尚无新代次时，旧句柄按生命周期返回 `9010`。
+
+查询失败的媒体任务时，如果当前 SDK 或设备缺少所需处理能力，任务快照的 `error_code` 为 `9016`，并保留 `error` 文案。旧任务在反序列化时将缺少的 `error_code` 视为无目录码。
+
 [搬: acp/crates/uakweb-sdk-core/src/error.rs] 的变体 `NetworkError/AuthenticationError/FileOperationError/...` 全部折叠进上述码；绑定层用 `SdkError` 单一错误类型（UDL `[Error] interface SdkError`）。
 
 Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allowed()`。拒绝由 `LaunchRefused` 携带已知的规范 `app_id` 和平台的 `details.reason`、`details.action`。宿主按 `action` 处理本地包，并向自己的调用方返回 `LaunchRefused::CODE` 和 `LaunchRefused::ERROR_KEY`。
@@ -927,6 +1006,65 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 使用持久任务存储时，`FileTransferQueue::enqueue_upload` 在任务可见前将原始字节按 1 MiB 写入独立记录。宿主重开同一应用的队列后，可用原任务 ID 调用 `resume_task`。现有分片会话继续保存已提交的位置。完成或删除任务时会回收原始字节。旧版只有快照的上传仍可查看，继续上传需要可用的数据源。
 
 `SdkClient::shutdown` 停止本实例的文件调度，将待执行任务写为暂停，并向活动任务发出暂停信号。SDK 在 5 秒内返回。达到截止时间时返回 `Timeout`，重开后从已提交的任务和分片记录恢复。磁盘缓存保留给重开的 SDK，宿主可用 `clear_cache` 单独清理。
+
+### Open API 文件上传
+
+已有 OAuth `file.write` 凭据的 Rust 调用方可使用 `OpenFileClient`。已绑定应用可通过 `AppSession::upload_file` 取得 SDK 自用授权。该入口检查当前启动的 `file` 能力与 `file.write` 权限，关闭启动票据或解绑会取消在途上传。
+
+需要在 SDK 重开后续传时使用 `AppSession::open_file_queue`。队列在任务可见前按 1 MiB 保存源字节，并保存 MIME 类型、分片检查点和任务状态。原生使用 SQLite，浏览器使用 IndexedDB。同一 SDK 中，同应用、同账号和设备的授权句柄共用并发调度及 50 个未完成任务额度。其他应用和账号的任务各自隔离。SDK 关闭时暂停上传并提交状态，重开后用任务 ID 恢复。完成或移除任务会回收源字节和检查点。`unbind_app(app_id, false)` 清理该应用的上传队列数据。
+
+```rust,ignore
+let queue = app.open_file_queue().await?;
+let task = queue.enqueue_upload("notes.txt", "text/plain", original_bytes).await?;
+let task_id = task.task_id;
+
+// SDK 重开并为同一应用、设备和账号取得新的 AppSession 后
+let queue = reopened_app.open_file_queue().await?;
+queue.resume_task(&task_id).await?;
+let status = queue.get_task(&task_id).await?;
+```
+
+```rust,ignore
+use bytes::Bytes;
+use mp_sdk_core::open_files::OpenFileClient;
+
+let client = OpenFileClient::new(platform_origin)?;
+let file_ref = client.upload(
+    file_write_bearer,
+    "notes.txt",
+    "text/plain",
+    Bytes::from_static(b"file contents"),
+).await?;
+```
+
+两种入口按 8 MiB 分片，先向平台请求签名，再直接向对象存储逐片发送字节。Bearer 只用于平台的 presign 和 complete 请求。每个请求的 UUID v7 在凭据刷新重试时保持不变。上传齐全后按编号提交 ETag 并返回 `mp_file_…` 引用。浏览器跨域上传时，对象存储须允许宿主 origin 并向浏览器公开 `ETag`。原生 HTTPS 使用 `native-tls` 或 `rustls-tls`。
+
+`OpenFileClient::upload_checkpointed` 和 `AppSession::upload_file_checkpointed` 接受同一个可序列化的 `OpenFileUploadCheckpoint`。首次上传使用默认检查点，保存回调应在返回前提交快照。恢复时加载最后一次已提交的快照和原始文件。检查点保存签发方、文件声明与 SHA-256、首次和完成请求的 UUID v7、原会话与完成地址、已确认分片。签名 PUT 链接和 Bearer 只驻留在当次传输内存中。`AppSession` 使用应用、设备与账号核对检查点归属，并为每次请求取得当前 `file.write` 授权。直接使用 OAuth Bearer 的宿主按签发方与 OAuth 主体隔离检查点，每个任务同时执行一次尝试。
+
+```rust,ignore
+use mp_sdk_core::open_files::OpenFileUploadCheckpoint;
+
+let mut checkpoint = read_task_checkpoint(&task_id).await?
+    .unwrap_or_else(OpenFileUploadCheckpoint::default);
+let file_ref = app.upload_file_checkpointed(
+    "notes.txt", "text/plain", original_bytes, &mut checkpoint,
+    async |state| save_task_checkpoint(&task_id, state).await,
+).await?;
+```
+
+首次预签名响应丢失时使用已保存的请求 ID 重放，再续签同一个会话。收到过会话引用时直接调用续签，使用存储确认的 `uploaded_parts` 和补传链接。检查点已保存全部 ETag 时直接重放原完成请求。`AppSession` 持久上传队列通过同一套检查点流程处理每次尝试。
+
+### Open API 文件读取
+
+绑定应用使用 `AppSession::file_metadata` 读取已发布文件的引用、原始名称、字节数、MIME 类型和创建时间。当前启动票据需要 `file` 能力及 `file.read` 权限，读取以应用及当前账号为范围。
+
+原生宿主可以调用 `AppSession::download_file_to_path`。SDK 先读取元数据，再向签发方获取单次 302 跳转提供的短期对象地址。签发方使用当前应用 Bearer，对象请求只携带签名链接。对象地址支持 HTTPS 与本机回环 HTTP。SDK 要求对象返回 200，并在流式写入时验证实际字节数。宿主选择的目标路径必须有现存父目录。SDK 先写入同目录的私有临时文件，校验通过后原子替换目标。网络失败、长度不符或绑定失效时保留原文件。
+
+```rust,ignore
+let metadata = app.file_metadata(&file_ref).await?;
+let downloaded = app.download_file_to_path(&file_ref, destination).await?;
+assert_eq!(downloaded.file_ref, metadata.file_ref);
+```
 
 ### Rust 宿主事件入队
 
@@ -949,6 +1087,8 @@ let pending = queue.enqueue(vec![DistEvent {
 ```
 
 `sdk.flush_events(app_id, dimina_version, os_version).await` 发送一批带宿主签名的 `dist.events.batch`，每批至多 500 条及 1 MiB。发送租约在同一队列的各个句柄间协调。服务器确认覆盖所有已提交条目后才删除这些事件，新入队的事件继续保留。1005 将 `Retry-After` 的截止时间写入队列，在截止时间前调用得到 `EventFlush::Deferred`。HTTP 请求超时或回执不完整时保留原事件 ID。
+
+原生应用会话的 `TrackClient` 使用同一队列和发送租约。每次操作检查绑定和票据的生命周期。记录事件时从票据读取应用和版本号，调用方只能提供事件类型、时间、可选场景及失败原因。 [平台调用示例](bindings.md#swift-和-kotlin-的启动与更新事件)
 
 宿主需要自动上报时，通过 `sdk.event_reporter(app_id, dimina_version, os_version)` 取得报告器，并在宿主执行器上运行 `EventReporter::run`。由宿主通过 `tokio::sync::watch` 提供前台状态。使用同一个报告器的 `enqueue` 记录事件，前台达到 100 条或到 30 秒间隔时刷新，切后台时刷新当前积压。1005 到期后重试，丢弃生命周期发送端会结束报告器循环。
 
@@ -1138,6 +1278,8 @@ await sdk.onHostLogout()
 
 SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑定、OAuth 缓存、设备会话缓存和启动票据失效，并终止绑定的 IM 连接。设备登记、清单令牌和持久化应用数据保留。如果配置了平台 IM，SDK 使用退出账号的设备会话和已登记的签名端口建立临时 Wire2 通道，按当前设备解绑其推送端点。这个流程适用于原应用通道已经断开的场景。远端解绑失败时，SDK 返回错误，本地账号仍然退出。
 
+普通私聊通知的 `session_ref` 使用不透明的 `conv_…` 引用。宿主恢复同一个 `AppSession.im()` 并等待 `im=CaughtUp` 后，可调用绑定会话的 `resolve_private_push_peer`。SDK 通过当前已认证的 Wire2 通道查询会话。确认当前账号可访问时返回对端账号 ID，找不到会话时返回 `None`。无效引用返回网关参数错误，已经退出的应用句柄返回 9010。 [Swift 和 Kotlin 示例](bindings.md#普通私聊通知跳转)
+
 使用 UniFFI `ImClient.fromPlatform` 打开的活跃会话可等待 `registerPushToken` 和 `onHostLogout()`。SDK 先按当前认证账号和设备解绑，再关闭 IM 句柄。宿主结束等待后，已接收的登记或退出继续执行。平台账号凭据由提供它们的宿主执行服务端退出。
 
 Dart 和 Flutter 宿主可异步调用 `ImClient.fromPlatform`，把设备证明交给宿主密钥库。签名回调接收待签名的完整字节，在首次交换和续期时返回 64 字节 Ed25519 签名。
@@ -1170,9 +1312,10 @@ try {
 
 ## 11. 日志与脱敏
 
-- `tracing` 订阅器按实例 `span!(instance=…, app_id=…)`；级别由 `LoggingConfig.level`；输出到 `SdkLogSink`（宿主）与可选文件（[搬: LoggingConfig.enable_file_logging]）。
-- `log/scrub.rs` 在格式化前替换：`mpat_*`、`mprt_*`、`Bearer …`、`host_user_token`、`code_verifier`、`sign=`、手机号 / 邮箱（正则）、文件真实路径（替换为 `difile://…`）。CI 用 `E-LOG` 泄漏扫描（关键字清单在 `testing/strategy.md`）。
-- 错误 `message` 不进日志原文，只记 `code`/`error_key`/`request_id`。
+- 原生 `MpSdkBuilder` 可配置 `LoggingConfig.level`、`SdkLogSink` 和可选文件。拥有的执行器使用实例订阅器，借用的执行器在应用启动、绑定和异步桥调用期间进入应用日志作用域。文件包含时间戳、实例标识、级别、来源和脱敏消息。
+- `logging/scrub.rs` 处理访问令牌、刷新令牌、设备会话、`Bearer` 凭据、PKCE verifier、签名、联系方式、请求 URL 与私有文件路径。本地路径替换为 `difile://…`。订阅器在格式化前筛选允许字段中的数据，ERROR 事件使用通用描述并保留受支持的 `code`、`error_key`、`request_id`。
+- 回调与文件由独立日志线程消费容量为 256 条的队列。队列满时丢弃新事件。文件限定于 SDK 根目录下的单个文件名，追加写入，在 SDK 关闭后异步交付已接收的事件。既有进程级日志另由兼容初始化入口管理。 [原生宿主配置](bindings.md#swift-和-kotlin-的实例日志)
+- `E-LOG` 验收覆盖两种输出渠道，检查凭据、联系方式和本地路径是否泄露。签名请求回归额外核对应用 ID 和请求 ID。 [日志脱敏门槛](../testing/strategy.md#2-覆盖与质量门禁)
 
 ## 12. Harmony 绑定（D10）
 

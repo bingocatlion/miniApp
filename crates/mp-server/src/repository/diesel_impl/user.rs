@@ -1,11 +1,14 @@
-//! Diesel User Repository 实现
+//! PostgreSQL core accounts with explicit tenant predicates.
 
 use async_trait::async_trait;
 use chrono::Utc;
-use diesel::prelude::*;
+use diesel::{
+    prelude::*,
+    sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid},
+};
 use uuid::Uuid;
 
-use super::like_utils::escape_like_contains_pattern;
+use super::{like_utils::escape_like_contains_pattern, SystemScope, TenantTx};
 use crate::db::DbPool;
 use crate::models::{NewUser, UpdateUser, User};
 use crate::repository::{
@@ -15,16 +18,57 @@ use crate::repository::{
 };
 use crate::schema::users;
 
-/// Diesel 用户 Repository
+/// PostgreSQL implementation of the core account repository.
 pub struct DieselUserRepository {
     pool: DbPool,
 }
 
+#[derive(QueryableByName)]
+struct UserKey {
+    #[diesel(sql_type = SqlUuid)]
+    tenant_id: Uuid,
+    #[diesel(sql_type = BigInt)]
+    user_id: i64,
+}
+
+/// Resolves exactly one legacy account key before reading or writing tenant data.
+fn locate_user(
+    conn: &mut PgConnection,
+    id: Option<i64>,
+    username: Option<&str>,
+) -> Result<Option<UserKey>, RepositoryError> {
+    TenantTx::run_system(conn, SystemScope::IdentityLookup, |conn| {
+        Ok(
+            diesel::sql_query("SELECT * FROM mp_identity.locate_legacy_user($1,$2)")
+                .bind::<Nullable<BigInt>, _>(id)
+                .bind::<Nullable<Text>, _>(username)
+                .get_result::<UserKey>(conn)
+                .optional()?,
+        )
+    })
+}
+
+/// Loads an active directory entry using its resolved identity and tenant.
+fn read_user(conn: &mut PgConnection, key: UserKey) -> Result<Option<UserEntity>, RepositoryError> {
+    TenantTx::run(conn, key.tenant_id, |conn| {
+        let user = users::table
+            .find(key.user_id)
+            .filter(users::tenant_id.eq(key.tenant_id))
+            .filter(users::deleted_at.is_null())
+            .select(User::as_select())
+            .first::<User>(conn)
+            .optional()?;
+        Ok(user.map(UserEntity::from))
+    })
+}
+
 impl DieselUserRepository {
+    /// Creates the repository backed by the identity service connection pool.
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 
+    /// Measures an operation using the established repository latency configuration.
     async fn observe_slow_query<T>(
         &self,
         op_name: &'static str,
@@ -40,32 +84,40 @@ impl DieselUserRepository {
         );
         result
     }
+
+    /// Runs one blocking database operation and retains the repository's latency measurement.
+    async fn query<T: Send + 'static>(
+        &self,
+        op_name: &'static str,
+        work: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError> + Send + 'static,
+    ) -> Result<T, RepositoryError> {
+        let pool = self.pool.clone();
+        self.observe_slow_query(op_name, async move {
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                work(&mut conn)
+            })
+            .await
+            .map_err(|error| RepositoryError::Internal(error.to_string()))?
+        })
+        .await
+    }
 }
 
 #[async_trait]
 impl UserRepository for DieselUserRepository {
+    /// Resolves the globally unique ID and reads the resulting tenant row.
     async fn find_by_id(&self, id: i64) -> Result<Option<UserEntity>, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.find_by_id", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                let user = users::table
-                    .find(id)
-                    .filter(users::deleted_at.is_null())
-                    .select(User::as_select())
-                    .first::<User>(&mut conn)
-                    .optional()?;
-
-                Ok(user.map(UserEntity::from))
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        self.query("user_repository.diesel.find_by_id", move |conn| {
+            let Some(key) = locate_user(conn, Some(id), None)? else {
+                return Ok(None);
+            };
+            read_user(conn, key)
         })
         .await
     }
 
+    /// Delegates the verified application and tenant scope to the native IM projection.
     #[cfg(feature = "im")]
     async fn find_platform_im_profile(
         &self,
@@ -93,103 +145,84 @@ impl UserRepository for DieselUserRepository {
         .await
     }
 
+    /// Resolves names only when the legacy global directory identifies a unique tenant and account.
     async fn find_by_username_global(
         &self,
         username: &str,
     ) -> Result<Option<UserEntity>, RepositoryError> {
-        self.observe_slow_query(
+        let username = username.to_owned();
+        self.query(
             "user_repository.diesel.find_by_username_global",
-            async move {
-                let pool = self.pool.clone();
-                let username = username.to_string();
-
-                tokio::task::spawn_blocking(move || {
-                    let mut conn = pool.get()?;
-
+            move |conn| {
+                let Some(key) = locate_user(conn, None, Some(&username))? else {
+                    return Ok(None);
+                };
+                TenantTx::run(conn, key.tenant_id, |conn| {
                     let user = users::table
-                        .filter(users::username.eq(&username))
+                        .find(key.user_id)
+                        .filter(users::tenant_id.eq(key.tenant_id))
+                        .filter(users::username.eq(username))
                         .filter(users::deleted_at.is_null())
                         .select(User::as_select())
-                        .first::<User>(&mut conn)
+                        .first::<User>(conn)
                         .optional()?;
-
                     Ok(user.map(UserEntity::from))
                 })
-                .await
-                .map_err(|e| RepositoryError::Internal(e.to_string()))?
             },
         )
         .await
     }
 
+    /// Looks up a username inside its requested tenant.
     async fn find_by_username(
         &self,
         tenant_id: Uuid,
         username: &str,
     ) -> Result<Option<UserEntity>, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.find_by_username", async move {
-            let pool = self.pool.clone();
-            let username = username.to_string();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let db_tenant_id = crate::db_types::as_db_uuid(tenant_id);
-
+        let username = username.to_owned();
+        self.query("user_repository.diesel.find_by_username", move |conn| {
+            TenantTx::run(conn, tenant_id, |conn| {
                 let user = users::table
-                    .filter(users::tenant_id.eq(db_tenant_id))
-                    .filter(users::username.eq(&username))
+                    .filter(users::tenant_id.eq(tenant_id))
+                    .filter(users::username.eq(username))
                     .filter(users::deleted_at.is_null())
                     .select(User::as_select())
-                    .first::<User>(&mut conn)
+                    .first::<User>(conn)
                     .optional()?;
-
                 Ok(user.map(UserEntity::from))
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Looks up a verified email inside its requested tenant.
     async fn find_by_email(
         &self,
         tenant_id: Uuid,
         email: &str,
     ) -> Result<Option<UserEntity>, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.find_by_email", async move {
-            let pool = self.pool.clone();
-            let email = email.to_string();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let db_tenant_id = crate::db_types::as_db_uuid(tenant_id);
-
+        let email = email.to_owned();
+        self.query("user_repository.diesel.find_by_email", move |conn| {
+            TenantTx::run(conn, tenant_id, |conn| {
                 let user = users::table
-                    .filter(users::tenant_id.eq(db_tenant_id))
-                    .filter(users::email.eq(&email))
+                    .filter(users::tenant_id.eq(tenant_id))
+                    .filter(users::email.eq(email))
                     .filter(users::deleted_at.is_null())
                     .select(User::as_select())
-                    .first::<User>(&mut conn)
+                    .first::<User>(conn)
                     .optional()?;
-
                 Ok(user.map(UserEntity::from))
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Inserts an account with the original tenant scope and supplied profile data.
     async fn create(&self, user: NewUserEntity) -> Result<UserEntity, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.create", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let created_id = user.id;
-
+        self.query("user_repository.diesel.create", move |conn| {
+            TenantTx::run(conn, user.tenant_id, |conn| {
                 let new_user = NewUser {
-                    id: created_id,
+                    id: user.id,
                     tenant_id: user.tenant_id,
                     username: user.username,
                     email: user.email,
@@ -199,32 +232,26 @@ impl UserRepository for DieselUserRepository {
                     phone: user.phone,
                     is_active: user.is_active,
                 };
-
                 let created: User = diesel::insert_into(users::table)
                     .values(new_user)
                     .returning(User::as_returning())
-                    .get_result(&mut conn)?;
-
+                    .get_result(conn)?;
                 Ok(UserEntity::from(created))
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Updates a legacy account inside that account's tenant transaction.
     async fn update(
         &self,
         id: i64,
         update: UpdateUserEntity,
     ) -> Result<UserEntity, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.update", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                let diesel_update = UpdateUser {
+        self.query("user_repository.diesel.update", move |conn| {
+            let key = locate_user(conn, Some(id), None)?.ok_or(diesel::result::Error::NotFound)?;
+            TenantTx::run(conn, key.tenant_id, |conn| {
+                let fields = UpdateUser {
                     email: update.email,
                     real_name: update.real_name,
                     avatar: update.avatar,
@@ -232,219 +259,195 @@ impl UserRepository for DieselUserRepository {
                     is_active: update.is_active,
                     updated_at: Some(Utc::now()),
                 };
-
-                let updated: User = diesel::update(users::table.find(id))
-                    .set(diesel_update)
-                    .returning(User::as_returning())
-                    .get_result(&mut conn)?;
-
+                let updated: User = diesel::update(
+                    users::table
+                        .find(id)
+                        .filter(users::tenant_id.eq(key.tenant_id)),
+                )
+                .set(fields)
+                .returning(User::as_returning())
+                .get_result(conn)?;
                 Ok(UserEntity::from(updated))
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Serializes claims to the new name while preserving the legacy global conflict check.
     async fn update_username(
         &self,
         id: i64,
         username: &str,
     ) -> Result<UserEntity, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.update_username", async move {
-            let pool = self.pool.clone();
-            let username = username.trim().to_string();
+        #[derive(QueryableByName)]
+        struct Conflict {
+            #[diesel(sql_type = Bool)]
+            taken: bool,
+        }
 
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                let existing = users::table
-                    .find(id)
-                    .filter(users::deleted_at.is_null())
-                    .select(User::as_select())
-                    .first::<User>(&mut conn)
-                    .optional()?;
-                if existing.is_none() {
-                    return Err(RepositoryError::NotFound("User not found".to_string()));
-                }
-
-                let conflict_exists: bool = users::table
-                    .filter(users::username.eq(&username))
-                    .filter(users::id.ne(id))
-                    .filter(users::deleted_at.is_null())
-                    .select(diesel::dsl::count_star().gt(0))
-                    .get_result(&mut conn)?;
-                if conflict_exists {
+        let username = username.trim().to_owned();
+        self.query("user_repository.diesel.update_username", move |conn| {
+            let key = locate_user(conn, Some(id), None)?
+                .ok_or_else(|| RepositoryError::NotFound("User not found".into()))?;
+            TenantTx::run(conn, key.tenant_id, |conn| {
+                diesel::sql_query(
+                    "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 77))",
+                )
+                .bind::<Text, _>(&username)
+                .execute(conn)?;
+                let taken =
+                    diesel::sql_query("SELECT mp_identity.legacy_username_taken($1,$2) AS taken")
+                        .bind::<BigInt, _>(id)
+                        .bind::<Text, _>(&username)
+                        .get_result::<Conflict>(conn)
+                        .optional()?;
+                let Some(conflict) = taken else {
+                    return Err(RepositoryError::NotFound("User not found".into()));
+                };
+                if conflict.taken {
                     return Err(RepositoryError::AlreadyExists(
-                        "Username already exists".to_string(),
+                        "Username already exists".into(),
                     ));
                 }
-
-                let updated: User = diesel::update(users::table.find(id))
-                    .set((
-                        users::username.eq(&username),
-                        users::updated_at.eq(crate::db_types::as_db_time(Utc::now())),
-                    ))
-                    .returning(User::as_returning())
-                    .get_result(&mut conn)?;
-
+                let updated: User = diesel::update(
+                    users::table
+                        .find(id)
+                        .filter(users::tenant_id.eq(key.tenant_id))
+                        .filter(users::deleted_at.is_null()),
+                )
+                .set((
+                    users::username.eq(username),
+                    users::updated_at.eq(Utc::now()),
+                ))
+                .returning(User::as_returning())
+                .get_result(conn)?;
                 Ok(UserEntity::from(updated))
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Soft-deletes just the resolved account and accepts an absent ID idempotently.
     async fn soft_delete(&self, id: i64) -> Result<(), RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.soft_delete", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let now = crate::db_types::as_db_time(Utc::now());
-
-                diesel::update(users::table.find(id))
-                    .set(users::deleted_at.eq(Some(now)))
-                    .execute(&mut conn)?;
-
+        self.query("user_repository.diesel.soft_delete", move |conn| {
+            let Some(key) = locate_user(conn, Some(id), None)? else {
+                return Ok(());
+            };
+            TenantTx::run(conn, key.tenant_id, |conn| {
+                diesel::update(
+                    users::table
+                        .find(id)
+                        .filter(users::tenant_id.eq(key.tenant_id)),
+                )
+                .set(users::deleted_at.eq(Some(Utc::now())))
+                .execute(conn)?;
                 Ok(())
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Runs filtered paging as a tenant query or an explicitly authorized operator read.
     async fn list(
         &self,
         filter: UserFilter,
         pagination: Pagination,
     ) -> Result<PagedResult<UserEntity>, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.list", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                let mut query = users::table
-                    .filter(users::deleted_at.is_null())
-                    .into_boxed();
-                let mut count_query = users::table
-                    .filter(users::deleted_at.is_null())
-                    .into_boxed();
-
-                if let Some(tenant_id) = filter.tenant_id {
-                    let db_tenant_id = crate::db_types::as_db_uuid(tenant_id);
-                    query = query.filter(users::tenant_id.eq(db_tenant_id));
-                    count_query = count_query.filter(users::tenant_id.eq(db_tenant_id));
-                }
-
-                if let Some(ref username) = filter.username {
-                    let pattern = format!("%{}%", escape_like_contains_pattern(username));
-                    query = query.filter(users::username.like(pattern.clone()).escape('\\'));
-                    count_query = count_query.filter(users::username.like(pattern).escape('\\'));
-                }
-
-                if let Some(ref email) = filter.email {
-                    let pattern = format!("%{}%", escape_like_contains_pattern(email));
-                    query = query.filter(users::email.like(pattern.clone()).escape('\\'));
-                    count_query = count_query.filter(users::email.like(pattern).escape('\\'));
-                }
-
-                if let Some(ref search) = filter.search {
-                    let pattern = format!("%{}%", escape_like_contains_pattern(search));
-                    query = query.filter(
-                        users::username
-                            .like(pattern.clone())
-                            .escape('\\')
-                            .or(users::email.like(pattern.clone()).escape('\\'))
-                            .or(users::real_name.like(pattern.clone()).escape('\\'))
-                            .or(users::phone.like(pattern.clone()).escape('\\')),
-                    );
-                    count_query = count_query.filter(
-                        users::username
-                            .like(pattern.clone())
-                            .escape('\\')
-                            .or(users::email.like(pattern.clone()).escape('\\'))
-                            .or(users::real_name.like(pattern.clone()).escape('\\'))
-                            .or(users::phone.like(pattern).escape('\\')),
-                    );
-                }
-
-                if let Some(is_active) = filter.is_active {
-                    query = query.filter(users::is_active.eq(is_active));
-                    count_query = count_query.filter(users::is_active.eq(is_active));
-                }
-
-                let total: i64 = count_query.count().get_result(&mut conn)?;
-
-                let users: Vec<User> = query
-                    .order(users::created_at.desc())
-                    .offset(pagination.offset() as i64)
-                    .limit(pagination.page_size as i64)
-                    .select(User::as_select())
-                    .load(&mut conn)?;
-
-                let items: Vec<UserEntity> = users.into_iter().map(UserEntity::from).collect();
-
-                Ok(PagedResult::new(items, total, &pagination))
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        self.query("user_repository.diesel.list", move |conn| {
+            let tenant = filter.tenant_id;
+            let read = |conn: &mut PgConnection| list_users(conn, filter, pagination);
+            match tenant {
+                Some(tenant) => TenantTx::run(conn, tenant, read),
+                None => TenantTx::run_system(conn, SystemScope::OpsReadonly, read),
+            }
         })
         .await
     }
 
+    /// Checks username availability inside the requested tenant.
     async fn username_exists(
         &self,
         tenant_id: Uuid,
         username: &str,
     ) -> Result<bool, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.username_exists", async move {
-            let pool = self.pool.clone();
-            let username = username.to_string();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let db_tenant_id = crate::db_types::as_db_uuid(tenant_id);
-
-                let exists: bool = users::table
-                    .filter(users::tenant_id.eq(db_tenant_id))
-                    .filter(users::username.eq(&username))
+        let username = username.to_owned();
+        self.query("user_repository.diesel.username_exists", move |conn| {
+            TenantTx::run(conn, tenant_id, |conn| {
+                Ok(users::table
+                    .filter(users::tenant_id.eq(tenant_id))
+                    .filter(users::username.eq(username))
                     .filter(users::deleted_at.is_null())
                     .select(diesel::dsl::count_star().gt(0))
-                    .get_result(&mut conn)?;
-
-                Ok(exists)
+                    .get_result(conn)?)
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
 
+    /// Checks email availability inside the requested tenant.
     async fn email_exists(&self, tenant_id: Uuid, email: &str) -> Result<bool, RepositoryError> {
-        self.observe_slow_query("user_repository.diesel.email_exists", async move {
-            let pool = self.pool.clone();
-            let email = email.to_string();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let db_tenant_id = crate::db_types::as_db_uuid(tenant_id);
-
-                let exists: bool = users::table
-                    .filter(users::tenant_id.eq(db_tenant_id))
-                    .filter(users::email.eq(&email))
+        let email = email.to_owned();
+        self.query("user_repository.diesel.email_exists", move |conn| {
+            TenantTx::run(conn, tenant_id, |conn| {
+                Ok(users::table
+                    .filter(users::tenant_id.eq(tenant_id))
+                    .filter(users::email.eq(email))
                     .filter(users::deleted_at.is_null())
                     .select(diesel::dsl::count_star().gt(0))
-                    .get_result(&mut conn)?;
-
-                Ok(exists)
+                    .get_result(conn)?)
             })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
     }
+}
+
+/// Runs the search and count with identical filters in the caller's read transaction.
+fn list_users(
+    conn: &mut PgConnection,
+    filter: UserFilter,
+    pagination: Pagination,
+) -> Result<PagedResult<UserEntity>, RepositoryError> {
+    let query = || {
+        let mut query = users::table
+            .filter(users::deleted_at.is_null())
+            .into_boxed();
+        if let Some(tenant) = filter.tenant_id {
+            query = query.filter(users::tenant_id.eq(tenant));
+        }
+        if let Some(username) = &filter.username {
+            let pattern = format!("%{}%", escape_like_contains_pattern(username));
+            query = query.filter(users::username.like(pattern).escape('\\'));
+        }
+        if let Some(email) = &filter.email {
+            let pattern = format!("%{}%", escape_like_contains_pattern(email));
+            query = query.filter(users::email.like(pattern).escape('\\'));
+        }
+        if let Some(search) = &filter.search {
+            let pattern = format!("%{}%", escape_like_contains_pattern(search));
+            query = query.filter(
+                users::username
+                    .like(pattern.clone())
+                    .escape('\\')
+                    .or(users::email.like(pattern.clone()).escape('\\'))
+                    .or(users::real_name.like(pattern.clone()).escape('\\'))
+                    .or(users::phone.like(pattern).escape('\\')),
+            );
+        }
+        if let Some(is_active) = filter.is_active {
+            query = query.filter(users::is_active.eq(is_active));
+        }
+        query
+    };
+    let total: i64 = query().count().get_result(conn)?;
+    let rows: Vec<User> = query()
+        .order(users::created_at.desc())
+        .offset(pagination.offset() as i64)
+        .limit(pagination.page_size as i64)
+        .select(User::as_select())
+        .load(conn)?;
+    Ok(PagedResult::new(
+        rows.into_iter().map(UserEntity::from).collect(),
+        total,
+        &pagination,
+    ))
 }

@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-10",
+  "task": "F6 12.1 Android with separately launched Auth and IM gateway",
+  "transportFixRevision": "a6fde5c765301b293bf7d907e5ebd0e650f0dfb0",
+  "android": {
+    "emulatorApiLevel": 34,
+    "abi": "arm64-v8a",
+    "readOnlyEmulator": true
+  },
+  "negativeControl": {
+    "cliExit": 2,
+    "message": "--standalone-gateway requires --with-ios-ui"
+  },
+  "standaloneGateway": {
+    "rustCase": "should_reconnect_bound_android_im_through_standalone_gateway",
+    "instrumentationStarted": true,
+    "boundAccounts": 2,
+    "onlineMessages": 2,
+    "recoveredMessages": 5,
+    "historyMessages": 5,
+    "postgresPositions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "gatewayPushEnqueues": 9
+  },
+  "compatibilityHost": {
+    "rustCase": "should_reconnect_bound_android_im_over_wss",
+    "instrumentationStarted": true,
+    "boundAccounts": 2,
+    "onlineMessages": 2,
+    "recoveredMessages": 5,
+    "historyMessages": 5,
+    "postgresPositions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "artifacts": [
+    {
+      "name": "instrumentation.apk",
+      "sha256": "05da44e92b0b7d0922de47068596c0f1eb5d7dce019d0cec68cf65002c61a2c7"
+    },
+    {
+      "name": "im_platform_device_id_postgres_test",
+      "sha256": "f5555e76dbf0664459c4221cdb4c085267257a29acd2fa70d0e8d983d0409e0a"
+    },
+    {
+      "name": "mp-server",
+      "sha256": "b8f6071785949fcc70394c2882478f946581cb1302d29657c6b5c58e028ba6a3"
+    },
+    {
+      "name": "mp-migrate",
+      "sha256": "1eca18ab0b3622c5ce09369576e65bc798dfd3f2b572ad16b900a6f71de7318c"
+    },
+    {
+      "name": "mp-im-gateway",
+      "sha256": "94ded9666d70730a24ac415b26d6c410cb5f063a25120a91d07c06331c28f7a8"
+    }
+  ],
+  "isolatedDockerImages": [
+    {
+      "tag": "pgvector/pgvector:pg17",
+      "repositoryDigest": "pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"
+    },
+    {
+      "tag": "redis:7",
+      "repositoryDigest": "redis@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+    },
+    {
+      "tag": "chainguard/minio:latest",
+      "repositoryDigest": "chainguard/minio@sha256:a297e7c5e7f9f28dc7915cccf952f9a0acda26a1e22f667a502b1c751eee7096"
+    }
+  ]
+}

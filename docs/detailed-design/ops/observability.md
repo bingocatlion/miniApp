@@ -39,7 +39,7 @@
 | A 原值 | 允许（字符串仍过模式扫描） | 状态、错误码、`version_code`、`ratio`、`slot`、`app_id`、`version_ref`、`release_ref`、`scope`、`client_id`、`host_ref`、计数、时长 |
 | B 哈希 | HMAC-SHA256 截 16 hex，字段名加 `_hash` | `tenant_id`、`user_id`、`openid`、`unionid`、`device_hash`（再哈希）、`host_user_id`、`email`、`phone_e164`、IP（截 /24 后哈希） |
 | C 摘要 | `{len, h}` | `release_notes`、`description`、`reason`、`checklist`、webhook `payload`、`details.violations`、搜索 `q` |
-| D 丢弃 | `[REDACTED]` | `password`、`totp`、`app_secret`、`client_secret`、`host_secret`、`sign`、`X-Host-Sign`、`code`、`code_verifier`、`access_token`、`refresh_token`、`id_token`、`authorization`、`webhook_secret`、签名 URL query `s` |
+| D 丢弃 | `[REDACTED]` | `password`、`totp`、`app_secret`、`client_secret`、`host_secret`、`sign`、`X-Host-Sign`、`code`、`code_verifier`、`consent_ref`、`access_token`、`refresh_token`、`id_token`、`authorization`、`webhook_secret`、签名 URL query `s` |
 
 未登记字段默认 C；名字像密钥的未登记字段为 D（`SECRET_NAME` 正则 [搬]）。字段表 `contracts/log-fields.json` 由 `catalog.json` 生成，CI 校验覆盖全部 DTO 字段。
 
@@ -63,7 +63,7 @@
 
 ## 3. 指标目录
 
-本表是指标名的唯一登记处：服务文档中与本表同义的指标必须用本表名称，服务文档额外列出的模块指标须按同一命名规则补登到本表。命名：`mp_<area>_<name>_<unit>`；基础设施沿用 [搬] 的 `backend_*` 前缀（迁移时统一改名为 `mp_*`，告警规则同步）。标签禁止高基数个人标识；`tenant` 标签只在租户数 ≤ 1000 默认值时启用，超过改为 `tenant_tier`。
+本表是指标名的唯一登记处。服务文档中与本表同义的指标必须用本表名称，额外列出的模块指标须按同一命名规则补登。应用指标用 `mp_<area>_<name>_<unit>`，迁移自 `backend_*` 的指标同步更新告警规则。外部 exporter 指标使用各自的命名空间。标签禁止高基数个人标识。`tenant` 标签在租户数 ≤ 1000 时默认启用，超过改为 `tenant_tier`。
 
 | 指标 | 类型 | 标签 | 说明 |
 |---|---|---|---|
@@ -73,6 +73,7 @@
 | `mp_http_rate_limit_hits_total` | counter | `surface, scope(ip\|tenant\|host_key\|client)` | [搬] |
 | `mp_db_pool_connections` | gauge | `domain, role, state(idle\|active)` | 每域池 |
 | `mp_db_pool_wait_seconds` | histogram | `domain` | 取连接等待 |
+| `pg_wal_receiver_streaming` | gauge | `replication_role`（采集目标） | PostgreSQL exporter 从 `pg_stat_wal_receiver` 读取 WAL 接收状态，streaming 为 1，其余为 0 |
 | `mp_db_operation_duration_seconds` | histogram | `domain, op` | [搬: `backend_db_operation_duration_seconds`] |
 | `mp_db_rls_unset_rejections_total` | counter | `domain` | 服务 PostgreSQL 连接池观察到的缺失租户上下文写入拒绝。每个域从 0 开始，`public` 归入 `platform`，`ab_im` 归入 `im`。 |
 | `mp_outbox_pending` | gauge | `domain(search\|analytics\|notify\|mail)` | 未处理行数，包含等待退避到期的行 |
@@ -101,15 +102,16 @@
 | `mp_review_sla_breaches_total` | counter | `stage` | `due_at` 过期 |
 | `mp_release_events_total` | counter | `kind(create\|rollout\|full\|rollback\|delist\|relist\|force_offline\|restore)` | |
 | `mp_oauth_tokens_issued_total` | counter | `grant_type, kind` | |
-| `mp_oauth_token_failures_total` | counter | `grant_type, error(invalid_grant\|invalid_client\|invalid_scope\|reuse)` | |
+| `mp_oauth_token_failures_total` | counter | `grant_type, error(invalid_grant\|invalid_client\|invalid_scope\|reuse\|server_error)` | 授权码、刷新、客户端凭据与其他请求分别使用固定 grant 标签；依赖不可用计为 `server_error` |
 | `mp_oauth_token_duration_seconds` | histogram | `grant_type` | |
 | `mp_oauth_refresh_reuse_total` | counter | — | 安全信号 |
 | `mp_oauth_consent_total` | counter | `decision` | |
 | `mp_webhook_deliveries_total` | counter | `event, outcome(delivered\|retry\|failed\|disabled)` | |
 | `mp_webhook_delivery_duration_seconds` | histogram | `event` | |
+| `mp_im_push_credential_invalid_total` | counter | `provider(apns\|fcm\|harmony)` | IM 首次投递与重试收到供应商明确拒绝凭据的次数 |
 | `mp_search_index_lag_seconds` | gauge | `index_kind` | outbox → 引擎 |
-| `mp_search_queries_total` | counter | `surface, engine, fallback(true\|false)` | |
-| `mp_analytics_flush_lag_seconds` | gauge | `backend` | |
+| `mp_search_queries_total` | counter | `surface, engine, fallback(true\|false)` | 搜索路径完成时计一次；配置关闭归为 `engine=none` |
+| `mp_analytics_flush_lag_seconds` | gauge | `backend(duckdb\|clickhouse)` | 未确认 outbox 行的最大年龄，含退避中的行，清空后为 0 |
 | `mp_analytics_events_ingested_total` | counter | `type` | SDK 事件 |
 | `mp_sdk_event_batches_total` | counter | `outcome` | `dist.events.batch` |
 | `mp_sdk_version_requests_total` | counter | `sdk_minor, platform` | 兼容窗口 |
@@ -158,7 +160,7 @@
 | A-HOST-SIG | `mp_host_signature_failures_total` 速率 > 基线 ×5 且 > 10/s | 10m | SEV3 | RB-02 |
 | A-OUTBOX-LAG | `mp_outbox_lag_seconds{domain="notify"}` > 300 或 search > 120 或 analytics > 900 | 10m | SEV3 | RB-03 |
 | A-AUDIT-ARCHIVE | `mp_audit_archive_failures_total` 在 10 分钟内增长 | 0 | SEV3 | RB-03 |
-| A-PG-REPL | 复制延迟 > 10s 或同步副本断开 | 2m | SEV2 | RB-04 |
+| A-PG-REPL | 复制延迟 > 10s、同步副本 WAL 接收中断或同步副本不可达 | 2m | SEV2 | RB-04 |
 | A-PG-POOL | `mp_db_pool_wait_seconds` p95 > 100ms | 10m | SEV3 | RB-04 |
 | A-OAUTH-FAIL | token 失败率（排除 invalid_grant 正常过期）> 5% | 10m | SEV2 | RB-05 |
 | A-OAUTH-REUSE | `mp_oauth_refresh_reuse_total` 速率 > 1/min | 15m | SEV3 安全 | RB-05 |
@@ -167,7 +169,7 @@
 | A-REVIEW-SLA | `mp_review_sla_breaches_total` 增长 | 0 | SEV4 工单 | RB-08 |
 | A-SCRUBBER-HIT | `mp_obs_scrubber_pattern_hits_total` 增长 | 0 | SEV2 安全 | RB-09 |
 | A-RLS-UNSET | `mp_db_rls_unset_rejections_total` 增长 | 0 | SEV2 | RB-09 |
-| A-SEARCH-DOWN | `mp_search_queries_total{fallback="true"}` 占比 > 50% | 10m | SEV3 | RB-10 |
+| A-SEARCH-DOWN | 已配置外部引擎的查询中，`fallback="true"` 占比 > 50% | 10m | SEV3 | RB-10 |
 | A-ANALYTICS-LAG | `mp_analytics_flush_lag_seconds` > 3600 | 15m | SEV3 | RB-10 |
 | A-ACME-FAIL | 证书剩余 < 14 天 | 1h | SEV3 | RB-11 |
 | A-CLOCK-SKEW | 节点时钟偏差 > 2s | 5m | SEV3 | RB-12 |

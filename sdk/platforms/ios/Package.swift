@@ -15,6 +15,9 @@ let package = Package(
             targets: ["MpSdk"]
         ),
     ],
+    dependencies: [
+        .package(url: "https://github.com/airbnb/lottie-spm.git", exact: "4.3.4"),
+    ],
     targets: [
         .binaryTarget(
             name: "MpSdkFFI",
@@ -22,7 +25,10 @@ let package = Package(
         ),
         .target(
             name: "MpSdk",
-            dependencies: ["MpSdkFFI"],
+            dependencies: [
+                "MpSdkFFI",
+                .product(name: "Lottie", package: "lottie-spm", condition: .when(platforms: [.iOS, .macOS, .tvOS])),
+            ],
             path: "Sources/MpSdk",
             linkerSettings: [
                 .linkedFramework("AudioToolbox"),

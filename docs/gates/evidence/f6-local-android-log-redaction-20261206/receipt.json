@@ -1,0 +1,246 @@
+{
+  "date": "2026-12-06",
+  "baseRevision": "07a4cb7f80b4377f0fb8bc5440bc6616c3710156",
+  "implementationDiffSha256": "82aa47aaee86900cbc60a4038a44130ff1494e7e317367041df3fd4c2d6c9951",
+  "sdkArtifact": {
+    "control": {
+      "source_revision": "07a4cb7f80b4377f0fb8bc5440bc6616c3710156",
+      "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "android_api_level": 21,
+      "android_ndk": "27.2.12479018",
+      "target": "aarch64-linux-android",
+      "features": [
+        "android",
+        "host"
+      ],
+      "default_features": false,
+      "profile_overrides": {
+        "opt_level": "z",
+        "lto": "fat",
+        "codegen_units": 1
+      },
+      "linker_flags": [
+        "-z,max-page-size=16384",
+        "--icf=safe",
+        "-O2",
+        "--pack-dyn-relocs=none"
+      ],
+      "bytes": 11195144,
+      "budget_bytes": 6291456,
+      "within_budget": false,
+      "sha256": "a64e47f762d9e843e89c3814bf9a026d82fdc8d5583422ea7e6876159e0d415f",
+      "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+      "dynamic_export_count": 602,
+      "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+      "needed": [
+        "libc.so",
+        "libdl.so",
+        "libm.so"
+      ],
+      "packed_relocations": false,
+      "minimum_load_alignment": 16384,
+      "sections": {
+        ".note.android.ident": 152,
+        ".dynsym": 17712,
+        ".gnu.version": 1476,
+        ".gnu.version_r": 96,
+        ".gnu.hash": 4048,
+        ".hash": 5912,
+        ".dynstr": 36557,
+        ".rela.dyn": 604944,
+        ".rela.plt": 3048,
+        ".gcc_except_table": 813504,
+        ".rodata": 867412,
+        ".eh_frame_hdr": 425260,
+        ".eh_frame": 1410368,
+        ".text": 6513904,
+        ".plt": 2064,
+        ".data.rel.ro": 457720,
+        ".fini_array": 16,
+        ".dynamic": 400,
+        ".got": 88,
+        ".got.plt": 1040,
+        ".relro_padding": 576,
+        ".data": 24088,
+        ".bss": 3672
+      }
+    },
+    "optimized": {
+      "source_revision": "07a4cb7f80b4377f0fb8bc5440bc6616c3710156",
+      "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "android_api_level": 21,
+      "android_ndk": "27.2.12479018",
+      "target": "aarch64-linux-android",
+      "features": [
+        "android",
+        "host"
+      ],
+      "default_features": false,
+      "profile_overrides": {
+        "opt_level": "z",
+        "lto": "fat",
+        "codegen_units": 1
+      },
+      "linker_flags": [
+        "-z,max-page-size=16384",
+        "--icf=safe",
+        "-O2",
+        "--pack-dyn-relocs=none"
+      ],
+      "bytes": 11135904,
+      "budget_bytes": 6291456,
+      "within_budget": false,
+      "sha256": "30fdd8f21c1ce6f9756b7271a7ee411f405da007b8a3d1a6b8cfa470e1c03900",
+      "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+      "dynamic_export_count": 602,
+      "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+      "needed": [
+        "libc.so",
+        "libdl.so",
+        "libm.so"
+      ],
+      "packed_relocations": false,
+      "minimum_load_alignment": 16384,
+      "sections": {
+        ".note.android.ident": 152,
+        ".dynsym": 17712,
+        ".gnu.version": 1476,
+        ".gnu.version_r": 96,
+        ".gnu.hash": 4048,
+        ".hash": 5912,
+        ".dynstr": 36557,
+        ".rela.dyn": 604104,
+        ".rela.plt": 3048,
+        ".gcc_except_table": 812204,
+        ".rodata": 863316,
+        ".eh_frame_hdr": 423060,
+        ".eh_frame": 1404568,
+        ".text": 6471664,
+        ".plt": 2064,
+        ".data.rel.ro": 456912,
+        ".fini_array": 16,
+        ".dynamic": 400,
+        ".got": 88,
+        ".got.plt": 1040,
+        ".relro_padding": 2472,
+        ".data": 24088,
+        ".bss": 3672
+      }
+    },
+    "savedBytes": 59240,
+    "withinBudget": false
+  },
+  "redaction": {
+    "regexVersion": "1.13.1",
+    "regexAutomataVersion": "0.4.18",
+    "fixtures": 1164,
+    "identicalOutputSha256": "78f3f556d893ca2be380dd8e3a200f275607511cdcb82bd02fbb509a3efb64ee",
+    "untouchedEventAllocations": {
+      "control": 13,
+      "optimized": 2
+    },
+    "desktopArm64Nanoseconds": {
+      "original-logger": {
+        "runs": [
+          {
+            "count": 1161,
+            "cold_ns": 3068791,
+            "median_run_ns": 11790125,
+            "slow_run_ns": 35496875
+          },
+          {
+            "count": 1161,
+            "cold_ns": 2197458,
+            "median_run_ns": 12060042,
+            "slow_run_ns": 35052958
+          },
+          {
+            "count": 1161,
+            "cold_ns": 2247625,
+            "median_run_ns": 12224958,
+            "slow_run_ns": 35624000
+          }
+        ],
+        "ordinaryMedianNs": 12060042,
+        "longInputMedianNs": 35496875
+      },
+      "final-logger": {
+        "runs": [
+          {
+            "count": 1161,
+            "cold_ns": 2289750,
+            "median_run_ns": 9795084,
+            "slow_run_ns": 38123583
+          },
+          {
+            "count": 1161,
+            "cold_ns": 2253666,
+            "median_run_ns": 10026416,
+            "slow_run_ns": 38629416
+          },
+          {
+            "count": 1161,
+            "cold_ns": 2123334,
+            "median_run_ns": 10132834,
+            "slow_run_ns": 38524709
+          }
+        ],
+        "ordinaryMedianNs": 10026416,
+        "longInputMedianNs": 38524709
+      }
+    }
+  },
+  "androidRuntime": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a",
+    "mainThreadBudgetNs": 16000000,
+    "control": {
+      "apkLibraryMatchesMeasuredFile": true,
+      "apkSha256": "b95c224a6baafb4d8129702eaf44dda010ff464c83bec461ca016e9de2def0bd",
+      "bindStoreRounds": 20,
+      "coldBuildNs": 97263667,
+      "coldMainMaxNs": 382250,
+      "coldMainSlices": 2,
+      "frameMaxNs": 27098141,
+      "frameMetricDrops": 0,
+      "frames": 31,
+      "workMainMaxNs": 7538250,
+      "workMainSlices": 81
+    },
+    "final": {
+      "apkLibraryMatchesMeasuredFile": true,
+      "apkSha256": "99a4f691ee9bb901f9f1531003542fe665a0ad2dded660a05630a19e3efc3c46",
+      "bindStoreRounds": 20,
+      "coldBuildNs": 53503917,
+      "coldMainMaxNs": 474042,
+      "coldMainSlices": 2,
+      "frameMaxNs": 17359195,
+      "frameMetricDrops": 0,
+      "frames": 28,
+      "workMainMaxNs": 7772833,
+      "workMainSlices": 81
+    }
+  },
+  "testSuites": {
+    "core-host": {
+      "passed": 231,
+      "ignored": 2,
+      "failed": 0
+    },
+    "core-im": {
+      "passed": 926,
+      "ignored": 6,
+      "failed": 0
+    },
+    "ffi-host": {
+      "passed": 12,
+      "ignored": 0,
+      "failed": 0
+    },
+    "signed-launch-log": {
+      "passed": 1,
+      "ignored": 0,
+      "failed": 0
+    }
+  }
+}

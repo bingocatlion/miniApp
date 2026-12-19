@@ -322,10 +322,10 @@ fn with_headers(mut request: HttpRequest, headers: &[(&str, &str)]) -> HttpReque
 #[cfg(not(target_arch = "wasm32"))]
 fn check_http_status(response: HttpResponse) -> Result<HttpResponse> {
     if !response.is_success() {
-        return Err(SdkError::Api {
-            code: i32::from(response.status),
-            message: String::from_utf8_lossy(&response.body).into_owned(),
-        });
+        return Err(crate::SdkError::api_failure(
+            i32::from(response.status),
+            String::from_utf8_lossy(&response.body).into_owned(),
+        ));
     }
     Ok(response)
 }

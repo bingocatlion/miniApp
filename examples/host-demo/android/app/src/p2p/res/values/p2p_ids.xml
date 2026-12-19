@@ -1,0 +1,15 @@
+<resources>
+    <item type="id" name="p2p_status" />
+    <item type="id" name="p2p_open" />
+    <item type="id" name="p2p_listen" />
+    <item type="id" name="p2p_discover" />
+    <item type="id" name="p2p_peers" />
+    <item type="id" name="p2p_draft" />
+    <item type="id" name="p2p_send" />
+    <item type="id" name="p2p_receive" />
+    <item type="id" name="p2p_mailbox" />
+    <item type="id" name="p2p_ack" />
+    <item type="id" name="p2p_close" />
+    <item type="id" name="p2p_direct_results" />
+    <item type="id" name="p2p_mailbox_results" />
+</resources>

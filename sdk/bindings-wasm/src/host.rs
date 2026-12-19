@@ -9,14 +9,17 @@ use std::{
 
 use js_sys::{Function, Reflect, Uint8Array};
 use mp_sdk_core::{
-    app_session::{AppSession, BindOptions},
+    app_session::{AppSession, BindOptions, HostTokenRefreshReason, HostUserTokenProvider},
+    developer_auth::{ConsentDecision, ConsentPrompt, ConsentUi},
     device_session::DeviceSigner,
-    MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError,
+    native_account::{NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose},
+    MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError, SdkErrorRecord,
 };
 use send_wrapper::SendWrapper;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use wasm_bindgen::{prelude::*, JsCast};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::device_signer::{sign_device, SignatureError};
 
@@ -41,7 +44,23 @@ export interface HostConfiguration {
 export interface HostDevicePorts {
     devicePublicKey: Uint8Array;
     signDevice(input: Uint8Array): Uint8Array | Promise<Uint8Array>;
+    showConsent?(prompt: HostConsentPrompt, signal: AbortSignal): HostConsentDecision | Promise<HostConsentDecision>;
+    hostUserTokenProvider?: HostUserTokenProvider;
 }
+export interface HostUserTokenProvider {
+    /** Reads the current mapped host token from memory. */
+    currentToken(): string | null;
+    /** Schedules a host refresh after Auth rejects the device session. */
+    requestRefresh(reason: 'rejected'): void | Promise<void>;
+}
+export type NativeOtpPurpose = 'register' | 'login';
+export type NativeLoginIdKind = 'email' | 'phone';
+export type NativeLoginProof = { password: string; otp?: never } | { otp: string; password?: never };
+export interface HostConsentPrompt {
+    app: { name: string; icon?: string };
+    scopes: { scope: string; title: string; description: string }[];
+}
+export type HostConsentDecision = { decision: 'deny' } | { decision: 'approve'; granted_scopes: string[] };
 export interface HostLaunchPlan {
     allowed: boolean;
     app_id?: string;
@@ -52,6 +71,15 @@ export interface HostLaunchPlan {
     entry_path: string | null;
     from_cache?: boolean;
     version_code?: number;
+}
+export interface HostErrorRecord {
+    code: number;
+    error_key: string;
+    message: string;
+    retryable: boolean;
+    retry_class: 'R0' | 'R1' | 'R2' | 'R3' | 'R4';
+    request_id?: string;
+    details?: unknown;
 }
 export interface HostReadiness {
     foundation: 'cold' | 'ready' | 'stopping' | 'stopped';
@@ -80,6 +108,13 @@ struct HostConfig {
     im: Option<ImConfig>,
 }
 
+#[derive(Deserialize, Zeroize)]
+#[serde(untagged, deny_unknown_fields)]
+enum BrowserLoginProof {
+    Password { password: String },
+    Otp { otp: String },
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImConfig {
@@ -90,6 +125,100 @@ struct ImConfig {
 struct HostDeviceSigner {
     public_key: [u8; 32],
     callback: SendWrapper<Function>,
+}
+
+struct BrowserConsentUi(SendWrapper<Function>);
+
+struct BrowserHostTokenProvider {
+    receiver: SendWrapper<JsValue>,
+    current_token: SendWrapper<Function>,
+    request_refresh: SendWrapper<Function>,
+}
+
+impl BrowserHostTokenProvider {
+    /// Resolves the optional trusted host port and checks both callbacks before opening the SDK.
+    fn from_ports(ports: &JsValue) -> Result<Option<Self>, JsValue> {
+        let receiver = Reflect::get(ports, &"hostUserTokenProvider".into())
+            .map_err(|_| failure(1001, "invalid hostUserTokenProvider port"))?;
+        if receiver.is_undefined() {
+            return Ok(None);
+        }
+        let method = |name: &str| {
+            Reflect::get(&receiver, &name.into())
+                .ok()
+                .and_then(|value| value.dyn_into::<Function>().ok())
+                .map(SendWrapper::new)
+                .ok_or_else(|| failure(1001, "hostUserTokenProvider requires both callbacks"))
+        };
+        Ok(Some(Self {
+            current_token: method("currentToken")?,
+            request_refresh: method("requestRefresh")?,
+            receiver: SendWrapper::new(receiver),
+        }))
+    }
+}
+
+impl HostUserTokenProvider for BrowserHostTokenProvider {
+    /// Reads the callback synchronously and treats an invalid result as a missing credential.
+    fn current_token(&self) -> Option<String> {
+        self.current_token.call0(&self.receiver).ok()?.as_string()
+    }
+
+    /// Dispatches the rejection notification and consumes a failed asynchronous callback.
+    fn request_refresh(&self, reason: HostTokenRefreshReason) {
+        let reason = match reason {
+            HostTokenRefreshReason::Rejected => "rejected",
+        };
+        match self
+            .request_refresh
+            .call1(&self.receiver, &JsValue::from_str(reason))
+        {
+            Ok(result) if !result.is_undefined() => {
+                let promise = js_sys::Promise::resolve(&result);
+                wasm_bindgen_futures::spawn_local(async move {
+                    if wasm_bindgen_futures::JsFuture::from(promise).await.is_err() {
+                        tracing::debug!("browser host token refresh callback rejected");
+                    }
+                });
+            }
+            Err(_) => tracing::debug!("browser host token refresh callback threw"),
+            Ok(_) => {}
+        }
+    }
+}
+
+struct AbortConsent(Option<web_sys::AbortController>);
+
+impl Drop for AbortConsent {
+    /// Closes the browser prompt when the binding or ticket ends during user interaction.
+    fn drop(&mut self) {
+        if let Some(controller) = &self.0 {
+            controller.abort();
+        }
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl ConsentUi for BrowserConsentUi {
+    /// Calls only the trusted host's UI with the issuer display data and a cancellation signal.
+    async fn decide(&self, prompt: ConsentPrompt) -> mp_sdk_core::SdkResult<ConsentDecision> {
+        let error = || SdkError::Internal("browser consent UI failed".into());
+        let payload = prompt
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(|_| error())?;
+        let controller = web_sys::AbortController::new().map_err(|_| error())?;
+        let signal = controller.signal();
+        let mut abort = AbortConsent(Some(controller));
+        let response = self
+            .0
+            .call2(&JsValue::UNDEFINED, &payload, signal.as_ref())
+            .map_err(|_| error())?;
+        let response = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&response))
+            .await
+            .map_err(|_| error())?;
+        abort.0.take();
+        serde_wasm_bindgen::from_value(response).map_err(|_| error())
+    }
 }
 
 #[async_trait::async_trait(?Send)]
@@ -184,6 +313,17 @@ impl MpSdk {
             callback: SendWrapper::new(callback),
         });
         let mut builder = MpSdkBuilder::new(config).device(&input.device_id, "web", signer);
+        let consent = Reflect::get(&ports, &"showConsent".into())
+            .map_err(|_| failure(1001, "invalid showConsent port"))?;
+        if !consent.is_undefined() {
+            let callback = consent
+                .dyn_into::<Function>()
+                .map_err(|_| failure(1001, "showConsent must be a function"))?;
+            builder = builder.consent_ui(Arc::new(BrowserConsentUi(SendWrapper::new(callback))));
+        }
+        if let Some(provider) = BrowserHostTokenProvider::from_ports(&ports)? {
+            builder = builder.host_user_token_provider(Arc::new(provider));
+        }
         if input.native_account {
             builder = builder.identity(mp_sdk_core::HostIdentity::Native);
         }
@@ -279,6 +419,85 @@ impl MpSdk {
     pub async fn update_host_user_token(&self, token: String) -> Result<(), JsValue> {
         self.state
             .run(|sdk| async move { sdk.update_host_user_token(token).await.map_err(sdk_failure) })
+            .await
+    }
+
+    /// Requests a native account verification code and returns its lifetime in seconds.
+    #[wasm_bindgen(js_name = requestNativeOtp)]
+    pub async fn request_native_otp(
+        &self,
+        login_id: String,
+        #[wasm_bindgen(unchecked_param_type = "NativeOtpPurpose")] purpose: JsValue,
+    ) -> Result<f64, JsValue> {
+        let purpose = match purpose.as_string().as_deref() {
+            Some("register") => NativeOtpPurpose::Register,
+            Some("login") => NativeOtpPurpose::Login,
+            _ => return Err(failure(1001, "invalid native OTP purpose")),
+        };
+        self.state
+            .run(|sdk| async move {
+                sdk.native_account()
+                    .map_err(sdk_failure)?
+                    .request_code(&login_id, purpose)
+                    .await
+                    .map(|ttl| ttl.as_secs_f64())
+                    .map_err(sdk_failure)
+            })
+            .await
+    }
+
+    /// Registers an account, returning its public platform user reference.
+    #[wasm_bindgen(js_name = registerNativeAccount)]
+    pub async fn register_native_account(
+        &self,
+        login_id: String,
+        #[wasm_bindgen(unchecked_param_type = "NativeLoginIdKind")] kind: JsValue,
+        password: String,
+        otp: String,
+    ) -> Result<String, JsValue> {
+        let password = Zeroizing::new(password);
+        let otp = Zeroizing::new(otp);
+        let kind = match kind.as_string().as_deref() {
+            Some("email") => NativeLoginIdKind::Email,
+            Some("phone") => NativeLoginIdKind::Phone,
+            _ => return Err(failure(1001, "invalid native login identifier kind")),
+        };
+        self.state
+            .run(|sdk| async move {
+                sdk.native_account()
+                    .map_err(sdk_failure)?
+                    .register(&login_id, kind, &password, &otp)
+                    .await
+                    .map_err(sdk_failure)
+            })
+            .await
+    }
+
+    /// Signs in using exactly one proof and retains the bound session in the SDK.
+    #[wasm_bindgen(js_name = loginNativeAccount)]
+    pub async fn login_native_account(
+        &self,
+        login_id: String,
+        #[wasm_bindgen(unchecked_param_type = "NativeLoginProof")] proof: JsValue,
+    ) -> Result<String, JsValue> {
+        let secret = Zeroizing::new(
+            serde_wasm_bindgen::from_value(proof)
+                .map_err(|_| failure(1001, "invalid native login proof"))?,
+        );
+        self.state
+            .run(|sdk| async move {
+                let proof = match &*secret {
+                    BrowserLoginProof::Password { password } => {
+                        NativeLoginProof::Password(password)
+                    }
+                    BrowserLoginProof::Otp { otp } => NativeLoginProof::Otp(otp),
+                };
+                sdk.native_account()
+                    .map_err(sdk_failure)?
+                    .login(&login_id, proof)
+                    .await
+                    .map_err(sdk_failure)
+            })
             .await
     }
 
@@ -470,21 +689,20 @@ fn object(value: &impl Serialize) -> Result<JsValue, JsValue> {
 
 /// Maps state errors without emitting raw configuration or host credentials.
 fn failure(code: i32, message: &str) -> JsValue {
-    serde_wasm_bindgen::to_value(&HostError { code, message }).unwrap_or(JsValue::NULL)
+    serialize_failure(SdkErrorRecord {
+        message: message.into(),
+        ..SdkErrorRecord::from_code(code)
+    })
 }
 
-#[derive(Serialize)]
-struct HostError<'a> {
-    code: i32,
-    message: &'a str,
+/// Serializes nested error details with JSON object semantics for JavaScript clients.
+fn serialize_failure(record: SdkErrorRecord) -> JsValue {
+    js_sys::JSON::parse(&record.to_json()).unwrap_or(JsValue::NULL)
 }
 
-/// Preserves core platform error codes at the JS boundary.
+/// Projects core failures through the shared SDK record at the JavaScript boundary.
 fn sdk_failure(error: SdkError) -> JsValue {
-    match error {
-        SdkError::NotInitialized => stopped(),
-        other => failure(other.error_code(), "platform host operation failed"),
-    }
+    serialize_failure(error.into())
 }
 
 /// Reports that a host handle has already been closed.

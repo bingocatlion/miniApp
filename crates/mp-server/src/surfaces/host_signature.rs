@@ -31,6 +31,7 @@ use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     middleware::{tenant::tenant_status, TenantContext},
+    monitoring::SystemMetrics,
     repository::{
         diesel_impl::host_app::{
             mark_host_signing_key_used, DieselHostAppRepository, HostSigningAuthority,
@@ -46,8 +47,7 @@ use crate::{
 
 #[cfg(feature = "redis-cache")]
 use crate::{
-    config::DistConfig, monitoring::SystemMetrics,
-    repository::diesel_impl::host_app::confirm_signing_metadata,
+    config::DistConfig, repository::diesel_impl::host_app::confirm_signing_metadata,
     services::host_key_cache::HostKeyCache,
 };
 
@@ -64,6 +64,16 @@ pub struct HostContext {
     pub host_key_id: Uuid,
     pub environment: String,
     pub tenant_state: String,
+    #[cfg(feature = "miniapp-distribution")]
+    signing_key_ref: Secret<String>,
+}
+
+#[cfg(feature = "miniapp-distribution")]
+impl HostContext {
+    /// Checks the search query's host reference against the verified signing key.
+    pub(crate) fn matches_signing_key(&self, requested: &str) -> bool {
+        self.signing_key_ref.expose() == requested
+    }
 }
 
 /// Policy selected by each host-signed resource for suspended tenants.
@@ -129,6 +139,11 @@ struct PresentedSignature {
 }
 
 impl HostSignatureMiddleware {
+    /// Shares the verifier's request clock with signed handlers that persist deadlines.
+    pub(super) fn clock(&self) -> Arc<dyn Clock> {
+        self.verifier.clock.clone()
+    }
+
     /// Select how the resource handles a suspended tenant.
     pub fn with_tenant_suspended_policy(mut self, policy: TenantSuspendedPolicy) -> Self {
         Arc::make_mut(&mut self.verifier).tenant_policy = policy;
@@ -239,10 +254,11 @@ where
         let verifier = self.verifier.clone();
         let service = self.service.clone();
         Box::pin(async move {
-            match verifier
+            let authentication = verifier
                 .authenticate(&mut request, verifier.tenant_policy)
-                .await
-            {
+                .await;
+            observe_authentication(request.request(), &authentication);
+            match authentication {
                 Ok(body) => {
                     request.set_payload(body.into());
                     Ok(service.call(request).await?.map_into_left_body())
@@ -288,6 +304,7 @@ async fn verify_configured_policy<B: MessageBody>(
         }
         None => presented_signature(request.request()).and_then(|_| Err(unavailable("runtime"))),
     };
+    observe_authentication(request.request(), &authentication);
     match authentication {
         Ok(body) => {
             request.set_payload(body.into());
@@ -296,6 +313,25 @@ async fn verify_configured_policy<B: MessageBody>(
         Err(error) => Ok(request
             .into_response(error.error_response())
             .map_into_right_body()),
+    }
+}
+
+/// Records every credential rejection and samples successful checks without request data.
+fn observe_authentication(request: &HttpRequest, result: &Result<Bytes, JsonApiError>) {
+    match result {
+        Err(error)
+            if matches!(
+                error.code,
+                ErrorCode::HostKeyInvalid | ErrorCode::SignatureInvalid
+            ) =>
+        {
+            if let Some(metrics) = request.app_data::<Data<SystemMetrics>>() {
+                metrics.record_host_signature_failure();
+            }
+            tracing::warn!(code = error.code.code(), "host signature rejected");
+        }
+        Ok(_) if rand::random::<f64>() < 0.01 => tracing::info!("host signature accepted"),
+        _ => {}
     }
 }
 
@@ -308,7 +344,7 @@ impl Verifier {
     ) -> Result<Bytes, JsonApiError> {
         let presented = presented_signature(request.request())?;
         let now = self.clock.now();
-        let (authority, material) = self.load_material(presented.host_key, now).await?;
+        let (authority, material) = self.load_material(&presented.host_key, now).await?;
         validate_timestamp(&presented.timestamp, now.timestamp(), self.window_secs)?;
         let body = read_body(request).await?;
         let key = match material {
@@ -343,6 +379,8 @@ impl Verifier {
             host_key_id: authority.key_id,
             environment: authority.environment,
             tenant_state: authority.tenant_state.clone(),
+            #[cfg(feature = "miniapp-distribution")]
+            signing_key_ref: Secret::from(presented.host_key),
         });
         extensions.insert(TenantContext {
             tenant_id: authority.tenant_id,
@@ -403,14 +441,14 @@ impl Verifier {
     /// Resolve live authority before releasing cached or wrapped material to the verifier.
     async fn load_material(
         &self,
-        host_key: String,
+        host_key: &str,
         now: DateTime<Utc>,
     ) -> Result<(HostSigningAuthority, KeyMaterial), JsonApiError> {
         #[cfg(feature = "redis-cache")]
-        if let Some((authority, key)) = self.try_cached_key(&host_key, now).await? {
+        if let Some((authority, key)) = self.try_cached_key(host_key, now).await? {
             return Ok((authority, KeyMaterial::Cached(key)));
         }
-        let live = self.load_live_key(host_key, now).await?;
+        let live = self.load_live_key(host_key.to_owned(), now).await?;
         #[cfg(feature = "redis-cache")]
         if let Some(cache) = &self.shared {
             cache.remember(&live).await;

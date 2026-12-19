@@ -977,7 +977,7 @@ impl FileProtocolRuntime {
                     })? {
                         FileRpcCallbackOutcome::Success(data) => Ok(data),
                         FileRpcCallbackOutcome::Error { code, message } => {
-                            Err(SdkError::Api { code, message })
+                            Err(crate::SdkError::api_failure(code, message))
                         }
                         FileRpcCallbackOutcome::Timeout => Err(SdkError::Network(format!(
                             "file rpc timeout: method_id={}, request_id={}",
@@ -1021,7 +1021,7 @@ impl FileProtocolRuntime {
                 })? {
                     FileRpcCallbackOutcome::Success(data) => Ok(data),
                     FileRpcCallbackOutcome::Error { code, message } => {
-                        Err(SdkError::Api { code, message })
+                        Err(crate::SdkError::api_failure(code, message))
                     }
                     FileRpcCallbackOutcome::Timeout => Err(SdkError::Network(format!(
                         "file rpc timeout: method_id={}, request_id={}",

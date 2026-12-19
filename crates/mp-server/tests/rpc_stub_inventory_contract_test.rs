@@ -951,27 +951,31 @@ fn initconnection_production_registration_uses_the_bounded_nested_allowlist() {
 #[test]
 fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplicates() {
     let messages = read("src/messaging/messages_stub_handlers.rs");
-    let messages_registrar = messages
-        .split("pub fn register_messages_unsupported_handlers")
-        .nth(1)
-        .expect("messages registrar must exist")
-        .split("#[cfg(test)]")
-        .next()
-        .expect("messages registrar test boundary must exist");
+    let shared = read("../mp-im/src/protocol/fallback.rs");
+    let message_methods = read("../mp-im/src/protocol/fallback/messages.rs");
+    let (production_messages, _) = messages.split_once("#[cfg(test)]").unwrap();
     assert!(
-        !messages_registrar.contains("MessagesSoftSuccessHandler::new(method_id)"),
+        production_messages.contains("mp_im::protocol::fallback::register_messages(")
+            && shared.contains("in messages::METHODS")
+            && shared.contains("UnavailableRpcHandler::new(id, name)"),
+        "Messages fallbacks must register through the shared explicit-501 owner"
+    );
+    assert!(
+        !production_messages.contains("MessagesSoftSuccessHandler::new(")
+            && !shared.contains("MessagesSoftSuccessHandler::new("),
         "messages registrar must not route production methods to soft-success"
     );
     assert!(
-        messages_registrar.contains("ApiMessagesAcceptencryption as i32"),
+        message_methods.contains("ApiMethodId::ApiMessagesAcceptencryption,"),
         "Messages fallback must be the only acceptEncryption owner"
     );
     assert!(
-        messages_registrar.contains("ApiMessagesRequestencryption as i32"),
+        message_methods.contains("ApiMethodId::ApiMessagesRequestencryption,"),
         "Messages fallback must be the only requestEncryption owner"
     );
 
     let misc = read("src/messaging/misc_stub_handlers.rs");
+    let misc_methods = read("../mp-im/src/protocol/fallback/misc.rs");
     let protocol_server = read("src/messaging/protocol_server.rs");
 
     assert!(
@@ -979,15 +983,16 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         "account.setAuthorizationTTL must have its production registrar"
     );
     assert!(
-        !misc.contains("ApiMethodId::ApiAccountSetauthorizationttl as i32,\n            \"ApiAccountSetauthorizationttl\""),
+        !misc_methods.contains("ApiMethodId::ApiAccountSetauthorizationttl"),
         "account.setAuthorizationTTL must not retain a generic explicit-501 owner"
     );
     assert!(
-        !misc.contains("struct MiscSoftSuccessHandler"),
+        !misc.contains("struct MiscSoftSuccessHandler")
+            && !shared.contains("struct MiscSoftSuccessHandler"),
         "misc soft-success implementation must not remain as dormant fallback code"
     );
     assert!(
-        !misc.contains("struct HelpMethodHandler"),
+        !misc.contains("struct HelpMethodHandler") && !shared.contains("struct HelpMethodHandler"),
         "process-local Help configuration success handler must not remain"
     );
     let misc_registrar = misc
@@ -998,23 +1003,30 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         .next()
         .expect("misc registrar test boundary must exist");
     assert!(
-        !misc_registrar.contains("MiscSoftSuccessHandler::new("),
+        misc_registrar.contains("mp_im::protocol::fallback::register_misc(")
+            && shared.contains("in misc::METHODS"),
+        "misc fallbacks must register through the shared catalog"
+    );
+    assert!(
+        !misc_registrar.contains("MiscSoftSuccessHandler::new(")
+            && !shared.contains("MiscSoftSuccessHandler::new("),
         "misc registrar must not route production methods to soft-success"
     );
     assert!(
-        !misc_registrar.contains("ApiMethodUnknown as i32"),
+        !misc_methods.contains("ApiMethodId::ApiMethodUnknown"),
         "API_METHOD_UNKNOWN must not be registered as a business RPC"
     );
     assert!(
-        !misc_registrar.contains("is_runtime_config_method(method_id)"),
+        !misc_registrar.contains("is_runtime_config_method(")
+            && !shared.contains("is_runtime_config_method("),
         "runtime configuration reads must not bypass the unsupported fallback"
     );
     assert!(
-        misc_registrar.contains("requires_auth: descriptor.requires_auth()"),
+        shared.contains("requires_auth: descriptor.requires_auth()"),
         "misc methods must derive authentication from the generated manifest"
     );
     assert!(
-        !misc_registrar.contains("ApiUkAuthLogout as i32"),
+        !misc_methods.contains("ApiMethodId::ApiUkAuthLogout"),
         "Misc fallback must not own the implemented tl.auth.logOut route"
     );
 
@@ -1290,38 +1302,46 @@ fn device_token_rpcs_follow_platform_public_acceptance() {
         );
     }
 
-    let misc = read("src/messaging/misc_stub_handlers.rs");
-    let misc_registrar = misc
-        .split("pub fn register_misc_unsupported_handlers_except")
-        .nth(1)
-        .expect("selective misc registrar must exist")
-        .split("#[cfg(test)]")
-        .next()
-        .expect("misc registrar test boundary must exist");
+    let misc_methods = read("../mp-im/src/protocol/fallback/misc.rs");
     for method in [
-        "ApiAccountRegisterdevice as i32",
-        "ApiAccountUnregisterdevice as i32",
+        "ApiMethodId::ApiAccountRegisterdevice,",
+        "ApiMethodId::ApiAccountUnregisterdevice,",
     ] {
         assert!(
-            misc_registrar.contains(method),
+            misc_methods.contains(method),
             "{method} must remain available to the explicit unsupported fallback"
         );
     }
+    let shared = read("../mp-im/src/protocol/fallback.rs");
     assert!(
-        misc_registrar.contains("skipped_method_ids.contains(&method_id)"),
+        shared.contains("if skipped.contains(&id)")
+            && shared.contains("descriptor.status == ImplementationStatus::Unsupported"),
         "device-token fallback must support conditional ownership without a duplicate list"
+    );
+    let misc = read("src/messaging/misc_stub_handlers.rs");
+    let misc_registrar = misc
+        .split_once("pub fn register_misc_unsupported_handlers_except")
+        .expect("selective misc registrar must exist")
+        .1
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap();
+    assert!(
+        misc_registrar.contains("mp_im::protocol::fallback::register_misc(")
+            && misc_registrar.contains("\n        skipped_method_ids,\n"),
+        "the host adapter must pass the native owner's method IDs to the shared registry"
     );
 
     let protocol_server = read("src/messaging/protocol_server.rs");
     let gateway_registration = protocol_server
-        .split("register_messages_unsupported_handlers(&mut registry);")
-        .nth(1)
-        .expect("gateway must register message unsupported handlers")
-        .split("register_file_handlers(")
-        .next()
-        .expect("device-token fallback must precede file handler registration");
+        .split_once("let device_token_method_ids = ")
+        .expect("gateway must preserve the public registrar's method IDs")
+        .1
+        .split_once("register_file_handlers(")
+        .expect("device-token fallback must precede file handler registration")
+        .0;
     assert!(
-        gateway_registration.contains("register_public_device_token_handlers("),
+        gateway_registration.starts_with("register_public_device_token_handlers("),
         "the public gateway must use the catalogued device-token registrar"
     );
     assert!(

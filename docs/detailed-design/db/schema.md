@@ -22,6 +22,17 @@
 | 0012 | `mp_audit` | 审计、审批 |
 | 0013 | `mp_notify` | webhook 端点、投递、邮件队列 |
 | 0014 | `mp_file` | 文件配额、文件归属扩展 |
+| 0067 | `mp_identity` | 控制台会话与刷新摘要，按租户启用 RLS，通过摘要和预期面的限定函数定位单个会话 |
+| 0068 | `mp_identity` | 控制台登录定位函数按预期面、账号名和域名返回唯一的租户及账号 ID，口令散列在租户事务内读取 |
+| 0069 | `mp_identity` | 控制台限定函数访问 `mp_auth.sign_in_throttle` 中的控制台主体 |
+| 0076 | `mp_identity` | 控制台账号禁用或软删除时，在账号事务内撤销该账号的会话，并补齐存量禁用账号的撤销记录 |
+| 0077 | `mp_identity` | 旧账号按精确 ID 或唯一用户名解析归属，旧用户名变更查询全局冲突时限定目标账号租户 |
+| 0078 | `mp_identity` | 旧刷新会话按精确哈希、唯一前缀或账号解析租户，后续在目标租户事务中操作 |
+| 0079 | `mp_identity` | 旧授权会话 outbox 精确定位租户，平台 worker 按到期时间和租约有界认领任务 |
+| 0080 | `public` | `0001b_casbin_domain_uuid` 在完成基础表和身份迁移后将旧策略的域名改写为租户 UUID |
+| 0081 | `public`、`mp_identity` | 旧账号角色绑定改为 `u:{id}`，记录原主体供回滚，并提供策略初始化所用的租户 UUID 分页入口 |
+| 0082 | `mp_identity` | 在租户事务中读取账号资料、活跃开发者组织成员关系和租户 i18n 覆盖摘要 |
+| 0083 | `mp_identity` | Casbin 策略修订号与规则写入同事务提交，覆盖更新和删除 |
 | 0100+ | `ab_im`（feature `im`） | `0100_ab_im_baseline`：上游 `2026-10-27-*_ab_im_*` 全链执行后的 IM 最终状态导出的基线，条件执行；核心表（`users`、`auth_refresh_sessions`、`auth_session_outbox`）留在 public、不迁入 `ab_im`，无租户列的 IM 表登记 `rls-exempt.json`（ADR-0007）；`admin_logs`、`documents`（仅 IM 聊天代码使用，ADR-0002）与审核表 `moderation_*` 随本组建在 `ab_im`；新增 `ab_im_p2p`：在 `ab_im` 下重建 `p2p_peers`、`p2p_mailbox_items`，加 `tenant_id uuid NOT NULL` 与 RLS（ADR-0001）；mp 新增的会话类型与客服路由表放 `mp_im`，DDL 见 `services/mp-im.md` |
 
 `migrations.lock.json` 记录每个 `up.sql` 的 sha256，CI 校验 expand-only [搬]。
@@ -68,6 +79,7 @@ ALTER TABLE tenants ADD COLUMN state text NOT NULL DEFAULT 'active' CHECK (state
   ADD COLUMN tenant_ref text UNIQUE;            -- mp_tnt_…
 ALTER TABLE users ADD COLUMN public_id uuid NOT NULL DEFAULT mp_platform.uuid_v7() UNIQUE,
   ADD COLUMN locale text, ADD COLUMN mfa_enabled boolean NOT NULL DEFAULT false, ADD COLUMN mfa_recovery_hashes text[] NOT NULL DEFAULT '{}', ADD COLUMN mfa_secret_enc bytea,
+  ADD COLUMN mfa_last_step bigint,
   ADD COLUMN account_kind text NOT NULL DEFAULT 'developer'
     CHECK (account_kind IN ('developer','tenant_staff','operator'));
 ALTER TABLE files ADD COLUMN app_id uuid, ADD COLUMN owner_user_id uuid, ADD COLUMN scope text NOT NULL DEFAULT 'platform'
@@ -76,7 +88,7 @@ CREATE INDEX ix_files_app_owner ON files(tenant_id, app_id, owner_user_id);
 ALTER TABLE routers ADD COLUMN surface text NOT NULL DEFAULT 'admin' CHECK (surface IN ('dev','tenant','admin'));   -- 菜单按面区分
 ```
 
-Casbin domain 改为租户 UUID 字符串（旧代码用 `tenant.domain` 文本）；迁移 `0001b_casbin_domain_uuid` 一次性把 `casbin_rule.v1` 从域名改写为 UUID。
+Casbin 域使用租户 UUID 字符串。迁移 `0001b_casbin_domain_uuid` 改写 `p` 和域名、角色名称元数据使用的 `v1`，以及 `g`、`g2` 使用的 `v2`。平台通配域 `*` 保留。迁移报告无法解析或有歧义的记录并回滚。反向迁移根据租户当前的 `domain` 恢复对应字段。
 
 `users` 承载三类控制台账号；终端用户在 `mp_auth.mp_user`，不混用。
 
@@ -321,24 +333,28 @@ CREATE TABLE mp_auth.device_key (   -- [搬: 0017]
 CREATE TABLE mp_auth.device_session (   -- SDK 设备会话：`Authorization: Device mpdv_…` 的权威存储
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, device_key_id uuid NOT NULL REFERENCES mp_auth.device_key(id),
   user_id uuid, host_session_id uuid,      -- source=host 时指向 mp_dist.host_session；source=native 时为空
-  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  host_key_environment mp_platform.environment);  -- ADR-0011：存量 NULL，新会话由已验证的 Host Key 决定
 CREATE INDEX ix_device_session_device ON mp_auth.device_session(device_key_id);
 CREATE TABLE mp_auth.authorization_code (  -- [搬: 0018，account_kind 加 user]
   id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), code_hash mp_platform.sha256 NOT NULL UNIQUE, tenant_id uuid NOT NULL,
   user_id uuid NOT NULL, client_id text NOT NULL, device_key_id uuid NOT NULL, scopes text[] NOT NULL,
   code_challenge text NOT NULL CHECK (code_challenge ~ '^[A-Za-z0-9_-]{43}$'), code_challenge_method text NOT NULL DEFAULT 'S256' CHECK (code_challenge_method='S256'),
   nonce text, redirect_uri text, state text NOT NULL DEFAULT 'issued' CHECK (state IN ('issued','consumed','expired')), expires_at timestamptz NOT NULL, consumed_at timestamptz,
+  auth_time timestamptz,  -- 开发者授权所用设备会话的建立时间
   CONSTRAINT ck_code_ttl CHECK (expires_at <= created_at + interval '60 seconds'));
 CREATE TABLE mp_auth.refresh_family (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, user_id uuid, client_id text NOT NULL,
   origin_code_id uuid,   -- 授权码重放时据此吊销整族
   device_key_id uuid, generation int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), absolute_expires_at timestamptz NOT NULL,
   state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')), revoked_reason text,
-  sdk_scopes text[]);  -- SDK 刷新族当前 scope，轮换后只可缩小
+  sdk_scopes text[],       -- SDK 刷新族当前 scope，轮换后只可缩小
+  developer_scopes text[], -- 机密客户端刷新族当前 scope，轮换后只可缩小
+  auth_time timestamptz);  -- 开发者首次认证时间，身份令牌轮换时沿用
 CREATE TABLE mp_auth.access_token (   -- [搬: 0017]
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, kind text NOT NULL CHECK (kind IN ('user','client')),   -- 设备会话在 device_session
   user_id uuid, client_id text NOT NULL, scopes text[] NOT NULL, refresh_family_id uuid, generation int,
   expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
-  origin_code_id uuid);  -- SDK 兑换来源，允许吊销未产生刷新族的访问令牌
+  origin_code_id uuid);  -- 授权码兑换来源，允许吊销未产生刷新族的访问令牌
 CREATE INDEX ix_access_token_family ON mp_auth.access_token(refresh_family_id);
 CREATE INDEX ix_access_token_live_code_origin ON mp_auth.access_token(tenant_id, origin_code_id)
   WHERE origin_code_id IS NOT NULL AND revoked_at IS NULL;
@@ -349,13 +365,30 @@ CREATE INDEX ix_refresh_family_live_code_origin ON mp_auth.refresh_family(tenant
 CREATE TABLE mp_auth.refresh_token (token_hash mp_platform.sha256 PRIMARY KEY, family_id uuid NOT NULL REFERENCES mp_auth.refresh_family(id), generation int NOT NULL,
   expires_at timestamptz NOT NULL, used_at timestamptz, UNIQUE (family_id, generation));
 CREATE TABLE mp_auth.mfa_challenge (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), subject_kind text NOT NULL, subject_id text NOT NULL, method text NOT NULL,
-  code_hash mp_platform.sha256, expires_at timestamptz NOT NULL, verified_at timestamptz, attempts int NOT NULL DEFAULT 0);  -- [搬: 0018]
+  code_hash mp_platform.sha256, expires_at timestamptz NOT NULL, verified_at timestamptz, attempts int NOT NULL DEFAULT 0,
+  console_tenant_id uuid, console_audience text, console_throttle_subject text, console_session_id uuid);
 CREATE TABLE mp_auth.sign_in_throttle (subject text PRIMARY KEY, failures int NOT NULL DEFAULT 0, locked_until timestamptz, updated_at timestamptz NOT NULL DEFAULT now()); -- [搬: 0018]
 CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text NOT NULL DEFAULT 'RS256', public_jwk jsonb NOT NULL, kms_ref text NOT NULL,
   state text NOT NULL CHECK (state IN ('next','current','retired')), activated_at timestamptz, retired_at timestamptz);
 ```
 
+迁移 0074 使用 `mfa_challenge.code_hash` 绑定登录挑战签发时的口令验证器、账号标识和认证器信封，并在 `console_throttle_subject` 中保留对应的口令限流键。
+
+迁移 0088 使用 `console_session_id` 将 `step_up_totp` 挑战绑定当前控制台会话。签发函数在当前租户事务中锁定会话行，并复用尚未验证且未到期的挑战。
+
+迁移 0065 为 `mp_auth.authorization_code` 增加 `(tenant_id, user_id, client_id)` 部分索引，覆盖 R1 撤销时仍处于 `issued` 状态的授权码。
+
+迁移 0066 将 `consent_revoked` 加入完成通知触发器。R1 与数据库变更一并提交后才发布撤销任务 ID。
+
+`mp_auth.native_otp_challenge` 由核心迁移 0060 建立。记录包含非空租户 ID、登记设备 ID、注册或登录用途、联系地址与验证码的独立 HMAC 摘要、失败次数、创建时间、到期时间及消费时间。采用标准租户 RLS，按 `(tenant_id, contact_hash, created_at DESC)` 查询发码窗口。迁移 0061 为过期清理增加 `(expires_at, id)` 索引。
+
+迁移 0062 给 `mp_auth.sign_in_throttle` 增加 `last_failed_at`。原生登录用该字段记录 Auth 时钟上的失败时间，`updated_at` 继续由数据库更新触发器维护。
+
 ## 11. mp_search / mp_analytics / mp_audit / mp_notify / mp_file
+
+`mp_notify.native_otp_delivery` 由核心迁移 0063 建立，按挑战 ID 唯一。队列保存租户 ID、邮件或短信通道、加密信封和有效期，采用租户 RLS。Auth 角色拥有 INSERT 权限，通知角色拥有队列读写权限。对应挑战清理时级联删除。
+
+迁移 0064 增加 `attempts` 与 `next_attempt_at`。已有任务以原创建时间作为首次投递时间。增量部署期间，旧入队进程使用数据库默认的当前时间。投递及过期清理按时间和挑战 ID 使用各自的索引。
 
 ```sql
 CREATE TABLE mp_search.search_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, index text NOT NULL, doc_id text NOT NULL,
@@ -418,11 +451,13 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
   state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','completed','aborted','expired')));
 ```
 
+Store 云同步从 `mp_file.store_kv_version_seq` 分配版本。`store_kv_scope_version` 在租户、应用和账号的作用域内约束版本唯一，并供增量读取使用。服务端串行提交同一作用域的写入，保留删除墓碑用于同步。 [迁移](../../../db/migrations/core/2026-12-05-000100_0100_open_store_sync/up.sql)
+
 ## 12. RLS 与角色
 
 - 执行顺序：`mp-migrate up` → `roles.sql` → `rls.sql` [搬]。
 - **不使用 `FORCE ROW LEVEL SECURITY`**，与参考 `db/rls.sql` 一致：表属主 `mp_migrator` 需要做数据回填，应用角色 `mp_<d>_app` 不是属主，RLS 对其照常生效。防线是“应用永不以属主身份连接”，由 `mp-migrate check` 校验连接角色。
-- RLS 豁免表（无 `tenant_id` 且不经父表策略的全局表，如 `platform_settings`、`tenant_plan`、`scope_catalog`、`signing_key`、`tenant_application`）登记在 `db/rls-exempt.json`，`mp-migrate check` 要求每张表要么有策略、要么在豁免表中。
+- 全局表的 RLS 分类登记在 [`rls-exempt.json`](rls-exempt.json)。`mp-migrate check` 校验每张表的租户策略或全局分类。`mp_identity.casbin_policy_revision` 只存一个全局修订号，普通运行角色可读，策略变更触发器在同一事务内更新修订号。
 - `rls.sql` 遍历所有 `tenant_id uuid NOT NULL` 的表：`ENABLE ROW LEVEL SECURITY; CREATE POLICY p_tenant_isolation USING (tenant_id = current_setting('ab.tenant_id', true)::uuid)`；worker 角色 `p_worker_all`；`mp_ops_readonly` 的 `p_ops_read`。
 - 审计应用角色对 `mp_audit.audit_log` 仅有 `INSERT` 和 `SELECT`。应用及只读角色通过父表访问审计行，由父表统一执行 RLS。`roles.sql` 清除现有子分区的直接授权和审计 schema 的表默认授权，其他审计表在迁移时照常获得显式授权。
 - 无 `tenant_id` 的子表（`developer_member`、`miniapp_i18n`、`openid_mapping`、`refresh_token`、`scan_report`）：策略用父表 EXISTS。

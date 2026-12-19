@@ -9,6 +9,69 @@ use prost_types::{DescriptorProto, EnumDescriptorProto, FieldDescriptorProto, Fi
 
 const SCHEMA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
 
+/// Only code-generation metadata is omitted from the SDK's reflection descriptors.
+#[cfg(feature = "descriptor-set")]
+#[test]
+fn reflection_preserves_schema_without_source_info() {
+    let mut full = FileDescriptorSet::decode(mp_im_protocol::PROTOCOL_DESCRIPTOR_SET).unwrap();
+    assert!(full.file.iter().any(|file| file.source_code_info.is_some()));
+
+    let reflection =
+        FileDescriptorSet::decode(mp_im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET).unwrap();
+    assert!(
+        reflection
+            .file
+            .iter()
+            .all(|file| file.source_code_info.is_none()),
+        "runtime reflection includes source locations and comments"
+    );
+    for file in &mut full.file {
+        file.source_code_info = None;
+    }
+    assert!(
+        full == reflection,
+        "runtime reflection changed the wire schema"
+    );
+}
+
+/// The history descriptor retains the published schema of its messages in a much smaller bundle.
+#[cfg(feature = "descriptor-set")]
+#[test]
+fn history_reflection_preserves_message_types_in_a_scoped_descriptor() {
+    let full_bytes = mp_im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET;
+    let history_bytes = mp_im_protocol::PROTOCOL_HISTORY_DESCRIPTOR_SET;
+    assert!(
+        history_bytes.len() < full_bytes.len() / 4,
+        "expected a history-only bundle, got {} of {} descriptor bytes",
+        history_bytes.len(),
+        full_bytes.len(),
+    );
+
+    let full = FileDescriptorSet::decode(full_bytes).unwrap();
+    let history = FileDescriptorSet::decode(history_bytes).unwrap();
+    assert_eq!(history.file.len(), full.file.len());
+    for (scoped, original) in history.file.iter().zip(&full.file) {
+        assert_eq!(scoped.name, original.name);
+        assert_eq!(scoped.dependency, original.dependency);
+        assert!(scoped
+            .message_type
+            .iter()
+            .all(|retained| original.message_type.contains(retained)));
+        assert!(scoped
+            .enum_type
+            .iter()
+            .all(|retained| original.enum_type.contains(retained)));
+    }
+    for name in [
+        "StoredMessage",
+        "MessageContent",
+        "MessageEntity",
+        "MediaContent",
+    ] {
+        assert_eq!(message(&history, name), message(&full, name));
+    }
+}
+
 /// The response shape understood by clients before the v2 position field was added.
 #[derive(Clone, PartialEq, Message)]
 struct LegacyGetStateResponse {

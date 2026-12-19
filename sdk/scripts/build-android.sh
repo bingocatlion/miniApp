@@ -133,7 +133,10 @@ print_error() {
 }
 
 build_features() {
-    local features="android,host,im,animation"
+    local features="android,host,im-group,animation"
+    if [ "${MP_SDK_LEGACY_CLIENT:-false}" = true ]; then
+        features="$features,legacy-client"
+    fi
     if [ "${MP_P2P_IROH:-false}" = true ]; then
         features="$features,p2p-iroh"
     fi
@@ -282,9 +285,21 @@ build_target() {
     local out_dir
     if ! out_dir=$(
         set -o pipefail
+        local rustc_args=(-Clink-arg=-Wl,-z,max-page-size=16384)
+        local caller_profile="${CARGO_PROFILE_RELEASE_OPT_LEVEL+x}${CARGO_PROFILE_RELEASE_LTO+x}${CARGO_PROFILE_RELEASE_CODEGEN_UNITS+x}"
+        # The ARM64 SDK uses ordinary tables and indices. Keep caller-supplied SQLite flags.
+        if [ "$target" = aarch64-linux-android ] && [ -z "${LIBSQLITE3_FLAGS+x}" ]; then
+            LIBSQLITE3_FLAGS=$(<"$SCRIPT_DIR/android-sqlite.flags") || exit 1
+            export LIBSQLITE3_FLAGS
+        fi
+        # Scope the measured ARM64 defaults to this Cargo invocation.
+        if [ "$target" = aarch64-linux-android ] && [ -z "$caller_profile" ]; then
+            export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+            rustc_args+=("-Cllvm-args=-outliner-benefit-threshold=32")
+        fi
         cargo rustc --locked --lib --crate-type cdylib --target "$target" --release \
             --no-default-features --features "$(build_features)" \
-            --message-format=json-render-diagnostics -- -Clink-arg=-Wl,-z,max-page-size=16384 |
+            --message-format=json-render-diagnostics -- "${rustc_args[@]}" |
             jq -er --arg package "$FFI_PACKAGE_ID" \
                 'select(.reason == "build-script-executed" and .package_id == $package) | .out_dir'
     ); then
@@ -472,7 +487,7 @@ package_android_aar() {
     done
     local abi_property
     abi_property="$(IFS=,; echo "${abis[*]}")"
-    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" "-Pmp.android.ndkDir=$ndk_path" assembleRelease; then
+    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" "-Pmp.android.ndkDir=$ndk_path" :assembleRelease; then
         print_error "❌ Android AAR packaging failed: Gradle assembleRelease exited non-zero"
         return 1
     fi
@@ -645,6 +660,7 @@ show_usage() {
     echo
     echo "Environment Variables:"
     echo "  MP_FFMPEG_ROOT FFmpeg bundle root (default: $FFMPEG_ROOT)"
+    echo "  MP_SDK_LEGACY_CLIENT=true  Build the upstream integrated-client compatibility SDK"
     echo "  RLOTTIE_SOURCE_DIR  Local rlottie source checkout (default: $DEFAULT_RLOTTIE_SOURCE_DIR)"
     echo "  ANDROID_NDK_HOME    Path to Android NDK"
     echo "  ANDROID_NDK_ROOT    Alternative path to Android NDK"

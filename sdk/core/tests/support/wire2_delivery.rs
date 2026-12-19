@@ -31,7 +31,6 @@ use mp_sdk_core::{
         transport::manager::TransportConfig,
     },
     platform_adapter::TransportType,
-    SdkError,
 };
 use prost::Message;
 use tokio::{
@@ -461,7 +460,10 @@ pub(super) async fn verify_delivery(
     );
     assert!(matches!(
         reopened.queue_text(DM, id, format!("{text}-changed")).await,
-        Err(SdkError::Api { code: 409, .. })
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 409, .. },
+            ..
+        })
     ));
     reopened
         .queue_text(DM, live.0, live.1.to_owned())

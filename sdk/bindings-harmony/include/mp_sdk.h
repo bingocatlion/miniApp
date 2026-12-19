@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 // Opaque SDK instance handle (`typedef struct MpSdkHandle MpSdkHandle;`).
 typedef struct MpSdkHandle MpSdkHandle;
@@ -50,7 +51,8 @@ extern "C" {
 //
 // # Safety
 // `config_json` must be null or a NUL-terminated string; `err_json` null or writable; `user`
-// must stay valid (and usable from any thread) until the handle is freed.
+// must stay valid (and usable from any thread) until the handle is freed and any accepted
+// asynchronous operations using its Port callback have finished.
 struct MpSdkHandle *mp_sdk_ffi_create(const char *config_json,
                                       mp_port_cb ports,
                                       void *user,
@@ -115,6 +117,109 @@ void mp_sdk_ffi_prepare_launch(struct MpSdkHandle *handle,
 int32_t mp_sdk_ffi_verify_launch_ticket(struct MpSdkHandle *handle,
                                         const char *ticket,
                                         const char *app_id);
+
+// Revokes one exact, canonical launch ticket and its application session. Returns the SDK code.
+// # Safety
+// `handle` must be null or live and strings null or NUL-terminated.
+int32_t mp_sdk_ffi_close_launch_ticket(struct MpSdkHandle *handle,
+                                       const char *ticket,
+                                       const char *app_id);
+
+// Binds the admitted app using options JSON with `launch_ticket` and `host_user_token`.
+// Completes with `{"session_id":"…"}`. The native SDK instance owns the returned handle.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_bind_app(struct MpSdkHandle *handle,
+                         uint64_t req_id,
+                         const char *app_id,
+                         const char *options_json,
+                         mp_result_cb cb,
+                         void *user);
+
+// Dispatches native account JSON from the trusted host and returns its result asynchronously.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_native_account_invoke(struct MpSdkHandle *handle,
+                                      uint64_t req_id,
+                                      const char *request_json,
+                                      mp_result_cb cb,
+                                      void *user);
+
+// Exchanges the trusted host's refreshed mapped token and returns an asynchronous result.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_update_host_user_token(struct MpSdkHandle *handle,
+                                       uint64_t req_id,
+                                       const char *token,
+                                       mp_result_cb cb,
+                                       void *user);
+
+// Reads the bound session without network work. Returns the SDK code and writes the
+// `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
+// Frees the output with `mp_sdk_ffi_free_string`.
+// # Safety
+// `handle` must be null or live, `session_id` null or NUL-terminated, and `out_json` null or writable.
+int32_t mp_sdk_ffi_app_session_json(struct MpSdkHandle *handle,
+                                    const char *session_id,
+                                    char **out_json);
+
+// Runs a host-only IM command for the opaque bound app handle and completes with JSON.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_app_im_invoke(struct MpSdkHandle *handle,
+                              uint64_t req_id,
+                              const char *session_id,
+                              const char *request_json,
+                              mp_result_cb cb,
+                              void *user);
+
+// Subscribes to committed IM messages and writes the nonzero subscription ID on success.
+// Cancel through `mp_sdk_ffi_unsubscribe`.
+// # Safety
+// As [`mp_sdk_ffi_bridge_subscribe`]. `sub_id` must be null or writable.
+int32_t mp_sdk_ffi_app_im_subscribe(struct MpSdkHandle *handle,
+                                    const char *session_id,
+                                    mp_event_cb cb,
+                                    void *user,
+                                    uint64_t *sub_id);
+
+// Runs a host-only P2P command for the opaque bound app handle and completes with JSON.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_app_p2p_invoke(struct MpSdkHandle *handle,
+                               uint64_t req_id,
+                               const char *session_id,
+                               const char *request_json,
+                               mp_result_cb cb,
+                               void *user);
+
+// Subscribes to application peer directory changes and writes the nonzero subscription ID on success.
+// Cancel through `mp_sdk_ffi_unsubscribe`.
+// # Safety
+// As [`mp_sdk_ffi_bridge_subscribe`]. `sub_id` must be null or writable.
+int32_t mp_sdk_ffi_app_p2p_subscribe(struct MpSdkHandle *handle,
+                                     const char *session_id,
+                                     mp_event_cb cb,
+                                     void *user,
+                                     uint64_t *sub_id);
+
+// Ends all bindings for the canonical app. Completes with an empty JSON object on success.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_unbind_app(struct MpSdkHandle *handle,
+                           uint64_t req_id,
+                           const char *app_id,
+                           bool keep_data,
+                           mp_result_cb cb,
+                           void *user);
+
+// Clears the host account and revokes its application handles and tickets.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_on_host_logout(struct MpSdkHandle *handle,
+                               uint64_t req_id,
+                               mp_result_cb cb,
+                               void *user);
 
 // Current launch ticket of `app_id` (caller frees), or null when none / bad arguments.
 //

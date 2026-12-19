@@ -246,6 +246,8 @@
 
 - `AppSession` 通过本地真实 OAuth、PG17 与 WSS 首连并观察 1,200 秒。240 次检查、公开就绪订阅及续期回执均为 `Online/CaughtUp`。900 秒凭据在原 Noise 通道上续期一次，读取到轮换的小程序访问令牌。解绑后就绪订阅返回 9010，WSS 连接关闭。用例总耗时 1,201.15 秒。
 - 短周期 CI 合同使用 121 秒凭据触发提前续期。PG17 合同 18 项和 CI 配置测试 6 项通过。F6 9.3 继续跟踪应用运行时断线恢复与 F5 6.2 预发回执。 [运行命令](../detailed-design/sdk/mp-sdk-core.md#rust-应用消息与断线恢复)
+- 2026-12-02 核对本机 Docker G3 回执和后续应用会话恢复记录，F6 9.3 的依赖及验收均已完成。恢复用例验证断链后兑换一次性令牌、保留账号与设备、及时续期，并恢复 `Online/CaughtUp`。 [Docker G3 回执](../gates/evidence/f5-local-docker-20261201/receipt.json)
+- 2026-12-02 用本机 Auth、PostgreSQL 和 Wire2 WSS 复验 SDK 凭据及离线恢复。四种凭据入口和两个原生恢复用例通过。结合本机 Docker 的 G3/G4 回执，完成 F6 9.2 和 9.5。 [复验回执](../gates/evidence/f6-local-wire2-credentials-catchup/receipt.json)
 
 ## 2026-11-28 · 应用 Wire2 断线恢复
 
@@ -981,6 +983,7 @@
 ## 2026-11-29 · F6 10.2 原生设备证书登记
 
 - 原生绑定应用经当前 Wire2 接入点登记 P2P 端点。每次登记通过 Auth 获取新证书，并由登记设备的 Ed25519 签名端口签署端点 ID。
+- 2026-12-02 使用本机 Auth、隔离 PostgreSQL 17.12 和 Wire2 WSS 复跑登记、续签、端点发现及篡改拒绝，完成 F6 10.2。 [复验回执](../gates/evidence/f6-local-certified-p2p/receipt.json)
 - PG17/WSS 验证真实登记、签名篡改拒绝、新证书更新、租户停用后返回 9012 及普通 IM 保持在线。F6 10.2 待预发，端到端握手继续由 10.3 跟踪。总体进度 28/73。 [回归记录](../bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
 - 在 `5457d277` 复现了 WASM `host,im,p2p` 邮箱类型编译错误。修复后 4 项 Chrome 合同通过，涵盖浏览器邮箱可用及宿主发现返回 9012。 [浏览器回归](../bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
 
@@ -1155,3 +1158,35 @@
 - 启用 Wire2 配置后，Web 演示用当前 Dimina 启动票据绑定宿主账号。回环代理按配置转发 Auth 请求，分发转发继续排除账号授权头。
 - 两个 Chrome 页面启动真实 Dimina 视图。界面双向收发两条、重连补齐五条，关闭后清空会话。实库使用本机 PostgreSQL 17.12，OAuth 和 Wire2 经过实际服务，启动与清单由分发夹具提供。
 - F7 仍为 31/67。三个原生 IM demo 和物理双设备验收继续跟踪。 [界面联调回执](../gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)
+
+## 2026-12-02 · F6 7.1 原生绑定特性标记
+
+- 修复格式错误的特性标记导致可选声明泄漏。15 项过滤测试及当前 UDL 的 64 种组合均通过。精简宿主与 IM/P2P 宿主生成了 Swift、Kotlin 绑定。
+- F6 仍为 45/73。组聊与加密声明的独立门控和原生构建继续由 7.1 跟踪。 [回归记录](../bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
+
+## 2026-12-02 · F6 7.8 原生 SDK 管理面路径扫描
+
+- 最近的 Android APK、AAR 和 iOS 模拟器 xcframework 复现了管理面路径混入。宿主在编译期选择分发和 OAuth 前缀后，新编译的契约对象和含 IM/P2P 的 SDK 核心库均为零命中。
+- SDK 工作流已加入 Android、Swift 和 Dart 产物扫描。跨目标重新打包和 CI 回执待验，F6 仍为 45/73。 [回归记录](../bugfix/BugFix-20261202-native-sdk-management-paths.md)
+- 本机重试链接成功。macOS ARM64 Dart 动态库三个管理路径零命中，实际加载和 SDK 原生生命周期、KV 五项测试均通过。
+- 修复 Swift 打包时的目标 SDK 选择。继承旧 `SDKROOT` 的四目标回归通过，真实链接探针以 iOS Simulator 27.2 SDK 链接 Security Framework。 [工具链回归](../bugfix/BugFix-20261202-xcframework-sysroot.md)
+- ARM64 模拟器 Swift xcframework 和配套 Swift 类型检查通过。该切片启用了 IM 与 Iroh，三个管理面路径均零命中。 [产物回执](../gates/evidence/f6-local-swift-native-surface/receipt.json)
+- Android ARM64 发布 AAR 和签名演示 APK 的管理面路径零命中。AAR 与 APK 包含同一原生库，AAR 校验 1,181 个 UniFFI 导出和 Maven 坐标。 [产物回执](../gates/evidence/f6-local-android-native-surface/receipt.json)
+- macOS ARM64 与 iOS 设备 ARM64 Release 静态库零命中，Swift 程序通过 macOS 静态链接验证。Cargo Release 动态库复现加载失败，本机同源重链保留 1,248 个导出并通过三项 Dart 测试。 [Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
+- 完整 Swift Release xcframework 通过三切片架构和路径扫描。SwiftPM 本机 35 项通过、4 项跳过。标准 macOS 动态库打包、Dart Linux 和 CI 验收继续跟踪。
+- 标准 Dart macOS ARM64 Release 打包已通过。修复 Cargo 产物目录及 Darwin 后置裁剪，包内库保留 1,175 个外部定义符号，三个管理面路径均为零。七项 Dart 原生测试通过。F6 仍为 45/73，7.8 的 Dart Linux 和 SDK 工作流继续跟踪。 [Dart Release 回执](../gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
+- Dart Linux x86-64 Release 通过本机离线 Docker 构建、C ABI 加载、管理面路径扫描和七项 Dart 原生测试。F6 仍为 45/73，7.8 的 GitHub SDK 工作流门禁仍需验收。 [Linux Release 回执](../gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
+
+## 2026-12-04 · F6 7.9 宿主 SDK 版本预检
+
+- SDK 发布候选源码版本统一为 `0.1.0`。CI 已配置检查，本机 12 项 Python 检查、6 项静态和工具链测试通过。修复了 Swift 打包测试中的 Cargo 模拟输出，继续验证四个 Apple 目标的 SDKROOT。
+- SwiftPM 在本地 Git 夹具中解析纯语义化标签成功，原文档的 `ios-v` 标签无法满足精确版本依赖。F6 当前为 48/73。7.9 继续跟踪发布渠道实物和运行时请求头。 [验收记录](../bugfix/BugFix-20261204-sdk-release-preflight.md)
+- 从 `6f51d1bc` 编译并生成 Web 宿主 npm 包。独立消费者离线安装成功，公共导出和类型入口均在包中。包版本与现有 Maven POM 同为 `0.1.0`。 [本机包回执](../gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)
+- 原生 SDK 的资料 GET 与授权 DELETE 补齐 `X-SDK-Version`。回环验证包括原有签名 POST 和 IM 凭据兑换。Chrome 和 WebKit 各捕获 14 个版本为 `0.1.0` 的平台请求，与 WASM 导出版本和 npm 清单一致。7.9 保持待实际发布验收。 [请求头回归](../bugfix/BugFix-20261204-sdk-platform-version-header.md)
+- SwiftPM 预发布打包生成含远程二进制配置的仓库目录、独立三切片 ZIP 与语义化标签回执。SwiftPM 本机解析和真实 ZIP 校验通过。当前工作区头文件与旧二进制不符时，打包命令拒绝生成产物。 [打包命令](../detailed-design/sdk/bindings.md#swiftpm-发布制品) · [本机回执](../gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
+- Web 宿主 npm 预发布制品已按核心版本重建。在带鉴权的回环 registry 验证受限发布、`next` 标签、下载以及独立消费者导入。匿名读取被拒绝。 [打包命令](../detailed-design/sdk/bindings.md#web-宿主-npm-制品) · [本机回执](../gates/evidence/f6-local-npm-stage-20261204/receipt.json)
+
+## 2026-12-04 · F6 2.9 Web 宿主与原生隔离矩阵
+
+- 显式验证带 IM 和基础版 Web 宿主，两个 WASM 构建通过。基础版不解析 `mp-im-protocol`，选配 IM 的构建包含协议依赖。三种原生管理 feature 均以约定的编译诊断拒绝。
+- SC-04 现在正确记录 Cargo 依赖图读取失败。现有 Web 宿主与 native 隔离检查已加入 SDK CI 配置，完整移动端与控制台矩阵待验。 [矩阵回归](../bugfix/BugFix-20261204-sdk-feature-matrix.md)

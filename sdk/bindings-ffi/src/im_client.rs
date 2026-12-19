@@ -3,6 +3,7 @@
 use crate::error::{FfiResult, SdkError};
 use crate::messaging::{map_channel_session_error, resolve_protocol_ws_url};
 use crate::runtime::InstanceRuntime;
+use crate::PlatformRequestFailure;
 use im_protocol::client::ClientConfig;
 use im_protocol::wire2::{channel::now_us, control::MESSAGE_ENVELOPE_V2};
 use mp_sdk_core::errors::{Result as ProtocolResult, SdkError as ProtocolError};
@@ -38,6 +39,27 @@ pub enum PlatformImOpenError {
     /// The PLAIN session could not be opened.
     #[error(transparent)]
     OpenFailed { reason: SdkError },
+    /// Auth rejected the platform credential request.
+    #[error("platform IM credentials rejected (code {})", failure.code)]
+    PlatformRejected { failure: PlatformRequestFailure },
+}
+
+impl From<mp_sdk_core::SdkError> for PlatformImOpenError {
+    /// Preserves the platform response while retaining the legacy class for local errors.
+    fn from(error: mp_sdk_core::SdkError) -> Self {
+        match error {
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+                record: error,
+                ..
+            } => Self::PlatformRejected {
+                failure: (*error).into(),
+            },
+            error => Self::OpenFailed {
+                reason: error.into(),
+            },
+        }
+    }
 }
 
 /// Notification provider and environment used by the host.
@@ -171,7 +193,7 @@ impl ImClient {
         match &self.backend {
             ImBackend::Standalone(state) => Ok(state),
             #[cfg(feature = "host")]
-            ImBackend::Bound(_) => Err(SdkError::FeatureNotSupported),
+            ImBackend::Bound(_) => Err(SdkError::feature_not_supported()),
         }
     }
 
@@ -181,6 +203,7 @@ impl ImClient {
     }
 
     /// Keeps the executor alive through a native completion callback.
+    #[cfg(feature = "legacy-client")]
     pub(crate) fn runtime(&self) -> &InstanceRuntime {
         &self.runtime
     }
@@ -192,10 +215,13 @@ impl ImClient {
             return if root == &storage_root {
                 Ok(())
             } else {
-                Err(SdkError::AlreadyExists)
+                Err(SdkError::already_exists())
             };
         }
-        let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
+        let session = state
+            .session
+            .as_ref()
+            .ok_or_else(SdkError::not_initialized)?;
         let authority: Vec<_> = session.authority.iter().map(String::as_str).collect();
         let outbox = NativeImOutbox::attach(
             &session.runtime,
@@ -215,20 +241,29 @@ impl ImClient {
         client_message_id: String,
         text: String,
     ) -> FfiResult<()> {
-        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
+        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::invalid_input())?;
         let result = match &self.backend {
             ImBackend::Standalone(state) => {
                 let state = state.lock().await;
-                let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+                let (_, outbox) = state
+                    .outbox
+                    .as_ref()
+                    .ok_or_else(SdkError::not_initialized)?;
                 outbox.queue_text(&conversation, id, text).await
             }
             #[cfg(feature = "host")]
             ImBackend::Bound(session) => session.queue_text(&conversation, id, text).await,
         };
         result.map_err(|error| {
-            if matches!(error, mp_sdk_core::SdkError::Api { code: 409, .. }) {
+            if matches!(
+                error,
+                mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 409, .. },
+                    ..
+                }
+            ) {
                 crate::error::set_last_error_detail(error.to_string());
-                SdkError::AlreadyExists
+                SdkError::already_exists()
             } else {
                 error.into()
             }
@@ -237,17 +272,29 @@ impl ImClient {
 
     /// Reads the current status of a queued host submission.
     pub async fn send_status(&self, client_message_id: String) -> FfiResult<Option<ImSendStatus>> {
-        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
+        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::invalid_input())?;
         let status = match &self.backend {
             ImBackend::Standalone(state) => {
                 let state = state.lock().await;
-                let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+                let (_, outbox) = state
+                    .outbox
+                    .as_ref()
+                    .ok_or_else(SdkError::not_initialized)?;
                 outbox.status(id).await?
             }
             #[cfg(feature = "host")]
             ImBackend::Bound(session) => session.outbox_status(id).await?,
         };
         status.map(ImSendStatus::from_core).transpose()
+    }
+
+    /// Returns the Wire2 account only while the admitted application remains valid.
+    #[cfg(feature = "host")]
+    pub fn user_id(&self) -> FfiResult<i64> {
+        let ImBackend::Bound(session) = &self.backend else {
+            return Err(SdkError::feature_not_supported());
+        };
+        Ok(session.user_id()?)
     }
 
     /// Reads a verified history page for the current bound account, including cached pages offline.
@@ -258,7 +305,7 @@ impl ImClient {
         query: ImHistoryQuery,
     ) -> FfiResult<ImHistoryPage> {
         let ImBackend::Bound(session) = &self.backend else {
-            return Err(SdkError::FeatureNotSupported);
+            return Err(SdkError::feature_not_supported());
         };
         let request = query.into_request(session.private_conversation(&conversation)?)?;
         let session = session.clone();
@@ -267,6 +314,19 @@ impl ImClient {
             .run_local(move || async move { session.history(request).await })
             .await??;
         self.runtime.run_blocking(move || page.try_into()).await?
+    }
+
+    /// Resolves the opaque reference delivered with a private message notification.
+    #[cfg(feature = "host")]
+    pub async fn resolve_private_push_peer(&self, session_ref: String) -> FfiResult<Option<i64>> {
+        let ImBackend::Bound(session) = &self.backend else {
+            return Err(SdkError::feature_not_supported());
+        };
+        let session = session.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { session.resolve_private_push_peer(&session_ref).await })
+            .await??)
     }
 
     /// Disconnects the native socket and retains local access.
@@ -304,7 +364,7 @@ impl ImClient {
         let device_session = Zeroizing::new(device_session);
         let app_access_token = app_access_token.map(Zeroizing::new);
         let noise_private_key = Zeroizing::new(noise_private_key);
-        Self::open_platform_on_runtime(
+        Self::dispatch_platform_open(
             auth_origin,
             wire_app_ref,
             device_session,
@@ -312,10 +372,12 @@ impl ImClient {
             noise_private_key,
             device_signer,
         )
-        .await
+        .await?
+        .map_err(map_channel_session_error)
     }
 
     /// Starts credential exchange and completes once on the new instance's executor.
+    #[cfg(feature = "legacy-client")]
     pub(crate) fn start_platform_open(
         auth_origin: String,
         wire_app_ref: String,
@@ -353,18 +415,18 @@ impl ImClient {
     fn platform_noise_key(key: &[u8]) -> FfiResult<Zeroizing<[u8; 32]>> {
         <[u8; 32]>::try_from(key)
             .map(Zeroizing::new)
-            .map_err(|_| SdkError::InvalidInput)
+            .map_err(|_| SdkError::invalid_input())
     }
 
-    /// Runs platform credential exchange on the new IM instance.
-    async fn open_platform_on_runtime(
+    /// Runs platform credential exchange without flattening the runtime's error return.
+    async fn dispatch_platform_open(
         auth_origin: String,
         wire_app_ref: String,
         device_session: Zeroizing<String>,
         app_access_token: Option<Zeroizing<String>>,
         noise_private_key: Zeroizing<Vec<u8>>,
         device_signer: Arc<dyn PlatformImDeviceSigner>,
-    ) -> FfiResult<Self> {
+    ) -> FfiResult<ProtocolResult<Self>> {
         let noise_key = Self::platform_noise_key(&noise_private_key)?;
         let client = Self::new_instance()?;
         let runtime = client.runtime.clone();
@@ -377,8 +439,7 @@ impl ImClient {
                 noise_key,
                 device_signer,
             ))
-            .await?
-            .map_err(map_channel_session_error)
+            .await
     }
 
     /// Exchanges platform credentials on the runtime that owns the Wire2 connection.
@@ -445,7 +506,7 @@ impl ImClient {
                 code: error.error_code(),
             }
         })?;
-        Self::open_platform_on_runtime(
+        Self::dispatch_platform_open(
             auth_origin,
             wire_app_ref,
             device_session,
@@ -454,7 +515,17 @@ impl ImClient {
             device_signer,
         )
         .await
-        .map_err(|reason| PlatformImOpenError::OpenFailed { reason })
+        .map_err(|reason| PlatformImOpenError::OpenFailed { reason })?
+        .map_err(|error| match error {
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+                record: error,
+                ..
+            } => mp_sdk_core::SdkError::from(error).into(),
+            other => PlatformImOpenError::OpenFailed {
+                reason: map_channel_session_error(other),
+            },
+        })
     }
 
     /// Open a Wire2 session with the host's device key and server trust settings.
@@ -477,15 +548,15 @@ impl ImClient {
         credentials_json: Zeroizing<String>,
     ) -> FfiResult<Self> {
         if app_id <= 0 {
-            return Err(SdkError::InvalidInput);
+            return Err(SdkError::invalid_input());
         }
         let url = resolve_protocol_ws_url(&server_url)?;
         let credentials =
-            serde_json::from_str(&credentials_json).map_err(|_| SdkError::InvalidInput)?;
+            serde_json::from_str(&credentials_json).map_err(|_| SdkError::invalid_input())?;
         let settings =
             Wire2Settings::from_auth_json(&credentials).map_err(map_channel_session_error)?;
         if settings.access_token.is_none() {
-            return Err(SdkError::AuthenticationError);
+            return Err(SdkError::authentication_error());
         }
         let mut wire = settings
             .wire_client_config(now_us())
@@ -585,7 +656,10 @@ impl ImClient {
             .runtime
             .run_local_to_completion(move || async move {
                 let state = state.lock().await;
-                let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
+                let session = state
+                    .session
+                    .as_ref()
+                    .ok_or_else(SdkError::not_initialized)?;
                 Ok::<_, SdkError>(
                     session
                         .api
@@ -669,7 +743,7 @@ impl ImSendStatus {
                 result.rejection_code = Some(code);
             }
             AppOutboxStatus::Sent(receipt) => {
-                let key = receipt.key.ok_or(SdkError::StorageError)?;
+                let key = receipt.key.ok_or_else(SdkError::storage_error)?;
                 result.state = ImSendState::Sent;
                 result.conv_seq = Some(key.conv_seq);
                 result.random_id = Some(key.random_id);
@@ -715,6 +789,81 @@ mod tests {
         }
     }
 
+    struct FixtureSigner;
+
+    impl PlatformImDeviceSigner for FixtureSigner {
+        /// Supplies a correctly sized proof to the rejection-only Auth fixture.
+        fn sign_im_device_proof(&self, _: Vec<u8>) -> FfiResult<Vec<u8>> {
+            Ok(vec![7; 64])
+        }
+    }
+
+    /// Retains catalog recovery fields from a real HTTP rejection at the native IM entry point.
+    #[tokio::test]
+    async fn should_expose_native_im_credential_rejection_details() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            time::Duration,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let auth_origin = format!("http://{}", listener.local_addr().unwrap());
+        let peer = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = BufReader::new(&mut socket);
+            let mut line = String::new();
+            request.read_line(&mut line).unwrap();
+            assert_eq!(line, "POST /oauth2/im:credentials HTTP/1.1\r\n");
+            loop {
+                line.clear();
+                assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let body = r#"{"error":"slow_down","error_description":"wait before retrying",
+                "request_id":"native-im-fixture","details":{"quota":"credential_exchange"}}"#;
+            write!(socket, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+
+        let error = ImClient::from_platform_with_encryption(
+            auth_origin,
+            "app_test".into(),
+            format!("mpdv_{}", "A".repeat(43)),
+            None,
+            vec![9; 32],
+            Arc::new(FixtureSigner),
+            ImEncryption::Plain,
+        )
+        .await
+        .err()
+        .unwrap();
+        peer.join().unwrap();
+        let mut encoded = Vec::new();
+        <PlatformImOpenError as uniffi::Lower<crate::UniFfiTag>>::write(error, &mut encoded);
+        let decoded = <PlatformImOpenError as uniffi::Lift<crate::UniFfiTag>>::try_read(
+            &mut encoded.as_slice(),
+        )
+        .unwrap();
+        let PlatformImOpenError::PlatformRejected { failure } = decoded else {
+            panic!("IM credential rejection lost its platform error record: {decoded}");
+        };
+        assert_eq!(failure.code, 1005);
+        assert_eq!(failure.error_key, "error.rate_limited");
+        assert_eq!(failure.display_message, "wait before retrying");
+        assert_eq!(failure.request_id.as_deref(), Some("native-im-fixture"));
+        assert_eq!(
+            failure.details_json.as_deref(),
+            Some(r#"{"quota":"credential_exchange"}"#)
+        );
+        assert_eq!(failure.retry_class, "R2");
+        assert!(failure.retryable);
+    }
+
     /// Rejects the reserved mode before inspecting host credentials.
     #[tokio::test]
     async fn should_reject_native_platform_e2ee_before_requesting_a_signature() {
@@ -738,7 +887,7 @@ mod tests {
     async fn should_reject_invalid_native_im_app_before_connecting() {
         assert!(matches!(
             ImClient::create(0, "ws://127.0.0.1:1/ws".into(), "{}".into()).await,
-            Err(crate::error::SdkError::InvalidInput),
+            Err(crate::error::SdkError::InvalidInput { .. }),
         ));
     }
 
@@ -767,17 +916,16 @@ mod tests {
             client
                 .register_push_token(ImPushTokenProvider::Fcm, "fixture-token".into())
                 .await,
-            Err(SdkError::NotInitialized)
+            Err(SdkError::NotInitialized { .. })
         ));
         client.on_host_logout().await.unwrap();
     }
 
-    /// Swift/Kotlin and the Dart completion bridge report the same platform validation failure.
+    /// The platform factory reports origin validation failures before requesting a signature.
     #[tokio::test]
     async fn should_return_platform_open_errors_to_foreign_callers() {
-        let origin = "invalid-origin".to_owned();
         let result = ImClient::from_platform(
-            origin.clone(),
+            "invalid-origin".into(),
             "app_test".into(),
             "mpdv_test".into(),
             None,
@@ -785,15 +933,20 @@ mod tests {
             Arc::new(UnexpectedSigner),
         )
         .await;
-        assert!(matches!(result, Err(SdkError::InvalidInput)));
+        assert!(matches!(result, Err(SdkError::InvalidInput { .. })));
         assert!(crate::error::last_error_detail()
             .unwrap()
             .contains("require an HTTPS Auth origin"));
         crate::error::clear_last_error_detail();
+    }
 
+    /// The compatibility completion callback receives the platform validation failure.
+    #[cfg(feature = "legacy-client")]
+    #[tokio::test]
+    async fn should_return_platform_open_errors_to_legacy_callback() {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         ImClient::start_platform_open(
-            origin,
+            "invalid-origin".into(),
             "app_test".into(),
             Zeroizing::new("mpdv_test".into()),
             None,
@@ -808,6 +961,6 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(matches!(callback, Err(SdkError::InvalidInput)));
+        assert!(matches!(callback, Err(SdkError::InvalidInput { .. })));
     }
 }

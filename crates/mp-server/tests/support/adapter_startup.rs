@@ -11,11 +11,13 @@ use super::pg_test_db;
 pub fn serving_database(label: &str) -> String {
     let url = pg_test_db::fresh_database_url(label);
     let mut admin = PgConnection::establish(&url).unwrap();
+    // The serving login reads policies and assumes the identity role for the
+    // startup catalog lookup and seed. Keep it separate from database ownership.
     admin
         .batch_execute(concat!(
             "DO $$ BEGIN CREATE ROLE mp_adapter_probe_contract LOGIN; ",
             "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$; ",
-            "GRANT mp_identity_readonly TO mp_adapter_probe_contract; ",
+            "GRANT mp_identity_readonly, mp_identity_app TO mp_adapter_probe_contract; ",
             "CREATE TABLE public.__diesel_schema_migrations (",
             "version varchar(50) PRIMARY KEY, run_on timestamp NOT NULL DEFAULT now()); ",
             "GRANT SELECT ON public.__diesel_schema_migrations TO mp_adapter_probe_contract;"

@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 12.3 Android system notification opens private IM history",
+  "base_revision": "5cb4ebca3a7ce2c3a8e4e39958268f1cec06e466",
+  "runtime": {
+    "android_api_level": 34,
+    "architecture": "arm64-v8a",
+    "gateway": "local Auth and Wire2 with Docker PostgreSQL 17",
+    "sending_peer": "independent iOS 27.2 Swift simulator probe",
+    "notification_delivery": "local Android notification shade with a Firebase-compatible launcher intent",
+    "reference_origin": "persisted PostgreSQL private conversation reference"
+  },
+  "artifact_digests": {
+    "sdk_aar_sha256": "46c42e1ea14dade4dbf1957b3c0ecb92b052059acbec6775bf25d779f8cafd49",
+    "demo_apk_sha256": "34fef1d3f4671ece6160fd81974eeb54032085e233250c20b8c0e991dd7fbe00",
+    "instrumentation_apk_sha256": "bb0c3ef9b94c74a0b60978942ca985ac8795ab7875bc7efa73653d8ce1b10351",
+    "contract_executable_sha256": "3093dd12dc06f876b54cba2453d1d91526410304b2567754d9c32c971d6d9631"
+  },
+  "observed": {
+    "online_accounts_before_background_during_background_after_open": [
+      2,
+      1,
+      2
+    ],
+    "system_notification_taps": 1,
+    "destination": "private conversation selected by the SDK for the bound account",
+    "offline_history_positions": [
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "persisted_conversation_positions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "host_session_closed_at_end": true
+  },
+  "verification": {
+    "old_demo_failure": "notification opt-in control absent",
+    "android_system_notification_instrumentation": {
+      "passed": 1,
+      "failed": 0
+    },
+    "android_notification_gateway_integration": {
+      "passed": 1,
+      "failed": 0,
+      "duration_seconds": 13.65
+    },
+    "android_dual_host_im_regression": {
+      "passed": 1,
+      "failed": 0,
+      "duration_seconds": 6.96
+    },
+    "ios_system_notification_gateway_regression": {
+      "passed": 1,
+      "failed": 0,
+      "duration_seconds": 62.8
+    },
+    "ios_system_notification_xcuitest": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "pending": [
+    "FCM token acquisition and provider delivery on a configured Android device",
+    "APNs delivery on a signed iOS device",
+    "Harmony host notification demo and signed device delivery"
+  ]
+}

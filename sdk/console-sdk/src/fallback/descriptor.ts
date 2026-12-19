@@ -2,8 +2,8 @@
  * Method descriptors: the only input the pipeline needs about a call (f8 design D1). Generated namespaces pass a
  * `MethodRef` (f1 `gen-sdk.mjs`); `revisioned` / `upload` are optional until the generator emits them.
  */
-import { localError, LOCAL_ERROR_CODES } from '../errors';
-import type { MethodRef } from '../generated/dev';
+import { localError, LOCAL_ERROR_CODES } from '../errors.js';
+import type { MethodRef } from '../generated/dev.js';
 
 /** Console surface of an instance. `ops` talks to `/api/v1/admin` (console-sdk.md §11). */
 export type Surface = 'dev' | 'tenant' | 'ops';

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "0a2ebe0f",
+    "version": "b78a324b",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -12,6 +12,11 @@
   "servers": [
     {
       "url": "https://api.example.com"
+    }
+  ],
+  "security": [
+    {
+      "ConsoleBearer": []
     }
   ],
   "paths": {
@@ -4540,6 +4545,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -4596,6 +4602,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -4652,6 +4659,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5311,8 +5319,15 @@
       "post": {
         "operationId": "auth.mfa.verify.dev",
         "summary": "auth.mfa.verify",
+        "description": "Use the current session Bearer token to confirm enrollment. For login, present the challenge and verification code in the request body.",
         "tags": [
           "dev"
+        ],
+        "security": [
+          {
+            "ConsoleBearer": []
+          },
+          {}
         ],
         "x-roles": [],
         "x-idempotent": false,
@@ -5367,8 +5382,15 @@
       "post": {
         "operationId": "auth.mfa.verify.tenant",
         "summary": "auth.mfa.verify",
+        "description": "Use the current session Bearer token to confirm enrollment. For login, present the challenge and verification code in the request body.",
         "tags": [
           "tenant"
+        ],
+        "security": [
+          {
+            "ConsoleBearer": []
+          },
+          {}
         ],
         "x-roles": [],
         "x-idempotent": false,
@@ -5423,8 +5445,15 @@
       "post": {
         "operationId": "auth.mfa.verify.admin",
         "summary": "auth.mfa.verify",
+        "description": "Use the current session Bearer token to confirm enrollment. For login, present the challenge and verification code in the request body.",
         "tags": [
           "admin"
+        ],
+        "security": [
+          {
+            "ConsoleBearer": []
+          },
+          {}
         ],
         "x-roles": [],
         "x-idempotent": false,
@@ -5485,6 +5514,16 @@
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordChangeRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -5529,6 +5568,16 @@
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordChangeRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -5573,6 +5622,16 @@
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordChangeRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -5614,6 +5673,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5658,6 +5718,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5702,6 +5763,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5746,6 +5808,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5800,6 +5863,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5854,6 +5918,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5908,6 +5973,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6100,6 +6166,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6154,6 +6221,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6208,6 +6276,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6596,7 +6665,6 @@
           "dev"
         ],
         "x-roles": [
-          "Viewer+",
           "Editor+"
         ],
         "x-idempotent": true,
@@ -6611,6 +6679,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevAppsUpdateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -6624,7 +6702,9 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
+                        "data": {
+                          "$ref": "#/components/schemas/DevAppsUpdateResponse"
+                        }
                       }
                     }
                   ]
@@ -8452,6 +8532,32 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "release_cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event_cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8535,7 +8641,9 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
+                        "data": {
+                          "$ref": "#/components/schemas/DevReleasesRollbackResponse"
+                        }
                       }
                     }
                   ]
@@ -8601,7 +8709,9 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
+                        "data": {
+                          "$ref": "#/components/schemas/DevReleasesRolloutResponse"
+                        }
                       }
                     }
                   ]
@@ -8696,17 +8806,43 @@
           {
             "name": "q",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
+              "description": "去除首尾空白后为 1 至 64 个字符",
               "type": "string"
             }
           },
           {
             "name": "type",
             "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "apps",
+                "versions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -8725,8 +8861,38 @@
                       "properties": {
                         "data": {
                           "$ref": "#/components/schemas/DevSearchResponse"
+                        },
+                        "pagination": {
+                          "properties": {
+                            "estimated": {
+                              "type": "boolean"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "page_size": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "total_pages": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "page_size",
+                            "total",
+                            "total_pages"
+                          ],
+                          "type": "object"
                         }
-                      }
+                      },
+                      "required": [
+                        "data",
+                        "pagination"
+                      ]
                     }
                   ]
                 }
@@ -9485,18 +9651,17 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostQueryKey": [],
+            "HostQueryTimestamp": [],
+            "HostQuerySignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": true,
         "parameters": [
-          {
-            "name": "host",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "cursor",
             "in": "query",
@@ -9562,9 +9727,11 @@
       "post": {
         "operationId": "dist.auth.code2session",
         "summary": "dist.auth.code2session",
+        "description": "Send the app_id, app_secret and authorization code in the request body.",
         "tags": [
           "dist"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -9620,6 +9787,13 @@
         "summary": "dist.device.register",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -9677,6 +9851,13 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -9730,6 +9911,13 @@
         "summary": "dist.host_sessions.issue",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -9787,6 +9975,13 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -9840,6 +10035,13 @@
         "summary": "dist.launch.check",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -9897,6 +10099,11 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "ManifestToken": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -9905,14 +10112,6 @@
             "name": "appId",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "mt",
-            "in": "query",
-            "required": false,
             "schema": {
               "type": "string"
             }
@@ -9968,6 +10167,15 @@
         "summary": "dist.manifest_token.rotate",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": [],
+            "DeviceTimestamp": [],
+            "DeviceSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -10025,23 +10233,23 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostQueryKey": [],
+            "HostQueryTimestamp": [],
+            "HostQuerySignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": true,
         "parameters": [
           {
-            "name": "host",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "q",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
+              "description": "去除首尾空白后为 1 至 64 个字符",
               "type": "string"
             }
           },
@@ -10066,7 +10274,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -10112,6 +10323,11 @@
         "summary": "oauth.authorize",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10171,6 +10387,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10228,6 +10449,13 @@
         "summary": "oauth.device.challenge",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [
           "Host Key 签名"
@@ -10287,6 +10515,13 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
+        ],
         "x-roles": [
           "Host Key 签名 + 设备签名"
         ],
@@ -10345,6 +10580,7 @@
         "tags": [
           "oauth"
         ],
+        "security": [],
         "x-roles": [
           "匿名"
         ],
@@ -10393,6 +10629,19 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": [],
+            "Wire2Key": [],
+            "Wire2Proof": []
+          },
+          {
+            "OAuthBearer": [],
+            "BoundDeviceSession": [],
+            "Wire2Key": [],
+            "Wire2Proof": []
+          }
+        ],
         "x-roles": [
           "设备会话 `Device mpdv_…`或用户 token"
         ],
@@ -10438,8 +10687,15 @@
       "post": {
         "operationId": "oauth.introspect",
         "summary": "oauth.introspect",
+        "description": "Client authentication is required. Send HTTP Basic or the form credentials for the registered method (client_secret_post or an enterprise client assertion).",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthClientBasic": []
+          },
+          {}
         ],
         "x-roles": [
           "客户端凭据"
@@ -10449,7 +10705,7 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "application/x-www-form-urlencoded": {
               "schema": {
                 "$ref": "#/components/schemas/OauthIntrospectRequest"
               }
@@ -10499,6 +10755,7 @@
         "tags": [
           "oauth"
         ],
+        "security": [],
         "x-roles": [
           "匿名"
         ],
@@ -10546,6 +10803,11 @@
         "summary": "oauth.native.login",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10605,6 +10867,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10663,6 +10930,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10718,8 +10990,15 @@
       "post": {
         "operationId": "oauth.revoke",
         "summary": "oauth.revoke",
+        "description": "Client authentication is required. Send HTTP Basic or the form credentials for the registered method (client_secret_post or an enterprise client assertion).",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthClientBasic": []
+          },
+          {}
         ],
         "x-roles": [
           "客户端凭据"
@@ -10729,7 +11008,7 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "application/x-www-form-urlencoded": {
               "schema": {
                 "$ref": "#/components/schemas/OauthRevokeRequest"
               }
@@ -10776,6 +11055,11 @@
         "summary": "oauth.session.devices",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10824,6 +11108,11 @@
         "summary": "oauth.session.devices.logout",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10883,6 +11172,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10941,6 +11235,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10986,8 +11285,18 @@
       "post": {
         "operationId": "oauth.token",
         "summary": "oauth.token",
+        "description": "Confidential clients authenticate with HTTP Basic or supply client_id and client_secret in the form. SDK clients send Authorization: Device and a .sdk client_id in the form.",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthClientBasic": []
+          },
+          {},
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "客户端凭据"
@@ -10999,12 +11308,47 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "anyOf": [
+                "oneOf": [
                   {
-                    "$ref": "#/components/schemas/OauthTokenRequest"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/OauthTokenRequest"
+                      },
+                      {
+                        "type": "object",
+                        "not": {
+                          "type": "object",
+                          "required": [
+                            "client_id"
+                          ],
+                          "properties": {
+                            "client_id": {
+                              "type": "string",
+                              "pattern": "\\.sdk$"
+                            }
+                          }
+                        }
+                      }
+                    ]
                   },
                   {
-                    "$ref": "#/components/schemas/OauthTokenDeviceRequest"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/OauthTokenDeviceRequest"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "client_id"
+                        ],
+                        "properties": {
+                          "client_id": {
+                            "type": "string",
+                            "pattern": "\\.sdk$"
+                          }
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -11051,6 +11395,11 @@
         "summary": "oauth.userinfo",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "用户 token"
@@ -11100,6 +11449,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user"
         ],
@@ -11147,6 +11501,11 @@
         "summary": "open.authorizations.revoke",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user"
@@ -11205,6 +11564,11 @@
         "summary": "open.files.complete",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user",
@@ -11273,6 +11637,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11327,6 +11696,11 @@
         "summary": "open.files.get",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user",
@@ -11385,6 +11759,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11442,6 +11821,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11498,6 +11882,11 @@
         "summary": "open.files.presign",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user",
@@ -11558,6 +11947,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "client"
         ],
@@ -11613,6 +12007,11 @@
         "summary": "open.notify.send",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "client"
@@ -11670,6 +12069,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11719,6 +12123,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user"
         ],
@@ -11730,7 +12139,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
@@ -11776,6 +12186,11 @@
         "summary": "open.store.sync.push",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user"
@@ -11835,6 +12250,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "client"
         ],
@@ -11893,6 +12313,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user"
         ],
@@ -11940,6 +12365,11 @@
         "summary": "open.users.phone",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "client"
@@ -12007,6 +12437,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": true,
@@ -12053,6 +12484,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -12099,6 +12531,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -12153,6 +12586,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -15631,17 +16065,44 @@
           {
             "name": "q",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
+              "description": "去除首尾空白后为 1 至 64 个字符",
               "type": "string"
             }
           },
           {
             "name": "type",
             "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "apps",
+                "orgs",
+                "versions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -15658,8 +16119,40 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
-                      }
+                        "data": {
+                          "$ref": "#/components/schemas/TenantSearchResponse"
+                        },
+                        "pagination": {
+                          "properties": {
+                            "estimated": {
+                              "type": "boolean"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "page_size": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "total_pages": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "page_size",
+                            "total",
+                            "total_pages"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data",
+                        "pagination"
+                      ]
                     }
                   ]
                 }
@@ -16253,6 +16746,102 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "ConsoleBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Console access token for the route audience."
+      },
+      "OAuthBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "OAuth access token of the kind and scope required by the method."
+      },
+      "OAuthClientBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "OAuth client authentication using client_secret_basic."
+      },
+      "DeviceSession": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Bound or anonymous device session, as required by the method. Send Device followed by the session token."
+      },
+      "BoundDeviceSession": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Device-Session",
+        "description": "Current device session that accompanies a user Bearer token for IM credentials."
+      },
+      "ManifestToken": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "mt",
+        "description": "Manifest token issued for the host and device."
+      },
+      "HostKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Host-Key",
+        "description": "Host Key identifier."
+      },
+      "HostTimestamp": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Host-Ts",
+        "description": "Host signature timestamp."
+      },
+      "HostSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Host-Sign",
+        "description": "Signature over the request using the host signing key."
+      },
+      "HostQueryKey": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "host",
+        "description": "Host Key identifier for signed distribution GET requests."
+      },
+      "HostQueryTimestamp": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "ts",
+        "description": "Host signature timestamp."
+      },
+      "HostQuerySignature": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "sign",
+        "description": "Signature over the distribution GET request."
+      },
+      "DeviceTimestamp": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Device-Ts",
+        "description": "Timestamp covered by the manifest-token rotation proof."
+      },
+      "DeviceSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Device-Sign",
+        "description": "Proof signed by the device key registered for manifest-token rotation."
+      },
+      "Wire2Key": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Wire2-Device-Key",
+        "description": "Hex-encoded Wire2 X25519 public key."
+      },
+      "Wire2Proof": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Wire2-Device-Proof",
+        "description": "Hex-encoded Ed25519 device proof binding the Wire2 key to the current session."
+      }
+    },
     "schemas": {
       "Envelope": {
         "type": "object",
@@ -16655,6 +17244,21 @@
       "AuthMfaVerifyResponse": {
         "x-loose": true
       },
+      "AuthPasswordChangeRequest": {
+        "properties": {
+          "new": {
+            "type": "string"
+          },
+          "old": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new"
+        ],
+        "type": "object"
+      },
       "AuthRefreshRequest": {
         "properties": {
           "refresh_token": {
@@ -16846,10 +17450,39 @@
         "type": "object"
       },
       "DevAppsDelistRequest": {
-        "x-loose": true
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
       },
       "DevAppsDelistResponse": {
-        "x-loose": true
+        "properties": {
+          "event_ref": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "listing": {
+            "enum": [
+              "delisted"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listing",
+          "revision",
+          "event_ref"
+        ],
+        "type": "object"
       },
       "DevAppsHostBindingsListRequest": {
         "x-loose": true
@@ -16867,10 +17500,39 @@
         "x-loose": true
       },
       "DevAppsRelistRequest": {
-        "x-loose": true
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
       },
       "DevAppsRelistResponse": {
-        "x-loose": true
+        "properties": {
+          "event_ref": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "listing": {
+            "enum": [
+              "listed"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listing",
+          "revision",
+          "event_ref"
+        ],
+        "type": "object"
       },
       "DevAppsSecretRotateResponse": {
         "properties": {
@@ -16880,6 +17542,57 @@
         },
         "required": [
           "app_secret"
+        ],
+        "type": "object"
+      },
+      "DevAppsUpdateRequest": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "DevAppsUpdateResponse": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "name",
+          "revision"
         ],
         "type": "object"
       },
@@ -17036,9 +17749,12 @@
             "type": "string"
           },
           "ratio": {
+            "maximum": 100,
+            "minimum": 1,
             "type": "integer"
           },
           "version_ref": {
+            "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
             "type": "string"
           }
         },
@@ -17050,22 +17766,251 @@
         "type": "object"
       },
       "DevReleasesCreateResponse": {
-        "x-loose": true
-      },
-      "DevReleasesListResponse": {
-        "x-loose": true
-      },
-      "DevReleasesRollbackRequest": {
         "properties": {
-          "to_version_ref": {
+          "release": {
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ratio": {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "release_ref": {
+                "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              },
+              "slot": {
+                "enum": [
+                  "stable",
+                  "candidate"
+                ],
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "active"
+                ],
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "version_name": {
+                "type": "string"
+              },
+              "version_ref": {
+                "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "release_ref",
+              "version_ref",
+              "version_name",
+              "version_code",
+              "slot",
+              "ratio",
+              "state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "release",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "DevReleasesListRequest": {
+        "properties": {
+          "event_cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "release_cursor": {
             "type": "string"
           }
         },
         "type": "object"
       },
+      "DevReleasesListResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "event_ref": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "payload": {
+                  "x-loose": true
+                },
+                "release_ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_ref",
+                "kind",
+                "payload",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_event_cursor": {
+            "type": "string"
+          },
+          "next_release_cursor": {
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "ratio": {
+                  "type": "integer"
+                },
+                "release_ref": {
+                  "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "version_code": {
+                  "type": "integer"
+                },
+                "version_name": {
+                  "type": "string"
+                },
+                "version_ref": {
+                  "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "release_ref",
+                "version_ref",
+                "version_name",
+                "version_code",
+                "slot",
+                "ratio",
+                "state",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "releases",
+          "events"
+        ],
+        "type": "object"
+      },
+      "DevReleasesRollbackRequest": {
+        "properties": {
+          "to_version_ref": {
+            "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DevReleasesRollbackResponse": {
+        "properties": {
+          "release": {
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ratio": {
+                "type": "integer"
+              },
+              "release_ref": {
+                "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              },
+              "slot": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "version_name": {
+                "type": "string"
+              },
+              "version_ref": {
+                "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "release_ref",
+              "version_ref",
+              "version_name",
+              "version_code",
+              "slot",
+              "ratio",
+              "state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "release",
+          "revision"
+        ],
+        "type": "object"
+      },
       "DevReleasesRolloutRequest": {
         "properties": {
           "ratio": {
+            "maximum": 100,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -17074,11 +18019,208 @@
         ],
         "type": "object"
       },
+      "DevReleasesRolloutResponse": {
+        "properties": {
+          "release": {
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ratio": {
+                "type": "integer"
+              },
+              "release_ref": {
+                "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              },
+              "slot": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "version_name": {
+                "type": "string"
+              },
+              "version_ref": {
+                "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "release_ref",
+              "version_ref",
+              "version_name",
+              "version_code",
+              "slot",
+              "ratio",
+              "state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "release",
+          "revision"
+        ],
+        "type": "object"
+      },
       "DevReviewsGetResponse": {
         "x-loose": true
       },
+      "DevSearchRequest": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "apps",
+              "versions"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "type"
+        ],
+        "type": "object"
+      },
       "DevSearchResponse": {
-        "x-loose": true
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "app",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "version",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "version_code": {
+                      "description": "最近分配的发布版号，未发布时为 null",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "version_id": {
+                      "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "version_id",
+                    "version_code",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "fallback"
+        ],
+        "type": "object"
       },
       "DevUsageGetResponse": {
         "x-loose": true
@@ -17482,8 +18624,104 @@
         ],
         "type": "object"
       },
+      "DistSearchRequest": {
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "q"
+        ],
+        "type": "object"
+      },
       "DistSearchResponse": {
-        "x-loose": true
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "appId": {
+                  "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "category": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "highlight": {
+                  "items": {
+                    "properties": {
+                      "matched": {
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "matched"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "icon_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "versionCode": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "appId",
+                "name",
+                "icon_url",
+                "category",
+                "versionCode",
+                "highlight"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
       },
       "OauthAuthorizeConsentRequest": {
         "properties": {
@@ -17491,6 +18729,10 @@
             "type": "string"
           },
           "decision": {
+            "enum": [
+              "approve",
+              "deny"
+            ],
             "type": "string"
           },
           "granted_scopes": {
@@ -17514,11 +18756,23 @@
           },
           "expires_in": {
             "type": "integer"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "code",
+              "denied"
+            ],
+            "type": "string"
           }
         },
         "required": [
-          "code",
-          "expires_in"
+          "status"
         ],
         "type": "object"
       },
@@ -18004,6 +19258,9 @@
           },
           "size": {
             "type": "integer"
+          },
+          "upload_session_ref": {
+            "type": "string"
           }
         },
         "required": [
@@ -18038,6 +19295,24 @@
           },
           "upload_session_ref": {
             "type": "string"
+          },
+          "uploaded_parts": {
+            "items": {
+              "properties": {
+                "etag": {
+                  "type": "string"
+                },
+                "n": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "n",
+                "etag"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -18069,16 +19344,138 @@
         "x-loose": true
       },
       "OpenStoreSyncPullRequest": {
-        "x-loose": true
+        "properties": {
+          "since": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
       },
       "OpenStoreSyncPullResponse": {
-        "x-loose": true
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "deleted": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-loose": true
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "version",
+                "deleted"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_since": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_since",
+          "has_more"
+        ],
+        "type": "object"
       },
       "OpenStoreSyncPushRequest": {
-        "x-loose": true
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "base_version": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "key": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value": {
+                  "x-loose": true
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "base_version"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
       },
       "OpenStoreSyncPushResponse": {
-        "x-loose": true
+        "properties": {
+          "applied": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "conflicts": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "server_value": {
+                  "x-loose": true
+                },
+                "server_version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "server_value",
+                "server_version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "conflicts"
+        ],
+        "type": "object"
       },
       "OpenUsersGetResponse": {
         "x-loose": true
@@ -18162,7 +19559,10 @@
             "type": "string"
           },
           "locales": {
-            "type": "string"
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "logo_url": {
             "type": "string"
@@ -18481,6 +19881,190 @@
       },
       "TenantReviewsReleaseResponse": {
         "x-loose": true
+      },
+      "TenantSearchRequest": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "apps",
+              "orgs",
+              "versions"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "type"
+        ],
+        "type": "object"
+      },
+      "TenantSearchResponse": {
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "app",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "org",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "pattern": "^mp_org_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "org_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "version",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "version_code": {
+                      "description": "最近分配的发布版号，未发布时为 null",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "version_id": {
+                      "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "version_id",
+                    "version_code",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "fallback"
+        ],
+        "type": "object"
       },
       "TenantSettingsGetRequest": {
         "x-loose": true

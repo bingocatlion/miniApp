@@ -8,6 +8,7 @@ pub mod production;
 use mp_observability::types::Secret;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -68,6 +69,8 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     /// JWT 配置
     pub jwt: JwtConfig,
+    /// Dependencies of the independently signed console authentication runtime.
+    pub console_auth: ConsoleAuthConfig,
     /// Wrapping key provider for platform secrets.
     pub kms: KmsConfig,
     /// CORS 配置
@@ -94,6 +97,8 @@ pub struct AppConfig {
     pub dist: DistConfig,
     /// OAuth authority and issuer configuration.
     pub oauth: OauthConfig,
+    /// Native verification-code notification gateways.
+    pub native_otp_delivery: NativeOtpDeliveryConfig,
     /// 后台 worker 框架（`WORKER_*`，services/mp-server.md §8 / §11）
     pub worker: WorkerConfig,
     /// 优雅关停（`SHUTDOWN_*`，services/mp-server.md §10）
@@ -105,6 +110,18 @@ pub struct AppConfig {
 pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_ROLE", "runtime.role"),
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
+    ("JWT_SECRET_DEV", "jwt.console.secret_dev"),
+    ("JWT_SECRET_TENANT", "jwt.console.secret_tenant"),
+    ("JWT_SECRET_OPS", "jwt.console.secret_ops"),
+    ("CONSOLE_THROTTLE_KEY", "console_auth.throttle_key"),
+    (
+        "CONSOLE_CAPTCHA_VERIFY_URL",
+        "console_auth.captcha_verify_url",
+    ),
+    (
+        "CONSOLE_CAPTCHA_VERIFY_BEARER",
+        "console_auth.captcha_verify_bearer",
+    ),
     ("KMS_BACKEND", "kms.backend"),
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
     ("KMS_VAULT_ADDR", "kms.vault_addr"),
@@ -117,6 +134,7 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
         "kms.device_cert_signing_key_ref",
     ),
     ("KMS_HOST_KEY_WRAP_REF", "kms.host_key_wrap_ref"),
+    ("KMS_CONSOLE_MFA_WRAP_REF", "kms.console_mfa_wrap_ref"),
     ("KMS_TENANT_KEY_WRAP_REF", "kms.tenant_key_wrap_ref"),
     (
         "KMS_PUSH_CREDENTIAL_WRAP_REF",
@@ -126,6 +144,10 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
         "PLATFORM_AUTH_BASE_DOMAIN",
         "oauth.platform_auth_base_domain",
     ),
+    ("OAUTH_SIGNING_KEY_REF", "oauth.signing_key_ref"),
+    ("NATIVE_OTP_EMAIL_URL", "native_otp_delivery.email_url"),
+    ("NATIVE_OTP_SMS_URL", "native_otp_delivery.sms_url"),
+    ("NATIVE_OTP_DELIVERY_BEARER", "native_otp_delivery.bearer"),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
     ("REDIS_KEY_PREFIX", "redis.key_prefix"),
@@ -155,9 +177,19 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("CLICKHOUSE_CLUSTER", "analytics.clickhouse.cluster"),
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
     ("HOST_SIG_REPLAY_TTL_SECS", "dist.host_sig_replay_ttl_secs"),
+    ("MANIFEST_TOKEN_TTL_DAYS", "dist.manifest_token_ttl_days"),
+    (
+        "MANIFEST_TOKEN_OVERLAP_DAYS",
+        "dist.manifest_token_overlap_days",
+    ),
     ("DIST_MANIFEST_RPM_PER_TOKEN", "dist.manifest_rpm_per_token"),
     ("DIST_MANIFEST_RPM_PER_IP", "dist.manifest_rpm_per_ip"),
     ("DIST_MANIFEST_RPM_PER_HOST", "dist.manifest_rpm_per_host"),
+    (
+        "DIST_LAUNCH_CHECK_RPM_PER_DEVICE",
+        "dist.launch_check_rpm_per_device",
+    ),
+    ("LAUNCH_TICKET_TTL_HOURS", "dist.launch_ticket_ttl_hours"),
     ("TRUSTED_PROXIES", "dist.trusted_proxies"),
     ("MANIFEST_CDN_BASE", "dist.manifest_cdn_base"),
     ("CDN_SIGN_KEY_REF", "dist.cdn_sign_key_ref"),
@@ -231,8 +263,17 @@ impl AppConfig {
             ))
             .build()?;
 
-        let mut app: Self = config.clone().try_deserialize()?;
+        let mut app: Self = config
+            .clone()
+            .try_deserialize()
+            .map_err(|error| DistConfig::credential_setting_error(&config).unwrap_or(error))?;
+        if app.server.worker_max_blocking_threads == Some(0) {
+            return Err(config::ConfigError::Message(
+                "server.worker_max_blocking_threads must be greater than zero".into(),
+            ));
+        }
         adapters::apply_selectors(&config, &mut app);
+        app.jwt.console.signing_keys()?;
         app.search.validate_worker_settings()?;
         app.analytics.outbox.validate()?;
         if app
@@ -273,6 +314,8 @@ pub struct KmsConfig {
     pub vault_ca_file: Option<PathBuf>,
     /// KMS reference used to open host HMAC key envelopes.
     pub host_key_wrap_ref: Option<String>,
+    /// KMS reference used to seal and open console TOTP seeds.
+    pub console_mfa_wrap_ref: Option<String>,
     /// KMS reference used to protect stable tenant derivation keys.
     pub tenant_key_wrap_ref: Option<String>,
     /// KMS reference used to protect host push provider credentials.
@@ -287,9 +330,73 @@ pub struct KmsConfig {
 pub struct OauthConfig {
     /// Base DNS domain for tenants without an active custom issuer domain.
     pub platform_auth_base_domain: Option<String>,
+    /// Development RSA PEM reference. Vault obtains versioned references from the issuer key table.
+    pub signing_key_ref: Option<String>,
+}
+
+/// Outbound service endpoints and credential for native account verification codes.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NativeOtpDeliveryConfig {
+    /// HTTP endpoint for email notifications.
+    pub email_url: Option<String>,
+    /// HTTP endpoint for SMS notifications.
+    pub sms_url: Option<String>,
+    /// Bearer credential presented to both trusted gateways.
+    pub bearer: Option<Secret<String>>,
+}
+
+/// Deployment settings for password admission and CAPTCHA verification.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConsoleAuthConfig {
+    /// Stable HMAC material shared by every console server, independent of JWT key rotation.
+    pub throttle_key: Option<Secret<String>>,
+    /// Verification endpoint of the configured CAPTCHA gateway.
+    pub captcha_verify_url: Option<String>,
+    /// Service credential used to call the gateway.
+    pub captcha_verify_bearer: Option<Secret<String>>,
 }
 
 impl KmsConfig {
+    /// Configures OAuth identity signing without loading or logging private production key material.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub fn open_oauth_identity_signer(
+        &self,
+        run_mode: &str,
+        local_reference: Option<&str>,
+    ) -> Result<Option<crate::surfaces::IdTokenRuntime>, KmsEnvelopeError> {
+        use std::{fs::File, io::Read};
+        use zeroize::Zeroizing;
+
+        if self.backend.as_deref() == Some("vault") {
+            return Ok(Some(crate::surfaces::IdTokenRuntime::vault(
+                self.open_vault(run_mode)?,
+            )));
+        }
+        let Some(reference) = local_reference else {
+            return Ok(None);
+        };
+        if self.backend.as_deref() != Some("local") || run_mode != "development" {
+            return Err(KmsEnvelopeError::LocalForbidden);
+        }
+        let path = reference
+            .strip_prefix("local:")
+            .filter(|path| !path.is_empty())
+            .ok_or(KmsEnvelopeError::InvalidLocalKeyFile)?;
+        const PEM_LIMIT: usize = 16 * 1024;
+        let mut pem = Zeroizing::new(Vec::new());
+        File::open(path)
+            .and_then(|file| file.take((PEM_LIMIT + 1) as u64).read_to_end(&mut pem))
+            .map_err(|_| KmsEnvelopeError::InvalidLocalKeyFile)?;
+        if pem.len() > PEM_LIMIT {
+            return Err(KmsEnvelopeError::InvalidLocalKeyFile);
+        }
+        crate::surfaces::IdTokenRuntime::local(run_mode, reference, &pem)
+            .map(Some)
+            .ok_or(KmsEnvelopeError::InvalidLocalKeyFile)
+    }
+
     /// Opens the shared wrapping and signing transport for an explicitly selected Vault backend.
     fn open_vault(&self, run_mode: &str) -> Result<VaultTransit, KmsEnvelopeError> {
         let address = self
@@ -445,6 +552,29 @@ impl Default for SearchSelectConfig {
 }
 
 impl SearchSelectConfig {
+    /// Resolves the same validated index namespace for serving and projecting search documents.
+    pub fn projection_prefix(&self, mode: &str) -> std::io::Result<String> {
+        let prefix = self.index_prefix.clone().unwrap_or_else(|| {
+            let namespace = match mode {
+                "development" => "dev",
+                "production" => "prod",
+                other => other,
+            };
+            format!("mp_{namespace}_")
+        });
+        if prefix.is_empty()
+            || !prefix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid SEARCH_INDEX_PREFIX",
+            ));
+        }
+        Ok(prefix)
+    }
+
     /// Returns the bounded number of outbox rows selected per tick.
     pub fn indexer_batch(&self) -> usize {
         self.indexer_batch
@@ -504,12 +634,20 @@ pub struct DistConfig {
     pub host_sign_window_secs: u64,
     /// Time to retain an accepted request signature for duplicate detection.
     pub host_sig_replay_ttl_secs: u64,
+    /// Lifetime in 24-hour days of each newly issued manifest token.
+    pub manifest_token_ttl_days: NonZeroU16,
+    /// Maximum remaining lifetime in 24-hour days for a previous token after rotation.
+    pub manifest_token_overlap_days: u16,
     /// Requests per minute for each verified manifest token.
     pub manifest_rpm_per_token: u32,
     /// Requests per minute for each source address on the manifest route.
     pub manifest_rpm_per_ip: u32,
     /// Aggregate manifest requests per minute for each verified host.
     pub manifest_rpm_per_host: u32,
+    /// Requests per minute for each verified launch device.
+    pub launch_check_rpm_per_device: NonZeroU32,
+    /// Lifetime in hours of each newly issued launch ticket.
+    pub launch_ticket_ttl_hours: NonZeroU16,
     /// Comma-separated IP addresses of proxies allowed to forward client addresses.
     pub trusted_proxies: String,
     /// `MANIFEST_CDN_BASE`：清单下载使用的 CDN 基础目录。
@@ -527,9 +665,13 @@ impl Default for DistConfig {
         Self {
             host_sign_window_secs: 300,
             host_sig_replay_ttl_secs: Self::HOST_SIG_REPLAY_TTL_SECS,
+            manifest_token_ttl_days: Self::MANIFEST_TOKEN_TTL_DAYS,
+            manifest_token_overlap_days: Self::MANIFEST_TOKEN_OVERLAP_DAYS,
             manifest_rpm_per_token: Self::MANIFEST_TOKEN_RPM,
             manifest_rpm_per_ip: Self::MANIFEST_IP_RPM,
             manifest_rpm_per_host: Self::MANIFEST_HOST_RPM,
+            launch_check_rpm_per_device: Self::LAUNCH_CHECK_DEVICE_RPM,
+            launch_ticket_ttl_hours: Self::LAUNCH_TICKET_TTL_HOURS,
             trusted_proxies: String::new(),
             manifest_cdn_base: None,
             cdn_sign_key_ref: None,
@@ -542,12 +684,39 @@ impl Default for DistConfig {
 impl DistConfig {
     /// Default replay marker lifetime for a 300-second window on either side of now.
     pub const HOST_SIG_REPLAY_TTL_SECS: u64 = 600;
+    /// Default lifetime of a new manifest token in 24-hour days.
+    pub const MANIFEST_TOKEN_TTL_DAYS: NonZeroU16 = NonZeroU16::new(30).unwrap();
+    /// Default maximum remaining lifetime after rotation in 24-hour days.
+    pub const MANIFEST_TOKEN_OVERLAP_DAYS: u16 = 7;
     /// Default per-token manifest allowance in a rolling minute.
     pub const MANIFEST_TOKEN_RPM: u32 = 60;
     /// Default per-IP manifest allowance in a rolling minute.
     pub const MANIFEST_IP_RPM: u32 = 1_200;
     /// Default per-host manifest allowance in a rolling minute.
     pub const MANIFEST_HOST_RPM: u32 = 20_000;
+    /// Default per-device launch allowance in a rolling minute.
+    pub const LAUNCH_CHECK_DEVICE_RPM: NonZeroU32 = NonZeroU32::new(30).unwrap();
+    /// Default lifetime of a new launch ticket in hours.
+    pub const LAUNCH_TICKET_TTL_HOURS: NonZeroU16 = NonZeroU16::new(24).unwrap();
+
+    /// Adds the distribution key to deserialization errors from nonzero numeric types.
+    fn credential_setting_error(config: &config::Config) -> Option<config::ConfigError> {
+        /// Distinguishes an omitted value, which has a default, from an invalid override.
+        fn key_error<'de, T: Deserialize<'de>>(
+            config: &config::Config,
+            key: &str,
+        ) -> Option<config::ConfigError> {
+            match config.get::<T>(key) {
+                Ok(_) | Err(config::ConfigError::NotFound(_)) => None,
+                Err(error) => Some(config::ConfigError::Message(format!("{key}: {error}"))),
+            }
+        }
+
+        key_error::<NonZeroU16>(config, "dist.manifest_token_ttl_days")
+            .or_else(|| key_error::<u16>(config, "dist.manifest_token_overlap_days"))
+            .or_else(|| key_error::<NonZeroU16>(config, "dist.launch_ticket_ttl_hours"))
+            .or_else(|| key_error::<NonZeroU32>(config, "dist.launch_check_rpm_per_device"))
+    }
 }
 
 /// 后台 worker 框架配置
@@ -594,6 +763,8 @@ impl Default for ShutdownConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
+    /// Optional maximum for the blocking task pool of each Actix HTTP worker.
+    pub worker_max_blocking_threads: Option<usize>,
     /// 平台默认 app_id（多租户 IM 数据隔离标识）
     /// 单租户部署可保持默认值 0；多租户部署需在配置文件中设置
     pub default_app_id: i64,
@@ -607,6 +778,7 @@ impl Default for ServerConfig {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(8080),
+            worker_max_blocking_threads: None,
             default_app_id: std::env::var("DEFAULT_APP_ID")
                 .ok()
                 .and_then(|s| s.parse().ok())
@@ -658,6 +830,8 @@ pub struct JwtConfig {
     pub secret: Secret<String>,
     pub access_expires_in: u64,
     pub refresh_expires_in: u64,
+    /// Independent keys for the three platform console audiences.
+    pub console: ConsoleJwtConfig,
 }
 
 impl Default for JwtConfig {
@@ -674,7 +848,49 @@ impl Default for JwtConfig {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(604800),
+            console: ConsoleJwtConfig::default(),
         }
+    }
+}
+
+/// Independent signing keys, injected by the deployment secret provider.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConsoleJwtConfig {
+    secret_dev: Option<Secret<String>>,
+    secret_tenant: Option<Secret<String>>,
+    secret_ops: Option<Secret<String>>,
+}
+
+impl ConsoleJwtConfig {
+    /// Returns the configured Dev, Tenant and Ops keys after enforcing separation and length.
+    pub(crate) fn signing_keys(&self) -> Result<Option<[&str; 3]>, config::ConfigError> {
+        let entries = [
+            ("JWT_SECRET_DEV", self.secret_dev.as_ref()),
+            ("JWT_SECRET_TENANT", self.secret_tenant.as_ref()),
+            ("JWT_SECRET_OPS", self.secret_ops.as_ref()),
+        ];
+        if entries.iter().all(|(_, key)| key.is_none()) {
+            return Ok(None);
+        }
+        let mut keys = [""; 3];
+        for (index, (name, key)) in entries.into_iter().enumerate() {
+            let key = key.map(|key| key.expose().as_str()).ok_or_else(|| {
+                config::ConfigError::Message(format!("{name} must be configured"))
+            })?;
+            if key.len() < 32 || key.trim().is_empty() {
+                return Err(config::ConfigError::Message(format!(
+                    "{name} must contain at least 32 bytes of signing material"
+                )));
+            }
+            if keys[..index].contains(&key) {
+                return Err(config::ConfigError::Message(format!(
+                    "{name} must differ from the other console keys"
+                )));
+            }
+            keys[index] = key;
+        }
+        Ok(Some(keys))
     }
 }
 

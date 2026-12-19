@@ -16,13 +16,15 @@
 #    never stops, restarts or connects to any other server.
 #  * `run` uses a unique id per invocation (mp-tenv-<pid>-<rand>) unless MP_TEST_ENV_ID is set, so concurrent runs and
 #    long-lived `up` environments (default id mp-mig) do not interfere. Teardown runs from an EXIT/INT/TERM trap.
-#  * Data lives on tmpfs; nothing persists after teardown.
+#  * PostgreSQL uses tmpfs by default. MP_TEST_PG_STORAGE=volume uses a Docker data volume for disk I/O benchmarks.
+#    Teardown removes the anonymous volume with its container.
 # Inside `run`, scripts/migrate/test-env/ is prepended to PATH: it provides `psql`, `pg_isready` and `redis-cli`
 # wrappers that execute inside the throwaway containers when the host lacks those clients.
 # Environment: MP_TEST_ENV_ID, MP_TEST_PG_DB (default mp_platform), PG_IMAGE, REDIS_IMAGE, NATS_IMAGE, MP_TEST_ENV_NATS=0 (skip NATS), MP_TEST_ENV_MIGRATE=1
 # (apply backend migrations before the command in `run`), MP_TEST_ENV_MIGRATE_IM=1 (`migrate` also applies the im group
 # db/migrations/im after the core group, ADR-0007; f2 task 6.15), MP_TEST_ENV_SCYLLA=1 (also start a throwaway ScyllaDB for the
 # optional `scylla-backend` feature, ADR-0022; SCYLLA_IMAGE overrides the image).
+# MP_TEST_PG_STAT_STATEMENTS=1 preloads pg_stat_statements on the throwaway PostgreSQL server.
 # ScyllaDB: the driver connects to the address the node advertises, so the node runs with broadcast-rpc-address
 # 127.0.0.1 and native/shard-aware ports equal to two free host ports picked at start (published 1:1 on 127.0.0.1;
 # no tmpfs, so contract tests may `docker stop/start` this container to simulate an outage);
@@ -131,13 +133,23 @@ wait_ready() {
 
 # start_containers: run PG/Redis(/NATS) for the current ID and wait until they accept connections.
 start_containers() {
+  local pg_storage=()
+  case "${MP_TEST_PG_STORAGE:-tmpfs}" in
+    tmpfs) pg_storage=(--tmpfs /var/lib/postgresql/data) ;;
+    volume) pg_storage=(--mount type=volume,destination=/var/lib/postgresql/data) ;;
+    *) log 'MP_TEST_PG_STORAGE must be tmpfs or volume'; return 2 ;;
+  esac
   log "starting ${PG_IMAGE} / ${REDIS_IMAGE}$([[ "${WITH_NATS}" == 1 ]] && echo " / ${NATS_IMAGE}") as ${ID}-*"
+  set --
+  if [[ "${MP_TEST_PG_STAT_STATEMENTS:-0}" == 1 ]]; then
+    set -- postgres -c shared_preload_libraries=pg_stat_statements
+  fi
   # POSTGRES_HOST_AUTH_METHOD=trust: avoids SCRAM (OpenSSL HMAC in libpq) on r2d2 background connects that race
   # process exit after OpenSSL atexit cleanup -- the cause of intermittent SIGSEGV at test-binary exit
   # (recorded defect D-S2-05). Throwaway, loopback-only container.
   docker run -d --name "${PG_NAME}" --label "${LABEL}" -e POSTGRES_PASSWORD="${PG_PASSWORD}" -e POSTGRES_DB="${PG_DB}" \
     -e POSTGRES_HOST_AUTH_METHOD=trust \
-    -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data "${PG_IMAGE}" >/dev/null
+    -p 127.0.0.1::5432 "${pg_storage[@]}" "${PG_IMAGE}" "$@" >/dev/null
   docker run -d --name "${REDIS_NAME}" --label "${LABEL}" -p 127.0.0.1::6379 "${REDIS_IMAGE}" \
     redis-server --save '' --appendonly no >/dev/null
   docker run -d --name "${MINIO_NAME}" --label "${LABEL}" -p 127.0.0.1::9000 --tmpfs /data \
@@ -239,12 +251,23 @@ up() {
 
 # apply_dir <dir>: apply every <dir>/*/up.sql in order to the throwaway database.
 apply_dir() {
-  local dir="$1" m
+  local dir="$1" m mode sql
+  local psql_args=(-h 127.0.0.1 -U postgres -d "${PG_DB}" -v ON_ERROR_STOP=1 -q)
   log "applying $(ls -d "${dir}"/*/ | wc -l | tr -d ' ') migrations from ${dir#"${ROOT}"/}"
   for m in $(ls -d "${dir}"/*/ | sort); do
     [[ -f "${m}up.sql" ]] || continue
-    docker exec -i "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -v ON_ERROR_STOP=1 --single-transaction -q < "${m}up.sql" >/dev/null \
-      || { log "migration failed: $(basename "$m")"; exit 1; }
+    mode=transactional
+    if [[ -f "${m}metadata.toml" ]]; then
+      mode="$(node "${ROOT}/scripts/migrate/transaction-mode.mjs" "${m}up.sql")" || return 1
+    fi
+    if [[ "${mode}" == standalone ]]; then
+      sql="$(cat "${m}up.sql")" || return 1
+      docker exec "${PG_NAME}" psql "${psql_args[@]}" -c "${sql}" >/dev/null \
+        || { log "migration failed: $(basename "$m")"; return 1; }
+    else
+      docker exec -i "${PG_NAME}" psql "${psql_args[@]}" -1 -f - < "${m}up.sql" >/dev/null \
+        || { log "migration failed: $(basename "$m")"; return 1; }
+    fi
   done
 }
 

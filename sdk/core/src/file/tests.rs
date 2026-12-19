@@ -3355,7 +3355,10 @@ async fn test_file_upload_without_auth() {
     assert!(result.is_err());
     assert!(matches!(
         result.unwrap_err(),
-        SdkError::AuthenticationError(_)
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AuthenticationError(_),
+            ..
+        }
     ));
 }
 
@@ -3375,7 +3378,13 @@ async fn test_file_transport_mode_http_forces_http_without_protocol_calls() {
     let result = file_client
         .download_with_progress::<TestProgressCallback>("fid-local", None)
         .await;
-    assert!(matches!(result, Err(SdkError::NetworkError(_))));
+    assert!(matches!(
+        result,
+        Err(crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        })
+    ));
     assert!(transport.method_calls().is_empty());
 }
 
@@ -3390,7 +3399,10 @@ async fn test_file_transport_mode_rpc_requires_protocol_runtime() {
         .download_with_progress::<TestProgressCallback>("fid-local", None)
         .await;
     match result {
-        Err(SdkError::FileOperationError(message)) => {
+        Err(crate::SdkError {
+            diagnostic: crate::SdkErrorKind::FileOperationError(message),
+            ..
+        }) => {
             assert!(
                 message.contains("file transport mode is rpc"),
                 "unexpected error message: {}",
@@ -5321,7 +5333,7 @@ async fn test_file_manager_large_upload_forwards_media_metadata_in_multipart_ini
     };
 
     let result = file_manager
-        .upload_large_file_with_media::<TestProgressCallback>(
+        .upload_large_file_with_media(
             Bytes::from_static(b"abcdef"),
             "video.mp4",
             None,
@@ -5494,7 +5506,7 @@ async fn test_file_manager_large_upload_forwards_media_metadata_in_presigned_ini
     };
 
     let result = file_manager
-        .upload_large_file_with_media::<TestProgressCallback>(
+        .upload_large_file_with_media(
             Bytes::from_static(b"abcdef"),
             "video.mp4",
             None,
@@ -8878,8 +8890,13 @@ async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
 
 #[cfg(feature = "ffmpeg-linked")]
 #[tokio::test]
-async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
-    let fixture_path = std::path::Path::new("/Volumes/KIOXIA/Mp/demos/WEBM_AgADLT8AAgiT0Uk.webm");
+async fn test_transparent_webm_fixture_derives_render_frames() {
+    let fixture_path = std::env::var_os("MP_TEST_CUSTOM_EMOJI_WEBM")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/media/alpha-vp9.webm")
+        });
     assert!(
         fixture_path.is_file(),
         "custom emoji WebM fixture must exist at {}",
@@ -8893,7 +8910,7 @@ async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
 
     let src_file_id = "custom-emoji-real-webm-1";
     let src_path = cache_dir.join("custom-emoji-real-webm-1.webm");
-    std::fs::copy(fixture_path, &src_path).expect("copy custom emoji fixture");
+    std::fs::copy(&fixture_path, &src_path).expect("copy custom emoji fixture");
 
     let auth = AuthManager::new("https://api.example.com".to_string())
         .await
@@ -9319,8 +9336,14 @@ async fn test_file_upload_with_auth() {
     // Should fail with network error, not auth error
     assert!(result.is_err());
     match result.unwrap_err() {
-        SdkError::NetworkError(_) => {} // Expected
-        SdkError::AuthenticationError(_) => panic!("Should not be auth error"),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        } => {} // Expected
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AuthenticationError(_),
+            ..
+        } => panic!("Should not be auth error"),
         _ => {} // Other errors are also acceptable for this test
     }
 }

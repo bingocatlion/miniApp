@@ -349,6 +349,7 @@ pub(crate) fn send_plain(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     batch: &PlainBatch,
+    durable_dispatch: bool,
 ) -> Result<PlainSendOutcome, EnvelopeStorageError> {
     with_envelope_scope(conn, scope, |tx| {
         if !has_sync_baseline_in_scope(tx, scope)? {
@@ -445,8 +446,14 @@ pub(crate) fn send_plain(
                 envelope: Some(envelope),
                 ..Default::default()
             };
-            let sender_pts =
-                append_account_updates(tx, scope, &recipients, |_| message.clone(), &mut updates)?;
+            let sender_pts = append_account_updates(
+                tx,
+                scope,
+                &recipients,
+                |_| message.clone(),
+                &mut updates,
+                durable_dispatch,
+            )?;
             store_message_and_receipt(
                 tx,
                 scope,
@@ -752,6 +759,7 @@ fn append_account_updates(
     recipients: &[i64],
     project: impl Fn(i64) -> StoredMessage,
     updates: &mut Vec<UpdateMessage>,
+    durable_dispatch: bool,
 ) -> Result<i64, EnvelopeStorageError> {
     let mut sender_pts = None;
     for &user in recipients {
@@ -792,6 +800,9 @@ fn append_account_updates(
             unreachable!("the PTS event builder returns WritePts");
         };
         append_pts_message_on(tx, key, &written)?;
+        if durable_dispatch && !submits {
+            crate::push::offline_outbox::enqueue(tx, scope.tenant_id, scope.app_id, user, pts)?;
+        }
         updates.push(written);
     }
     sender_pts.ok_or_else(|| EnvelopeStorageError::Internal("sender PTS missing".into()))

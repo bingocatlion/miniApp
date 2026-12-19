@@ -510,7 +510,7 @@ impl StorageManager for InMemoryStorageManager {
 
             conversation_messages
                 .entry(conversation_id)
-                .or_insert_with(Vec::new)
+                .or_default()
                 .push(index);
         }
 

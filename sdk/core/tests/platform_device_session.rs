@@ -5,140 +5,131 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use ed25519_dalek::{Signature, Signer, SigningKey};
+use ed25519_dalek::{Signature, SigningKey};
 use mp_kernel::{
     host_key::{derive_sign_key, GeneratedHostKey},
     ids::{OpaqueToken, PublicIdKind, TokenPrefix},
 };
 use mp_sdk_core::{
     device_session::{DeviceSessionProvider, DeviceSigner},
-    MpConfig, MpSdkBuilder, SdkResult,
+    MpConfig, MpSdkBuilder,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
 };
 
-struct TestSigner(SigningKey);
+/// Trace lines from a real signed distribution request carry the app context and correlation ID.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_log_signed_launch_metadata_without_logging_the_device_session() {
+    struct LogSink(tokio::sync::mpsc::UnboundedSender<String>);
 
-#[async_trait::async_trait]
-impl DeviceSigner for TestSigner {
-    /// Supply the test enrollment public key.
-    fn public_key(&self) -> [u8; 32] {
-        self.0.verifying_key().to_bytes()
-    }
-
-    /// Use the test key to sign the exact proof requested by the SDK.
-    async fn sign(&self, message: &[u8]) -> SdkResult<[u8; 64]> {
-        Ok(self.0.sign(message).to_bytes())
-    }
-}
-
-struct CapturedRequest {
-    body: Value,
-    headers: HashMap<String, String>,
-}
-
-/// Capture and verify a signed request before replying with a platform envelope.
-async fn exchange(
-    listener: &TcpListener,
-    path: &str,
-    host: &str,
-    sign_key: &[u8; 32],
-    data: Value,
-) -> CapturedRequest {
-    exchange_envelope(
-        listener,
-        path,
-        host,
-        sign_key,
-        "200 OK",
-        json!({"code": 0, "data": data}),
-    )
-    .await
-}
-
-/// Capture the wire request and return a specified status and catalog envelope.
-async fn exchange_envelope(
-    listener: &TcpListener,
-    path: &str,
-    host: &str,
-    sign_key: &[u8; 32],
-    status: &str,
-    response: Value,
-) -> CapturedRequest {
-    let (mut stream, headers, bytes) = read_request(listener, path).await;
-    assert_eq!(headers["x-host-key"], host);
-    let timestamp: i64 = headers["x-host-ts"].parse().unwrap();
-    assert!(timestamp.abs_diff(chrono::Utc::now().timestamp()) < 15);
-    let canonical = format!(
-        "POST\n{path}\n\n{}\n{}",
-        headers["x-host-ts"],
-        hex::encode(Sha256::digest(&bytes))
-    );
-    ring::hmac::verify(
-        &ring::hmac::Key::new(ring::hmac::HMAC_SHA256, sign_key),
-        canonical.as_bytes(),
-        &hex::decode(&headers["x-host-sign"]).unwrap(),
-    )
-    .unwrap();
-    let request_id = &headers["x-request-id"];
-    assert_eq!(
-        uuid::Uuid::parse_str(request_id).unwrap().get_version_num(),
-        7
-    );
-    reply(&mut stream, status, response).await;
-    let body: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(body["request_id"], request_id.as_str());
-    CapturedRequest { body, headers }
-}
-
-/// Capture one request without assuming an authentication scheme or body encoding.
-async fn read_request(
-    listener: &TcpListener,
-    path: &str,
-) -> (
-    BufReader<tokio::net::TcpStream>,
-    HashMap<String, String>,
-    Vec<u8>,
-) {
-    let (socket, _) = listener.accept().await.unwrap();
-    let mut stream = BufReader::new(socket);
-    let mut line = String::new();
-    stream.read_line(&mut line).await.unwrap();
-    assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
-    let mut headers = HashMap::new();
-    loop {
-        line.clear();
-        assert!(stream.read_line(&mut line).await.unwrap() > 0);
-        if line == "\r\n" {
-            break;
+    impl mp_sdk_core::logging::SdkLogSink for LogSink {
+        /// Captures the sanitized operation text in request order.
+        fn log(&self, _: tracing::Level, _: &str, message: &str) {
+            let _ = self.0.send(message.into());
         }
-        let (name, value) = line.trim_end().split_once(": ").unwrap();
-        assert!(headers
-            .insert(name.to_ascii_lowercase(), value.to_owned())
-            .is_none());
     }
-    let mut bytes = vec![0; headers["content-length"].parse().unwrap()];
-    stream.read_exact(&mut bytes).await.unwrap();
-    (stream, headers, bytes)
+
+    let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let fixture = AppBindingFixture::with_builder(|builder| {
+        builder
+            .logging(mp_sdk_core::LoggingConfig {
+                level: "debug".into(),
+                ..Default::default()
+            })
+            .log_sink(Arc::new(LogSink(send)))
+    })
+    .await;
+    // An unconfigured SDK may be the first to reach the shared tracing callsites.
+    let unlogged = AppBindingFixture::new().await;
+    unlogged.authorize(true).await;
+    unlogged.sdk.shutdown().await.unwrap();
+
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    fixture.bind_launch(Some(&device), &[]).await;
+    fixture.sdk.shutdown().await.unwrap();
+
+    let lines = tokio::time::timeout(Duration::from_secs(4), async {
+        let mut lines = Vec::new();
+        while let Some(line) = received.recv().await {
+            lines.push(line);
+        }
+        lines
+    })
+    .await
+    .unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("method=dist.launch.check")
+                && line.contains(&format!("app_id={}", fixture.app_id))
+                && line.contains("request_id=")),
+        "missing signed launch correlation in {lines:?}"
+    );
+    assert!(lines.iter().all(|line| !line.contains(device.expose())));
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| {
+                line.starts_with("sending signed platform request")
+                    && line.contains("method=dist.launch.check")
+            })
+            .count(),
+        1,
+        "each logged request must belong to the configured instance: {lines:?}"
+    );
 }
 
-/// Answer a request with a JSON envelope or OAuth receipt.
-async fn reply(stream: &mut BufReader<tokio::net::TcpStream>, status: &str, response: Value) {
-    let response = response.to_string();
-    stream
-        .write_all(
-            format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-                response.len()
-            )
-            .as_bytes(),
-        )
-        .await
-        .unwrap();
+#[path = "support/signed_host.rs"]
+mod signed_host;
+
+#[cfg(feature = "updates")]
+#[path = "support/persisted_app_tokens.rs"]
+mod persisted_app_tokens;
+
+#[cfg(feature = "updates")]
+use mp_sdk_core::app_session::{BindOptions, HostTokenRefreshReason, HostUserTokenProvider};
+#[cfg(feature = "updates")]
+use signed_host::AppBindingFixture;
+use signed_host::{exchange, exchange_envelope, read_request, reply, TestSigner};
+
+/// Records refresh signals from the SDK while providing a cached host token.
+#[cfg(feature = "updates")]
+struct TestHostTokenProvider {
+    token: OpaqueToken,
+    reads: std::sync::atomic::AtomicUsize,
+    refreshes: std::sync::Mutex<Vec<HostTokenRefreshReason>>,
+}
+
+#[cfg(feature = "updates")]
+impl TestHostTokenProvider {
+    /// Starts with a unique fixture token and no refresh signals.
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            token: OpaqueToken::generate(TokenPrefix::HostUser).unwrap(),
+            reads: Default::default(),
+            refreshes: Default::default(),
+        })
+    }
+}
+
+#[cfg(feature = "updates")]
+impl HostUserTokenProvider for TestHostTokenProvider {
+    /// Supplies the fixture's locally cached token.
+    fn current_token(&self) -> Option<String> {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(self.token.expose().to_owned())
+    }
+
+    /// Stores the refresh reason without running a network operation.
+    fn request_refresh(&self, reason: HostTokenRefreshReason) {
+        self.refreshes.lock().unwrap().push(reason);
+    }
 }
 
 /// Closing one SDK on a shared runtime aborts its signed request while another SDK still enrolls.
@@ -182,7 +173,10 @@ async fn should_cancel_only_the_closed_foundations_requests_on_a_host_runtime() 
     closing.shutdown().await.unwrap();
     assert!(matches!(
         enrolling.await.unwrap(),
-        Err(mp_sdk_core::SdkError::OperationCancelled),
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::OperationCancelled,
+            ..
+        }),
     ));
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(2), abandoned.read(&mut [0u8; 1]))
@@ -218,255 +212,116 @@ async fn should_cancel_only_the_closed_foundations_requests_on_a_host_runtime() 
     assert_eq!(host.spawn(async { 42 }).await.unwrap(), 42);
 }
 
+/// Reads the mapped host's cached token and requests one refresh for a shared rejection.
 #[cfg(feature = "updates")]
-struct AppBindingFixture {
-    server: TcpListener,
-    sdk: Arc<mp_sdk_core::MpSdk>,
-    host: String,
-    host_secret: zeroize::Zeroizing<String>,
-    signing_key: zeroize::Zeroizing<[u8; 32]>,
-    signer: Arc<TestSigner>,
-    app_id: String,
-    device_ref: String,
-    user_ref: String,
-    host_user: OpaqueToken,
-    request_domains: Vec<String>,
-    _temp: tempfile::TempDir,
+#[tokio::test]
+async fn should_read_the_mapped_host_port_and_notify_once_after_device_binding_is_rejected() {
+    let port = TestHostTokenProvider::new();
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.host_user_token_provider(port.clone()))
+            .await;
+    let invalid = fixture
+        .sdk
+        .bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: "invalid",
+                host_user_token: None,
+            },
+        )
+        .await;
+    assert_eq!(invalid.unwrap_err().error_code(), 1302);
+    assert_eq!(port.reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+    let ticket = fixture.authorize(true).await;
+    let bind = || {
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: None,
+            },
+        )
+    };
+    let (first, second, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            bind(),
+            bind(),
+            fixture.reply_to_host_binding(
+                Some(port.token.expose()),
+                "401 Unauthorized",
+                json!({"code":3414}),
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(first.unwrap_err().error_code(), 3414);
+    assert_eq!(second.unwrap_err().error_code(), 3414);
+    assert_eq!(
+        *port.refreshes.lock().unwrap(),
+        [HostTokenRefreshReason::Rejected]
+    );
 }
 
+/// A rejected background renewal signals the mapped host and accepts a same-user replacement.
 #[cfg(feature = "updates")]
-impl AppBindingFixture {
-    /// Create an isolated SDK and its signed mock distribution and Auth server.
-    async fn new() -> Self {
-        Self::with_virtual_file_prefix("difile://").await
-    }
-
-    /// Configure the SDK with the same virtual scheme as its fixture host.
-    async fn with_virtual_file_prefix(prefix: &str) -> Self {
-        Self::with_builder(|builder| builder.virtual_file_prefix(prefix)).await
-    }
-
-    /// Applies optional host features before building the SDK.
-    async fn with_builder(configure: impl FnOnce(MpSdkBuilder) -> MpSdkBuilder) -> Self {
-        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let host = GeneratedHostKey::generate().unwrap();
-        let signing_key = derive_sign_key(&host.host_key, &host.secret);
-        let signer = Arc::new(TestSigner(SigningKey::from_bytes(&[41; 32])));
-        let temp = tempfile::tempdir().unwrap();
-        let builder = MpSdkBuilder::new(MpConfig {
-            host_key: host.host_key.clone(),
-            host_secret: host.secret.clone(),
-            base_url: format!("http://{}", server.local_addr().unwrap()),
-            storage_root: temp.path().join("instance"),
-        })
-        .device("application-fixture", "ios", signer.clone());
-        let sdk = configure(builder).build().await.unwrap();
-        Self {
-            server,
-            sdk,
-            host: host.host_key,
-            host_secret: host.secret,
-            signing_key,
-            signer,
-            app_id: PublicIdKind::MiniApp.encode(431),
-            device_ref: PublicIdKind::DeviceKey.encode(432),
-            user_ref: PublicIdKind::EndUser.encode(433),
-            host_user: OpaqueToken::generate(TokenPrefix::HostUser).unwrap(),
-            request_domains: Vec::new(),
-            _temp: temp,
-        }
-    }
-
-    /// Reconstructs the same private device scope after the live SDK is dropped.
-    fn restart_config(&self) -> MpConfig {
-        MpConfig {
-            host_key: self.host.clone(),
-            host_secret: self.host_secret.clone(),
-            base_url: self.sdk.base_url().as_str().to_owned(),
-            storage_root: self.sdk.storage_root().to_owned(),
-        }
-    }
-
-    /// Issue an authentic launch ticket before exercising application binding.
-    async fn authorize(&self, enroll: bool) -> String {
-        self.authorize_with_capabilities(enroll, &["im"]).await
-    }
-
-    /// Issue a signed launch receipt with the requested reviewed capabilities.
-    async fn authorize_with_capabilities(&self, enroll: bool, capabilities: &[&str]) -> String {
-        self.authorize_for_release(enroll, capabilities, None, None)
-            .await
-    }
-
-    /// Issue a signed launch receipt containing the selected release when supplied.
-    async fn authorize_for_release(
-        &self,
-        enroll: bool,
-        capabilities: &[&str],
-        release: Option<(i64, &str)>,
-        scene: Option<u32>,
-    ) -> String {
-        self.authorize_for_selector(&self.app_id, enroll, capabilities, release, scene)
-            .await
-    }
-
-    /// Registers the signed receipt against a selector that may be an alias.
-    async fn authorize_for_selector(
-        &self,
-        selector: &str,
-        enroll: bool,
-        capabilities: &[&str],
-        release: Option<(i64, &str)>,
-        scene: Option<u32>,
-    ) -> String {
-        self.authorize_for_scopes(
-            selector,
-            enroll,
-            capabilities,
-            release,
-            scene,
-            &["openid", "im.session", "offline_access"],
-        )
-        .await
-    }
-
-    /// Issue a receipt with the exact scopes approved for this application launch.
-    async fn authorize_for_scopes(
-        &self,
-        selector: &str,
-        enroll: bool,
-        capabilities: &[&str],
-        release: Option<(i64, &str)>,
-        scene: Option<u32>,
-        scopes: &[&str],
-    ) -> String {
-        let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
-        let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
-        let peer = async {
-            if enroll {
-                exchange(&self.server, "/v1/dist/device:register", &self.host, &self.signing_key, json!({
-                    "device_key_ref": self.device_ref,
-                    "manifest_token": manifest.expose(),
-                    "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
-                })).await;
-            }
-            let mut receipt = json!({
-                "allowed": true, "app_id": self.app_id, "path": "pages/index",
-                "launch_ticket": ticket.expose(),
-                "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
-                "capabilities": capabilities, "scopes": scopes,
-                "allowed_domains": {"request": self.request_domains, "download": [], "upload": [], "socket": []}
-            });
-            if let Some((code, name)) = release {
-                receipt["version_code"] = json!(code);
-                receipt["version_name"] = json!(name);
-            }
-            exchange(
-                &self.server,
-                "/v1/dist/launch:check",
-                &self.host,
-                &self.signing_key,
-                receipt,
-            )
+#[tokio::test]
+async fn should_notify_the_host_when_a_bound_device_renewal_is_rejected() {
+    let port = TestHostTokenProvider::new();
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.host_user_token_provider(port.clone()))
             .await;
-        };
-        let prepare = async {
-            match scene {
-                Some(scene) => {
-                    self.sdk
-                        .prepare_launch_in_scene(selector, Default::default(), scene)
-                        .await
-                }
-                None => self.sdk.prepare_launch(selector).await,
-            }
-        };
-        let ((), plan) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(peer, prepare)
-        })
-        .await
-        .unwrap();
-        plan.unwrap().ticket.unwrap()
-    }
-
-    /// Check the enrollment proof and respond with the requested Auth outcome.
-    async fn reply_to_binding(&self, status: &str, response: Value) {
-        self.reply_to_host_binding(Some(self.host_user.expose()), status, response)
-            .await;
-    }
-
-    /// Checks that the device signed a fresh challenge for the supplied host account token.
-    async fn reply_to_host_binding(
-        &self,
-        host_user_token: Option<&str>,
-        status: &str,
-        response: Value,
-    ) {
-        let raw = [22; 32];
-        let challenge = URL_SAFE_NO_PAD.encode(raw);
-        let request = exchange(
-            &self.server,
-            "/oauth2/device:challenge",
-            &self.host,
-            &self.signing_key,
-            json!({"challenge": challenge, "expires_in": 60}),
+    let ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let binding = fixture.sdk.bind_app(
+        &fixture.app_id,
+        BindOptions {
+            launch_ticket: &ticket,
+            host_user_token: None,
+        },
+    );
+    let (bound, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(binding, fixture.reply_to_host_binding(Some(port.token.expose()), "200 OK", json!({"code":0,"data":{
+            "device_session":device.expose(), "expires_in":3600, "user_ref":fixture.user_ref,
+        }})))
+    }).await.unwrap();
+    let bound = bound.unwrap();
+    let tokens = bound.token_provider(&["openid"]).unwrap();
+    let (declined, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            tokens.current(),
+            fixture.reply_to_host_binding(None, "401 Unauthorized", json!({"code":3414}))
         )
-        .await;
-        assert_eq!(request.body["device_key_ref"], self.device_ref);
-        let request = exchange_envelope(
-            &self.server,
-            "/oauth2/device:session",
-            &self.host,
-            &self.signing_key,
-            status,
-            response,
-        )
-        .await;
-        assert_eq!(request.body["device_key_ref"], self.device_ref);
-        assert_eq!(request.body["challenge"], challenge);
-        assert!(request.body["host_user_token"].as_str() == host_user_token);
-        let mut message = raw.to_vec();
-        message.extend_from_slice(b"https://127.0.0.1");
-        let signature = URL_SAFE_NO_PAD
-            .decode(request.body["signature"].as_str().unwrap())
-            .unwrap();
-        self.signer
-            .0
-            .verifying_key()
-            .verify_strict(&message, &Signature::from_slice(&signature).unwrap())
-            .unwrap();
-    }
+    })
+    .await
+    .unwrap();
+    assert_eq!(declined.unwrap_err().error_code(), 3414);
+    assert_eq!(
+        *port.refreshes.lock().unwrap(),
+        [HostTokenRefreshReason::Rejected]
+    );
 
-    /// Requests a fresh launch, optionally enrolling and authenticating the fixture device.
-    async fn bind_launch(
-        &self,
-        device: Option<&OpaqueToken>,
-        capabilities: &[&str],
-    ) -> mp_sdk_core::app_session::AppSession {
-        let ticket = self
-            .authorize_with_capabilities(device.is_some(), capabilities)
-            .await;
-        let start = self.sdk.bind_app(
-            &self.app_id,
-            mp_sdk_core::app_session::BindOptions {
-                launch_ticket: &ticket,
-                host_user_token: Some(self.host_user.expose()),
-            },
-        );
-        let Some(device) = device else {
-            return start.await.unwrap();
-        };
-        let ((), session) = tokio::join!(
-            self.reply_to_binding(
-                "200 OK",
-                json!({"code": 0, "data": {
-                    "device_session": device.expose(), "expires_in": 86400,
-                    "user_ref": self.user_ref,
-                }})
-            ),
-            start,
-        );
-        session.unwrap()
-    }
+    let rotated = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+    let replacement = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let (updated, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(fixture.sdk.update_host_user_token(rotated.expose().to_owned()), fixture.reply_to_host_binding(Some(rotated.expose()), "200 OK", json!({"code":0,"data":{
+            "device_session":replacement.expose(), "expires_in":86400, "user_ref":fixture.user_ref,
+        }})))
+    }).await.unwrap();
+    updated.unwrap();
+    assert_eq!(bound.user_ref().unwrap(), fixture.user_ref);
+    let current = tokio::time::timeout(
+        Duration::from_secs(1),
+        fixture
+            .sdk
+            .device_sessions()
+            .unwrap()
+            .current(Some(rotated.expose())),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(current.token() == replacement.expose());
 }
 
 /// A refreshed host token is accepted only for the current account and never after logout.
@@ -596,6 +451,355 @@ async fn should_revoke_existing_launches_when_a_refresh_changes_the_host_account
         .verify_launch_ticket(&ticket, &fixture.app_id)
         .is_err());
     assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+}
+
+/// Native registration replaces the anonymous receipt and authorizes the waiting app launch.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_bind_app_with_registered_native_device_session() {
+    use mp_sdk_core::{
+        native_account::{NativeLoginIdKind, NativeOtpPurpose},
+        readiness::AccountState,
+        HostIdentity,
+    };
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    let ticket = fixture.authorize_with_capabilities(true, &[]).await;
+    let anonymous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let enrolled = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let auth = async {
+        fixture
+            .reply_to_host_binding(
+                None,
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": anonymous.expose(), "expires_in": 86400,
+                }}),
+            )
+            .await;
+        let authorized = format!("Device {}", anonymous.expose());
+        let (mut stream, headers, body) = read_request(&fixture.server, "/oauth2/native:otp").await;
+        assert_eq!(headers["authorization"], authorized);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({
+                "login_id": "fixture@example.org", "purpose": "register"
+            })
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"expires_in": 600}}),
+        )
+        .await;
+        let (mut stream, headers, body) =
+            read_request(&fixture.server, "/oauth2/native:register").await;
+        assert_eq!(headers["authorization"], authorized);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({
+                "login_id": "fixture@example.org", "login_id_kind": "email",
+                "password": "fixture-password", "otp": "012345"
+            })
+        );
+        reply(&mut stream, "200 OK", json!({"code": 0, "data": {
+            "device_session": enrolled.expose(), "expires_in": 86400, "user_ref": fixture.user_ref,
+        }})).await;
+    };
+
+    // when
+    let flow = async {
+        let ttl = account
+            .request_code("fixture@example.org", NativeOtpPurpose::Register)
+            .await
+            .unwrap();
+        assert_eq!(ttl, Duration::from_secs(600));
+        assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+        account
+            .register(
+                "fixture@example.org",
+                NativeLoginIdKind::Email,
+                "fixture-password",
+                "012345",
+            )
+            .await
+            .unwrap()
+    };
+    let ((), user_ref) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, flow) })
+            .await
+            .unwrap();
+
+    // then
+    assert_eq!(user_ref, fixture.user_ref);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+    let bound = tokio::time::timeout(
+        Duration::from_secs(2),
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: None,
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(bound.user_ref().unwrap(), fixture.user_ref);
+    assert_eq!(
+        fixture
+            .sdk
+            .device_sessions()
+            .unwrap()
+            .current(None)
+            .await
+            .unwrap()
+            .token(),
+        enrolled.expose()
+    );
+}
+
+/// The MFA rejection keeps the anonymous device available for an explicit OTP login.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_use_same_anonymous_device_when_native_login_requires_otp() {
+    use mp_sdk_core::{
+        native_account::{NativeLoginProof, NativeOtpPurpose},
+        readiness::AccountState,
+        HostIdentity,
+    };
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    fixture.authorize_with_capabilities(true, &[]).await;
+    let anonymous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let enrolled = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let auth =
+        async {
+            fixture
+                .reply_to_host_binding(
+                    None,
+                    "200 OK",
+                    json!({"code":0,"data":{
+                        "device_session": anonymous.expose(), "expires_in":86400,
+                    }}),
+                )
+                .await;
+            let authorized = format!("Device {}", anonymous.expose());
+            let (mut stream, headers, body) =
+                read_request(&fixture.server, "/oauth2/native:login").await;
+            assert_eq!(headers["authorization"], authorized);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "login_id": "+12025550124", "password": "fixture-password",
+                })
+            );
+            reply(&mut stream, "401 Unauthorized", json!({"code":1104})).await;
+            let (mut stream, headers, body) =
+                read_request(&fixture.server, "/oauth2/native:otp").await;
+            assert_eq!(headers["authorization"], authorized);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "login_id": "+12025550124", "purpose": "login",
+                })
+            );
+            reply(
+                &mut stream,
+                "200 OK",
+                json!({"code":0,"data":{"expires_in":600}}),
+            )
+            .await;
+            let (mut stream, headers, body) =
+                read_request(&fixture.server, "/oauth2/native:login").await;
+            assert_eq!(headers["authorization"], authorized);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "login_id": "+12025550124", "otp": "032145",
+                })
+            );
+            reply(&mut stream, "200 OK", json!({"code":0,"data":{
+            "device_session":enrolled.expose(),"expires_in":86400,"user_ref":fixture.user_ref,
+        }})).await;
+        };
+
+    // when
+    let flow = async {
+        let error = account
+            .login(
+                "+12025550124",
+                NativeLoginProof::Password("fixture-password"),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.error_code(), 1104);
+        assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+        account
+            .request_code("+12025550124", NativeOtpPurpose::Login)
+            .await
+            .unwrap();
+        account
+            .login("+12025550124", NativeLoginProof::Otp("032145"))
+            .await
+            .unwrap()
+    };
+    let ((), user_ref) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, flow) })
+            .await
+            .unwrap();
+
+    // then
+    assert_eq!(user_ref, fixture.user_ref);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+    assert_eq!(
+        fixture
+            .sdk
+            .device_sessions()
+            .unwrap()
+            .current(None)
+            .await
+            .unwrap()
+            .token(),
+        enrolled.expose()
+    );
+    assert_eq!(
+        account
+            .request_code("+12025550124", NativeOtpPurpose::Login)
+            .await
+            .unwrap_err()
+            .error_code(),
+        9011
+    );
+}
+
+/// A newly anonymous device invalidates launches from the previous native account.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_revoke_old_app_when_native_device_becomes_anonymous() {
+    use mp_sdk_core::{native_account::NativeOtpPurpose, readiness::AccountState, HostIdentity};
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    let ticket = fixture.authorize_with_capabilities(true, &[]).await;
+    let previous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let anonymous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), previous_app) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_host_binding(None, "200 OK", json!({"code":0,"data":{
+                "device_session":previous.expose(), "expires_in":3600,"user_ref":fixture.user_ref,
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions {launch_ticket: &ticket, host_user_token: None})
+        )
+    }).await.unwrap();
+    let previous_app = previous_app.unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let auth = async {
+        fixture
+            .reply_to_host_binding(
+                None,
+                "200 OK",
+                json!({"code":0,"data":{
+                    "device_session":anonymous.expose(),"expires_in":86400,
+                }}),
+            )
+            .await;
+        let (mut stream, headers, _) = read_request(&fixture.server, "/oauth2/native:otp").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Device {}", anonymous.expose())
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{"expires_in":600}}),
+        )
+        .await;
+    };
+
+    // when
+    let ((), result) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            auth,
+            account.request_code("fixture@example.org", NativeOtpPurpose::Login)
+        )
+    })
+    .await
+    .unwrap();
+
+    // then
+    assert_eq!(result.unwrap(), Duration::from_secs(600));
+    assert!(previous_app.user_ref().is_err());
+    assert!(fixture
+        .sdk
+        .verify_launch_ticket(&ticket, &fixture.app_id)
+        .is_err());
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+}
+
+/// A revoked receipt is retired without resending the OTP request automatically.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_issue_fresh_device_session_on_explicit_retry_after_native_otp_revocation() {
+    use mp_sdk_core::{native_account::NativeOtpPurpose, HostIdentity};
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    fixture.authorize_with_capabilities(true, &[]).await;
+    let revoked = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let fresh = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let request_code = || account.request_code("fixture@example.org", NativeOtpPurpose::Login);
+    let auth = async {
+        for (receipt, status, response) in [
+            (&revoked, "401 Unauthorized", json!({"code":3414})),
+            (
+                &fresh,
+                "200 OK",
+                json!({"code":0,"data":{"expires_in":600}}),
+            ),
+        ] {
+            fixture
+                .reply_to_host_binding(
+                    None,
+                    "200 OK",
+                    json!({"code":0,"data":{
+                        "device_session":receipt.expose(), "expires_in":86400,
+                    }}),
+                )
+                .await;
+            let (mut stream, headers, _) =
+                read_request(&fixture.server, "/oauth2/native:otp").await;
+            assert_eq!(
+                headers["authorization"],
+                format!("Device {}", receipt.expose())
+            );
+            reply(&mut stream, status, response).await;
+        }
+    };
+
+    // when
+    let flow = async {
+        let error = request_code().await.unwrap_err();
+        assert_eq!(error.error_code(), 3414);
+        request_code().await
+    };
+    let ((), result) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, flow) })
+            .await
+            .unwrap();
+
+    // then
+    assert_eq!(result.unwrap(), Duration::from_secs(600));
 }
 
 /// Native logout uses the last device credential after clearing all local app authority.
@@ -822,7 +1026,10 @@ async fn should_acknowledge_only_the_claimed_distribution_batch() {
     .unwrap();
     assert!(matches!(
         invalid,
-        Err(mp_sdk_core::SdkError::SerializationError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::SerializationError(_),
+            ..
+        })
     ));
     assert_eq!(queue.pending_count().await.unwrap(), 1);
     let peer = async {
@@ -1131,283 +1338,6 @@ async fn should_replay_the_same_event_ids_when_reporter_retry_after_elapses() {
     run.unwrap();
 }
 
-/// A bound app applies the signed launch allowlist before sending one developer request.
-#[cfg(all(feature = "updates", feature = "request"))]
-#[tokio::test]
-async fn should_return_9001_from_the_bound_request_when_tls_is_unavailable() {
-    use mp_sdk_core::{app_session::BindOptions, trusted_request::TrustedRequest};
-
-    // given
-    let developer = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = developer.local_addr().unwrap().port();
-    let mut fixture = AppBindingFixture::new().await;
-    fixture.request_domains.push(format!("localhost:{port}"));
-    let ticket = fixture
-        .authorize_with_capabilities(true, &["request"])
-        .await;
-    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-    let ((), app) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(
-            fixture.reply_to_binding(
-                "200 OK",
-                json!({"code": 0, "data": {
-                    "device_session": device.expose(), "expires_in": 86400, "user_ref": fixture.user_ref
-                }}),
-            ),
-            fixture.sdk.bind_app(
-                &fixture.app_id,
-                BindOptions {
-                    launch_ticket: &ticket,
-                    host_user_token: Some(fixture.host_user.expose()),
-                },
-            ),
-        )
-    })
-    .await
-    .unwrap();
-    let app = app.unwrap();
-    let request = |url| TrustedRequest {
-        url,
-        method: reqwest::Method::POST,
-        headers: reqwest::header::HeaderMap::new(),
-        body: Some(b"once".to_vec()),
-        timeout: Duration::from_secs(2),
-    };
-
-    // when
-    let blocked = app
-        .trusted_request(
-            request(format!("https://localhost:{port}/")),
-            Some(&["unknown"]),
-        )
-        .await
-        .unwrap_err();
-    let attempt = async {
-        let (mut stream, _) = developer.accept().await.unwrap();
-        assert_eq!(stream.read_u8().await.unwrap(), 0x16, "TLS ClientHello");
-    };
-    let (result, ()) = tokio::time::timeout(Duration::from_secs(4), async {
-        tokio::join!(
-            app.trusted_request(request(format!("https://localhost:{port}/")), None),
-            attempt,
-        )
-    })
-    .await
-    .unwrap();
-
-    // then
-    assert_eq!(blocked.error_code(), 3412);
-    assert_eq!(result.unwrap_err().error_code(), 9001);
-    assert_eq!(
-        app.trusted_request(request("https://localhost/".into()), Some(&["openid"]))
-            .await
-            .unwrap_err()
-            .error_code(),
-        3416
-    );
-    let rid = uuid::Uuid::now_v7();
-    let bridge = |url: String, headers: serde_json::Value| {
-        json!({
-            "__mp": {"v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": rid},
-            "url": url, "method": "POST", "headers": headers,
-            "data": {"body": "once"}, "timeout_ms": 2000,
-        })
-        .to_string()
-    };
-    let denied = fixture
-        .sdk
-        .bridge_invoke_async(
-            "MPRequest",
-            "MPRequest.request",
-            &bridge("https://localhost/".into(), json!({})),
-            Some(&fixture.app_id),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(denied.error_code(), 3416);
-    let url = format!("https://localhost:{port}/");
-    let bad_headers = fixture
-        .sdk
-        .bridge_invoke_async(
-            "MPRequest",
-            "MPRequest.request",
-            &bridge(url.clone(), json!({"Authorization": "denied"})),
-            Some(&fixture.app_id),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(bad_headers.error_code(), 1001);
-    let payload = bridge(url, json!({}));
-    let routed = fixture.sdk.bridge_invoke_async(
-        "MPRequest",
-        "MPRequest.request",
-        &payload,
-        Some(&fixture.app_id),
-    );
-    let (routed, ()) = tokio::time::timeout(Duration::from_secs(4), async {
-        tokio::join!(routed, async {
-            let (mut stream, _) = developer.accept().await.unwrap();
-            assert_eq!(
-                stream.read_u8().await.unwrap(),
-                0x16,
-                "bridge TLS ClientHello"
-            );
-        })
-    })
-    .await
-    .unwrap();
-    let failure = routed.unwrap_err().to_failure_body("MPRequest.request");
-    assert_eq!(failure["code"], 9001);
-    assert_eq!(failure["error_key"], "sdk.network_unreachable");
-    assert_eq!(failure["request_id"], json!(rid));
-    assert_eq!(failure["retryable"], true);
-    let task_id = uuid::Uuid::now_v7();
-    let mut pending: serde_json::Value =
-        serde_json::from_str(&bridge(format!("https://localhost:{port}/"), json!({}))).unwrap();
-    pending["task_id"] = json!(task_id);
-    let pending = pending.to_string();
-    let send = fixture.sdk.bridge_invoke_async(
-        "MPRequest",
-        "MPRequest.request",
-        &pending,
-        Some(&fixture.app_id),
-    );
-    let abort = async {
-        let (mut stream, _) = developer.accept().await.unwrap();
-        assert_eq!(
-            stream.read_u8().await.unwrap(),
-            0x16,
-            "active request TLS ClientHello"
-        );
-        let cancellation = json!({
-            "__mp": {"v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": uuid::Uuid::now_v7()},
-            "task_id": task_id,
-        });
-        let reply = fixture
-            .sdk
-            .bridge_invoke(
-                "MPRequest",
-                "MPRequest.abort",
-                &cancellation.to_string(),
-                Some(&fixture.app_id),
-            )
-            .unwrap();
-        assert_eq!(reply, json!({}));
-    };
-    let (cancelled, ()) =
-        tokio::time::timeout(Duration::from_secs(4), async { tokio::join!(send, abort) })
-            .await
-            .unwrap();
-    assert_eq!(cancelled.unwrap_err().error_code(), 9003);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), developer.accept())
-            .await
-            .is_err()
-    );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), fixture.server.accept())
-            .await
-            .is_err()
-    );
-}
-
-/// The real bridge intake checks the signed launch ticket and the host's container identity.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_authorize_only_the_current_bridge_launch_and_redact_ticket_rejections() {
-    #[derive(Clone, Default)]
-    struct Logs(Arc<std::sync::Mutex<Vec<u8>>>);
-
-    impl std::io::Write for Logs {
-        /// Captures the emitted security record without writing secrets to the console.
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        /// Captured records already reside in memory.
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let fixture = AppBindingFixture::new().await;
-    let other_instance = AppBindingFixture::new().await;
-    let ticket = fixture.authorize(true).await;
-    let other_app = PublicIdKind::MiniApp.encode(599);
-    let request_id = uuid::Uuid::now_v7();
-    let request = |app_id: &str| {
-        json!({
-            "__mp":{"v":1,"appId":app_id,"ticket":ticket,"rid":request_id},
-            "session_id":"example"
-        })
-        .to_string()
-    };
-    let data = request(&fixture.app_id);
-    for platform_app in [Some(fixture.app_id.as_str()), None] {
-        let accepted = fixture
-            .sdk
-            .authorize_bridge_call(&data, platform_app)
-            .unwrap();
-        assert_eq!(accepted.policy.namespace.app_id(), fixture.app_id);
-        assert_eq!(accepted.policy.capabilities, ["im"]);
-        assert_eq!(accepted.request_id, request_id);
-        assert_eq!(
-            accepted.parameters,
-            serde_json::Map::from_iter([("session_id".to_owned(), json!("example"))])
-        );
-    }
-
-    let logs = Logs::default();
-    let writer = logs.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .without_time()
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
-        let forged = request(&other_app);
-        let assert_ticket_rejected =
-            |sdk: &mp_sdk_core::MpSdk, input: &str, platform_app_id: Option<&str>| {
-                let failure = sdk
-                    .authorize_bridge_call(input, platform_app_id)
-                    .err()
-                    .unwrap();
-                assert_eq!(
-                    failure.to_failure_body("MPUpdate.watch"),
-                    json!({
-                        "errCode":1302, "errMsg":"MPUpdate.watch:fail ticket mismatch",
-                        "code":1302, "error_key":"error.tenant.access_denied", "request_id":request_id,
-                        "retryable":false, "details":{"reason":"ticket_mismatch"}
-                    })
-                );
-            };
-        assert_ticket_rejected(&fixture.sdk, &data, Some(&other_app));
-        assert_ticket_rejected(&fixture.sdk, &forged, Some(&other_app));
-        assert_ticket_rejected(&other_instance.sdk, &data, None);
-        fixture
-            .sdk
-            .close_launch_ticket(&ticket, &fixture.app_id)
-            .unwrap();
-        assert_ticket_rejected(&fixture.sdk, &data, Some(&fixture.app_id));
-    });
-    let records = logs.0.lock().unwrap();
-    let text = std::str::from_utf8(&records).unwrap();
-    assert_eq!(text.matches("launch ticket rejected").count(), 4);
-    assert!(!text.contains("mplt_"));
-}
-
-/// The bridge rejects invalid ticket authority before dispatching a watch.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_validate_the_launch_ticket_before_bridge_watch_dispatch() {
-    let fixture = AppBindingFixture::new().await;
-    let missing = fixture
-        .sdk
-        .bridge_invoke("MPUpdate", "MPUpdate.watch", "{}", None);
-    assert_eq!(missing.unwrap_err().error_code(), 1302);
-}
-
 /// A device rejection leaves the ticket usable only for the auth bridge until rebinding.
 #[cfg(feature = "updates")]
 #[tokio::test]
@@ -1517,6 +1447,102 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
     .expect("the rejected attempt and recovery should finish");
 }
 
+/// A launch grant cannot activate Store when the trusted host has disabled it.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_deny_store_in_a_host_that_did_not_enable_it() {
+    use mp_sdk_core::{readiness::StoreState, ModuleSet, SdkModule};
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let fixture = AppBindingFixture::with_builder(|builder| {
+            builder.modules(ModuleSet::empty().with(SdkModule::Updates))
+        })
+        .await;
+        let ticket = fixture.authorize_with_capabilities(true, &["store"]).await;
+        let token = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let ((), session) = tokio::join!(
+            fixture.reply_to_binding(
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": token.expose(), "expires_in": 86400,
+                    "user_ref": fixture.user_ref,
+                }}),
+            ),
+            fixture.sdk.bind_app(
+                &fixture.app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: Some(fixture.host_user.expose()),
+                },
+            ),
+        );
+        let session = session.unwrap();
+        let request = json!({"__mp": {
+            "v": 1, "appId": fixture.app_id, "ticket": ticket,
+            "rid": uuid::Uuid::now_v7(),
+        }})
+        .to_string();
+
+        let disabled = session
+            .store()
+            .err()
+            .expect("host-disabled Store must reject");
+        assert_eq!(disabled.error_code(), 9012);
+        assert_eq!(session.readiness().unwrap().store, StoreState::Disabled);
+        let hello = fixture
+            .sdk
+            .bridge_invoke("MPAuth", "MPAuth.__hello", &request, None)
+            .unwrap();
+        assert!(hello["modules"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MPUpdate")));
+        assert!(!hello["modules"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MPStore")));
+        let error = fixture
+            .sdk
+            .bridge_invoke("MPStore", "MPStore.__hello", &request, None)
+            .unwrap_err();
+        assert_eq!(error.error_code(), 9012);
+        assert_eq!(
+            error.to_failure_body("MPStore.__hello")["details"]["reason"],
+            "disabled_by_host"
+        );
+    })
+    .await
+    .expect("the local binding fixture must finish");
+}
+
+/// A configured gateway and a launch grant cannot override a disabled IM module.
+#[cfg(all(feature = "updates", feature = "im"))]
+#[tokio::test]
+async fn should_refuse_wire2_credentials_when_the_host_disables_im() {
+    use mp_sdk_core::{readiness::ImState, ModuleSet, SdkModule};
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let fixture = AppBindingFixture::with_builder(|builder| {
+            builder
+                .modules(ModuleSet::empty().with(SdkModule::Updates))
+                .im_wire2("sample-host", [29; 32])
+        })
+        .await;
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let session = fixture.bind_launch(Some(&device), &["im"]).await;
+
+        let error = tokio::select! {
+            biased;
+            request = fixture.server.accept() => panic!("host-disabled IM contacted Auth: {request:?}"),
+            result = session.im() => result.err().expect("host-disabled IM must reject"),
+        };
+        assert_eq!(error.error_code(), 9012);
+        assert_eq!(session.readiness().unwrap().im, ImState::Disabled);
+    })
+    .await
+    .expect("the local binding fixture must finish");
+}
+
 /// Uses the same KV key in two applications and two independent SDK roots.
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]
@@ -1597,6 +1623,309 @@ async fn should_isolate_app_session_kv_across_apps_and_foundations() {
     })
     .await
     .expect("the isolated storage operations should finish");
+}
+
+/// Pages live values without treating SQL wildcard characters as patterns.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_page_only_live_store_entries_with_a_literal_prefix() {
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let store = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    for (key, ttl) in [
+        ("draft%_a", None),
+        ("draft%_b", Some(0)),
+        ("draft%_c", None),
+        ("draftXYd", None),
+    ] {
+        store.set(key, key.as_bytes().to_vec(), ttl).await.unwrap();
+    }
+
+    let first = store.query("draft%_", 1, None).await.unwrap();
+    let [item] = first.items.as_slice() else {
+        panic!("expected one live entry");
+    };
+    assert_eq!(item.key, "draft%_a");
+    assert_eq!(item.value, b"draft%_a");
+    assert!(item.updated_at_ms > 0);
+    let cursor = first.next_cursor.as_deref().unwrap();
+    let second = store.query("draft%_", 1, Some(cursor)).await.unwrap();
+    assert_eq!(
+        second
+            .items
+            .iter()
+            .map(|item| item.key.as_str())
+            .collect::<Vec<_>>(),
+        ["draft%_c"]
+    );
+    assert!(second.next_cursor.is_none());
+    assert!(matches!(
+        store.query("draft", 1, Some(cursor)).await,
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        })
+    ));
+}
+
+/// Store writes through a previous binding cannot mutate a newer generation's data.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_return_9022_for_store_writes_through_a_replaced_binding() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let first = fixture.bind_launch(Some(&device), &["store"]).await;
+    let stale = first.store().unwrap();
+    stale
+        .set("draft", b"original".to_vec(), None)
+        .await
+        .unwrap();
+    fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    assert_eq!(stale.delete("draft").await.unwrap_err().error_code(), 9010);
+
+    let second = fixture.bind_launch(None, &["store"]).await;
+    assert!(second.epoch() > first.epoch());
+    let current = second.store().unwrap();
+    for error in [
+        stale
+            .set("draft", b"stale".to_vec(), None)
+            .await
+            .unwrap_err(),
+        stale.delete("draft").await.unwrap_err(),
+        stale.clear().await.unwrap_err(),
+    ] {
+        assert_eq!(error.error_code(), 9022);
+        let info = error.local_error().unwrap();
+        assert_eq!(info.error_key, "sdk.store_epoch_fenced");
+        assert!(!info.retryable);
+    }
+    assert_eq!(stale.get("draft").await.unwrap_err().error_code(), 9010);
+    assert_eq!(
+        current.get("draft").await.unwrap().as_deref(),
+        Some(b"original".as_slice())
+    );
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// In-memory Store data follows the app across kept bindings and is cleared only for that app.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_keep_memory_store_through_rebind_and_clear_only_the_unbound_app() {
+    use mp_sdk_core::app_store::AppStoreBackend;
+
+    let mut fixture = AppBindingFixture::with_builder(|builder| {
+        builder
+            .store_backend(AppStoreBackend::Memory)
+            .store_limit_bytes(8)
+    })
+    .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app_id = fixture.app_id.clone();
+    let session = fixture.bind_launch(Some(&device), &["store"]).await;
+    let database = session
+        .namespace()
+        .file_dir(fixture.sdk.storage_root())
+        .join("app-kv.sqlite3");
+    let store = session.store().unwrap();
+    store.set("key", vec![1; 5], None).await.unwrap();
+    assert_eq!(store.info().await.unwrap().bytes, 8);
+    assert_eq!(
+        store
+            .set("extra", vec![0], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert!(!database.exists());
+
+    fixture.app_id = PublicIdKind::MiniApp.encode(434);
+    let other = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    assert_eq!(other.get("key").await.unwrap(), None);
+    other.set("key", vec![2], None).await.unwrap();
+
+    fixture.app_id = app_id.clone();
+    fixture.sdk.unbind_app(&app_id, true).await.unwrap();
+    assert_eq!(store.get("key").await.unwrap_err().error_code(), 9010);
+    let reopened = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    assert_eq!(reopened.get("key").await.unwrap(), Some(vec![1; 5]));
+    fixture.sdk.unbind_app(&app_id, false).await.unwrap();
+    let cleared = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    assert_eq!(cleared.get("key").await.unwrap(), None);
+    assert_eq!(other.get("key").await.unwrap(), Some(vec![2]));
+    assert!(!database.exists());
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// A memory-only instance sees no persistent keys and leaves SQLite data available after restart.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_reopen_persistent_store_unchanged_after_using_memory_on_the_same_root() {
+    use mp_sdk_core::app_store::AppStoreBackend;
+
+    async fn restart(fixture: &mut AppBindingFixture, backend: AppStoreBackend) {
+        fixture.sdk.shutdown().await.unwrap();
+        fixture.sdk = MpSdkBuilder::new(fixture.restart_config())
+            .device("application-fixture", "ios", fixture.signer.clone())
+            .store_backend(backend)
+            .build()
+            .await
+            .unwrap();
+    }
+
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let persistent = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    persistent.set("key", vec![1], None).await.unwrap();
+
+    restart(&mut fixture, AppStoreBackend::Memory).await;
+    let memory = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    assert_eq!(memory.get("key").await.unwrap(), None);
+    memory.set("key", vec![2], None).await.unwrap();
+
+    restart(&mut fixture, AppStoreBackend::Sqlite).await;
+    let persistent = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    assert_eq!(persistent.get("key").await.unwrap(), Some(vec![1]));
+
+    restart(&mut fixture, AppStoreBackend::Memory).await;
+    let memory = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    assert_eq!(memory.get("key").await.unwrap(), None);
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// A corrupt database produces local storage metadata and leaves the bytes available for recovery.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_return_local_storage_metadata_when_the_database_is_corrupt() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let session = fixture.bind_launch(Some(&device), &["store"]).await;
+    let directory = session.namespace().file_dir(fixture.sdk.storage_root());
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("app-kv.sqlite3");
+    let invalid_database = b"fixture database with invalid header";
+    std::fs::write(&database, invalid_database).unwrap();
+    let error = session.store().unwrap().get("key").await.unwrap_err();
+    let info = error.local_error().unwrap();
+    assert_eq!(info.code, 9020);
+    assert_eq!(info.error_key, "sdk.storage_error");
+    assert!(!info.retryable);
+    assert_eq!(std::fs::read(&database).unwrap(), invalid_database);
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// Enforces the default logical Store limit without deleting existing values.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_reject_store_growth_at_the_default_quota() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let store = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    let limit = 10 * 1024 * 1024;
+    let key = "existing";
+    store
+        .set(key, vec![0; limit - key.len()], None)
+        .await
+        .unwrap();
+
+    let error = store.set("extra", vec![1], None).await.unwrap_err();
+
+    assert_eq!(error.error_code(), 1304);
+    assert_eq!(
+        error.record().details.as_ref().unwrap()["quota"],
+        json!({
+            "name": "store_bytes", "limit": limit, "used": limit,
+        })
+    );
+    assert_eq!(store.get("extra").await.unwrap(), None);
+    let info = store.info().await.unwrap();
+    assert_eq!(
+        (info.keys, info.bytes, info.limit_bytes),
+        (1, limit as u64, limit as u64)
+    );
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// Replacement and expiry free logical bytes without affecting a different app's allowance.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_reuse_store_quota_after_replacement_expiry_and_delete() {
+    let mut fixture = AppBindingFixture::with_builder(|builder| builder.store_limit_bytes(8)).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let store = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    fixture.app_id = PublicIdKind::MiniApp.encode(434);
+    let other = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    store.set("a", vec![0; 7], None).await.unwrap();
+    store.set("é", vec![1; 8], Some(0)).await.unwrap();
+    assert_eq!(store.info().await.unwrap().bytes, 8);
+    assert_eq!(
+        store
+            .set("a", vec![0; 8], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert_eq!(store.get("a").await.unwrap(), Some(vec![0; 7]));
+    store.set("a", vec![0; 3], None).await.unwrap();
+    store.set("é", vec![1; 2], None).await.unwrap();
+    let info = store.info().await.unwrap();
+    assert_eq!((info.keys, info.bytes, info.limit_bytes), (2, 8, 8));
+    other.set("x", vec![2; 7], None).await.unwrap();
+    store.delete("a").await.unwrap();
+    assert_eq!(store.info().await.unwrap().bytes, 4);
+    assert_eq!(other.info().await.unwrap().bytes, 8);
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// Clears all records for one app, with existing handles for other apps still usable.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_clear_only_the_current_app_store_and_count_removed_rows() {
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let session = fixture.bind_launch(Some(&device), &["store"]).await;
+    let first = session.store().unwrap();
+    fixture.app_id = PublicIdKind::MiniApp.encode(434);
+    let second = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    first.set("shared", vec![1], None).await.unwrap();
+    first.set("expired", vec![1], Some(0)).await.unwrap();
+    second.set("shared", vec![2], None).await.unwrap();
+
+    assert_eq!(first.clear().await.unwrap(), 2);
+    assert!(first.query("", 0, None).await.unwrap().items.is_empty());
+    assert_eq!(first.clear().await.unwrap(), 0);
+    assert_eq!(second.get("shared").await.unwrap(), Some(vec![2]));
+    fixture.sdk.on_host_logout().await.unwrap();
+    assert_eq!(first.clear().await.unwrap_err().error_code(), 9010);
 }
 
 /// An identical OAuth scope is independently granted and cached by app and instance.
@@ -1706,225 +2035,545 @@ async fn should_isolate_equal_scope_tokens_across_applications_and_foundations()
     .expect("independent credential exchanges should finish");
 }
 
-/// Reads the build handshake and release receipt through the actual authorized bridge.
-#[cfg(feature = "updates")]
+/// A lost response leaves the exact queued batch available after rebinding the app.
+#[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]
-async fn should_report_build_capabilities_and_the_selected_release_for_each_ticket() {
-    let fixture = AppBindingFixture::new().await;
-    let caps = ["file", "media", "store", "request"];
-    let first = fixture
-        .authorize_for_release(true, &caps, Some((1, "1.0.0")), None)
-        .await;
-    let second = fixture
-        .authorize_for_release(false, &["store"], Some((2, "2.0.0")), Some(1211))
-        .await;
-    let legacy = fixture.authorize_with_capabilities(false, &caps).await;
-    let catalog: Value =
-        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
-    let success = |module: &str, event: &str| {
-        catalog["modules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["module"] == module)
-            .unwrap()["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["event"] == event)
-            .unwrap()["success"]
-            .clone()
-    };
-    let invoke = |module: &str, event: &str, ticket: &str| {
-        let data = json!({"__mp": {"v":1, "appId":fixture.app_id, "ticket":ticket, "rid":uuid::Uuid::now_v7()}});
-        fixture
-            .sdk
-            .bridge_invoke(module, event, &data.to_string(), Some(&fixture.app_id))
-    };
-    let mut modules = vec!["MPAuth"];
-    for (module, compiled) in [
-        ("MPFile", cfg!(feature = "file")),
-        ("MPMedia", cfg!(feature = "media")),
-        ("MPStore", cfg!(feature = "store")),
-        ("MPRequest", cfg!(feature = "request")),
-        ("MPUpdate", true),
-        ("MPIM", cfg!(feature = "im")),
-        ("MPP2P", cfg!(feature = "p2p")),
-    ] {
-        if compiled {
-            modules.push(module);
+async fn should_replay_store_batch_after_reopening_the_binding() {
+    verify_store_batch_replay(mp_sdk_core::app_store::AppStoreBackend::Sqlite).await;
+}
+
+/// A kept in-memory Store replays the exact same batch after a lost response and rebinding.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_replay_memory_store_batch_after_reopening_the_binding() {
+    verify_store_batch_replay(mp_sdk_core::app_store::AppStoreBackend::Memory).await;
+}
+
+/// Runs the same authenticated batch replay contract for both native backends.
+#[cfg(all(feature = "updates", feature = "store"))]
+async fn verify_store_batch_replay(backend: mp_sdk_core::app_store::AppStoreBackend) {
+    let fixture = AppBindingFixture::with_builder(|builder| builder.store_backend(backend)).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let bind = |enroll| {
+        let fixture = &fixture;
+        let device = &device;
+        async move {
+            let ticket = fixture
+                .authorize_for_scopes(
+                    &fixture.app_id,
+                    enroll,
+                    &["store"],
+                    None,
+                    None,
+                    &["store.sync"],
+                )
+                .await;
+            let app = fixture.sdk.bind_app(
+                &fixture.app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: Some(fixture.host_user.expose()),
+                },
+            );
+            if enroll {
+                let (bound, ()) =
+                    tokio::join!(app, fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session": device.expose(), "expires_in": 86400,"user_ref":fixture.user_ref
+            }})));
+                bound.unwrap().store().unwrap()
+            } else {
+                app.await.unwrap().store().unwrap()
+            }
         }
-    }
-    let contract = option_env!("MP_CONTRACT_RELEASE_ID")
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("dev-{}", mp_contract::CONTRACT_HASH));
-    for module in &modules {
-        let name = format!("{module}.__hello");
-        let mut hello = success(module, "__hello");
-        hello["platform"] = json!("ios");
-        hello["modules"] = json!(modules);
-        hello["contract_release_id"] = json!(contract);
-        assert_eq!(invoke(module, &name, &first).unwrap(), hello);
-        hello["capabilities"] = json!(["store"]);
-        assert_eq!(invoke(module, &name, &second).unwrap(), hello);
-    }
-    let event = "MPUpdate.getLaunchInfo";
-    let mut expected = success("MPUpdate", "getLaunchInfo");
-    assert_eq!(invoke("MPUpdate", event, &first).unwrap(), expected);
-    expected["version_code"] = json!(2);
-    expected["version_name"] = json!("2.0.0");
-    expected["scene"] = json!(1211);
-    assert_eq!(invoke("MPUpdate", event, &second).unwrap(), expected);
-    assert_eq!(
-        invoke("MPUpdate", event, &legacy)
-            .unwrap_err()
-            .to_failure_body(event)["details"]["reason"],
-        "launch_info_unavailable"
-    );
-    fixture
-        .sdk
-        .close_launch_ticket(&first, &fixture.app_id)
-        .unwrap();
-    assert_eq!(
-        invoke("MPUpdate", event, &first).unwrap_err().error_code(),
-        1302
-    );
-}
-
-/// Rejects disallowed virtual paths before any file handler can use them.
-#[cfg(all(feature = "updates", feature = "file"))]
-#[tokio::test]
-async fn should_check_virtual_paths_after_ticket_and_capability_gates() {
-    let fixture = AppBindingFixture::new().await;
-    let ticket = fixture
-        .authorize_with_capabilities(true, &["file", "media", "store"])
-        .await;
-    let restricted = fixture.authorize_with_capabilities(false, &[]).await;
-    let other_app = PublicIdKind::MiniApp.encode(999);
-    let invoke = |ticket: &str, event: &'static str, args: Value| {
-        let mut frame = args;
-        frame["__mp"] = json!({"v":1, "appId":fixture.app_id, "ticket":ticket,
-            "rid":"0193fc00-0000-7000-8000-000000000001"});
-        fixture
-            .sdk
-            .bridge_invoke(
-                event.split_once('.').unwrap().0,
-                event,
-                &frame.to_string(),
-                Some(&fixture.app_id),
-            )
-            .unwrap_err()
-            .to_failure_body(event)
     };
-    let upload = "MPFile.upload";
-    for path in [
-        "/tmp/private.png",
-        "C:/private.png",
-        "difile:///tmp/private.png",
-        "difile://usr/../private.png",
-        "difile://tmp/%2e%2E/private.png",
-        "difile://tmp/%252e%252e/private.png",
-        "difile://tmp/one%2ftwo.png",
-        "difile://tmp/one\\two.png",
-        "difile://tmp//private.png",
-        "difile://tmp/%00private.png",
-        "difile://tmp/private.png?root=usr",
-        &format!("difile://usr/{other_app}/private.png"),
-        &format!(
-            "difile://usr/{}/private.png",
-            other_app.to_ascii_lowercase()
-        ),
-    ] {
-        let body = invoke(&ticket, upload, json!({"path":path}));
-        assert_eq!(body["code"], 1103, "{path}");
-        assert_eq!(body["error_key"], "error.permission.denied");
-        assert_eq!(body["details"]["reason"], "invalid_virtual_path");
-        assert!(!body.to_string().contains(path));
-    }
-    for path in [
-        "difile://tmp/hello%20world.png",
-        "difile://usr/图片.png",
-        "difile://temporary.png",
-        "difile://tmp/mp_app_avatar.png",
-    ] {
-        assert_eq!(invoke(&ticket, upload, json!({"path":path}))["code"], 9012);
-    }
-    assert_eq!(
-        invoke("invalid", upload, json!({"path":"/private"}))["code"],
-        1302
-    );
-    assert_eq!(
-        invoke(&restricted, upload, json!({"path":"/private"}))["code"],
-        3004
-    );
-    let download = "MPFile.download";
-    let url = "https://files.example/file.png";
-    assert_eq!(
-        invoke(&ticket, download, json!({"url":url,"to":"/private"}))["code"],
-        1103
-    );
-    assert_eq!(invoke(&ticket, download, json!({"url":url}))["code"], 9012);
-    assert_eq!(invoke(&ticket, upload, json!({"path":1}))["code"], 1001);
-    #[cfg(feature = "media")]
-    assert_eq!(
-        invoke(&ticket, "MPMedia.compressImage", json!({"path":"/private"}))["code"],
-        1103
-    );
-    #[cfg(feature = "store")]
-    assert_eq!(
-        invoke(
-            &ticket,
-            "MPStore.set",
-            json!({"key":"example","value":{"path":"/private"}})
-        )["code"],
-        9012
-    );
-}
+    let store = bind(true).await;
+    store.set("draft", vec![0, 231], None).await.unwrap();
 
-/// The configured host scheme replaces the default for this SDK instance.
-#[cfg(all(feature = "updates", feature = "file"))]
-#[tokio::test]
-async fn should_use_the_host_virtual_file_prefix() {
-    let fixture = AppBindingFixture::with_virtual_file_prefix("  Fixture+File://  ").await;
-    let ticket = fixture.authorize_with_capabilities(true, &["file"]).await;
-    for (path, code) in [
-        ("fixture+file://tmp/test.png", 9012),
-        ("difile://tmp/test.png", 1103),
-    ] {
-        let frame = json!({"__mp":{"v":1, "appId":fixture.app_id, "ticket":ticket,
-            "rid":"0193fc00-0000-7000-8000-000000000001"}, "path":path});
-        let result = fixture.sdk.bridge_invoke(
-            "MPFile",
-            "MPFile.upload",
-            &frame.to_string(),
-            Some(&fixture.app_id),
+    let peer = || async {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let (mut stream, _, body) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["scope"],
+            "store.sync"
         );
-        assert_eq!(result.unwrap_err().error_code(), code);
-    }
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{"status":"code","code":code.expose(),"expires_in":60}}),
+        )
+        .await;
+        let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+        reply(&mut stream,"200 OK",json!({"access_token":access.expose(),"token_type":"Bearer","scope":"store.sync","expires_in":900})).await;
+        let (stream, headers, body) = read_request(&fixture.server, "/v1/open/store:push").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        (stream, headers["x-request-id"].clone(), body)
+    };
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let interrupted = async {
+            let (stream, id, body) = peer().await;
+            drop(stream);
+            (id, body)
+        };
+        let (result, (id, body)) = tokio::join!(store.sync(), interrupted);
+        assert!(result.is_err());
+        fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+        let reopened = bind(false).await;
+        assert_eq!(reopened.get("draft").await.unwrap(), Some(vec![0, 231]));
+
+        let replay = async {
+            let (mut stream, resent_id, resent) = peer().await;
+            assert_eq!(resent_id,id);
+            assert_eq!(resent,body);
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["items"][0]["base_version"], 0);
+            assert_eq!(request["items"][0]["key"], "draft");
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"applied":[],"conflicts":[{"key":"draft","server_version":1,"server_value":"earlier"}]}})).await;
+            let (mut stream, retry, body) = read_request(&fixture.server,"/v1/open/store:push").await;
+            assert_ne!(retry["x-request-id"], id);
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["items"][0]["base_version"], 1);
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"applied":[{"key":"draft","version":2}],"conflicts":[]}})).await;
+            let (mut stream, _, _) = signed_host::read_request_with_method(&fixture.server,"GET","/v1/open/store?since=0").await;
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"items":[{"key":"remote","value":{"enabled":true},"deleted":false,"version":3}],"next_since":3,"has_more":false}})).await;
+        };
+        let (result, ()) = tokio::join!(reopened.sync(), replay);
+        let report = result.unwrap();
+        assert_eq!((report.pushed,report.pulled,report.conflicts),(1,1,1));
+        assert_eq!(reopened.get("remote").await.unwrap().as_deref(),Some(br#"{"enabled":true}"#.as_slice()));
+        assert_eq!(reopened.get("__conflict::draft").await.unwrap().as_deref(),Some(br#""earlier""#.as_slice()));
+        assert_eq!(reopened.get("draft").await.unwrap(),Some(vec![0,231]));
+        let poll = async {
+            let (mut stream, _, _) = signed_host::read_request_with_method(&fixture.server,"GET","/v1/open/store?since=3").await;
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"items":[{"key":"remote","value":null,"deleted":true,"version":4}],"next_since":4,"has_more":false}})).await;
+        };
+        let (result, ()) = tokio::join!(reopened.sync(), poll);
+        assert_eq!(result.unwrap().pulled, 1);
+        assert!(reopened.get("remote").await.unwrap().is_none());
+    }).await.expect("Store replay must finish on the loopback issuer");
 }
 
-/// Recognizes the public group-open operation and applies the independent group feature gate.
+/// A second account in the same SDK root cannot read the first account's cloud Store or the legacy local Store.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_keep_cloud_store_values_with_their_bound_account() {
+    async fn bind_cloud(
+        fixture: &AppBindingFixture,
+        enroll: bool,
+    ) -> mp_sdk_core::app_store::StoreClient {
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let ticket = fixture
+            .authorize_for_scopes(
+                &fixture.app_id,
+                enroll,
+                &["store"],
+                None,
+                None,
+                &["store.sync"],
+            )
+            .await;
+        let (bound, ()) = tokio::join!(fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+            launch_ticket: &ticket, host_user_token: Some(fixture.host_user.expose())
+        }), fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+            "device_session": device.expose(), "expires_in": 86400, "user_ref":fixture.user_ref
+        }})));
+        bound.unwrap().store().unwrap()
+    }
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let mut fixture = AppBindingFixture::new().await;
+        let first = bind_cloud(&fixture, true).await;
+        first.set("draft", vec![4], None).await.unwrap();
+        let legacy = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+        legacy.set("legacy", vec![5], None).await.unwrap();
+        assert_eq!(first.get("legacy").await.unwrap(), None);
+        assert_eq!(legacy.sync().await.unwrap_err().error_code(), 3413);
+        fixture.sdk.on_host_logout().await.unwrap();
+        fixture.user_ref = PublicIdKind::EndUser.encode(42133);
+        fixture.host_user = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+        let second = bind_cloud(&fixture, false).await;
+        assert_eq!(second.get("draft").await.unwrap(), None);
+        assert_eq!(second.get("legacy").await.unwrap(), None);
+        assert_eq!(first.get("draft").await.unwrap_err().error_code(), 9010);
+        assert!(second.query("", 0, None).await.unwrap().items.is_empty());
+    })
+    .await
+    .expect("bound account isolation must finish on the loopback issuer");
+}
+
+/// Obtains a fresh app bearer after 1101 and projects only the requested UserInfo fields.
 #[cfg(feature = "updates")]
 #[tokio::test]
-async fn should_gate_bridge_group_open_before_dispatch() {
-    let fixture = AppBindingFixture::new().await;
-    let ticket = fixture.authorize_with_capabilities(true, &["im"]).await;
-    let event = "MPIM.groupOpen";
-    let frame = json!({"__mp":{"v":1,"appId":fixture.app_id,"ticket":ticket,
-        "rid":"0193fc00-0000-7000-8000-000000000001"},"group_id":"group_fixture"});
-    let failure = fixture
-        .sdk
-        .bridge_invoke("MPIM", event, &frame.to_string(), Some(&fixture.app_id))
-        .unwrap_err()
-        .to_failure_body(event);
-    let reason = if cfg!(feature = "im-group") {
-        "not_implemented"
-    } else {
-        "not_compiled"
+async fn should_read_userinfo_with_a_fresh_bearer_and_drop_unrequested_claims() {
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app = fixture.bind_launch(Some(&device), &[]).await;
+    let simulate = async {
+        for attempt in 0..2 {
+            let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+            let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+            let (mut stream, headers, data) =
+                read_request(&fixture.server, "/oauth2/authorize").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let request: Value = serde_json::from_slice(&data).unwrap();
+            assert_eq!(request["scope"], "openid");
+            reply(
+                &mut stream,
+                "200 OK",
+                json!({"code":0,"data":{
+                    "status":"code","code":code.expose(),"expires_in":60
+                }}),
+            )
+            .await;
+            let (mut stream, headers, _) = read_request(&fixture.server, "/oauth2/token").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            reply(&mut stream, "200 OK", json!({
+                "access_token":access.expose(),"token_type":"Bearer","scope":"openid","expires_in":900
+            })).await;
+            let (mut stream, headers, bytes) =
+                signed_host::read_request_with_method(&fixture.server, "GET", "/oauth2/userinfo")
+                    .await;
+            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            assert_eq!(
+                headers.get("x-sdk-version").map(String::as_str),
+                Some(env!("CARGO_PKG_VERSION"))
+            );
+            assert!(bytes.is_empty());
+            if attempt == 0 {
+                reply(&mut stream, "401 Unauthorized", json!({"code":1101})).await;
+            } else {
+                reply(
+                    &mut stream,
+                    "200 OK",
+                    json!({
+                        "sub":"o_fixture_profile","name":"Unexpected profile",
+                        "phone_number":"+12025550123","email":"fixture@example.test"
+                    }),
+                )
+                .await;
+            }
+        }
     };
-    assert_eq!(failure["code"], 9012);
-    assert_eq!(failure["details"]["reason"], reason);
+    let ((), profile) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(simulate, app.get_user_info(&[]))
+    })
+    .await
+    .unwrap();
+    let profile = profile.unwrap();
+    assert_eq!(profile.openid, "o_fixture_profile");
+    assert!(profile.nickname.is_none());
+    assert!(profile.phone_number.is_none());
+    assert!(profile.email.is_none());
+}
+
+/// Retains the quota rejection and retries completion with a new app-scoped write grant.
+#[cfg(all(feature = "file", feature = "updates"))]
+#[tokio::test]
+async fn open_file_upload_uses_the_app_write_grant_and_preserves_quota_errors() {
+    let fixture = AppBindingFixture::new().await;
+    let storage = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let object = format!("http://{}", storage.local_addr().unwrap());
+    let file_ref = PublicIdKind::File.encode(834);
+    let complete_path = format!("/v1/open/files/{file_ref}:complete");
+    let ticket = fixture
+        .authorize_for_scopes(
+            &fixture.app_id,
+            true,
+            &["file"],
+            None,
+            None,
+            &["file.write"],
+        )
+        .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), app) = tokio::join!(
+        fixture.reply_to_binding(
+            "200 OK",
+            json!({"code": 0, "data": {
+                "device_session": device.expose(), "expires_in": 86400,
+                "user_ref": fixture.user_ref,
+            }}),
+        ),
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            },
+        ),
+    );
+    let app = app.unwrap();
+    let issue_bearer = async |access: &OpaqueToken| {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let (mut stream, headers, body) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Device {}", device.expose())
+        );
+        let request: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(request["scope"], "file.write");
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {
+                "status": "code", "code": code.expose(), "expires_in": 60,
+            }}),
+        )
+        .await;
+        let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({
+                "access_token": access.expose(), "token_type": "Bearer",
+                "scope": "file.write", "expires_in": 900,
+            }),
+        )
+        .await;
+    };
+    let exchange = async {
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        issue_bearer(&access).await;
+        let (mut stream, headers, _) =
+            read_request(&fixture.server, "/v1/open/files:presign").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        reply(
+            &mut stream,
+            "403 Forbidden",
+            json!({
+                "code": 3700, "request_id": "file-quota-fixture", "details": {"left_bytes": 0},
+            }),
+        )
+        .await;
+
+        let (mut stream, headers, _) =
+            read_request(&fixture.server, "/v1/open/files:presign").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {
+                "upload_session_ref": "fixture-upload-session",
+                "complete_url": complete_path,
+                "parts": [{"n": 1, "url": format!("{object}/upload")}],
+            }}),
+        )
+        .await;
+        let (mut stream, headers, data) =
+            signed_host::read_request_with_method(&storage, "PUT", "/upload").await;
+        assert!(!headers.contains_key("authorization"));
+        assert_eq!(data, b"data");
+        stream.write_all(
+            b"HTTP/1.1 200 OK\r\nETag: \"part-one\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ).await.unwrap();
+
+        let (mut stream, headers, body) = read_request(&fixture.server, &complete_path).await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        let request_id = &headers["x-request-id"];
+        let receipts: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(receipts["etags"], json!(["\"part-one\""]));
+        reply(&mut stream, "401 Unauthorized", json!({"code": 1101})).await;
+
+        let refreshed = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        issue_bearer(&refreshed).await;
+        let (mut stream, headers, replay) = read_request(&fixture.server, &complete_path).await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", refreshed.expose())
+        );
+        assert_eq!(&headers["x-request-id"], request_id);
+        assert_eq!(replay, body);
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"file_id": file_ref}}),
+        )
+        .await;
+    };
+    let ((), complete) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(exchange, async {
+            let error = app
+                .upload_file(
+                    "quota.txt",
+                    "text/plain",
+                    bytes::Bytes::from_static(b"data"),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, 3700);
+            assert_eq!(error.request_id.as_deref(), Some("file-quota-fixture"));
+            assert_eq!(error.details.as_ref(), Some(&json!({"left_bytes": 0})));
+            app.upload_file(
+                "example.txt",
+                "text/plain",
+                bytes::Bytes::from_static(b"data"),
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    assert_eq!(complete.unwrap(), file_ref);
+
+    let checkpointed = async {
+        use mp_sdk_core::open_files::OpenFileUploadCheckpoint;
+        let mut checkpoint = OpenFileUploadCheckpoint::default();
+        let bytes = bytes::Bytes::from_static(b"data");
+        let mut committed = Vec::new();
+        {
+            let result = app
+                .upload_file_checkpointed(
+                    "queued.txt",
+                    "text/plain",
+                    bytes.clone(),
+                    &mut checkpoint,
+                    async |state| {
+                        committed = serde_json::to_vec(state).unwrap();
+                        Ok(())
+                    },
+                )
+                .await;
+            assert!(result.is_err());
+        }
+        let mut restored = serde_json::from_slice(&committed).unwrap();
+        app.upload_file_checkpointed(
+            "queued.txt",
+            "text/plain",
+            bytes,
+            &mut restored,
+            async |_| Ok(()),
+        )
+        .await
+    };
+    let recovery = async {
+        let (mut stream, headers, _) =
+            read_request(&fixture.server, "/v1/open/files:presign").await;
+        let authorization = headers["authorization"].clone();
+        assert!(authorization.starts_with("Bearer mpat_"));
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {
+                "upload_session_ref": uuid::Uuid::now_v7().to_string(),
+                "complete_url": complete_path,
+                "parts": [{"n": 1, "url": format!("{object}/queued")}]
+            }}),
+        )
+        .await;
+        let (mut stream, headers, data) =
+            signed_host::read_request_with_method(&storage, "PUT", "/queued").await;
+        assert!(!headers.contains_key("authorization"));
+        assert_eq!(data, b"data");
+        stream.write_all(b"HTTP/1.1 200 OK\r\nETag: \"queued\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        let (stream, first, body) = read_request(&fixture.server, &complete_path).await;
+        assert_eq!(first["authorization"], authorization);
+        drop(stream);
+        let (mut stream, repeated, replay_body) =
+            read_request(&fixture.server, &complete_path).await;
+        assert_eq!(repeated["authorization"], authorization);
+        assert_eq!(repeated["x-request-id"], first["x-request-id"]);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&replay_body).unwrap(),
+            json!({"etags": ["\"queued\""]})
+        );
+        assert_eq!(body, replay_body);
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"file_ref": file_ref}}),
+        )
+        .await;
+    };
+    let ((), outcome) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(recovery, checkpointed)
+    })
+    .await
+    .unwrap();
+    assert_eq!(outcome.unwrap(), file_ref);
+}
+
+/// Uses an SDK Bearer to read the authorization for the bound application only.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_list_authorizations_for_the_bound_application() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app = fixture.bind_launch(Some(&device), &[]).await;
+    let authorization_id = uuid::Uuid::now_v7();
+    let simulate = async {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let (mut stream, headers, data) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert!(headers["authorization"] == format!("Device {}", device.expose()));
+        let request: Value = serde_json::from_slice(&data).unwrap();
+        assert_eq!(request["client_id"], format!("{}.sdk", fixture.app_id));
+        assert_eq!(request["scope"], "openid");
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{
+                "status":"code","code":code.expose(),"expires_in":60
+            }}),
+        )
+        .await;
+        let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+        reply(&mut stream, "200 OK", json!({
+            "access_token":access.expose(),"token_type":"Bearer","scope":"openid","expires_in":900
+        })).await;
+        let foreign_app = PublicIdKind::MiniApp.encode(999);
+        for (app_id, next_cursor) in [
+            (fixture.app_id.as_str(), None),
+            (foreign_app.as_str(), None),
+            (fixture.app_id.as_str(), Some("unexpected-account-cursor")),
+        ] {
+            let (mut stream, headers, body) = signed_host::read_request_with_method(
+                &fixture.server,
+                "GET",
+                "/v1/open/authorizations?view=app",
+            )
+            .await;
+            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            assert!(body.is_empty());
+            reply(&mut stream, "200 OK", json!({"code":0,"data":{
+                "items":[{"id": authorization_id, "app_id": app_id, "name":"Fixture", "scopes":["profile"],
+                           "granted_at":"2026-12-03T11:00:00Z", "last_used_at":null}],
+                "next_cursor": next_cursor,
+            }})).await;
+        }
+    };
+    let read = async {
+        let receipts = app.get_authorizations().await.unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                app.get_authorizations().await,
+                Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::SerializationError(_),
+                    ..
+                })
+            ));
+        }
+        receipts
+    };
+    let ((), items) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(simulate, read)
+    })
+    .await
+    .unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, authorization_id);
+    assert_eq!(items[0].scopes, ["profile"]);
+    assert!(items[0].last_used_at.is_none());
 }
 
 /// A transport failure can admit another container without reviving the closed launch ticket.
@@ -2150,460 +2799,11 @@ async fn should_invalidate_offline_grants_after_authority_rejection() {
     );
 }
 
-/// Compares all pending routes with the versioned fixture and checks the gate order.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_enforce_catalog_feature_and_capability_gates_after_ticket_validation() {
-    use mp_sdk_core::bridge::qualified_bridge_event;
-
-    let sample: Value =
-        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
-    let fixture = AppBindingFixture::new().await;
-    let approved = [
-        "file",
-        "media",
-        "animation",
-        "store",
-        "request",
-        "im",
-        "p2p",
-    ];
-    let ticket = fixture.authorize_with_capabilities(true, &approved).await;
-    let restricted = fixture.authorize_with_capabilities(false, &[]).await;
-    let media_only = fixture.authorize_with_capabilities(false, &["media"]).await;
-    let frame = |ticket: &str| {
-        let mut envelope = sample["envelope"].clone();
-        envelope["ticket"] = json!(ticket);
-        envelope["appId"] = json!(fixture.app_id);
-        json!({"__mp": envelope}).to_string()
-    };
-    let expected_failure = |name: &str, event: &str| {
-        let failures = sample["failures"].as_array().unwrap();
-        let mut body = failures
-            .iter()
-            .find(|failure| failure["name"] == name)
-            .unwrap()["result"]
-            .clone();
-        let message = body["errMsg"].as_str().unwrap();
-        let (_, phrase) = message.split_once(":fail ").unwrap();
-        body["errMsg"] = json!(format!("{event}:fail {phrase}"));
-        body
-    };
-    // Resolve feature availability independently from the generated Rust events.
-    let compiled = |feature: &Value| match feature.as_str() {
-        None | Some("updates") => true,
-        Some("file") => cfg!(feature = "file"),
-        Some("media") => cfg!(feature = "media"),
-        Some("animation") => cfg!(feature = "animation"),
-        Some("store") => cfg!(feature = "store"),
-        Some("request") => cfg!(feature = "request"),
-        Some("im") => cfg!(feature = "im"),
-        Some("im-group") => cfg!(feature = "im-group"),
-        Some("p2p") => cfg!(feature = "p2p"),
-        other => panic!("unexpected fixture feature {other:?}"),
-    };
-    let app = Some(fixture.app_id.as_str());
-    for module in sample["modules"].as_array().unwrap() {
-        let module_name = module["module"].as_str().unwrap();
-        for event in module["events"].as_array().unwrap() {
-            if event["implemented"] == true {
-                continue;
-            }
-            let short = event["event"].as_str().unwrap();
-            let qualified = format!("{module_name}.{short}");
-            let name = qualified_bridge_event(&qualified);
-            assert_eq!(name, qualified);
-            let available = compiled(&module["feature"]) && compiled(&event["feature"]);
-            let expected = if available {
-                "not_implemented"
-            } else {
-                "surface_disabled"
-            };
-            let result = if short == "onEvent" {
-                fixture
-                    .sdk
-                    .bridge_subscribe(module_name, &ticket, app)
-                    .err()
-                    .unwrap()
-            } else {
-                fixture
-                    .sdk
-                    .bridge_invoke(module_name, name, &frame(&ticket), app)
-                    .unwrap_err()
-            };
-            let mut body = expected_failure(expected, name);
-            if short == "onEvent" {
-                body["request_id"] = Value::Null;
-            }
-            assert_eq!(result.to_failure_body(name), body, "{name}");
-        }
-    }
-
-    let upload = |ticket| {
-        fixture
-            .sdk
-            .bridge_invoke("MPFile", "MPFile.upload", &frame(ticket), app)
-            .unwrap_err()
-            .to_failure_body("MPFile.upload")
-    };
-    assert_eq!(
-        upload("missing"),
-        expected_failure("ticket_mismatch", "MPFile.upload")
-    );
-    let expected = if cfg!(feature = "file") {
-        "capability_missing"
-    } else {
-        "surface_disabled"
-    };
-    assert_eq!(
-        upload(&restricted),
-        expected_failure(expected, "MPFile.upload")
-    );
-
-    let hello = fixture
-        .sdk
-        .bridge_invoke("MPFile", "MPFile.__hello", &frame(&restricted), app);
-    if cfg!(feature = "file") {
-        let result = hello.unwrap();
-        assert_eq!(result["capabilities"], json!([]));
-        assert_eq!(result["errMsg"], "MPFile.__hello:ok");
-    } else {
-        assert_eq!(
-            hello.unwrap_err().to_failure_body("MPFile.__hello"),
-            expected_failure("surface_disabled", "MPFile.__hello")
-        );
-    }
-
-    let animation = fixture
-        .sdk
-        .bridge_invoke("MPMedia", "MPMedia.animationLoad", &frame(&media_only), app)
-        .unwrap_err();
-    let mut body = if cfg!(all(feature = "media", feature = "animation")) {
-        let mut expected = expected_failure("capability_missing", "MPMedia.animationLoad");
-        expected["details"]["capability"] = json!("animation");
-        expected["errMsg"] = json!("MPMedia.animationLoad:fail capability not declared: animation");
-        expected
-    } else {
-        expected_failure("surface_disabled", "MPMedia.animationLoad")
-    };
-    assert_eq!(animation.to_failure_body("MPMedia.animationLoad"), body);
-
-    let restricted_stream = fixture
-        .sdk
-        .bridge_subscribe("MPFile", &restricted, app)
-        .err()
-        .unwrap();
-    let expected = if cfg!(feature = "file") {
-        "capability_missing"
-    } else {
-        "surface_disabled"
-    };
-    body = expected_failure(expected, "MPFile.onEvent");
-    body["request_id"] = Value::Null;
-    assert_eq!(restricted_stream.to_failure_body("MPFile.onEvent"), body);
-
-    let unknown = fixture
-        .sdk
-        .bridge_invoke("MPFile", "upload", &frame(&ticket), app)
-        .unwrap_err();
-    assert_eq!(
-        unknown.to_failure_body("MPBridge.unknown"),
-        expected_failure("unknown_event", "MPBridge.unknown")
-    );
-
-    let over_limit = " ".repeat(512 * 1024 + 1);
-    let bounded = fixture
-        .sdk
-        .bridge_invoke("MPStore", "MPStore.set", &over_limit, app)
-        .unwrap_err();
-    assert_eq!(
-        bounded.to_failure_body("MPStore.set"),
-        expected_failure("payload_too_large", "MPStore.set")
-    );
-}
-
-/// Bridge watches are owned by one bound ticket even across containers of the same app.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_isolate_and_cancel_readiness_watches_in_the_host_bridge() {
-    use mp_sdk_core::{app_session::BindOptions, bridge::BridgeEvent, readiness::ReadinessEvent};
-
-    let fixture = AppBindingFixture::new().await;
-    let first = fixture.authorize(true).await;
-    let second = fixture.authorize(false).await;
-    let unbound = fixture.authorize(false).await;
-    let request = |ticket: &str, sub: Option<&str>| {
-        let mut payload = json!({"__mp":{
-            "v":1, "appId":fixture.app_id, "ticket":ticket, "rid":uuid::Uuid::now_v7()
-        }});
-        if let Some(sub) = sub {
-            payload["sub"] = json!(sub);
-        }
-        payload.to_string()
-    };
-    let invoke = |event: &str, ticket: &str, sub: Option<&str>, caller: Option<&str>| {
-        fixture
-            .sdk
-            .bridge_invoke("MPUpdate", event, &request(ticket, sub), caller)
-    };
-    let app = Some(fixture.app_id.as_str());
-    assert_eq!(
-        invoke("MPUpdate.watch", &first, None, app)
-            .unwrap_err()
-            .error_code(),
-        9011
-    );
-    let mapping = Some(fixture.host_user.expose());
-    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-    let ((), first_session) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(
-            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
-                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
-            }})),
-            fixture.sdk.bind_app(&fixture.app_id, BindOptions { launch_ticket: &first, host_user_token: mapping }),
-        )
-    }).await.unwrap();
-    let first_session = first_session.unwrap();
-    let second_session = fixture
-        .sdk
-        .bind_app(
-            &fixture.app_id,
-            BindOptions {
-                launch_ticket: &second,
-                host_user_token: mapping,
-            },
-        )
-        .await
-        .unwrap();
-    let foreign = PublicIdKind::MiniApp.encode(559);
-    assert_eq!(
-        invoke("MPUpdate.watch", &first, None, Some(&foreign))
-            .unwrap_err()
-            .error_code(),
-        1302
-    );
-    let mut forged: Value = serde_json::from_str(&request(&first, None)).unwrap();
-    forged["__mp"]["appId"] = json!(foreign);
-    assert_eq!(
-        fixture
-            .sdk
-            .bridge_invoke("MPUpdate", "MPUpdate.watch", &forged.to_string(), app)
-            .unwrap_err()
-            .error_code(),
-        1302,
-    );
-    assert_eq!(
-        invoke("MPUpdate.watch", &unbound, None, app)
-            .unwrap_err()
-            .error_code(),
-        9011
-    );
-    assert_eq!(
-        fixture
-            .sdk
-            .bridge_subscribe("MPUpdate", &first, app)
-            .err()
-            .unwrap()
-            .error_code(),
-        9012
-    );
-
-    let watch = |ticket: &str| {
-        invoke("MPUpdate.watch", ticket, None, app).unwrap()["sub"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-    let first_watch = watch(&first);
-    let first_extra = watch(&first);
-    let second_watch = watch(&second);
-    invoke("MPUpdate.unwatch", &second, Some(&first_watch), app).unwrap();
-
-    let expect = |sub: &str, vector| BridgeEvent::Event {
-        sub: sub.to_owned(),
-        seq: 1,
-        payload: ReadinessEvent::Readiness { vector },
-    };
-    let mut first_events = fixture
-        .sdk
-        .bridge_subscribe("MPUpdate", &first, app)
-        .unwrap();
-    let mut second_events = fixture
-        .sdk
-        .bridge_subscribe("MPUpdate", &second, None)
-        .unwrap();
-    let first_frame = first_events.next().await;
-    assert_eq!(
-        first_frame,
-        Some(expect(&first_watch, first_session.readiness().unwrap()))
-    );
-    assert_eq!(
-        serde_json::to_value(first_frame).unwrap()["payload"]["kind"],
-        "readiness"
-    );
-    assert_eq!(
-        first_events.next().await,
-        Some(expect(&first_extra, first_session.readiness().unwrap()))
-    );
-    assert_eq!(
-        second_events.next().await,
-        Some(expect(&second_watch, second_session.readiness().unwrap()))
-    );
-
-    for _ in 0..2 {
-        invoke("MPUpdate.unwatch", &first, Some(&first_extra), app).unwrap();
-    }
-    fixture
-        .sdk
-        .close_launch_ticket(&first, &fixture.app_id)
-        .unwrap();
-    assert_eq!(
-        first_events.next().await,
-        Some(BridgeEvent::End { sub: first_watch })
-    );
-    assert_eq!(first_events.next().await, None);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(20), second_events.next())
-            .await
-            .is_err()
-    );
-
-    let cancel = second_events.cancellation();
-    let (event, ()) = tokio::join!(second_events.next(), async {
-        tokio::task::yield_now().await;
-        tokio::task::spawn_blocking(move || {
-            cancel();
-            cancel();
-        })
-        .await
-        .unwrap();
-    });
-    assert_eq!(event, None);
-    assert!(fixture
-        .sdk
-        .bridge_subscribe("MPUpdate", &second, app)
-        .is_err());
-}
-
-/// A bound container can recover on its existing host callback after delivery stalls.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_deliver_readiness_overflow_and_resume_on_the_same_host_callback() {
-    use mp_sdk_core::{app_session::BindOptions, bridge::BridgeEvent};
-
-    let fixture = AppBindingFixture::new().await;
-    let ticket = fixture.authorize(true).await;
-    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-    let options = BindOptions {
-        launch_ticket: &ticket,
-        host_user_token: Some(fixture.host_user.expose()),
-    };
-    tokio::time::timeout(Duration::from_secs(5), async {
-        let ((), bound) = tokio::join!(
-            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
-                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
-            }})),
-            fixture.sdk.bind_app(&fixture.app_id, options),
-        );
-        bound.unwrap();
-
-        let invoke = |event: &str, data: Value| {
-            let mut request = data;
-            request["__mp"] =
-                json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
-            fixture
-                .sdk
-                .bridge_invoke(
-                    "MPUpdate",
-                    event,
-                    &request.to_string(),
-                    Some(&fixture.app_id),
-                )
-                .unwrap()
-        };
-        let watch = || {
-            invoke("MPUpdate.watch", json!({}))["sub"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        };
-        let first = watch();
-        fixture
-            .sdk
-            .bind_app(&fixture.app_id, options)
-            .await
-            .unwrap();
-        let mut host = fixture
-            .sdk
-            .bridge_subscribe("MPUpdate", &ticket, Some(&fixture.app_id))
-            .unwrap();
-        let initial = serde_json::to_value(host.next().await).unwrap();
-        assert_eq!(initial["sub"], first);
-        assert_eq!(initial["seq"], 1);
-        assert_eq!(initial["payload"]["vector"]["account"], "authenticated");
-        for (seq, account) in [(2, "binding"), (3, "authenticated")] {
-            let packet = tokio::time::timeout(Duration::from_millis(150), host.next())
-                .await
-                .expect("account change between watch and host attachment should be buffered");
-            let packet = serde_json::to_value(packet).unwrap();
-            assert_eq!(packet["sub"], first);
-            assert_eq!(packet["seq"], seq);
-            assert_eq!(packet["payload"]["vector"]["account"], account);
-        }
-
-        for _ in 0..128 {
-            fixture
-                .sdk
-                .bind_app(&fixture.app_id, options)
-                .await
-                .unwrap();
-        }
-        let oldest = serde_json::to_value(host.next().await).unwrap();
-        assert_eq!(oldest["sub"], first);
-        assert_eq!(oldest["seq"], 4);
-        assert_eq!(oldest["payload"]["vector"]["account"], "binding");
-        fixture
-            .sdk
-            .bind_app(&fixture.app_id, options)
-            .await
-            .unwrap();
-        assert_eq!(
-            serde_json::to_value(host.next().await).unwrap(),
-            json!({
-                "type":"error", "sub":first, "code":9015, "error_key":"sdk.event_overflow",
-                "errMsg":"MPUpdate.onEvent:fail event queue overflow"
-            })
-        );
-
-        invoke("MPUpdate.unwatch", json!({"sub":first}));
-        let recovered = watch();
-        assert_ne!(recovered, first);
-        let latest = serde_json::to_value(host.next().await).unwrap();
-        assert_eq!(latest["sub"], recovered);
-        assert_eq!(latest["seq"], 1);
-        assert_eq!(latest["payload"]["vector"]["account"], "authenticated");
-
-        fixture
-            .sdk
-            .bind_app(&fixture.app_id, options)
-            .await
-            .unwrap();
-        fixture
-            .sdk
-            .close_launch_ticket(&ticket, &fixture.app_id)
-            .unwrap();
-        assert_eq!(host.next().await, Some(BridgeEvent::End { sub: recovered }));
-        assert_eq!(host.next().await, None);
-    })
-    .await
-    .expect("bridge events should arrive and release the closed ticket");
-}
-
 /// An Auth receipt for the wrong WSS gateway must fail before the SDK opens a socket.
 #[cfg(all(feature = "updates", feature = "im"))]
 #[tokio::test]
 async fn should_reject_a_different_im_gateway_before_opening_a_socket() {
-    use mp_sdk_core::{app_session::BindOptions, SdkError};
+    use mp_sdk_core::app_session::BindOptions;
 
     let wrong_gateway = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let announced = format!(
@@ -2649,200 +2849,11 @@ async fn should_reject_a_different_im_gateway_before_opening_a_socket() {
             }})).await;
         };
         let ((), result) = tokio::join!(auth, session.im());
-        assert!(matches!(result, Err(SdkError::ConfigurationError(ref message))
+        assert!(matches!(result, Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::ConfigurationError(ref message), .. })
             if message == "platform IM credentials point to a different gateway"));
         assert!(tokio::time::timeout(Duration::from_millis(25), wrong_gateway.accept()).await.is_err());
     }).await.unwrap();
     fixture.sdk.shutdown().await.unwrap();
-}
-
-/// A real credentials denial is sent to the IM stream for its originating launch only.
-#[cfg(all(feature = "updates", feature = "im"))]
-#[tokio::test]
-async fn should_deliver_im_credentials_denial_only_to_the_originating_connection_watch() {
-    use mp_sdk_core::app_session::BindOptions;
-
-    let fixture =
-        AppBindingFixture::with_builder(|builder| builder.im_wire2("mp_fixture", [24; 32])).await;
-    let first = fixture.authorize(true).await;
-    let second = fixture.authorize(false).await;
-    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-    let bind = |ticket| {
-        fixture.sdk.bind_app(
-            &fixture.app_id,
-            BindOptions {
-                launch_ticket: ticket,
-                host_user_token: Some(fixture.host_user.expose()),
-            },
-        )
-    };
-    let call = |event: &str, ticket: &str, args: Value| {
-        let mut request = args;
-        request["__mp"] =
-            json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
-        fixture
-            .sdk
-            .bridge_invoke("MPIM", event, &request.to_string(), Some(&fixture.app_id))
-    };
-    let watch = |ticket| call("MPIM.watch", ticket, json!({}));
-
-    tokio::time::timeout(Duration::from_secs(5), async {
-        let ((), bound) = tokio::join!(fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
-            "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
-        }})), bind(&first));
-        let bound = bound.unwrap();
-        bind(&second).await.unwrap();
-
-        let active = watch(&first).unwrap()["sub"].as_str().unwrap().to_owned();
-        let other = watch(&second).unwrap()["sub"].as_str().unwrap().to_owned();
-        let attach = |ticket| fixture.sdk.bridge_subscribe("MPIM", ticket, Some(&fixture.app_id)).unwrap();
-        let mut stream = attach(&first);
-        let mut foreign_stream = attach(&second);
-        for (stream, sub) in [(&mut stream, &active), (&mut foreign_stream, &other)] {
-            assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({
-                "type":"event", "sub":sub, "seq":1, "payload":{"kind":"connection", "state":"offline"}
-            }));
-        }
-        call("MPIM.unwatch", &second, json!({"sub":active})).unwrap();
-
-        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
-        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
-        let auth = async {
-            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/authorize").await;
-            assert!(headers["authorization"] == format!("Device {}", device.expose()));
-            let body: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(body["scope"], "im.session");
-            reply(&mut wire, "200 OK", json!({"code":0,"data":{
-                "status":"code", "code":code.expose(), "expires_in":60
-            }})).await;
-            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
-            assert!(headers["authorization"] == format!("Device {}", device.expose()));
-            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
-            assert!(fields["code"] == code.expose());
-            assert_eq!(body["code_challenge"], URL_SAFE_NO_PAD.encode(Sha256::digest(&fields["code_verifier"])));
-            reply(&mut wire, "200 OK", json!({"access_token":access.expose(),"token_type":"Bearer","scope":"im.session","expires_in":900})).await;
-
-            let (mut wire, headers, _) = read_request(&fixture.server, "/oauth2/im:credentials").await;
-            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
-            assert!(headers["x-device-session"] == device.expose());
-            let mut proof_input = b"mp-im:wire2-device-key:v1\0".to_vec();
-            proof_input.extend(device.hash());
-            proof_input.extend(hex::decode(&headers["x-wire2-device-key"]).unwrap());
-            let proof = Signature::from_slice(&hex::decode(&headers["x-wire2-device-proof"]).unwrap()).unwrap();
-            fixture.signer.0.verifying_key().verify_strict(&proof_input, &proof).unwrap();
-            reply(&mut wire, "403 Forbidden", json!({"code":3801,"error_key":"error.im.session","message":"private fixture denial"})).await;
-        };
-        let ((), denied) = tokio::join!(auth, bound.im());
-        assert_eq!(denied.err().unwrap().error_code(), 3801);
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({
-            "type":"error", "sub":active, "code":3801,"error_key":"error.im.session",
-            "errMsg":"MPIM.onEvent:fail IM session not allowed"
-        }));
-        assert!(tokio::time::timeout(Duration::from_millis(25), foreign_stream.next()).await.is_err());
-        fixture.sdk.close_launch_ticket(&first, &fixture.app_id).unwrap();
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({"type":"end","sub":active}));
-    }).await.expect("IM stream and fixture should settle");
-}
-
-/// One auth watch observes binding, issued scopes, and platform-confirmed grant revocation.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_stream_bound_account_and_confirmed_oauth_grant_changes() {
-    use mp_sdk_core::app_session::BindOptions;
-
-    let fixture = AppBindingFixture::new().await;
-    let ticket = fixture.authorize(true).await;
-    let restricted = fixture
-        .authorize_for_scopes(&fixture.app_id, false, &[], None, None, &["openid"])
-        .await;
-    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-    let call = |event, ticket: &str, mut args: Value| {
-        args["__mp"] =
-            json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
-        fixture
-            .sdk
-            .bridge_invoke("MPAuth", event, &args.to_string(), Some(&fixture.app_id))
-            .unwrap()
-    };
-    let sub = call("MPAuth.watch", &ticket, json!({}))["sub"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut stream = fixture
-        .sdk
-        .bridge_subscribe("MPAuth", &ticket, Some(&fixture.app_id))
-        .unwrap();
-    let event = |seq, payload| json!({"type":"event","sub":sub,"seq":seq,"payload":payload});
-    let change = |account_state, scopes| json!({"kind":"auth_changed","account_state":account_state,"scopes":scopes});
-
-    tokio::time::timeout(Duration::from_secs(5), async {
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(1, change("unbound", json!([]))));
-        let ((), session) = tokio::join!(
-            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
-                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
-            }})),
-            fixture.sdk.bind_app(&fixture.app_id, BindOptions {
-                launch_ticket: &ticket, host_user_token: Some(fixture.host_user.expose())
-            }),
-        );
-        let session = session.unwrap();
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(2, change("authenticated", json!([]))));
-        fixture.sdk.bind_app(&fixture.app_id, BindOptions {
-            launch_ticket: &restricted, host_user_token: Some(fixture.host_user.expose()),
-        }).await.unwrap();
-        let restricted_sub = call("MPAuth.watch", &restricted, json!({}))["sub"].as_str().unwrap().to_owned();
-        let mut restricted_stream = fixture.sdk.bridge_subscribe("MPAuth", &restricted, Some(&fixture.app_id)).unwrap();
-        assert_eq!(serde_json::to_value(restricted_stream.next().await).unwrap(), json!({"type":"event","sub":restricted_sub,"seq":1,"payload":change("authenticated", json!([]))}));
-
-        let tokens = session.token_provider(&["offline_access", "im.session"]).unwrap();
-        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
-        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
-        let refresh = OpaqueToken::generate(TokenPrefix::RefreshToken).unwrap();
-        let serve_grant = async {
-            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/authorize").await;
-            assert!(headers["authorization"] == format!("Device {}", device.expose()));
-            let body: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(body["scope"], "im.session offline_access");
-            reply(&mut wire, "200 OK", json!({"code":0,"data":{
-                "status":"code","code":code.expose(),"expires_in":60
-            }})).await;
-            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
-            assert!(headers["authorization"] == format!("Device {}", device.expose()));
-            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
-            assert!(fields["code"] == code.expose());
-            assert_eq!(body["code_challenge"], URL_SAFE_NO_PAD.encode(Sha256::digest(&fields["code_verifier"])));
-            reply(&mut wire, "200 OK", json!({
-                "access_token":access.expose(),"refresh_token":refresh.expose(),"token_type":"Bearer",
-                "scope":"im.session offline_access","expires_in":2
-            })).await;
-        };
-        let ((), receipt) = tokio::join!(serve_grant, tokens.current());
-        let receipt = receipt.unwrap();
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(3, change("authenticated", json!(["im.session", "offline_access"]))));
-        assert!(tokio::time::timeout(Duration::from_millis(25), restricted_stream.next()).await.is_err());
-
-        tokio::time::pause();
-        let (expired, ()) = tokio::join!(stream.next(), async {
-            tokio::task::yield_now().await;
-            tokio::time::advance(Duration::from_secs(2)).await;
-        });
-        tokio::time::resume();
-        assert_eq!(serde_json::to_value(expired).unwrap(), event(4, change("authenticated", json!([]))));
-
-        let revoke = async {
-            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
-            assert!(headers["authorization"] == format!("Device {}", device.expose()));
-            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
-            assert!(fields["refresh_token"] == refresh.expose());
-            reply(&mut wire, "401 Unauthorized", json!({"code":3414,"message":"private reason"})).await;
-        };
-        let ((), revoked) = tokio::join!(revoke, tokens.refresh_expired(&receipt));
-        assert_eq!(revoked.unwrap_err().error_code(), 3414);
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(5, json!({"kind":"authorization_revoked"})));
-        assert!(tokio::time::timeout(Duration::from_millis(25), restricted_stream.next()).await.is_err());
-        fixture.sdk.close_launch_ticket(&ticket, &fixture.app_id).unwrap();
-        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({"type":"end","sub":sub}));
-    }).await.expect("auth watch and signed fixture should settle");
 }
 
 /// Concurrent binds share one device proof and return one application generation.
@@ -2921,78 +2932,6 @@ async fn should_bind_one_device_session_for_five_identical_app_calls() {
         std::fs::read(peer_files.join("sample")).unwrap(),
         b"app file"
     );
-}
-
-/// Closing one launch ticket ends only that container's readiness subscription.
-#[cfg(feature = "updates")]
-#[tokio::test]
-async fn should_end_only_the_closed_ticket_readiness_subscription() {
-    use mp_sdk_core::{
-        app_session::BindOptions,
-        readiness::{AccountState, ConnectionState, ImState},
-    };
-
-    let fixture = AppBindingFixture::new().await;
-    let first_ticket = fixture.authorize(true).await;
-    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-    let mapping = Some(fixture.host_user.expose());
-    let ((), first) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(
-            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
-                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
-            }})),
-            fixture.sdk.bind_app(&fixture.app_id, BindOptions {
-                launch_ticket: &first_ticket,
-                host_user_token: mapping,
-            })
-        )
-    })
-    .await
-    .unwrap();
-    let first = first.unwrap();
-    let second_ticket = fixture.authorize(false).await;
-    let second = fixture
-        .sdk
-        .bind_app(
-            &fixture.app_id,
-            BindOptions {
-                launch_ticket: &second_ticket,
-                host_user_token: mapping,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(first.epoch(), second.epoch());
-    let mut first_events = first.subscribe_readiness().unwrap();
-    let mut second_events = second.subscribe_readiness().unwrap();
-    let initial = second_events.current().unwrap();
-    assert_eq!(initial.account, AccountState::Authenticated);
-    assert_eq!(
-        (initial.connection, initial.im),
-        (ConnectionState::Offline, ImState::Disabled)
-    );
-    #[cfg(feature = "im")]
-    assert_eq!(second.im().await.err().unwrap().error_code(), 9012);
-
-    let (ended, ()) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(1), first_events.next()),
-        async {
-            tokio::task::yield_now().await;
-            fixture
-                .sdk
-                .close_launch_ticket(&first_ticket, &fixture.app_id)
-                .unwrap();
-        },
-    );
-    assert_eq!(ended.unwrap().unwrap_err().error_code(), 1302);
-    assert_eq!(second_events.current().unwrap(), initial);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(20), second_events.next())
-            .await
-            .is_err()
-    );
-    fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
-    assert_eq!(second_events.next().await.unwrap_err().error_code(), 9010);
 }
 
 /// All waiting callers observe the original device quota rejection and the account is unbound.
@@ -3132,6 +3071,7 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
         base_url: origin.clone(),
         storage_root: temp.path().join("instance"),
     })
+    .locale("ja-JP")
     .device(
         "launch-host-device",
         "ios",
@@ -3158,11 +3098,12 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
         .as_str()
         .unwrap();
     let launch = async {
-        exchange(&server, "/v1/dist/device:register", &host.host_key, &sign_key, json!({
+        let enrollment = exchange(&server, "/v1/dist/device:register", &host.host_key, &sign_key, json!({
             "device_key_ref": sample["launch_request"]["device_key_ref"],
             "manifest_token": manifest.expose(),
             "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
         })).await;
+        assert_eq!(enrollment.headers["accept-language"], "ja-JP");
         let mut result = sample["allowed_response"]["data"].clone();
         result["launch_ticket"] = json!(ticket.expose());
         result["ticket_expires_at"] =
@@ -3178,6 +3119,7 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
         for (key, value) in sample["launch_request"].as_object().unwrap() {
             assert_eq!(&receipt.body[key], value);
         }
+        assert_eq!(receipt.headers["accept-language"], locale);
         assert_eq!(receipt.headers["x-dimina-version"], "1.8.1");
     };
     let plan = sdk.prepare_launch_with(
@@ -3642,10 +3584,10 @@ async fn should_make_one_sdk_refresh_for_ten_expired_access_receipts() {
         provider.with_access(async |receipt| {
             if std::ptr::eq(receipt, first.as_ref()) {
                 all_rejected.wait().await;
-                return Err(mp_sdk_core::SdkError::Api {
-                    code: 1101,
-                    message: "fixture access token expired".into(),
-                });
+                return Err(mp_sdk_core::SdkError::api_failure(
+                    1101,
+                    "fixture access token expired".into(),
+                ));
             }
             Ok(receipt.access_token() == next_access.expose())
         })

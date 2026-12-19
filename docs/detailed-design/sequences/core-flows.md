@@ -219,8 +219,8 @@ sequenceDiagram
     SDK->>U: 原生同意页
     U-->>SDK: 同意 profile、file.write、offline_access
     SDK->>AS: POST /oauth2/authorize:consent（consent_ref, granted_scopes, decision=approve）
-    AS->>AS: GETDEL consent_ref，TX(consent upsert、authorization_code mpac_ 60s)，webhook user.authorized
-    AS-->>SDK: code, expires_in=60
+    AS->>AS: 核对设备绑定并原子比较删除同意记录，TX(consent upsert、authorization_code mpac_ 60s)，webhook user.authorized
+    AS-->>SDK: status=code、code、expires_in=60、granted_scopes
     SDK-->>JS: code 与 codeVerifier（SDK 留副本 60s）
     JS->>DS: 业务请求携带 code 与 codeVerifier
     DS->>AS: POST /oauth2/token grant=authorization_code（Basic client_secret）

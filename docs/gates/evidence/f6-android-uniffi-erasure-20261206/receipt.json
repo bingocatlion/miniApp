@@ -1,0 +1,119 @@
+{
+  "checkedDate": "2026-12-06",
+  "baseRevision": "dec9933cd668f8f1bdaada9d54accdfec0c38c0e",
+  "target": "aarch64-linux-android",
+  "androidBuildApi": 21,
+  "androidDeviceApi": 34,
+  "ndk": "27.2.12479018",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "features": [
+    "android",
+    "host"
+  ],
+  "profile": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1,
+    "outliner_benefit_bytes": 32
+  },
+  "control": {
+    "bytes": 10349744,
+    "sha256": "6e1b562f0e49480f5c793eb24e08a872b585bc1b0a288a4728ccf8fb344c98e7",
+    "rustFutureFfiTextBytes": 433460,
+    "rustFutureFfiTextSections": 472,
+    "androidSdkPerformance": {
+      "bindStoreRounds": 20,
+      "coldBuildNs": 55927291,
+      "coldMainMaxNs": 384125,
+      "coldMainSlices": 2,
+      "frameMaxNs": 110695967,
+      "frameMetricDrops": 0,
+      "frames": 80,
+      "workMainMaxNs": 11025292,
+      "workMainSlices": 81
+    },
+    "deviceLogSha256": "4972db42d79a5b95c9907eef7e47a7857ab521e311fc16e4deaa748933f97459"
+  },
+  "candidate": {
+    "bytes": 10031368,
+    "sha256": "b5044e74603f89aaa7176c20277fd11e79557fbc7794a1322591ab02fe8d152c",
+    "rustFutureFfiTextBytes": 56244,
+    "rustFutureFfiTextSections": 135,
+    "androidSdkPerformance": {
+      "bindStoreRounds": 20,
+      "coldBuildNs": 58305250,
+      "coldMainMaxNs": 405459,
+      "coldMainSlices": 2,
+      "frameMaxNs": 96873877,
+      "frameMetricDrops": 0,
+      "frames": 67,
+      "workMainMaxNs": 10155750,
+      "workMainSlices": 81
+    },
+    "deviceLogSha256": "c935774b307eb6dd0e872bf02e4da415082e932a69f19d88b5e827739fe133db"
+  },
+  "bytesRemoved": 318376,
+  "budgetBytes": 6291456,
+  "remainingAboveBudgetBytes": 3739912,
+  "withinBudget": false,
+  "sectionDifferencesBytes": {
+    ".text": -192896,
+    ".gcc_except_table": -51536,
+    ".eh_frame_hdr": -10304,
+    ".eh_frame": -37848,
+    ".rela.dyn": -20136
+  },
+  "sameDynamicExportCount": 602,
+  "sameDynamicExportsSha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+  "sameUdlSha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+  "sameGeneratedBindings": {
+    "MpSdk.swift": "9e11acc348d6a558fa8162045e434a23ee218c4f663c1a58ecf621f132d3f254",
+    "MpSdkFFI.h": "a5dd7b240c20b810a6ba7a4798547d55849bd7a570426e4557f71ba4317d5e1d",
+    "MpSdkFFI.modulemap": "fbebcf4b952669778b2592a816728a5008197fd14c4d9c143dc557d4d12800ab",
+    "co/mp/sdk/mp_sdk_ffi.kt": "c5e043c22e2f79fcdb0c6e3b865647a3f7d591c74f69660deb7598809dc809df"
+  },
+  "sameNeeded": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+  ],
+  "sameMinimumLoadAlignment": 16384,
+  "apkAlignmentSignaturesAndExactLibraryVerified": true,
+  "nativeImEnabledLibTests": {
+    "passed": 162,
+    "failed": 0,
+    "ignored": 0
+  },
+  "androidImReleaseArtifact": {
+    "features": [
+      "android",
+      "host",
+      "im-group",
+      "animation"
+    ],
+    "strippedLibraryBytes": 18796360,
+    "strippedLibrarySha256": "3cd600ea6ed3f47a07e770f49517fe4c658b4c84e1becfd5907506a487b670d8",
+    "packagedLibraryBytes": 18796864,
+    "packagedLibrarySha256": "eae4ae5e3de0ac162ebae263fe31d82bf24390bad6ddf1d34ee6f8912fbedbaf",
+    "aarBytes": 12351467,
+    "aarSha256": "73f8ae224638feabec1b43d920882d188f7da7e77ea0b28892a5cad2f346b0dd",
+    "apkSha256": "1ea7bf0adf1850650c26ca2dd279160087952a1921881f4c8cca8ddb46fa97f6",
+    "apkV2SignatureVerified": true,
+    "apkMatchesAarLibrary": true,
+    "minimumLoadAlignment": 16384,
+    "dynamicExportCount": 1069,
+    "dynamicExportsSha256": "18610d35f942a34fe68981af331d129935bec427047dae60ea698906ca688834",
+    "udlSha256": "573514d42b4b50c1429112637ad58d54313702a38e217309a12111f0400e198a",
+    "sameUdlExportsAndGeneratedKotlinAsPriorImRelease": true,
+    "device": {
+      "hosts": 2,
+      "onlineMessages": 2,
+      "offlineMessagesRecovered": 5,
+      "queriedHistoryCount": 5,
+      "databaseJournalRows": 7,
+      "firstPosition": 1,
+      "lastPosition": 7,
+      "logSha256": "78dbf5d2bb864bada1472eb91855d136715ebbb51faf316b89514a7e2e039c34"
+    }
+  }
+}

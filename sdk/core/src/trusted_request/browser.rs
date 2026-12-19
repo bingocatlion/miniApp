@@ -141,10 +141,7 @@ async fn read_body(response: &Response) -> SdkResult<Vec<u8>> {
 
 /// Reports options that Fetch cannot represent without including their values.
 fn invalid_options() -> SdkError {
-    SdkError::Api {
-        code: 1001,
-        message: "invalid developer request options".into(),
-    }
+    crate::SdkError::api_failure(1001, "invalid developer request options".into())
 }
 
 #[cfg(test)]

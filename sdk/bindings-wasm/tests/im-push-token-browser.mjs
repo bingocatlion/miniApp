@@ -16,11 +16,10 @@ try {
   const wasm = await import('/mp_sdk_wasm.js');
   await wasm.default();
   const { serverUrl, appId, accounts } = await (await fetch('/fixture')).json();
-  const auth = new wasm.AuthManager(serverUrl);
   const fcm = wasm.ImPushTokenProvider?.Fcm ?? 2;
   const clients = [];
   for (const account of accounts) {
-    const client = new wasm.MessagingClient(serverUrl, auth);
+    const client = wasm.MessagingClient.forWire2(serverUrl);
     await client.configureProtocolRuntimeWithEncryption(
       account.userId, account.auth, serverUrl, wasm.ImEncryption.Plain, BigInt(appId),
     );

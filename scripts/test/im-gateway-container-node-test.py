@@ -29,11 +29,17 @@ class GatewayImageLauncher(unittest.TestCase):
             "import json, os, sys\n"
             "with open(os.environ['DOCKER_CALL'], 'w') as output:\n"
             "    json.dump(sys.argv[1:], output)\n"
+            "with open(os.environ['DOCKER_CALL'] + '.env', 'w') as output:\n"
+            "    json.dump({key: os.getenv(key) for key in ('DATABASE_URL', 'REDIS_URL', 'DEVICE_TOKEN_VAULT_ADDR')}, output)\n"
         )
         fake.chmod(0o755)
+        kernel = root / "uname"
+        kernel.write_text('#!/bin/sh\nprintf "%s\\n" "$FIXTURE_KERNEL"\n')
+        kernel.chmod(0o755)
         self.env = {
             "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
             "DOCKER_CALL": str(self.output),
+            "FIXTURE_KERNEL": "Linux",
             "MP_TEST_STANDALONE_GATEWAY_IMAGE": "fixture/im:v2",
             "DATABASE_URL": "postgresql://fixture:private-value@127.0.0.1/fixture",
             "SERVER_PORT": "8081",
@@ -91,6 +97,34 @@ class GatewayImageLauncher(unittest.TestCase):
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("TLS_KEY_PATH", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_docker_desktop_runs_with_a_loopback_published_port(self):
+        self.env["FIXTURE_KERNEL"] = "Darwin"
+        self.env["DEVICE_TOKEN_VAULT_ADDR"] = "http://localhost:8200"
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads(self.output.read_text())
+        self.assertIn("--publish", args)
+        self.assertEqual(args[args.index("--publish") + 1], "127.0.0.1:8081:8081")
+        self.assertIn("SERVER_HOST=0.0.0.0", args)
+        self.assertNotIn("host", args)
+        self.assertNotIn("private-value", " ".join(args))
+        passed_env = json.loads(self.output.with_suffix(".json.env").read_text())
+        self.assertEqual(
+            passed_env["DATABASE_URL"],
+            "postgresql://fixture:private-value@host.docker.internal/fixture",
+        )
+        self.assertEqual(passed_env["REDIS_URL"], "redis://host.docker.internal:6379/")
+        self.assertEqual(passed_env["DEVICE_TOKEN_VAULT_ADDR"], "http://host.docker.internal:8200")
+
+    def test_docker_desktop_rejects_a_nonlocal_database_without_logging_its_url(self):
+        self.env["FIXTURE_KERNEL"] = "Darwin"
+        self.env["DATABASE_URL"] = "postgresql://fixture:private-value@example.invalid/db"
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires a loopback DATABASE_URL", result.stderr)
+        self.assertNotIn("private-value", result.stderr)
         self.assertFalse(self.output.exists())
 
 

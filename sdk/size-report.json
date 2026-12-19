@@ -1,9 +1,16 @@
 {
- "$comment": "Measured artifact sizes (sdk-fork-plan.md §6). The budgets there are for non-IM builds; these builds include im + animation because the ffi / wasm SdkClient wraps the IM client until the MpSdk facade (f6 groups 4 / 7). Re-measure after the facade lands.",
- "measured_at": "2026-11-02",
+ "$comment": "Measured artifact sizes (sdk-fork-plan.md §6). The November artifacts used the legacy IM and animation features. The December Android and Web host artifacts were built without IM and use the corresponding host budgets.",
+ "latest_measurement": {
+  "date": "2026-12-05",
+  "source_revision": "1cccadc46d890bb4aa4291c46d3980102d40f2a5",
+  "contract_release_id": "1cccadc46d89-d8b7153b",
+  "rustc": "1.96.0",
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md"
+ },
  "artifacts": [
   {
    "name": "android libmp_sdk_ffi.so (arm64-v8a, release, stripped)",
+   "measured_at": "2026-11-02",
    "features": "android,im,animation",
    "bytes": 28801864,
    "budget_bytes": 6291456,
@@ -11,16 +18,664 @@
   },
   {
    "name": "android mp-sdk-android-release.aar",
+   "measured_at": "2026-11-02",
    "features": "android,im,animation (arm64-v8a only)",
    "bytes": 12365812
   },
   {
    "name": "wasm mp_sdk_wasm_bg.wasm (release, wasm-pack --target web)",
+   "measured_at": "2026-11-02",
    "features": "default: indexeddb,js,single-threaded,client-storage-indexeddb,im,animation",
    "bytes": 13809549,
    "gzip_bytes": 3175170,
    "budget_gzip_bytes": 2097152,
    "budget_applies": false
+  },
+  {
+   "name": "android libmp_sdk_ffi.so (arm64-v8a, release, stripped)",
+   "measured_at": "2026-12-05",
+   "features": "android,host",
+   "default_features": false,
+   "android_ndk": "27.2.12479018",
+   "android_api_level": 24,
+   "bytes": 17354192,
+   "sha256": "4a372e2cec86b7f031fc720bf7f3d26ae7b66529063492324ca7e8caddd70dc9",
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false
+  },
+  {
+   "name": "wasm-host browser bundle (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-05",
+   "features": "host,js,single-threaded",
+   "default_features": false,
+   "wasm_bindgen": "0.2.130",
+   "wasm_opt": "133",
+   "gzip_level": 9,
+   "gzip_zlib": "1.2.12",
+   "bytes": 1589123,
+   "gzip_bytes": 615768,
+   "budget_gzip_bytes": 2097152,
+   "budget_applies": true,
+   "within_budget": true,
+   "files": [
+    {
+     "name": "mp_sdk_wasm_bg.wasm",
+     "bytes": 1524364,
+     "gzip_bytes": 604382,
+     "sha256": "79029e681fcfae523980656a2c1b05ca3f0504814f2c0010a1950fef38b160ca"
+    },
+    {
+     "name": "mp_sdk_wasm.js",
+     "bytes": 64759,
+     "gzip_bytes": 11386,
+     "sha256": "5ee647e811218c30adf649d9b53b0db92b584fc4423a8c7f20d70f6dfbd30259"
+    }
+   ]
+  },
+  {
+   "name": "iOS non-IM SDK incremental IPA (arm64, release, local signature)",
+   "measured_at": "2026-12-06",
+   "features": "host,native-tls,bundled-sqlite",
+   "default_features": false,
+   "bytes": 5381080,
+   "budget_bytes": 8388608,
+   "budget_applies": true,
+   "within_budget": true
+  },
+  {
+   "name": "wasm console-dev (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-06",
+   "features": "console-dev",
+   "default_features": false,
+   "bytes": 914332,
+   "gzip_bytes": 338732,
+   "previous_gzip_bytes": 422572,
+   "budget_gzip_bytes": 380000,
+   "budget_applies": true,
+   "within_budget": true,
+   "sha256": "31cdb9f2aeb12374e60b135e5ba2583d983b9d2c6e224fe516902e7c76c5492f",
+   "routes": [
+    "/api/v1/dev",
+    "/api/v1/public"
+   ]
+  },
+  {
+   "name": "wasm console-tenant (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-06",
+   "features": "console-tenant",
+   "default_features": false,
+   "bytes": 752232,
+   "gzip_bytes": 290355,
+   "previous_gzip_bytes": 361738,
+   "budget_gzip_bytes": 380000,
+   "budget_applies": true,
+   "within_budget": true,
+   "sha256": "e7f3ebed1b87775bd543979fcffad48902d256b5dc606c5c65689821949f9754",
+   "routes": [
+    "/api/v1/public",
+    "/api/v1/tenant"
+   ]
+  },
+  {
+   "name": "wasm console-ops (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-06",
+   "features": "console-ops",
+   "default_features": false,
+   "bytes": 699111,
+   "gzip_bytes": 274197,
+   "previous_gzip_bytes": 338940,
+   "budget_gzip_bytes": 400000,
+   "budget_applies": true,
+   "within_budget": true,
+   "sha256": "0acbbd20f07ae72dd91639629125ab51f2ef90da9d7d5574a6b2e8913b5c7662",
+   "routes": [
+    "/api/v1/admin",
+    "/api/v1/public"
+   ]
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 21, ELF RELA, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 21,
+   "bytes": 11195144,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "8b4eb8d395d6f28f13ef4c24f76152ec31b0b572313601f71b99b2b5778990b8"
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 21, shared async task code, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 21,
+   "bytes": 10349744,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "863352f5e2200e08083648c3731bf81155c496ce318ca91efbfc2c717877c5ba",
+   "evidence": "docs/gates/evidence/f6-android-async-erasure-20261206/receipt.json"
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 21, shared UniFFI futures, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 21,
+   "bytes": 10031368,
+   "baseline_bytes": 10349744,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "b5044e74603f89aaa7176c20277fd11e79557fbc7794a1322591ab02fe8d152c",
+   "evidence": "docs/gates/evidence/f6-android-uniffi-erasure-20261206/receipt.json"
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 21, shared worker output, Release, stripped)",
+   "measured_at": "2026-12-10",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 21,
+   "bytes": 9396880,
+   "baseline_bytes": 9746112,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "8c8c15c3e9f136586596bc009332b0b11be891663164797784dec3894a23ccb7",
+   "evidence": "docs/gates/evidence/f6-android-worker-output-20261210/receipt.json"
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 24, APS2, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 24,
+   "bytes": 10662656,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "5ecc4f7cccd625be1a20483add3e090cbcb911f59931d095d60ede9d2da82cce"
   }
- ]
+ ],
+ "experiments": [
+  {
+   "name": "android libmp_sdk_ffi.so (arm64-v8a, size-optimized release, stripped)",
+   "measured_at": "2026-12-05",
+   "source_revision": "34a145b6ba8bd9b1ea9836f7ae68af0e40e27da4",
+   "contract_release_id": "34a145b6ba8b-d8b7153b",
+   "features": "android,host",
+   "default_features": false,
+   "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1
+   },
+   "bytes": 8381152,
+   "sha256": "36d7074cec61fa4af259bf52b1584f41578f8a583baa151c9edc5cc3094b5b0b",
+   "budget_bytes": 6291456,
+   "within_budget": false,
+   "dynamic_export_names": 594,
+   "dynamic_export_names_match_default": true,
+   "dynamic_export_names_sha256": "94309b46fb4387f01a431d34ee85aa54279616c2f722c11fae022692c3192fcf"
+  }
+ ],
+ "android_host_optimization": {
+  "measured_at": "2026-12-06",
+  "base_revision": "9bc150f19a5b42d10e0f14ed0be0060e5c0c09c7",
+  "target": "aarch64-linux-android",
+  "android_ndk": "27.2.12479018",
+  "android_api_level": 24,
+  "features": "android,host",
+  "default_features": false,
+  "profile_overrides": {
+   "opt_level": "z",
+   "lto": "fat",
+   "codegen_units": 1
+  },
+  "budget_bytes": 6291456,
+  "within_budget": false,
+  "baseline": {
+   "bytes": 11446080,
+   "sha256": "bde066b6711e12ba6df6cbe52ecbedf910c7ee952b8a5267bec05f4abf6b97f2",
+   "sections": {
+    "text": 6514808,
+    "rodata": 1084500,
+    "rela_dyn": 629640,
+    "exception_tables": 2648892
+   }
+  },
+  "linker_only_control": {
+   "linker_flags": [
+    "--icf=safe",
+    "-O2"
+   ],
+   "bytes": 11446080,
+   "sha256": "e742c881e2a295c4513eece8405a5a357e1ebb07b6d17ea2737d228a60dfa561"
+  },
+  "optimized": {
+   "linker_flags": [
+    "--icf=safe",
+    "-O2"
+   ],
+   "regex_features": [
+    "std",
+    "perf",
+    "unicode-case",
+    "unicode-perl"
+   ],
+   "bytes": 11186960,
+   "saved_bytes": 259120,
+   "sha256": "a3c6df1f706dde9357a5cd234c11d830ed17eb8f0c2a178cb21545fb404bc515",
+   "sections": {
+    "text": 6513904,
+    "rodata": 867412,
+    "rela_dyn": 604944,
+    "exception_tables": 2649164
+   }
+  },
+  "abi_check": {
+   "dynamic_export_names": 602,
+   "dynamic_export_names_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+   "filtered_udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "all_variants_match": true,
+   "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+   ]
+  },
+  "runtime": {
+   "android_api_level": 34,
+   "abi": "arm64-v8a",
+   "apk_library_matches": true,
+   "contract": "should_measure_android_host_sdk_cold_start_and_store",
+   "signed_bind_sqlite_round_trips": 20
+  },
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-host-size.md"
+ },
+ "ios_host_ipa": {
+  "measured_at": "2026-12-06",
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-console-size.md",
+  "distribution_size_report_verified": false,
+  "default_release": {
+   "source_revision": "1eb9b9d6a827f9e0583f39de06de528b6ccaba30",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "xcode": "Xcode 27.2\nBuild version 27B48",
+   "target": "aarch64-apple-ios",
+   "minimum_ios": "16.0",
+   "features": [
+    "host",
+    "native-tls",
+    "bundled-sqlite"
+   ],
+   "default_features": false,
+   "rust_profile": "release",
+   "swift_optimization": "-Osize -whole-module-optimization",
+   "packaging": "local single-architecture IPA with ad hoc signature",
+   "archive_bytes": 95082808,
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "retained_ffi_exports": 598,
+   "control": {
+    "ipa_bytes": 13685,
+    "uncompressed_payload_bytes": 85893,
+    "sha256": "b7088f46740c679530785cea84bcf5ccbd2135b8807bd0c22c48d4969e85291a"
+   },
+   "sdk": {
+    "ipa_bytes": 10718881,
+    "uncompressed_payload_bytes": 31456805,
+    "sha256": "7539daf4883e4abe9641ae06f5e7829913735936475e2f610d61060220b38c5f"
+   },
+   "ipa_delta_bytes": 10705196,
+   "uncompressed_payload_delta_bytes": 31370912,
+   "budget_bytes": 8388608,
+   "within_budget": false,
+   "strip_flags": "-S"
+  },
+  "strip_local_symbols_only": {
+   "control": {
+    "ipa_bytes": 11932,
+    "uncompressed_payload_bytes": 77045,
+    "sha256": "1202a8841b3f506bd0c1ded5c494f8d6bc55c9676f1037f699612574659d9c0d"
+   },
+   "sdk": {
+    "ipa_bytes": 9615464,
+    "uncompressed_payload_bytes": 24176389,
+    "sha256": "aede5a6eae2aedcd99628db0a40505a6b8730133e24df93543cc2128520e3114"
+   },
+   "strip_flags": "-S -x",
+   "ipa_delta_bytes": 9603532,
+   "uncompressed_payload_delta_bytes": 24099344
+  },
+  "optimized_release": {
+   "source_revision": "1eb9b9d6a827f9e0583f39de06de528b6ccaba30",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "xcode": "Xcode 27.2\nBuild version 27B48",
+   "target": "aarch64-apple-ios",
+   "minimum_ios": "16.0",
+   "features": [
+    "host",
+    "native-tls",
+    "bundled-sqlite"
+   ],
+   "default_features": false,
+   "rust_profile": "release",
+   "rust_profile_overrides": {
+    "OPT_LEVEL": "z",
+    "LTO": "fat",
+    "CODEGEN_UNITS": "1"
+   },
+   "swift_optimization": "-Osize -whole-module-optimization",
+   "strip_flags": "-S -x",
+   "packaging": "local single-architecture IPA with ad hoc signature",
+   "archive_bytes": 28447160,
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "retained_ffi_exports": 598,
+   "control": {
+    "ipa_bytes": 11931,
+    "uncompressed_payload_bytes": 77045,
+    "sha256": "5c40bd961ae4a7961531bb7fc36f402639a060ffdf232c38c7edef0b28d30cab"
+   },
+   "sdk": {
+    "ipa_bytes": 5393011,
+    "uncompressed_payload_bytes": 10271749,
+    "sha256": "c203099e771a531fe3de9a32ce27c53bafc2066791d4e7b043e7bf8b15c60950"
+   },
+   "ipa_delta_bytes": 5381080,
+   "uncompressed_payload_delta_bytes": 10194704,
+   "budget_bytes": 8388608,
+   "within_budget": true
+  }
+ },
+ "console_wasm_optimization": {
+  "measured_at": "2026-12-06",
+  "source_revision": "1eb9b9d6a827f9e0583f39de06de528b6ccaba30",
+  "contract_release_id": "1eb9b9d6a827-f983484f",
+  "wasm_bindgen": "0.2.130",
+  "wasm_opt": "133",
+  "gzip": {
+   "level": 6,
+   "zlib": "1.2.12"
+  },
+  "rust_profile_overrides": {
+   "OPT_LEVEL": "z",
+   "LTO": "fat",
+   "CODEGEN_UNITS": "1"
+  },
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-console-size.md"
+ },
+ "android_host_relocation_measurement": {
+  "measured_at": "2026-12-06",
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-relocations.md",
+  "release_api_floor": 21,
+  "api24_standard_relocations": {
+   "bytes": 11186960,
+   "sha256": "a3c6df1f706dde9357a5cd234c11d830ed17eb8f0c2a178cb21545fb404bc515",
+   "relocation_bytes": 604944
+  },
+  "api24_saved_bytes": 524304,
+  "api21_standard_relocations": {
+   "source_revision": "b317ac6ee22cca56a805110d8f76a9986ae0c8fb",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "android_api_level": 21,
+   "android_ndk": "27.2.12479018",
+   "target": "aarch64-linux-android",
+   "features": [
+    "android",
+    "host"
+   ],
+   "default_features": false,
+   "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1
+   },
+   "linker_flags": [
+    "-z,max-page-size=16384",
+    "--icf=safe",
+    "-O2",
+    "--pack-dyn-relocs=none"
+   ],
+   "bytes": 11195144,
+   "budget_bytes": 6291456,
+   "within_budget": false,
+   "sha256": "8b4eb8d395d6f28f13ef4c24f76152ec31b0b572313601f71b99b2b5778990b8",
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "dynamic_export_count": 602,
+   "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+   "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+   ],
+   "packed_relocations": false,
+   "minimum_load_alignment": 16384,
+   "sections": {
+    ".note.android.ident": 152,
+    ".dynsym": 17712,
+    ".gnu.version": 1476,
+    ".gnu.version_r": 96,
+    ".gnu.hash": 4048,
+    ".hash": 5912,
+    ".dynstr": 36557,
+    ".rela.dyn": 604944,
+    ".rela.plt": 3048,
+    ".gcc_except_table": 813504,
+    ".rodata": 867412,
+    ".eh_frame_hdr": 425260,
+    ".eh_frame": 1410368,
+    ".text": 6513904,
+    ".plt": 2064,
+    ".data.rel.ro": 457720,
+    ".fini_array": 16,
+    ".dynamic": 400,
+    ".got": 88,
+    ".got.plt": 1040,
+    ".relro_padding": 576,
+    ".data": 24088,
+    ".bss": 3672
+   },
+   "runtime": {
+    "android_api_level": 34,
+    "abi": "arm64-v8a",
+    "apk_library_matches": true,
+    "contract": "should_measure_android_host_sdk_cold_start_and_store",
+    "signed_bind_sqlite_round_trips": 20,
+    "main_thread_max_ns": 7456875
+   }
+  },
+  "api24_packed_relocations": {
+   "source_revision": "b317ac6ee22cca56a805110d8f76a9986ae0c8fb",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "android_api_level": 24,
+   "android_ndk": "27.2.12479018",
+   "target": "aarch64-linux-android",
+   "features": [
+    "android",
+    "host"
+   ],
+   "default_features": false,
+   "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1
+   },
+   "linker_flags": [
+    "-z,max-page-size=16384",
+    "--icf=safe",
+    "-O2",
+    "--pack-dyn-relocs=android"
+   ],
+   "bytes": 10662656,
+   "budget_bytes": 6291456,
+   "within_budget": false,
+   "sha256": "5ecc4f7cccd625be1a20483add3e090cbcb911f59931d095d60ede9d2da82cce",
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "dynamic_export_count": 602,
+   "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+   "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+   ],
+   "packed_relocations": true,
+   "minimum_load_alignment": 16384,
+   "sections": {
+    ".note.android.ident": 152,
+    ".dynsym": 17736,
+    ".gnu.version": 1478,
+    ".gnu.version_r": 96,
+    ".gnu.hash": 4048,
+    ".dynstr": 36575,
+    ".rela.dyn": 78101,
+    ".rela.plt": 3072,
+    ".gcc_except_table": 813504,
+    ".rodata": 867412,
+    ".eh_frame_hdr": 425268,
+    ".eh_frame": 1410392,
+    ".text": 6513904,
+    ".plt": 2080,
+    ".data.rel.ro": 457720,
+    ".fini_array": 16,
+    ".dynamic": 368,
+    ".got": 88,
+    ".got.plt": 1048,
+    ".relro_padding": 520,
+    ".data": 24088,
+    ".bss": 3672
+   },
+   "runtime": {
+    "android_api_level": 34,
+    "abi": "arm64-v8a",
+    "apk_library_matches": true,
+    "contract": "should_measure_android_host_sdk_cold_start_and_store",
+    "signed_bind_sqlite_round_trips": 20,
+    "main_thread_max_ns": 9211333
+   }
+  }
+ },
+ "android_host_log_redaction": {
+  "base_revision": "07a4cb7f80b4377f0fb8bc5440bc6616c3710156",
+  "android_api_level": 21,
+  "features": [
+   "android",
+   "host"
+  ],
+  "baseline_bytes": 11195144,
+  "bytes": 11135904,
+  "saved_bytes": 59240,
+  "budget_bytes": 6291456,
+  "within_budget": false,
+  "dynamic_export_count": 602,
+  "sha256": "30fdd8f21c1ce6f9756b7271a7ee411f405da007b8a3d1a6b8cfa470e1c03900",
+  "receipt": "docs/gates/evidence/f6-local-android-log-redaction-20261206/receipt.json"
+ },
+ "android_release_feature_deltas": {
+  "base_revision": "066c77e98ee21cdc7ec3a52a050bdacb4068818d",
+  "android_api_level": 21,
+  "target": "aarch64-linux-android",
+  "android_host_bytes": 10031368,
+  "android_host_budget_bytes": 6291456,
+  "variants": {
+   "baseline": {
+    "bytes": 10031368,
+    "sha256": "74064b483471a5e653c97ffd17d129b981161afbd0fc67ae75b78129071f9833",
+    "dynamic_export_count": 602
+   },
+   "animation": {
+    "bytes": 10119704,
+    "sha256": "3ed53c5bcd5a60d931606243de3cbb3f0a5c140a9177a712d8a1c6b5b68d771b",
+    "dynamic_export_count": 640
+   },
+   "im-group": {
+    "bytes": 18700936,
+    "sha256": "0390d24fa4ad05f1c8ca7a6aa162d2967f1730d71dc0ca84bbaf227b37bd6ef8",
+    "dynamic_export_count": 1031
+   },
+   "p2p": {
+    "bytes": 19122592,
+    "sha256": "969012314d0c52df83c25a628634fc128cc804dea0f9935635adc396cb95644f",
+    "dynamic_export_count": 1107
+   },
+   "p2p-iroh": {
+    "bytes": 24643560,
+    "sha256": "2a94303aea592a42068a559d123f6bc3c85350e739557e28de7c85fc552d0f69",
+    "dynamic_export_count": 1108
+   }
+  },
+  "feature_deltas": [
+   {
+    "feature": "animation",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 10031368,
+    "featureBytes": 10119704,
+    "measuredDeltaBytes": 88336,
+    "estimateBytes": 1000000,
+    "minimumDeltaBytes": 800000,
+    "maximumDeltaBytes": 1200000,
+    "passed": false
+   },
+   {
+    "feature": "im-group",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 10031368,
+    "featureBytes": 18700936,
+    "measuredDeltaBytes": 8669568,
+    "estimateBytes": 2600000,
+    "minimumDeltaBytes": 2080000,
+    "maximumDeltaBytes": 3120000,
+    "passed": false
+   },
+   {
+    "feature": "p2p",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 18700936,
+    "featureBytes": 19122592,
+    "measuredDeltaBytes": 421656,
+    "estimateBytes": 800000,
+    "minimumDeltaBytes": 640000,
+    "maximumDeltaBytes": 960000,
+    "passed": false
+   },
+   {
+    "feature": "p2p-iroh",
+    "target": "aarch64-linux-android",
+    "unit": "bytes",
+    "baselineBytes": 19122592,
+    "featureBytes": 24643560,
+    "measuredDeltaBytes": 5520968,
+    "estimateBytes": 3000000,
+    "minimumDeltaBytes": 2400000,
+    "maximumDeltaBytes": 3600000,
+    "passed": false
+   }
+  ],
+  "evidence": "docs/gates/evidence/f6-android-im-feature-deltas-20261206/receipt.json"
+ },
+ "android_im_reflection_descriptor": {
+  "candidate_base_revision": "1df03efa23c371f6a2f705b7a58110f40e3d2d68",
+  "features": "android,host,im-group",
+  "control_bytes": 18700936,
+  "candidate_bytes": 17312392,
+  "saved_bytes": 1388544,
+  "sha256": "cece5a31921975c18aa0e774f3fbd1abb9bc5f5826d13ba3a7577d11d3b894fd",
+  "descriptor_bytes": 617106,
+  "evidence": "docs/gates/evidence/f6-reflection-descriptor-20261206/receipt.json"
+ },
+ "android_im_history_descriptor": {
+  "candidate_base_revision": "bb76e912179b9eb930674bc24fd162a33661902c",
+  "features": "android,host,im",
+  "android_api_level": 21,
+  "control_bytes": 16605976,
+  "candidate_bytes": 16002320,
+  "saved_bytes": 603656,
+  "sha256": "8115e02c7b8bba0dfbb84760daad327289be515f3a53e5cd3ba54b650664982d",
+  "descriptor_bytes": 17009,
+  "evidence": "docs/gates/evidence/f6-history-descriptor-slice-20261206/receipt.json"
+ }
 }

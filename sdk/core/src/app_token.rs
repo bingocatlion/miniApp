@@ -13,7 +13,7 @@ use mp_contract::{
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use rand::{rngs::OsRng, RngCore};
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,10 +22,15 @@ use tokio::time::Instant;
 use web_time::Instant;
 use zeroize::Zeroizing;
 
-use crate::{app_session::AppSession, device_session::DeviceSession, MpSdk, SdkError, SdkResult};
+use crate::{
+    app_session::AppSession,
+    device_session::DeviceSession,
+    platform_error::{read_envelope, EnvelopeError},
+    MpSdk, SdkError, SdkResult,
+};
 
 const ACCESS_TTL_MAX: u64 = 900;
-const CODE_TTL_MAX: i64 = 60;
+pub(crate) const CODE_TTL_MAX: i64 = 60;
 
 /// OAuth access receipt for trusted native Rust or browser host code.
 pub struct AppAccessToken {
@@ -67,13 +72,7 @@ pub struct AppTokenProvider {
 impl AppSession {
     /// Selects a grant within this container's approved scopes. Request offline_access for refresh.
     pub fn token_provider(&self, scopes: &[&str]) -> SdkResult<AppTokenProvider> {
-        if scopes.is_empty() || scopes.len() > 64 || scopes.iter().any(|scope| !valid_scope(scope))
-        {
-            return Err(invalid_scope());
-        }
-        let mut scopes: Vec<String> = scopes.iter().map(|scope| (*scope).to_owned()).collect();
-        scopes.sort_unstable();
-        scopes.dedup();
+        let scopes = normalize_scopes(scopes)?;
         let (sdk, _) = self.oauth_context(&scopes)?;
         let slot = sdk.bindings.token_slot(self, scopes.clone())?;
         Ok(AppTokenProvider {
@@ -132,7 +131,16 @@ impl AppTokenProvider {
         rejected: Option<&AppAccessToken>,
         minimum: Duration,
     ) -> SdkResult<Arc<AppAccessToken>> {
-        let (sdk, user) = self.app.oauth_context(&self.scopes)?;
+        let (sdk, _) = self.app.oauth_context(&self.scopes)?;
+        let gate = sdk.bindings.oauth_gate(&self.app)?;
+        let mut turn = gate.read().await;
+        if *turn {
+            drop(turn);
+            let mut pending = gate.write().await;
+            self.app.finish_oauth_cleanup(&sdk, &mut pending).await?;
+            turn = tokio::sync::RwLockWriteGuard::downgrade(pending);
+        }
+        let (_, user) = self.app.oauth_context(&self.scopes)?;
         let slot = self.slot.upgrade().ok_or_else(inactive)?;
         let receipt = match slot.acquire(rejected, minimum)? {
             Acquisition::Cached(receipt) => receipt,
@@ -156,6 +164,7 @@ impl AppTokenProvider {
             }
         };
         self.app.oauth_context(&self.scopes)?;
+        drop(turn);
         Ok(receipt)
     }
 
@@ -168,6 +177,12 @@ impl AppTokenProvider {
     ) -> SdkResult<Grant> {
         let device = sdk.device_sessions()?.current_bound(user).await?;
         self.app.oauth_context(&self.scopes)?;
+        let expects_refresh = self.scopes.iter().any(|scope| scope == "offline_access");
+        let vault = sdk.credential_vault.as_ref().filter(|_| expects_refresh);
+        let refresh = match vault {
+            Some(vault) => vault.take(&self.app, &self.scopes).await?,
+            None => refresh,
+        };
         let client_id = format!("{}.sdk", self.app.namespace().app_id());
         let scope = self.scopes.join(" ");
         let (form, previous_refresh) = match refresh {
@@ -200,7 +215,6 @@ impl AppTokenProvider {
         let response: OauthTokenDeviceResponse = decode(status, &bytes)?;
         let bearer = Zeroizing::new(response.access_token);
         let refresh = response.refresh_token.map(Zeroizing::new);
-        let expects_refresh = self.scopes.iter().any(|scope| scope == "offline_access");
         let lifetime = u64::try_from(response.expires_in).unwrap_or(0);
         let mut received: Vec<_> = response.scope.split(' ').collect();
         received.sort_unstable();
@@ -223,8 +237,15 @@ impl AppTokenProvider {
             return Err(invalid_receipt());
         }
         self.app.oauth_context(&self.scopes)?;
+        let refresh = match (vault, refresh) {
+            (Some(vault), Some(token)) => {
+                vault.save_refresh(&self.app, &self.scopes, &token).await?;
+                None
+            }
+            (_, refresh) => refresh,
+        };
         tracing::debug!(
-            has_refresh = refresh.is_some(),
+            has_refresh = expects_refresh,
             "SDK application token receipt accepted"
         );
         Ok(Grant {
@@ -246,15 +267,11 @@ impl AppTokenProvider {
         client_id: String,
         scope: String,
     ) -> SdkResult<SecretForm> {
-        let mut nonce = Zeroizing::new([0u8; 32]);
-        OsRng
-            .try_fill_bytes(nonce.as_mut())
-            .map_err(|_| SdkError::Internal("could not generate SDK PKCE verifier".into()))?;
-        let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(nonce.as_ref()));
+        let (verifier, challenge) = pkce_proof()?;
         let request = OauthAuthorizeRequest {
             client_id: client_id.clone(),
             scope,
-            code_challenge: URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())),
+            code_challenge: challenge,
             code_challenge_method: Some("S256".into()),
             prompt: Some("none".into()),
             nonce: None,
@@ -264,11 +281,7 @@ impl AppTokenProvider {
         let body = Zeroizing::new(serde_json::to_vec(&request).map_err(|_| invalid_receipt())?);
         let (status, bytes) =
             post(sdk, device, OauthAuthorize::PATH, "application/json", body).await?;
-        let response: AuthEnvelope = decode(status, &bytes)?;
-        if response.code != 0 {
-            return Err(auth_rejected(response.code));
-        }
-        let data = response.data.ok_or_else(invalid_receipt)?;
+        let data: OauthAuthorizeResponse = decode_envelope(status, &bytes)?;
         let code = data.code.map(Zeroizing::new);
         match data.status.as_str() {
             "login_required" => return Err(auth_rejected(9011)),
@@ -336,15 +349,12 @@ pub(crate) async fn logout_native(sdk: &MpSdk, device: &DeviceSession) -> SdkRes
         Zeroizing::new(b"{}".to_vec()),
     )
     .await?;
-    let reply: AuthError = decode(status, &body)?;
-    if reply.code != 0 {
-        return Err(auth_rejected(reply.code));
-    }
+    read_auth_envelope(status, &body)?;
     Ok(())
 }
 
 /// Makes a device-authenticated request only to the configured Auth origin.
-async fn post(
+pub(crate) async fn post(
     sdk: &MpSdk,
     device: &DeviceSession,
     path: &str,
@@ -366,27 +376,75 @@ async fn post(
     Ok((reply.status, reply.body))
 }
 
-#[derive(Deserialize)]
-struct AuthEnvelope {
-    code: i32,
-    data: Option<OauthAuthorizeResponse>,
+/// Posts a typed OAuth request without exposing the device credential to the mini-program.
+pub(crate) async fn auth_json<T: DeserializeOwned>(
+    sdk: &MpSdk,
+    device: &DeviceSession,
+    path: &str,
+    body: &impl Serialize,
+) -> SdkResult<T> {
+    let body = Zeroizing::new(serde_json::to_vec(body).map_err(|_| invalid_receipt())?);
+    auth_body(sdk, device, path, body).await
 }
 
-#[derive(Deserialize)]
-struct AuthError {
-    code: i32,
+/// Reads a typed success envelope or returns the platform rejection record.
+pub(crate) async fn auth_body<T: DeserializeOwned>(
+    sdk: &MpSdk,
+    device: &DeviceSession,
+    path: &str,
+    body: Zeroizing<Vec<u8>>,
+) -> SdkResult<T> {
+    let (status, body) = post(sdk, device, path, "application/json", body).await?;
+    decode_envelope(status, &body)
 }
 
-/// Handles wrapped Auth errors and typed JSON successes without retaining error bodies.
-fn decode<T: serde::de::DeserializeOwned>(status: u16, body: &[u8]) -> SdkResult<T> {
+/// Unwraps standard Auth success data and preserves the issuer's error code.
+pub(crate) fn decode_envelope<T: DeserializeOwned>(status: u16, body: &[u8]) -> SdkResult<T> {
+    let data = read_auth_envelope(status, body)?.ok_or_else(invalid_receipt)?;
+    serde_json::from_str(data.get()).map_err(|_| invalid_receipt())
+}
+
+/// Reads Auth's envelope independently of the success DTO and verifies the HTTP status.
+fn read_auth_envelope(status: u16, body: &[u8]) -> SdkResult<Option<&serde_json::value::RawValue>> {
+    match read_envelope(body, (400..600).contains(&status)) {
+        Err(EnvelopeError::Rejected(error)) => Err(error.into()),
+        result if (200..300).contains(&status) => result.map_err(|_| invalid_receipt()),
+        _ => Err(SdkError::NetworkError(format!("SDK OAuth HTTP {status}"))),
+    }
+}
+
+/// Decodes endpoints with a bare OAuth success body and a platform or RFC error body.
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(status: u16, body: &[u8]) -> SdkResult<T> {
     if !(200..300).contains(&status) {
-        return Err(serde_json::from_slice::<AuthError>(body)
-            .ok()
-            .filter(|error| error.code != 0)
-            .map(|error| auth_rejected(error.code))
-            .unwrap_or_else(|| SdkError::NetworkError(format!("SDK OAuth HTTP {status}"))));
+        read_auth_envelope(status, body)?;
     }
     serde_json::from_slice(body).map_err(|_| invalid_receipt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The raw OAuth token response decoder resolves standard error-only grant responses.
+    #[test]
+    fn maps_standard_token_errors_to_the_platform_dictionary() {
+        for (name, code) in [
+            ("invalid_client", 3410),
+            ("invalid_grant", 3411),
+            ("invalid_scope", 3412),
+            ("consent_required", 3413),
+            ("invalid_request", 3417),
+            ("slow_down", 1005),
+        ] {
+            let body =
+                serde_json::json!({"error": name, "error_description": "issuer description"});
+            let result = decode::<OauthTokenDeviceResponse>(400, body.to_string().as_bytes());
+            let error = result.err().unwrap();
+            let failure = error.as_platform_error().unwrap();
+            assert_eq!(failure.code, code, "{name}");
+            assert_eq!(failure.message, "issuer description");
+        }
+    }
 }
 
 struct Grant {
@@ -518,7 +576,7 @@ impl Drop for TokenOperation {
     /// Wakes waiters if the leader was cancelled, with the old refresh already retired locally.
     fn drop(&mut self) {
         if !self.finished {
-            let _cancelled = self.publish(Err(SdkError::OperationCancelled));
+            let _cancelled = self.publish(Err(crate::SdkError::operation_cancelled()));
         }
     }
 }
@@ -531,28 +589,44 @@ fn valid_scope(scope: &str) -> bool {
             .all(|byte| matches!(byte, b'!' | b'#'..=b'[' | b']'..=b'~'))
 }
 
+/// Validates and canonicalizes the scope list before consulting ticket policy.
+pub(crate) fn normalize_scopes(scopes: &[&str]) -> SdkResult<Vec<String>> {
+    if scopes.is_empty() || scopes.len() > 64 || scopes.iter().any(|scope| !valid_scope(scope)) {
+        return Err(invalid_scope());
+    }
+    let mut normalized: Vec<String> = scopes.iter().map(|scope| (*scope).to_owned()).collect();
+    normalized.sort_unstable();
+    normalized.dedup();
+    Ok(normalized)
+}
+
+/// Creates a new verifier for each independent developer or SDK client grant.
+pub(crate) fn pkce_proof() -> SdkResult<(Zeroizing<String>, String)> {
+    let mut nonce = Zeroizing::new([0u8; 32]);
+    OsRng
+        .try_fill_bytes(nonce.as_mut())
+        .map_err(|_| SdkError::Internal("could not generate SDK PKCE verifier".into()))?;
+    let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(nonce.as_ref()));
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    Ok((verifier, challenge))
+}
+
 /// Returns the standard scope refusal.
 fn invalid_scope() -> SdkError {
     auth_rejected(3412)
 }
 
 /// Reports platform Auth rejection without showing a bearer or verification proof.
-fn auth_rejected(code: i32) -> SdkError {
-    SdkError::Api {
-        code,
-        message: "SDK application OAuth grant rejected".into(),
-    }
+pub(crate) fn auth_rejected(code: i32) -> SdkError {
+    crate::SdkError::api_failure(code, "SDK application OAuth grant rejected".into())
 }
 
 /// Rejects a response with mismatched scope, invalid fields or expired authority.
-fn invalid_receipt() -> SdkError {
+pub(crate) fn invalid_receipt() -> SdkError {
     SdkError::SerializationError("invalid SDK OAuth receipt".into())
 }
 
 /// Rejects a token provider for an application binding that is no longer current.
 fn inactive() -> SdkError {
-    SdkError::Api {
-        code: 9010,
-        message: "application token provider is no longer bound".into(),
-    }
+    crate::SdkError::api_failure(9010, "application token provider is no longer bound".into())
 }

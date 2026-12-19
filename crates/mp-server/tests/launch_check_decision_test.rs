@@ -81,6 +81,7 @@ fn should_apply_the_ordered_launch_rules(#[case] case: Case) {
     // given
     let host = Uuid::now_v7();
     let slot = |version_code, minimum| ReleaseSlot {
+        entry_path: "pages/index".into(),
         version_code,
         version_name: "2.0.0".into(),
         storage_key: "fixture.zip".into(),

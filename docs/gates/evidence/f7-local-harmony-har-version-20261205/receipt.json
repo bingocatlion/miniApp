@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-05",
+  "scope": "Harmony DevEco source assembly with previously cross-linked NAPI binaries",
+  "packages": {
+    "@mp/sdk": {
+      "version": "0.1.0",
+      "dependencies": {
+        "libmp_sdk_napi.so": "file:./src/main/cpp/types/libmp_sdk_napi"
+      }
+    },
+    "@mp/sdk-dimina": {
+      "version": "0.1.0",
+      "dependencies": {
+        "@mp/sdk": "file:../mp_sdk",
+        "@didi-dimina/dimina": "file:../dimina"
+      }
+    },
+    "libmp_sdk_napi.so": {
+      "version": "0.1.0",
+      "dependencies": {}
+    }
+  },
+  "nativeBinariesSha256": {
+    "arm64-v8a": "c5212e1a8ff4bbc1aa19195296b6301cfa34f88b926d7430379efd1f3801d0c7",
+    "x86_64": "60671e5bc1c2d058ba7d0810dd3c54999211ac95c210c02537e37be7af940b7f"
+  },
+  "dimina": "1.8.0",
+  "compiledHarVerified": false
+}

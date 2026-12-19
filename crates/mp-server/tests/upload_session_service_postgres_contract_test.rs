@@ -344,6 +344,139 @@ async fn prepare_user_file(
     (session.id, key, part.etag)
 }
 
+/// The Open file reference locates only its own tenant, app, and end-user upload.
+#[actix_web::test]
+async fn should_complete_a_signed_upload_by_file_reference_with_its_own_scope() {
+    use actix_web::{test, App};
+    use mp_kernel::ids::PublicIdKind;
+
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let owner = Uuid::from_u128(421);
+    let file = Uuid::from_u128(422);
+    let reference = PublicIdKind::File.encode(file.as_u128());
+    let key = ObjectKey::user_file(TENANT, APP, "o_fixture_owner", &reference).unwrap();
+    let created = service
+        .create(
+            TENANT,
+            CreateUploadSession {
+                purpose: UploadPurpose::UserFile,
+                file_id: Some(file),
+                user_id: Some(owner),
+                key: key.clone(),
+                total_size: 4,
+                sha256: None,
+                ..package()
+            },
+        )
+        .await
+        .unwrap();
+    let app = test::init_service(App::new().configure(|cfg| storage.configure_transfer(cfg))).await;
+    let signed = url::Url::parse(&created.parts[0].transfer.url).unwrap();
+    let location = format!("{}?{}", signed.path(), signed.query().unwrap());
+    let response = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .uri(&location)
+            .set_payload("file")
+            .to_request(),
+    )
+    .await;
+    assert!(response.status().is_success());
+    let receipt = response
+        .headers()
+        .get("etag")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let owner_scope = UploadSessionScope {
+        user_id: Some(owner),
+        ..FILE_SCOPE
+    };
+    let other_scopes = [
+        UploadSessionScope {
+            tenant_id: Uuid::from_u128(999),
+            ..owner_scope
+        },
+        UploadSessionScope {
+            miniapp_id: Uuid::from_u128(999),
+            ..owner_scope
+        },
+        UploadSessionScope {
+            user_id: Some(Uuid::from_u128(999)),
+            ..owner_scope
+        },
+    ];
+    for foreign in other_scopes {
+        let error = service
+            .complete_file_by_ref(
+                foreign,
+                &reference,
+                vec![receipt.clone()],
+                100,
+                |_, _, _| {
+                    panic!("foreign grants must not publish the file");
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code.code(), 1002);
+    }
+    let session_as_file = PublicIdKind::File.encode(created.id.as_u128());
+    let error = service
+        .complete_file_by_ref(
+            owner_scope,
+            &session_as_file,
+            vec![receipt.clone()],
+            100,
+            |_, _, _| {
+                panic!("the file ID and upload session ID are different namespaces");
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code.code(), 1002);
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Open
+    );
+    assert_eq!(read_quota(&pool), None);
+
+    let reply = service
+        .complete_file_by_ref(
+            owner_scope,
+            &reference,
+            vec![receipt.clone()],
+            100,
+            move |_, session, object| {
+                assert_eq!(session.data.file_id, Some(file));
+                assert_eq!(session.data.user_id, Some(owner));
+                assert_eq!(object.size, 4);
+                Ok(serde_json::json!({"file": file}))
+            },
+        )
+        .await
+        .unwrap();
+    let repeated = service
+        .complete_file_by_ref(FILE_SCOPE, &reference, vec![receipt], 100, |_, _, _| {
+            panic!("an app-scoped replay must not publish twice");
+        })
+        .await
+        .unwrap();
+    assert_eq!(repeated, reply);
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Completed
+    );
+    assert_eq!(
+        backend.download(BUCKET, key.as_str()).await.unwrap(),
+        b"file"
+    );
+    assert_eq!(read_quota(&pool), Some((4, 1)));
+}
+
 /// CT-25: concurrent completion keeps the winning objects and removes each rejected merge.
 #[tokio::test]
 async fn should_complete_only_two_of_five_files_when_ten_megabytes_remain() {

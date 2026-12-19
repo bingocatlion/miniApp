@@ -28,6 +28,7 @@ struct NodeOptions<'a> {
     transit: Option<&'a TransitFixture>,
     telemetry: Option<&'a Path>,
     event_bus_backend: Option<&'a str>,
+    heartbeat_interval_seconds: Option<u64>,
 }
 
 struct TransitFixture {
@@ -122,6 +123,9 @@ impl Node {
             .env("EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE", "1");
         if let Some(backend) = options.event_bus_backend {
             command.env("UPDATES_EVENT_BUS_BACKEND", backend);
+        }
+        if let Some(seconds) = options.heartbeat_interval_seconds {
+            command.env("UPDATES_HEARTBEAT_INTERVAL_SECONDS", seconds.to_string());
         }
         if let Some(image) = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_IMAGE") {
             command.env("MP_TEST_STANDALONE_GATEWAY_IMAGE", image);

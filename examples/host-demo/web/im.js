@@ -75,6 +75,7 @@ export function createImPanel() {
     list.replaceChildren(...ordered.slice(-100).map(message => {
       const item = document.createElement('li')
       item.dataset.outgoing = String(message.outgoing)
+      item.dataset.convSeq = String(message.convSeq)
       item.textContent = message.text ?? '（非文本消息）'
       return item
     }))

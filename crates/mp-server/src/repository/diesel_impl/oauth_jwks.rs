@@ -12,11 +12,11 @@ use super::{device_certificate_keys::DeviceCertificateKeyRepository, host_app::R
 use crate::repository::RepositoryError;
 
 #[derive(QueryableByName)]
-struct IssuerRow {
+pub(super) struct IssuerRow {
     #[diesel(sql_type = SqlUuid)]
-    tenant_id: Uuid,
+    pub(super) tenant_id: Uuid,
     #[diesel(sql_type = Text)]
-    tenant_state: String,
+    pub(super) tenant_state: String,
 }
 
 #[derive(QueryableByName)]
@@ -49,13 +49,7 @@ pub(crate) fn load(
         .read_only()
         .repeatable_read()
         .run(|connection| {
-            let issuer = diesel::sql_query(
-                "SELECT tenant_id, tenant_state FROM mp_auth.resolve_oauth_issuer($1, $2)",
-            )
-            .bind::<Text, _>(RedactedBind(host))
-            .bind::<Nullable<Text>, _>(platform_base_domain.map(RedactedBind))
-            .load::<IssuerRow>(connection)?
-            .pop();
+            let issuer = resolve_issuer(connection, host, platform_base_domain)?;
             let Some(issuer) = issuer else {
                 return Ok(IssuerKeys::Unknown);
             };
@@ -76,25 +70,42 @@ pub(crate) fn load(
         })
 }
 
+/// Resolves the same request authority for anonymous JWK discovery and client authentication.
+pub(super) fn resolve_issuer(
+    connection: &mut PgConnection,
+    host: &str,
+    platform_base_domain: Option<&str>,
+) -> Result<Option<IssuerRow>, RepositoryError> {
+    Ok(diesel::sql_query(
+        "SELECT tenant_id, tenant_state FROM mp_auth.resolve_oauth_issuer($1, $2)",
+    )
+    .bind::<Text, _>(RedactedBind(host))
+    .bind::<Nullable<Text>, _>(platform_base_domain.map(RedactedBind))
+    .load::<IssuerRow>(connection)?
+    .pop())
+}
+
 /// Projects public RSA coordinates and selects shared keys when the issuer has no eligible RSA key.
+const ELIGIBLE_RSA_KEYS: &str = "WITH eligible AS (
+    SELECT kid, tenant_id, public_jwk, kms_ref, state
+    FROM mp_auth.signing_key
+    WHERE alg = 'RS256' AND (tenant_id = $1 OR tenant_id IS NULL)
+      AND (state IN ('next', 'current') OR (state = 'retired' AND retired_at >= $2 - interval '7 days'))
+), issuer_keys AS (
+    SELECT * FROM eligible
+    WHERE tenant_id = $1 OR NOT EXISTS (SELECT FROM eligible WHERE tenant_id = $1)
+)";
+
 fn oauth_rsa_keys(
     connection: &mut PgConnection,
     tenant_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Vec<Value>, RepositoryError> {
-    let rows = diesel::sql_query(
-        "WITH eligible AS (
-             SELECT kid, tenant_id, public_jwk
-             FROM mp_auth.signing_key
-             WHERE alg = 'RS256' AND (tenant_id = $1 OR tenant_id IS NULL)
-               AND (state IN ('next', 'current')
-                    OR (state = 'retired' AND retired_at >= $2 - interval '7 days'))
-         )
+    let rows = diesel::sql_query(format!(
+        "{ELIGIBLE_RSA_KEYS}
          SELECT kid, public_jwk ->> 'n' AS modulus, public_jwk ->> 'e' AS exponent
-         FROM eligible
-         WHERE tenant_id = $1 OR NOT EXISTS (SELECT FROM eligible WHERE tenant_id = $1)
-         ORDER BY kid /* system */",
-    )
+         FROM issuer_keys ORDER BY kid /* system */",
+    ))
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<Timestamptz, _>(now)
     .load::<RsaKeyRow>(connection)?;
@@ -107,4 +118,39 @@ fn oauth_rsa_keys(
             })
         })
         .collect())
+}
+
+/// The active signer and its published public coordinates, selected with JWKS precedence.
+#[cfg(feature = "miniapp-sdk-oauth")]
+#[derive(QueryableByName, Eq, PartialEq)]
+pub(crate) struct RsaSigningKey {
+    #[diesel(sql_type = Text)]
+    pub kid: String,
+    #[diesel(sql_type = Text)]
+    pub kms_ref: String,
+    #[diesel(sql_type = Text)]
+    pub modulus: String,
+    #[diesel(sql_type = Text)]
+    pub exponent: String,
+}
+
+/// Returns the sole current RSA key published by the OAuth issuer.
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) fn current_rsa_key(
+    connection: &mut PgConnection,
+    tenant_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<RsaSigningKey, RepositoryError> {
+    let mut rows = diesel::sql_query(format!(
+        "{ELIGIBLE_RSA_KEYS}
+         SELECT kid, kms_ref, public_jwk ->> 'n' AS modulus, public_jwk ->> 'e' AS exponent
+         FROM issuer_keys WHERE state = 'current' LIMIT 2 /* system */",
+    ))
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<Timestamptz, _>(now)
+    .load::<RsaSigningKey>(connection)?;
+    if rows.len() != 1 {
+        return Err(RepositoryError::NotFound("current OIDC signing key".into()));
+    }
+    Ok(rows.remove(0))
 }

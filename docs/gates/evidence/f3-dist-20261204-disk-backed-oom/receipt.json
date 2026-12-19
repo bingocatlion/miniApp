@@ -1,0 +1,102 @@
+{
+  "environment": {
+    "architecture": "aarch64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg12+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/arm64)",
+    "serverBinarySha256": "9942695913bcdcc438193923a0b25c8a4d7efbcfc8ceac550b1dd8f415866ac1",
+    "harnessSha256": "54da7b9efac4683c10adcf53b3d64edcd24747a04889da02af3c0b1b34f44487",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "container": {
+    "image": "sha256:874291a603a935d485f238d7383f521713b68b0e270fc312b9305327241a235f",
+    "network": "none",
+    "memoryLimitBytes": 4294967296,
+    "memorySwapLimitBytes": 4294967296,
+    "tempFilesystem": "container writable layer",
+    "exitCode": 1,
+    "oomKilled": true
+  },
+  "load": {
+    "plannedWarmSeconds": 1800,
+    "warmK6ExitCode": -9
+  },
+  "coldManifest": {
+    "requests": 17729,
+    "p50Ms": 1.857458,
+    "p95Ms": 3.403641999999999,
+    "p99Ms": 120.590639,
+    "failed": 0,
+    "errorRate": 0,
+    "transportErrors": 0,
+    "requestsPerSecond": 295.48
+  },
+  "coldDroppedIterations": 272,
+  "warmDiagnostics": {
+    "sampleCount": 40,
+    "lastSample": {
+      "elapsedSeconds": 402.756,
+      "postgresCpuPctOfOneCore": 177.49,
+      "containerCgroup": {
+        "cpuUsageUsec": 1453952312,
+        "cpuThrottledUsec": 0,
+        "memoryCurrentBytes": 4294881280,
+        "memoryStatBytes": {
+          "anon": 3566600192,
+          "file": 502743040,
+          "kernel": 171986944,
+          "sock": 122880,
+          "shmem": 150024192,
+          "inactive_file": 352473088
+        },
+        "memoryEvents": {
+          "low": 0,
+          "high": 0,
+          "max": 1584,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        },
+        "pressureTotalUsec": {
+          "cpu": {
+            "some": 31225280,
+            "full": 5456674
+          },
+          "memory": {
+            "some": 40921,
+            "full": 32861
+          },
+          "io": {
+            "some": 13306350,
+            "full": 9902640
+          }
+        }
+      },
+      "postgresActiveWaits": {
+        "IO:WalSync": 1,
+        "running": 1
+      }
+    },
+    "sharedMemoryRangeBytes": [
+      149139456,
+      150024192
+    ],
+    "nearLimitProcessAnonymousPssKiB": {
+      "k6": [
+        1548820
+      ],
+      "mp-server": [
+        550048,
+        537416,
+        551576
+      ],
+      "redis-server": [
+        86088
+      ]
+    },
+    "resourceSamplesSha256": "e1107852eecb803ce3e44a98b80066d47bed0e01dd96c28dae42e1db5acf6c47",
+    "processSampleSha256": "b2641d5aed237d5d22f03dbe9564522d0b027914ba40f0a45d738dbbe1656391"
+  }
+}

@@ -11,8 +11,12 @@ static TICK_ERRORS: LazyLock<Mutex<BTreeMap<String, u64>>> = LazyLock::new(Defau
 static AUDIT_MIRROR_FAILURES: LazyLock<Mutex<BTreeMap<&'static str, u64>>> =
     LazyLock::new(Default::default);
 static OUTBOX: LazyLock<Mutex<BTreeMap<String, OutboxStats>>> = LazyLock::new(Default::default);
+static ANALYTICS_FLUSH_LAG: LazyLock<Mutex<BTreeMap<&'static str, i64>>> =
+    LazyLock::new(Default::default);
 static AUDIT_ARCHIVE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static SEARCH_DEAD: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) const ANALYTICS_FLUSHER_LEASE_NAME: &str = "analytics_flusher";
 
 /// Counts search dead letters only after their database transaction commits.
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
@@ -42,6 +46,14 @@ pub(crate) fn record_outbox_backlog(domain: &str, pending: i64, lag_seconds: i64
     );
 }
 
+/// Records the oldest pending event's age once the configured flusher's transaction commits.
+#[cfg(feature = "diesel-backend")]
+pub(crate) fn record_analytics_flush_lag(backend: &'static str, lag_seconds: i64) {
+    ANALYTICS_FLUSH_LAG
+        .lock()
+        .insert(backend, lag_seconds.max(0));
+}
+
 /// Current undelivered outbox backlog for one domain.
 pub fn outbox_pending(domain: &str) -> i64 {
     OUTBOX.lock().get(domain).map_or(0, |stats| stats.pending)
@@ -59,6 +71,9 @@ pub fn outbox_pending_snapshot() -> BTreeMap<String, i64> {
 /// Sets `mp_worker_lease_held{name}` (1 while this process holds the lease, else 0).
 pub fn set_lease_held(name: &str, held: bool) {
     LEASE_HELD.lock().insert(name.to_string(), i64::from(held));
+    if name == ANALYTICS_FLUSHER_LEASE_NAME && !held {
+        ANALYTICS_FLUSH_LAG.lock().clear();
+    }
 }
 
 /// Current `mp_worker_lease_held{name}`.
@@ -96,6 +111,18 @@ pub fn snapshot() -> (BTreeMap<String, i64>, BTreeMap<String, u64>) {
 pub(crate) fn append_prometheus_metrics(output: &mut String) {
     use crate::observability::metrics::escape_label_value;
     use std::fmt::Write;
+
+    let _ = writeln!(
+        output,
+        "# HELP mp_analytics_flush_lag_seconds Age of the oldest pending analytics event"
+    );
+    let _ = writeln!(output, "# TYPE mp_analytics_flush_lag_seconds gauge");
+    for (backend, lag) in ANALYTICS_FLUSH_LAG.lock().iter() {
+        let _ = writeln!(
+            output,
+            "mp_analytics_flush_lag_seconds{{backend=\"{backend}\"}} {lag}"
+        );
+    }
 
     let _ = writeln!(
         output,

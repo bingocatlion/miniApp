@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,8 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "mp_sdk.h"
 
@@ -54,10 +57,24 @@ struct CAbi {
   char* (*readiness_json)(MpSdkHandle*);
   void (*shutdown)(MpSdkHandle*, mp_result_cb, void*);
   void (*free_string)(char*);
+  int32_t (*close_launch_ticket)(MpSdkHandle*, const char*, const char*);
+  void (*bind_app)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
+  int32_t (*app_session_json)(MpSdkHandle*, const char*, char**);
+  void (*unbind_app)(MpSdkHandle*, uint64_t, const char*, bool, mp_result_cb, void*);
+  void (*on_host_logout)(MpSdkHandle*, uint64_t, mp_result_cb, void*);
+  void (*app_im_invoke)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
+  int32_t (*app_im_subscribe)(MpSdkHandle*, const char*, mp_event_cb, void*, uint64_t*);
+  void (*app_p2p_invoke)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
+  int32_t (*app_p2p_subscribe)(MpSdkHandle*, const char*, mp_event_cb, void*, uint64_t*);
+  void (*native_account_invoke)(MpSdkHandle*, uint64_t, const char*, mp_result_cb, void*) = nullptr;
+  void (*update_host_user_token)(MpSdkHandle*, uint64_t, const char*, mp_result_cb, void*) = nullptr;
 };
 
 /// The real C ABI (defined in c_abi_real.cpp; link the Rust staticlib to use it).
 CAbi RealCAbi();
+
+using PortReply = std::pair<int32_t, std::optional<std::string>>;
+using PortCompletion = std::function<void(PortReply)>;
 
 /// JS-thread side effects. Every method is called on the JS thread only.
 class JsHost {
@@ -69,9 +86,9 @@ class JsHost {
   virtual void Deliver(void* callback_ref, uint64_t sub_id, const std::string& json) = 0;
   /// Releases a subscription's JS callback reference.
   virtual void ReleaseCallback(void* callback_ref) = 0;
-  /// Calls the ArkTS Port handler. Returns a code; sets *resp / *has_resp when it returned a value.
-  virtual int32_t CallPort(void* handler_ref, const std::string& port, const std::string& req,
-                           std::string* resp, bool* has_resp) = 0;
+  /// Starts the ArkTS handler and completes immediately or when its Promise settles.
+  virtual void CallPort(void* handler_ref, const std::string& port, const std::string& req,
+                        PortCompletion complete) = 0;
 };
 
 /// Wakes the JS thread so it calls Dispatcher::Drain (a threadsafe function in NAPI).
@@ -118,6 +135,8 @@ class Dispatcher {
   void Close();
   /// Allocates a Port context owned by the dispatcher (it must outlive late SDK Port calls).
   PortContext* NewPortContext(void* handler_ref);
+  /// Cancels this context's waiting calls and releases its handler reference on the JS thread.
+  void ClosePortContext(PortContext* ctx);
   /// Releases a JS reference through the host (JS thread).
   void ReleaseRef(void* ref);
 
@@ -136,7 +155,10 @@ class Dispatcher {
     PortContext* ctx;
     std::string port;
     std::string req;
-    std::promise<std::pair<int32_t, std::optional<std::string>>> answer;
+    std::promise<PortReply> answer;
+    std::atomic<bool> finished{false};
+    /// Resolves the native waiter at most once, including timeout / teardown races.
+    void Complete(PortReply reply);
   };
   struct Item {
     enum Kind { kResult, kEvent, kPort } kind;
@@ -164,6 +186,7 @@ class Dispatcher {
   std::unordered_map<uint64_t, void*> requests_;
   std::unordered_map<uint64_t, void*> subscriptions_;
   std::deque<std::unique_ptr<PortContext>> port_contexts_;
+  std::vector<std::weak_ptr<PortCall>> active_ports_;  // accessed only on the JS thread
 
   mutable std::mutex stats_mu_;
   DispatcherStats stats_;
@@ -193,6 +216,25 @@ class SdkSession {
   void BridgeInvoke(void* deferred, const std::string& module, const std::string& event,
                     const std::string& data_json, const std::optional<std::string>& platform_app_id);
   void PrepareLaunch(void* deferred, const std::string& app_id);
+  /// Schedules a signed device-account binding for the trusted host.
+  void BindApp(void* deferred, const std::string& app_id, const std::string& options_json);
+  /// Observes one bound launch, returning either its snapshot JSON or error body.
+  std::pair<int32_t, std::string> AppSessionJson(const std::string& session_id);
+  /// Ends every binding for the indicated application and applies its storage policy.
+  void UnbindApp(void* deferred, const std::string& app_id, bool keep_data);
+  /// Clears active application bindings for the host account.
+  void OnHostLogout(void* deferred);
+  /// Requests native-account operations from the trusted host asynchronously.
+  void NativeAccountInvoke(void* deferred, const std::string& request_json);
+  void UpdateHostUserToken(void* deferred, const std::string& token);
+  /// Schedules an IM operation using an admitted app's session ID.
+  void AppImInvoke(void* deferred, const std::string& session_id, const std::string& request_json);
+  /// Registers a committed IM message callback scoped to the app session.
+  std::pair<int32_t, uint64_t> AppImSubscribe(const std::string& session_id, void* callback_ref);
+  /// Schedules an P2P operation using an admitted app's session ID.
+  void AppP2pInvoke(void* deferred, const std::string& session_id, const std::string& request_json);
+  /// Registers a peer directory callback scoped to the app session.
+  std::pair<int32_t, uint64_t> AppP2pSubscribe(const std::string& session_id, void* callback_ref);
   void Shutdown(void* deferred);
 
   /// Returns sub_id (0 on failure; the caller then still owns callback_ref).
@@ -201,6 +243,8 @@ class SdkSession {
   void Unsubscribe(uint64_t sub_id);
 
   int32_t VerifyLaunchTicket(const std::string& ticket, const std::string& app_id);
+  /// Revokes the identified launch without affecting other instances of this app.
+  int32_t CloseLaunchTicket(const std::string& ticket, const std::string& app_id);
   std::optional<std::string> TicketOf(const std::string& app_id);
   std::optional<std::string> ReadinessJson();
   /// Frees the C handle (idempotent). Subscriptions of this session are removed first.

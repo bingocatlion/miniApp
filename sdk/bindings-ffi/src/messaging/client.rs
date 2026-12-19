@@ -1,7 +1,8 @@
 /// FFI wrapper for MessagingClient
 pub struct MessagingClient {
     api_endpoint: String,
-    auth_manager: Arc<AuthManager>,
+    runtime: InstanceRuntime,
+    legacy_auth: Option<Arc<AuthManager>>,
     inner: Arc<tokio::sync::RwLock<CoreMessagingClient>>,
     message_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn MessageListener>>>>,
     connection_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn ConnectionStateListener>>>>,
@@ -34,8 +35,9 @@ enum LegacyProtocolAuthorization {
 
 impl MessagingClient {
     /// Returns the executor used by the messaging handle.
+    #[cfg(any(feature = "legacy-client", all(test, feature = "p2p")))]
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
-        self.auth_manager.executor()
+        self.runtime.executor()
     }
 
     /// Polls the compatibility session on an executor that supports thread-local futures.
@@ -46,8 +48,7 @@ impl MessagingClient {
         T: Send + 'static,
     {
         let (result, detail) = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local(move || async move {
                 crate::error::clear_last_error_detail();
                 let result = operation().await;
@@ -121,12 +122,48 @@ impl MessagingClient {
         preferred_storage_backend: Option<StorageBackendType>,
         storage_path: Option<String>,
     ) -> FfiResult<Self> {
+        Self::create_on_runtime(
+            api_endpoint,
+            auth_manager.runtime().clone(),
+            Some(auth_manager),
+            preferred_storage_backend,
+            storage_path,
+        )
+        .await
+    }
+
+    /// Creates an independent messaging handle whose authority comes from Wire2 configuration.
+    ///
+    /// A host can attach listeners before importing its existing protocol authorization.
+    pub async fn for_wire2(
+        server_url: String,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<Self> {
+        let endpoint = resolve_protocol_ws_url(&server_url)?;
+        Self::create_on_runtime(
+            endpoint,
+            InstanceRuntime::try_new()?,
+            None,
+            preferred_storage_backend,
+            storage_path,
+        )
+        .await
+    }
+
+    /// Creates the storage and callback state on the executor owned by this handle.
+    async fn create_on_runtime(
+        api_endpoint: String,
+        runtime: InstanceRuntime,
+        legacy_auth: Option<Arc<AuthManager>>,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<Self> {
         let path_for_setup = storage_path.clone();
-        let runtime = auth_manager.runtime();
         runtime
             .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
             .await??;
-        tracing::debug!("initializing legacy SDK messaging client");
+        tracing::debug!("initializing native SDK messaging client");
         let endpoint_for_init = api_endpoint.clone();
         let messaging_client = runtime
             .run(async move {
@@ -143,7 +180,8 @@ impl MessagingClient {
 
         Ok(Self {
             api_endpoint,
-            auth_manager,
+            runtime,
+            legacy_auth,
             inner: Arc::new(tokio::sync::RwLock::new(messaging_client)),
             message_listener: Arc::new(tokio::sync::RwLock::new(None)),
             connection_listener: Arc::new(tokio::sync::RwLock::new(None)),
@@ -216,14 +254,14 @@ impl MessagingClient {
         storage_path: Option<String>,
         app_id: Option<i64>,
     ) -> FfiResult<()> {
-        let user_id = parse_user_id(&user_id).ok_or(crate::error::SdkError::InvalidInput)?;
+        let user_id = parse_user_id(&user_id).ok_or_else(crate::error::SdkError::invalid_input)?;
         let app_id = app_id.unwrap_or(user_id);
         if app_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let access_token = access_token.trim().to_string();
         if access_token.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let endpoint = server_url.unwrap_or_else(|| self.api_endpoint.clone());
         let endpoint = resolve_protocol_ws_url(&endpoint)?;
@@ -235,14 +273,14 @@ impl MessagingClient {
             None => {
                 let api_id = i32::try_from(app_id).map_err(|_| {
                     crate::error::set_last_error_detail("app_id must fit into protocol int32 api_id");
-                    crate::error::SdkError::InvalidInput
+                    crate::error::SdkError::invalid_input()
                 })?;
                 LegacyProtocolAuthorization::WebToken { api_id, token: access_token }
             }
         };
 
         let change = self.protocol_change.clone().lock_owned().await;
-        let runtime = self.auth_manager.runtime();
+        let runtime = &self.runtime;
         let path_for_setup = storage_path.clone();
         runtime
             .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
@@ -299,7 +337,7 @@ impl MessagingClient {
             })
             .await?
             .map_err(map_channel_session_error)?;
-        configured.ok_or(crate::error::SdkError::NotInitialized)
+        configured.ok_or_else(crate::error::SdkError::not_initialized)
     }
 
     /// Return the configured updates storage backend for diagnostics and tests.
@@ -327,8 +365,7 @@ impl MessagingClient {
         let api = self.protocol.read().await.session.as_ref().map(|session| session.api.clone());
         let update_listener = self.update_listener.clone();
         let callback_dispatch_enabled = self.callback_dispatch_enabled.clone();
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let _change = change;
                 let mut listener_guard = update_listener.write().await;
@@ -428,7 +465,7 @@ impl MessagingClient {
             .parse::<mp_sdk_core::dialog_id::DialogId>()
             .map_err(|detail| {
                 crate::error::set_last_error_detail(detail);
-                crate::error::SdkError::InvalidInput
+                crate::error::SdkError::invalid_input()
             })?;
         optional_dialog_summary_to_json(self.read_dialog_by_id(dialog_id).await?)
     }
@@ -441,7 +478,7 @@ impl MessagingClient {
             .session
             .as_ref()
             .map(|session| session.api.clone())
-            .ok_or(crate::error::SdkError::NotInitialized)
+            .ok_or_else(crate::error::SdkError::not_initialized)
     }
 
     /// Reads the storage-backed dialog page on the owning SDK instance.
@@ -452,8 +489,7 @@ impl MessagingClient {
         offset: u32,
     ) -> FfiResult<mp_sdk_core::sdk_api::SdkDialogPage> {
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local(move || async move {
                 api.get_dialogs_page(folder_id, limit as usize, offset as usize).await
             })
@@ -468,8 +504,7 @@ impl MessagingClient {
         peer_id: i64,
     ) -> FfiResult<Option<mp_sdk_core::sdk_api::SdkDialogSummary>> {
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local(move || async move { api.get_dialog(peer_type, peer_id).await })
             .await?
             .map_err(map_channel_session_error)
@@ -481,8 +516,7 @@ impl MessagingClient {
         dialog_id: mp_sdk_core::dialog_id::DialogId,
     ) -> FfiResult<Option<mp_sdk_core::sdk_api::SdkDialogSummary>> {
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local(move || async move { api.get_dialog_by_id(dialog_id).await })
             .await?
             .map_err(map_channel_session_error)
@@ -492,8 +526,7 @@ impl MessagingClient {
     pub async fn trigger_updates_sync_once(&self) -> FfiResult<()> {
         let api = self.updates_api().await?;
         tracing::debug!("triggering legacy SDK updates sync");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move { api.trigger_updates_sync_once().await })
             .await?
             .map_err(map_channel_session_error)
@@ -517,7 +550,7 @@ impl MessagingClient {
                 store_path,
                 storage_key_hex,
             );
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -525,7 +558,7 @@ impl MessagingClient {
     pub fn e2ee_attach_private_runtime_to_updates(&self) -> FfiResult<()> {
 
         {
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -534,7 +567,7 @@ impl MessagingClient {
 
         {
             let _ = (chat_id, peer_user_id);
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -547,7 +580,7 @@ impl MessagingClient {
 
         {
             let _ = (chat_id, peer_user_ids);
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -557,8 +590,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
 
         let _ = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_to_completion(async move {
                 let mut guard = message_listener.write().await;
                 *guard = listener.clone();
@@ -581,8 +613,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
 
         let _ = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_to_completion(async move {
                 let mut guard = connection_listener.write().await;
                 *guard = listener.clone();
@@ -622,8 +653,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
         tracing::debug!("disconnecting legacy SDK messaging");
         let _ = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_to_completion(async move { inner.write().await.disconnect().await })
             .await;
     }
@@ -635,14 +665,17 @@ impl MessagingClient {
 
     /// Runs the authenticated connection change while holding the core client's write lock.
     async fn open_connection(&self, endpoint: String, reconnect: bool) -> FfiResult<()> {
-        if !self.auth_manager.is_authenticated().await {
-            return Err(crate::error::SdkError::AuthenticationError);
+        let auth = self
+            .legacy_auth
+            .as_ref()
+            .ok_or_else(crate::error::SdkError::authentication_error)?;
+        if !auth.is_authenticated().await {
+            return Err(crate::error::SdkError::authentication_error());
         }
 
         let inner = Arc::clone(&self.inner);
         tracing::debug!(reconnect, "opening legacy SDK messaging connection");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut client = inner.write().await;
                 if reconnect {
@@ -664,6 +697,24 @@ impl MessagingClient {
         matches!(self.get_connection_state().await, ConnectionState::Connected)
     }
 
+    /// Identifies local replies and receipts without manufacturing a host account.
+    async fn current_user_id(&self) -> String {
+        if let Some(auth) = &self.legacy_auth {
+            return auth
+                .get_session_info()
+                .await
+                .map(|session| session.user_id)
+                .unwrap_or_default();
+        }
+        self.protocol
+            .read()
+            .await
+            .session
+            .as_ref()
+            .map(|session| session.user_id.to_string())
+            .unwrap_or_default()
+    }
+
     /// Submits a text message and returns the local SDK request identifier.
     pub async fn send_message(&self, content: String, recipient: String) -> FfiResult<String> {
         self.submit_outgoing_message(content, recipient, None, None)
@@ -679,21 +730,24 @@ impl MessagingClient {
         reply_to_id: Option<String>,
     ) -> FfiResult<String> {
         let content = content.trim().to_string();
-        let recipient_id = parse_user_id(&recipient).ok_or(crate::error::SdkError::InvalidInput)?;
+        let recipient_id = parse_user_id(&recipient).ok_or_else(crate::error::SdkError::invalid_input)?;
         let max_message_size = self.local_state.read().await.settings.max_message_size;
         if content.is_empty() || content.len() > max_message_size as usize {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let session = self.protocol.read().await.session.clone();
         let sender = if let Some(session) = session.as_ref() {
             session.user_id.to_string()
         } else {
-            if !self.auth_manager.is_authenticated().await {
-                return Err(crate::error::SdkError::AuthenticationError);
+            let auth = self
+                .legacy_auth
+                .as_ref()
+                .ok_or_else(crate::error::SdkError::authentication_error)?;
+            if !auth.is_authenticated().await {
+                return Err(crate::error::SdkError::authentication_error());
             }
-            self.auth_manager
-                .get_session_info()
+            auth.get_session_info()
                 .await
                 .map(|session| session.user_id)
                 .filter(|value| !value.trim().is_empty())
@@ -704,8 +758,7 @@ impl MessagingClient {
         let local_state = self.local_state.clone();
         let bytes_sent = content.len() as u64;
         tracing::debug!(bytes = bytes_sent, "submitting legacy SDK message");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 let started_at = Instant::now();
                 let result = if let Some(session) = session {
@@ -768,11 +821,10 @@ impl MessagingClient {
         max_message_id: i64,
     ) -> FfiResult<()> {
         if peer_type <= 0 || peer_id <= 0 || max_message_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.mark_as_read(peer_type, peer_id, max_message_id).await
             })
@@ -789,14 +841,13 @@ impl MessagingClient {
         revoke: bool,
     ) -> FfiResult<String> {
         if peer_type <= 0 || peer_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if message_ids.is_empty() || message_ids.iter().any(|id| *id <= 0) {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.delete_messages(peer_type, peer_id, &message_ids, revoke)
                     .await
@@ -831,13 +882,8 @@ impl MessagingClient {
         let original = self
             .get_message(original_message_id.clone())
             .await?
-            .ok_or(crate::error::SdkError::NotFound)?;
-        let sender_id = self
-            .auth_manager
-            .get_session_info()
-            .await
-            .map(|session| session.user_id)
-            .unwrap_or_default();
+            .ok_or_else(crate::error::SdkError::not_found)?;
+        let sender_id = self.current_user_id().await;
         let target_recipient = if !sender_id.is_empty() && original.sender == sender_id {
             original.recipient
         } else {
@@ -861,7 +907,7 @@ impl MessagingClient {
         caption: Option<String>,
     ) -> FfiResult<String> {
         if file_id.trim().is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let content = caption
             .clone()
@@ -1010,7 +1056,7 @@ impl MessagingClient {
             || message_ids.is_empty()
             || message_ids.iter().any(|message_id| *message_id <= 0)
         {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let api = self.updates_api().await?;
@@ -1018,8 +1064,7 @@ impl MessagingClient {
             messages = message_ids.len(),
             "reporting legacy SDK channel spam"
         );
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.report_channel_spam(peer.id, peer.access_hash, target_user_id, &message_ids)
                     .await
@@ -1039,13 +1084,12 @@ impl MessagingClient {
             || peer.access_hash == 0
             || message_id <= 0
         {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let api = self.updates_api().await?;
         tracing::debug!("reporting legacy SDK channel spam false positive");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.report_channel_antispam_false_positive(peer.id, peer.access_hash, message_id)
                     .await
@@ -1156,8 +1200,7 @@ impl MessagingClient {
         )?;
         let api = self.updates_api().await?;
         let result = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local_to_completion(move || async move {
                 api.account_set_authorization_ttl(request.authorization_ttl_days)
                     .await
@@ -1178,8 +1221,7 @@ impl MessagingClient {
         )?;
         let account = self.protocol_account().await?;
         let response = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local_to_completion(move || async move { account.init_connection(request).await })
             .await?
             .map_err(map_channel_session_error)?;
@@ -1194,8 +1236,7 @@ impl MessagingClient {
         )?;
         let account = self.protocol_account().await?;
         let response = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local(move || async move { account.messages_get_dh_config(request).await })
             .await?
             .map_err(map_channel_session_error)?;
@@ -1208,7 +1249,7 @@ impl MessagingClient {
         let session = protocol
             .session
             .as_ref()
-            .ok_or(crate::error::SdkError::NotInitialized)?;
+            .ok_or_else(crate::error::SdkError::not_initialized)?;
         Ok(AccountSession::with_transport(
             session.user_id,
             session.transport.clone(),
@@ -2177,8 +2218,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
         let local_state = Arc::clone(&self.local_state);
         let protocol = Arc::clone(&self.protocol);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 let started_at = Instant::now();
                 let conversation_filter = conversation_id
@@ -2296,20 +2336,19 @@ impl MessagingClient {
         let normalized_message_id = message_id.trim().to_string();
         let normalized_content = new_content.trim().to_string();
         if normalized_message_id.is_empty() || normalized_content.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if self
             .get_message(normalized_message_id.clone())
             .await?
             .is_none()
         {
-            return Err(crate::error::SdkError::NotFound);
+            return Err(crate::error::SdkError::not_found());
         }
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
@@ -2344,20 +2383,19 @@ impl MessagingClient {
     pub async fn delete_message(&self, message_id: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if self
             .get_message(normalized_message_id.clone())
             .await?
             .is_none()
         {
-            return Err(crate::error::SdkError::NotFound);
+            return Err(crate::error::SdkError::not_found());
         }
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 state.local_messages.remove(&normalized_message_id);
@@ -2381,20 +2419,14 @@ impl MessagingClient {
     pub async fn mark_message_as_read(&self, message_id: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        let reader_user_id = self
-            .auth_manager
-            .get_session_info()
-            .await
-            .map(|session| session.user_id)
-            .unwrap_or_default();
+        let reader_user_id = self.current_user_id().await;
         let read_at = now_millis();
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
@@ -2433,8 +2465,7 @@ impl MessagingClient {
         }
         let target_ids: HashSet<String> = messages.into_iter().map(|message| message.id).collect();
         let local_state = Arc::clone(&self.local_state);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 for message_id in &target_ids {
@@ -2478,7 +2509,7 @@ impl MessagingClient {
     ) -> FfiResult<Vec<Message>> {
         let normalized_query = query.trim().to_lowercase();
         if normalized_query.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let result_limit = limit.unwrap_or(100).max(1) as usize;
         let fetch_limit = result_limit
@@ -2504,7 +2535,7 @@ impl MessagingClient {
     pub async fn get_message(&self, message_id: String) -> FfiResult<Option<Message>> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let local_hit = {
@@ -2574,7 +2605,7 @@ impl MessagingClient {
         cursor: Option<String>,
     ) -> FfiResult<Vec<Message>> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         self.load_paged_history(
             limit.unwrap_or(100).max(1),
             cursor,
@@ -2593,7 +2624,7 @@ impl MessagingClient {
             })
             .collect::<Vec<_>>();
         if normalized_participants.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         normalized_participants.sort();
         normalized_participants.dedup();
@@ -2615,10 +2646,10 @@ impl MessagingClient {
     /// Add participant to conversation
     pub async fn add_participant(&self, conversation_id: String, user_id: String) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let normalized_user_id = user_id.trim().to_string();
         if normalized_user_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut state = self.local_state.write().await;
         state
@@ -2637,10 +2668,10 @@ impl MessagingClient {
         user_id: String,
     ) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let normalized_user_id = user_id.trim().to_string();
         if normalized_user_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut state = self.local_state.write().await;
         if let Some(participants) = state
@@ -2661,7 +2692,7 @@ impl MessagingClient {
     /// Leave conversation
     pub async fn leave_conversation(&self, conversation_id: String) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let mut state = self.local_state.write().await;
         state
             .conversation_participants
@@ -2674,12 +2705,11 @@ impl MessagingClient {
     pub async fn send_typing_indicator(&self, recipient: String, is_typing: bool) -> FfiResult<()> {
         let normalized_recipient = recipient.trim().to_string();
         if normalized_recipient.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 state
@@ -2700,18 +2730,17 @@ impl MessagingClient {
         let normalized_message_id = message_id.trim().to_string();
         let normalized_reaction = reaction.trim().to_string();
         if normalized_message_id.is_empty() || normalized_reaction.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if self
             .get_message(normalized_message_id.clone())
             .await?
             .is_none()
         {
-            return Err(crate::error::SdkError::NotFound);
+            return Err(crate::error::SdkError::not_found());
         }
         let local_state = Arc::clone(&self.local_state);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 state
@@ -2731,7 +2760,7 @@ impl MessagingClient {
         let normalized_message_id = message_id.trim().to_string();
         let normalized_reaction = reaction.trim().to_string();
         if normalized_message_id.is_empty() || normalized_reaction.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut state = self.local_state.write().await;
         if let Some(entry) = state.message_overrides.get_mut(&normalized_message_id) {
@@ -2745,7 +2774,7 @@ impl MessagingClient {
     pub async fn get_message_reactions(&self, message_id: String) -> FfiResult<Vec<String>> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut reactions = {
             let state = self.local_state.read().await;
@@ -2763,7 +2792,7 @@ impl MessagingClient {
     pub async fn set_presence_status(&self, status: String) -> FfiResult<()> {
         let normalized_status = status.trim().to_lowercase();
         if normalized_status.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut state = self.local_state.write().await;
         state
@@ -2777,7 +2806,7 @@ impl MessagingClient {
     pub async fn get_user_presence(&self, user_id: String) -> FfiResult<String> {
         let normalized_user_id = user_id.trim().to_string();
         if normalized_user_id.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let state = self.local_state.read().await;
         Ok(state
@@ -2878,7 +2907,7 @@ impl MessagingClient {
     /// Clear conversation history
     pub async fn clear_conversation_history(&self, conversation_id: String) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let mut state = self.local_state.write().await;
         let remove_ids: HashSet<String> = state
             .local_messages
@@ -2898,14 +2927,13 @@ impl MessagingClient {
     pub async fn export_message_history(&self, file_path: String) -> FfiResult<()> {
         let normalized_path = file_path.trim().to_string();
         if normalized_path.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let messages = self
             .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)
             .await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_blocking(move || {
                 let payload = serde_json::json!({
                     "version": 1,
@@ -2913,9 +2941,9 @@ impl MessagingClient {
                     "messages": messages.iter().map(message_to_json_value).collect::<Vec<_>>()
                 });
                 let serialized = serde_json::to_vec_pretty(&payload)
-                    .map_err(|_| crate::error::SdkError::SerializationError)?;
+                    .map_err(|_| crate::error::SdkError::serialization_error())?;
                 fs::write(normalized_path, serialized)
-                    .map_err(|_| crate::error::SdkError::FileOperationError)
+                    .map_err(|_| crate::error::SdkError::file_operation_error())
             })
             .await?
     }
@@ -2924,21 +2952,20 @@ impl MessagingClient {
     pub async fn import_message_history(&self, file_path: String) -> FfiResult<()> {
         let normalized_path = file_path.trim().to_string();
         if normalized_path.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let imported_messages = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_blocking(move || {
                 let raw_bytes = fs::read(normalized_path)
-                    .map_err(|_| crate::error::SdkError::FileOperationError)?;
+                    .map_err(|_| crate::error::SdkError::file_operation_error())?;
                 let payload: JsonValue = serde_json::from_slice(&raw_bytes)
-                    .map_err(|_| crate::error::SdkError::SerializationError)?;
+                    .map_err(|_| crate::error::SdkError::serialization_error())?;
                 Ok::<_, crate::error::SdkError>(
                     payload
                         .get("messages")
                         .and_then(|messages| messages.as_array())
-                        .ok_or(crate::error::SdkError::InvalidInput)?
+                        .ok_or_else(crate::error::SdkError::invalid_input)?
                         .iter()
                         .filter_map(message_from_json_value)
                         .collect::<Vec<_>>(),
@@ -2951,8 +2978,7 @@ impl MessagingClient {
         }
 
         let local_state = Arc::clone(&self.local_state);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 for message in imported_messages {
@@ -2981,7 +3007,7 @@ mod tests {
         let isolated = MessagingClient::create(endpoint, auth).await.unwrap();
         assert!(matches!(
             client.create_conversation(vec!["  ".into()]).await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
         client
             .create_conversation(vec!["2".into(), " 1".into(), "2".into()])
@@ -3103,15 +3129,15 @@ mod tests {
             .unwrap();
         assert!(matches!(
             client.send_message("hello".into(), "1002".into()).await,
-            Err(crate::error::SdkError::AuthenticationError)
+            Err(crate::error::SdkError::AuthenticationError { .. })
         ));
         assert!(matches!(
             client.mark_as_read(1, 1002, 20).await,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
         assert!(matches!(
             client.delete_messages(1, 1002, vec![0], false).await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
 
         let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, 42).unwrap();
@@ -3198,12 +3224,20 @@ mod tests {
         assert_eq!(restored.reply_to_id.as_deref(), Some("inbound-fixture"));
     }
 
-    /// Configures a legacy update transport directly from an asynchronous host.
+    /// Imports and replaces Wire2 authorization on an asynchronous host without HTTP credentials.
     #[tokio::test]
-    async fn should_configure_legacy_protocol_from_foreign_executor() {
+    async fn should_configure_wire2_protocol_from_foreign_executor() {
         let endpoint = "ws://127.0.0.1:1".to_owned();
-        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
-        let client = MessagingClient::create(endpoint, auth).await.unwrap();
+        let client = MessagingClient::for_wire2(endpoint, None, None).await.unwrap();
+        assert!(client.legacy_auth.is_none());
+        assert!(matches!(
+            client.connect().await,
+            Err(crate::error::SdkError::AuthenticationError { .. })
+        ));
+        assert!(matches!(
+            client.send_message("hello".into(), "1002".into()).await,
+            Err(crate::error::SdkError::AuthenticationError { .. })
+        ));
         struct UpdateSink;
         impl crate::helpers::SdkUpdateListener for UpdateSink {
             /// Accept updates while accounting for the registration lifetime.
@@ -3233,7 +3267,7 @@ mod tests {
             None,
             Some(43),
         ).await;
-        assert!(matches!(invalid, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(invalid, Err(crate::error::SdkError::InvalidInput { .. })));
         assert!(Arc::ptr_eq(&previous_api, &client.updates_api().await.unwrap()));
 
         let (configured, listener_cleared) = tokio::join!(
@@ -3251,6 +3285,7 @@ mod tests {
         listener_cleared.unwrap();
         let session = client.protocol.read().await.session.clone().unwrap();
         assert_eq!(session.user_id, 1002);
+        assert_eq!(client.current_user_id().await, "1002");
         assert!(!Arc::ptr_eq(&previous_api, &session.api));
         assert_eq!(client.get_updates_storage_backend_name().await, "memory");
         assert_eq!(Arc::strong_count(&listener), 1);
@@ -3271,7 +3306,7 @@ mod tests {
         assert!(!client.is_connected().await);
         assert!(matches!(
             client.connect().await,
-            Err(crate::error::SdkError::AuthenticationError)
+            Err(crate::error::SdkError::AuthenticationError { .. })
         ));
         assert!(matches!(
             client
@@ -3280,11 +3315,11 @@ mod tests {
                     "ws://127.0.0.1:1".into(),
                 )])))
                 .await,
-            Err(crate::error::SdkError::AuthenticationError)
+            Err(crate::error::SdkError::AuthenticationError { .. })
         ));
         assert!(matches!(
             client.reconnect().await,
-            Err(crate::error::SdkError::AuthenticationError)
+            Err(crate::error::SdkError::AuthenticationError { .. })
         ));
         client.set_message_listener(None).await;
         client.set_connection_state_listener(None).await;
@@ -3332,7 +3367,7 @@ mod tests {
             assert_ne!(request, local_request);
             assert!(matches!(
                 client.get_dialog_filters_count().await,
-                Err(crate::error::SdkError::Internal)
+                Err(crate::error::SdkError::Internal { .. })
             ));
             assert!(crate::error::last_error_detail()
                 .unwrap()
@@ -3379,13 +3414,13 @@ mod tests {
     #[test]
     fn test_map_channel_session_error_invalid_input() {
         let mapped = map_channel_session_error(CoreSessionError::InvalidInput("bad".into()));
-        assert!(matches!(mapped, crate::error::SdkError::InvalidInput));
+        assert!(matches!(mapped, crate::error::SdkError::InvalidInput { .. }));
     }
 
     #[test]
     fn test_map_channel_session_error_network() {
         let mapped = map_channel_session_error(CoreSessionError::Network("offline".into()));
-        assert!(matches!(mapped, crate::error::SdkError::NetworkError));
+        assert!(matches!(mapped, crate::error::SdkError::NetworkError { .. }));
     }
 
     #[test]
@@ -3393,23 +3428,23 @@ mod tests {
         let mapped = map_channel_session_error(CoreSessionError::Auth("expired".into()));
         assert!(matches!(
             mapped,
-            crate::error::SdkError::AuthenticationError
+            crate::error::SdkError::AuthenticationError { .. }
         ));
     }
 
     #[test]
     fn test_map_channel_session_error_internal() {
         let mapped = map_channel_session_error(CoreSessionError::InternalError("panic".into()));
-        assert!(matches!(mapped, crate::error::SdkError::Internal));
+        assert!(matches!(mapped, crate::error::SdkError::Internal { .. }));
     }
 
     #[test]
     fn test_map_channel_session_error_preserves_backend_api_failure() {
-        let mapped = map_channel_session_error(CoreSessionError::Api {
-            code: 501,
-            message: "moderation reporting is not implemented".into(),
-        });
-        assert!(matches!(mapped, crate::error::SdkError::ApiError501));
+        let mapped = map_channel_session_error(mp_sdk_core::SdkError::api_failure(
+             501,
+             "moderation reporting is not implemented".into(),
+        ));
+        assert!(matches!(mapped, crate::error::SdkError::ApiError501 { .. }));
         assert!(mapped.to_string().contains("501"));
     }
 
@@ -3433,7 +3468,7 @@ mod tests {
         let result = read_peer_history_impl(peer, 10).await;
         assert!(matches!(
             result,
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::FeatureNotSupported { .. })
         ));
     }
 
@@ -3445,7 +3480,7 @@ mod tests {
             access_hash: 0,
         };
         let result = read_peer_message_contents_impl(peer, vec![]).await;
-        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput { .. })));
     }
 
     #[tokio::test]
@@ -3456,7 +3491,7 @@ mod tests {
             access_hash: 3003,
         };
         let result = received_peer_messages_impl(peer, 0).await;
-        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput { .. })));
     }
 
     #[tokio::test]
@@ -3469,7 +3504,7 @@ mod tests {
         let result = set_peer_typing_impl(peer, true).await;
         assert!(matches!(
             result,
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::FeatureNotSupported { .. })
         ));
     }
 
@@ -3481,7 +3516,7 @@ mod tests {
             access_hash: 0,
         };
         let result = join_channel_peer_impl(peer).await;
-        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput { .. })));
     }
 
     #[tokio::test]
@@ -3492,7 +3527,7 @@ mod tests {
             access_hash: 3003,
         };
         let result = set_channel_slow_mode_impl(peer, 11).await;
-        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput { .. })));
     }
 
     #[test]
@@ -3511,7 +3546,7 @@ mod tests {
         );
         assert!(matches!(
             resolve_protocol_ws_url("example.com"),
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
     }
 
@@ -3527,14 +3562,14 @@ mod tests {
     #[test]
     fn test_parse_e2ee_one_time_prekeys_json_rejects_invalid_json() {
         let result = parse_e2ee_one_time_prekeys_json("not-json");
-        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput { .. })));
     }
 
     #[test]
     fn test_parse_e2ee_one_time_prekeys_json_rejects_invalid_key_length() {
         let json = r#"[{"key_id":1,"public_key":[1,2,3]}]"#;
         let result = parse_e2ee_one_time_prekeys_json(json);
-        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput { .. })));
     }
 
     #[test]
@@ -3612,7 +3647,7 @@ mod tests {
         );
         assert!(matches!(
             result,
-            Err(crate::error::SdkError::SerializationError)
+            Err(crate::error::SdkError::SerializationError { .. })
         ));
     }
 
@@ -3639,7 +3674,7 @@ mod tests {
             .await;
         assert!(matches!(
             invalid,
-            Err(crate::error::SdkError::SerializationError)
+            Err(crate::error::SdkError::SerializationError { .. })
         ));
 
         let request = im_protocol::protocol::AccountSetAuthorizationTtlRequest {
@@ -3650,7 +3685,7 @@ mod tests {
             .await;
         assert!(matches!(
             unconfigured,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
         let channel = FfiPeerId {
             peer_type: FfiPeerType::Channel,
@@ -3659,15 +3694,15 @@ mod tests {
         };
         assert!(matches!(
             client.report_channel_spam(channel.clone(), 1002, vec![0]).await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
         assert!(matches!(
             client.report_channel_spam(channel.clone(), 1002, vec![1]).await,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
         assert!(matches!(
             client.report_channel_antispam_false_positive(channel, 1).await,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
     }
 
@@ -3684,7 +3719,7 @@ mod tests {
         let invalid = client.init_connection_raw(vec![0xFF, 0xFF, 0xFF]).await;
         assert!(matches!(
             invalid,
-            Err(crate::error::SdkError::SerializationError)
+            Err(crate::error::SdkError::SerializationError { .. })
         ));
 
         let request = im_protocol::protocol::InitConnectionRequest {
@@ -3696,7 +3731,7 @@ mod tests {
         let unconfigured = client.init_connection_raw(request.encode_to_vec()).await;
         assert!(matches!(
             unconfigured,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
     }
 
@@ -3716,7 +3751,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(crate::error::SdkError::SerializationError)
+            Err(crate::error::SdkError::SerializationError { .. })
         ));
 
         let request = im_protocol::protocol::MessagesGetDhConfigRequest {
@@ -3728,7 +3763,7 @@ mod tests {
             .await;
         assert!(matches!(
             unconfigured,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
     }
 
@@ -3761,7 +3796,7 @@ mod tests {
         };
 
         let result = client.init_connection_raw(request.encode_to_vec()).await;
-        assert!(matches!(result, Err(crate::error::SdkError::NetworkError)));
+        assert!(matches!(result, Err(crate::error::SdkError::NetworkError { .. })));
     }
 
     #[tokio::test]
@@ -3781,7 +3816,7 @@ mod tests {
         ).await;
         assert!(matches!(
             invalid_user,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
 
         let invalid_token = client.configure_protocol_runtime(
@@ -3791,7 +3826,7 @@ mod tests {
         ).await;
         assert!(matches!(
             invalid_token,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
 
         let invalid_url = client.configure_protocol_runtime(
@@ -3801,7 +3836,7 @@ mod tests {
         ).await;
         assert!(matches!(
             invalid_url,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
     }
 
@@ -3864,7 +3899,7 @@ mod tests {
         .await
         .err()
         .expect("file storage_path must be rejected");
-        assert!(matches!(err, crate::error::SdkError::ConfigurationError));
+        assert!(matches!(err, crate::error::SdkError::ConfigurationError { .. }));
         let detail = crate::error::last_error_detail().unwrap_or_default();
         assert!(
             detail.contains("storage_path must be a directory"),
@@ -3913,11 +3948,11 @@ mod tests {
         let client = MessagingClient::create(endpoint.clone(), auth).await.unwrap();
         assert!(matches!(
             client.trigger_updates_sync_once().await,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
         assert!(matches!(
             client.get_local_dialogs_page(0, 20, 0).await,
-            Err(crate::error::SdkError::NotInitialized)
+            Err(crate::error::SdkError::NotInitialized { .. })
         ));
 
         let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, 42).unwrap();
@@ -3969,7 +4004,7 @@ mod tests {
         assert!(client.get_local_dialog(1, 100).await.unwrap().is_none());
         assert!(matches!(
             client.get_local_dialogs_page(0, 0, 0).await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
         assert!(crate::error::last_error_detail().unwrap().contains("limit must be greater than zero"));
         crate::error::clear_last_error_detail();

@@ -27,11 +27,12 @@ use crate::updates::types::{PushType, UpdateMessage};
 use futures_util::{stream, StreamExt};
 use mp_kernel::im_push::DevicePushProvider;
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, Semaphore};
 #[cfg(feature = "gateway-bin")]
 use uuid::Uuid;
 
 const MAX_IN_FLIGHT_EVENTS: usize = 16;
+type CredentialRejectionObserver = dyn Fn(DevicePushProvider) + Send + Sync;
 
 /// Resolves current host credentials and sends a generic alert to confirmed offline endpoints.
 pub struct PlainDmPushDispatcher {
@@ -42,6 +43,8 @@ pub struct PlainDmPushDispatcher {
     authority: PlatformSessionAuthenticator,
     presence: Arc<ClusterDevicePresence>,
     registry: SharedClusterRegistry,
+    endpoint_permits: Semaphore,
+    credential_rejections: Option<Arc<CredentialRejectionObserver>>,
     retry_delay: i64,
     #[cfg(feature = "gateway-bin")]
     browser: Option<WebPushDelivery>,
@@ -75,6 +78,8 @@ impl PlainDmPushDispatcher {
             authority,
             presence,
             registry,
+            endpoint_permits: Semaphore::new(MAX_IN_FLIGHT_EVENTS),
+            credential_rejections: None,
             retry_delay: ExternalPushRetryWorkerConfig::from_env()
                 .base_backoff_seconds
                 .max(1),
@@ -94,6 +99,15 @@ impl PlainDmPushDispatcher {
     #[cfg(feature = "gateway-bin")]
     pub(crate) fn browser_push_configured(&self) -> bool {
         self.browser.is_some()
+    }
+
+    /// Observes explicit provider credential rejections without exposing endpoint information.
+    pub fn with_credential_rejection_observer(
+        mut self,
+        observer: impl Fn(DevicePushProvider) + Send + Sync + 'static,
+    ) -> Self {
+        self.credential_rejections = Some(Arc::new(observer));
+        self
     }
 
     /// Processes committed updates with bounded concurrency, independently of Wire2 delivery.
@@ -227,6 +241,11 @@ impl PlainDmPushDispatcher {
                 continue;
             };
             for endpoint in endpoints {
+                let _permit = self
+                    .endpoint_permits
+                    .acquire()
+                    .await
+                    .expect("the dispatcher never closes the endpoint semaphore");
                 if let Err(reason) = self.send(&endpoint, &route.payload, pts).await {
                     tracing::warn!(app_id, pts, reason, "IM offline push outcome unavailable");
                 }
@@ -296,8 +315,7 @@ impl PlainDmPushDispatcher {
         payload: &PushPayload,
         pts: i64,
     ) -> Result<(), &'static str> {
-        let provider = self.provider(endpoint.provider);
-        let result = provider.send_endpoint(endpoint, payload).await;
+        let result = self.send_to_provider(endpoint, payload).await;
         let (reason, error) = match result {
             PushResult::Sent => return Ok(()),
             PushResult::InvalidToken => {
@@ -322,7 +340,7 @@ impl PlainDmPushDispatcher {
             vec![device_id],
             Some(device_id),
             PushType::PtsUpdate,
-            provider.name(),
+            endpoint.provider.as_str(),
             error,
             now,
             reason,
@@ -345,6 +363,24 @@ impl PlainDmPushDispatcher {
         .await
         .map_err(|_| "offline push failure storage task unavailable")?
         .map_err(|_| "offline push failure store unavailable")
+    }
+
+    /// Sends through the configured provider and records credential rejections for metrics.
+    async fn send_to_provider(
+        &self,
+        endpoint: &ResolvedDeviceTokenEndpoint,
+        payload: &PushPayload,
+    ) -> PushResult {
+        let result = self
+            .provider(endpoint.provider)
+            .send_endpoint(endpoint, payload)
+            .await;
+        if let (PushResult::CredentialRejected, Some(observer)) =
+            (&result, &self.credential_rejections)
+        {
+            observer(endpoint.provider);
+        }
+        result
     }
 
     /// Rebuilds the alert from durable state and sends only to the still-current endpoint.

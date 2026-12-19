@@ -1,0 +1,65 @@
+{
+  "source_revision": "63b77196b0172d59ca2e5bae2573728bb48bf7a2",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "android_api_level": 21,
+  "android_ndk": "27.2.12479018",
+  "target": "aarch64-linux-android",
+  "features": [
+    "android",
+    "host"
+  ],
+  "default_features": false,
+  "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1,
+    "outliner_benefit_bytes": 32
+  },
+  "linker_flags": [
+    "-z,max-page-size=16384",
+    "--icf=safe",
+    "-O2",
+    "--pack-dyn-relocs=none"
+  ],
+  "sqlite_cflags": "",
+  "native_compiler_flags_sha256": "52192d831351fc1160b9364e51963daed5f05e4d2575c7682ceeb99db04c006c",
+  "bytes": 10012200,
+  "budget_bytes": 6291456,
+  "within_budget": false,
+  "sha256": "e50216c71f13561c0d9ec39cf1beff62e2f0eda35144902a814502eeced0f90d",
+  "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+  "dynamic_export_count": 602,
+  "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+  "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+  ],
+  "packed_relocations": false,
+  "minimum_load_alignment": 16384,
+  "sections": {
+    ".note.android.ident": 152,
+    ".dynsym": 17712,
+    ".gnu.version": 1476,
+    ".gnu.version_r": 96,
+    ".gnu.hash": 4048,
+    ".hash": 5912,
+    ".dynstr": 36557,
+    ".rela.dyn": 578520,
+    ".rela.plt": 3048,
+    ".gcc_except_table": 649316,
+    ".rodata": 863316,
+    ".eh_frame_hdr": 248972,
+    ".eh_frame": 927848,
+    ".text": 6196464,
+    ".plt": 2064,
+    ".data.rel.ro": 447576,
+    ".fini_array": 16,
+    ".dynamic": 400,
+    ".got": 88,
+    ".got.plt": 1040,
+    ".relro_padding": 3872,
+    ".data": 24088,
+    ".bss": 3672
+  }
+}

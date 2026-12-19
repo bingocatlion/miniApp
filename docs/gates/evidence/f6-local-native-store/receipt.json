@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-03",
+  "task": "F6 7.2 native application Store get, set and delete",
+  "comparisonBase": "3fc69437",
+  "scope": "local only",
+  "udl": {
+    "red": "host UDL lacks StoreClient store()",
+    "filterTestsPassed": 19,
+    "hostOnlyExposesStore": true,
+    "imWithoutHostExcludesStore": true
+  },
+  "rust": {
+    "hostWithoutImLibraryTestsPassed": 80,
+    "hostWithoutImIntegrationTestsPassed": 4,
+    "hostWithImAndP2pLibraryTestsPassed": 159,
+    "hostWithImAndP2pIntegrationTestsPassed": 4,
+    "platformDeviceSessionTestsPassed": 34,
+    "isolatedStoreCases": [
+      "Two applications and two foundations can use the same key independently.",
+      "A ticket without the store capability fails with 3004.",
+      "Unbind invalidates existing handles and supports both retaining and deleting the application's data."
+    ]
+  },
+  "swiftLoopback": {
+    "postgres": "17.12",
+    "storeReceipt": "BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1",
+    "imReceipt": "BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "cases": ["binary round trip", "missing key", "TTL expiry", "delete", "handle invalidation on logout"]
+  },
+  "android": {
+    "abi": "arm64-v8a",
+    "aarVariant": "release",
+    "nativeBuildProfile": "dev",
+    "gradleUnitTests": {"passed": 57, "skipped": 1, "failed": 0},
+    "verifiedUniFFIExports": 1032,
+    "storeClassAndMethodsPackaged": true,
+    "androidAndSwiftUdlIdentical": true,
+    "managementPathsPresent": false
+  },
+  "clippy": {
+    "result": "blocked by two existing needless_borrows_for_generic_args errors in sdk/bindings-ffi/build.rs",
+    "lines": [396, 407]
+  },
+  "pendingUnderTask7_2": [
+    "Store query, clear and cloud synchronization",
+    "Typed native AuthClient",
+    "Migration of the file and messaging adapters that still expose AuthManager"
+  ]
+}

@@ -108,6 +108,8 @@ pub enum Commands {
 #[cfg(feature = "diesel-backend")]
 #[derive(Subcommand, Clone)]
 pub enum SeedCommands {
+    /// Provision local developer, tenant, and operations consoles with seeded menus.
+    ConsoleDemo,
     /// Provision an isolated native Web IM host and three local test accounts.
     #[cfg(feature = "im")]
     StandaloneWebIm,

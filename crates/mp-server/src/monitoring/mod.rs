@@ -13,6 +13,8 @@ pub mod im_metrics;
 #[cfg(feature = "miniapp-distribution")]
 mod launch_metrics;
 pub mod mq_metrics;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod oauth_metrics;
 pub mod redis_metrics;
 #[cfg(feature = "im")]
 pub mod rpc_metrics;
@@ -91,6 +93,8 @@ fn write_prometheus_metric(
 pub type SharedSystemMetrics =
     std::sync::Arc<parking_lot::RwLock<Option<std::sync::Arc<SystemMetrics>>>>;
 
+const MANIFEST_TOKEN_FAILURE_LABELS: [&str; 3] = ["invalid", "expired", "revoked"];
+
 pub struct SystemMetrics {
     started_at: Instant,
     pub active_connections: AtomicUsize,
@@ -109,10 +113,14 @@ pub struct SystemMetrics {
     pub file: FileMetrics,
     pub mq: MqObservabilityMetrics,
     pub redis: RedisMetrics,
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(crate) oauth_token: oauth_metrics::OAuthTokenMetrics,
     dimina_version_missing_total: AtomicU64,
     #[cfg(feature = "miniapp-distribution")]
     launch: launch_metrics::LaunchMetrics,
     host_sig_replay_skipped_total: AtomicU64,
+    host_signature_failures_total: AtomicU64,
+    manifest_token_failures_total: [AtomicU64; MANIFEST_TOKEN_FAILURE_LABELS.len()],
     #[cfg(feature = "im")]
     pub rpc: RpcMetrics,
     #[cfg(feature = "im")]
@@ -189,6 +197,10 @@ impl Default for SystemMetrics {
             #[cfg(feature = "miniapp-distribution")]
             launch: launch_metrics::LaunchMetrics::default(),
             host_sig_replay_skipped_total: AtomicU64::new(0),
+            host_signature_failures_total: AtomicU64::new(0),
+            manifest_token_failures_total: Default::default(),
+            #[cfg(feature = "miniapp-sdk-oauth")]
+            oauth_token: Default::default(),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
             #[cfg(feature = "im")]
@@ -298,7 +310,24 @@ impl SystemMetrics {
         self.launch.record(decision);
     }
 
-    /// Count verified host requests whose Redis replay reservation could not be confirmed.
+    /// Counts a rejection at the host key or signature validation boundary.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn record_host_signature_failure(&self) {
+        self.host_signature_failures_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Group manifest credential rejections into the three documented metric labels.
+    pub(crate) fn record_manifest_token_failure(&self, reason: Option<&str>) {
+        let index = match reason {
+            Some("expired") => 1,
+            Some("revoked" | "device_revoked") => 2,
+            _ => 0,
+        };
+        self.manifest_token_failures_total[index].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Counts verified host requests whose Redis replay reservation could not be confirmed.
     #[cfg(feature = "redis-cache")]
     pub(crate) fn record_host_sig_replay_skipped(&self) {
         self.host_sig_replay_skipped_total
@@ -999,6 +1028,29 @@ impl SystemMetrics {
     fn append_prometheus_metrics(&self, output: &mut String) {
         #[cfg(feature = "miniapp-distribution")]
         self.launch.append(output);
+        #[cfg(feature = "miniapp-sdk-oauth")]
+        self.oauth_token.append(output);
+        #[cfg(feature = "diesel-backend")]
+        crate::search::metrics::append_prometheus_metrics(output);
+        write_prometheus_metric(
+            output,
+            "mp_host_signature_failures_total",
+            "Host requests rejected because their key or signature was invalid",
+            "counter",
+            self.host_signature_failures_total.load(Ordering::Relaxed),
+        );
+        output.push_str("# HELP mp_manifest_token_failures_total Manifest credential rejections\n");
+        output.push_str("# TYPE mp_manifest_token_failures_total counter\n");
+        for (reason, counter) in MANIFEST_TOKEN_FAILURE_LABELS
+            .iter()
+            .zip(&self.manifest_token_failures_total)
+        {
+            let _ = writeln!(
+                output,
+                "mp_manifest_token_failures_total{{reason=\"{reason}\"}} {}",
+                counter.load(Ordering::Relaxed)
+            );
+        }
         write_prometheus_metric(
             output,
             "mp_host_sig_replay_check_skipped_total",

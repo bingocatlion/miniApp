@@ -53,6 +53,120 @@ async function invokeWorker(worker, entries) {
   }))), entries)
 }
 
+/** Exercises both authorization decisions and both bridge failure envelopes in a live Dimina worker. */
+export async function verifyDeveloperAuthorization(page, { appId, ticket }) {
+  const catalog = await loadCatalog()
+  const worker = serviceWorker(page)
+  const name = 'MPAuth.authorize'
+  const invoke = async scope => (await invokeWorker(worker, [{ module: 'MPAuth', name, request: {
+    scopes: [scope], prompt: 'consent', __mp: { ...catalog.envelope, appId, ticket },
+  } }]))[0]
+  const prompt = page.locator('dialog[data-mp-consent]')
+  const reject = invoke('profile')
+  await prompt.waitFor({ state: 'visible' })
+  assert.match(await prompt.textContent(), /Read fixture profile/)
+  await prompt.locator('button[type=button]').click()
+  assert.deepEqual(await reject, { failure: fixtureFailure(catalog, 'user_cancelled', name) })
+
+  assert.deepEqual(await invoke('fixture.invalid'), { failure: fixtureFailure(catalog, 'invalid_scope', name) })
+  assert.equal(await prompt.count(), 0)
+  const approve = invoke('profile')
+  await prompt.waitFor({ state: 'visible' })
+  await prompt.locator('input[type=checkbox]').check()
+  await prompt.locator('button[type=submit]').click()
+  const accepted = await approve
+  assert.ok(accepted?.success, 'worker must receive a developer authorization code')
+  assert.match(accepted.success.code, /^mpac_[A-Za-z0-9_-]{43}$/)
+  assert.match(accepted.success.code_verifier, /^[A-Za-z0-9_-]{43}$/)
+  assert.deepEqual(accepted.success.granted_scopes, ['profile'])
+  assert.equal(accepted.success.expires_in, 60)
+  return { code: accepted.success.code, verifier: accepted.success.code_verifier }
+}
+
+/** Opens and retires real worker streams without leaving a live callback between samples. */
+async function roundTripAuthStreams(worker, envelope, count) {
+  await worker.evaluate(async ({ envelope, count }) => {
+    const wx = globalThis.wx
+    const module = 'MPAuth'
+    const subscription = { module, event: 'onEvent' }
+    const wait = (event, start) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${event} timed out`)), 5_000)
+      start(value => {
+        clearTimeout(timer)
+        resolve(value)
+      }, () => {
+        clearTimeout(timer)
+        reject(new Error(`${event} failed`))
+      })
+    })
+    const invoke = (event, data) => wait(event, (success, fail) =>
+      wx.extBridge({ module, event: `${module}.${event}`, data: { ...data, __mp: envelope }, success, fail }))
+
+    for (let i = 0; i < count; i++) {
+      const { sub } = await invoke('watch')
+      try {
+        const packet = await wait('onEvent', callBack => wx.extOnBridge({ ...subscription, callBack }))
+        if (packet.sub !== sub || packet.seq !== 1 || packet.type !== 'event' || packet.payload?.kind !== 'auth_changed') {
+          throw new Error('onEvent did not deliver the initial authorized snapshot')
+        }
+        await invoke('unwatch', { sub })
+      } finally {
+        wx.extOffBridge(subscription)
+      }
+    }
+  }, { envelope, count })
+}
+
+/** Warms one handler and summarizes 1,000 real invocations timed on the main thread. */
+async function collectHandlerLatency(page, module, event, batch) {
+  const batchSize = 32
+  const sampleCount = 1_000
+  await batch(batchSize)
+  await page.evaluate(({ module, event }) => { window.bridgeHandlerSamples = { module, event, times: [] } }, { module, event })
+  for (let completed = 0; completed < sampleCount; completed += batchSize) {
+    await batch(Math.min(batchSize, sampleCount - completed))
+  }
+  const samples = await page.evaluate(() => {
+    const samples = window.bridgeHandlerSamples.times
+    delete window.bridgeHandlerSamples
+    return samples
+  })
+  assert.equal(samples.length, sampleCount, `${module} ${event} should produce one duration per invocation`)
+  samples.sort((a, b) => a - b)
+  const percentile = fraction => Number(samples[Math.ceil(samples.length * fraction) - 1].toFixed(4))
+  return { samples: samples.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
+}
+
+/** Checks BR-06 at the installed Dimina extension handler boundary on the browser main thread. */
+export async function verifyBridgeHandlerLatency(page, { appId, ticket }) {
+  assert.ok(await page.evaluate(() => crossOriginIsolated), 'BR-06 requires a cross-origin isolated timing page')
+  const catalog = loadCatalog()
+  const worker = serviceWorker(page)
+  const selection = [
+    ['hello', 'MPAuth', 'MPAuth.__hello', ticket],
+    ['launchInfo', 'MPUpdate', 'MPUpdate.getLaunchInfo', ticket],
+    ['ticketMismatch', 'MPUpdate', 'MPUpdate.getLaunchInfo', 'incorrect-ticket'],
+  ]
+  const measurements = {}
+  for (const [label, module, name, suppliedTicket] of selection) {
+    const entry = { module, name, request: { __mp: { ...catalog.envelope, appId, ticket: suppliedTicket } } }
+    const expected = label === 'ticketMismatch'
+      ? result => result.failure?.code === 1302
+      : result => result.success !== undefined
+    measurements[label] = await collectHandlerLatency(page, module, name, async size => {
+      const results = await invokeWorker(worker, Array.from({ length: size }, () => entry))
+      assert.ok(results.every(expected), `${label} must exercise the expected path`)
+    })
+  }
+  const envelope = { ...catalog.envelope, appId, ticket }
+  measurements.authStream = await collectHandlerLatency(page, 'MPAuth', 'onEvent',
+    size => roundTripAuthStreams(worker, envelope, size))
+  for (const [label, result] of Object.entries(measurements)) {
+    assert.ok(result.p99Ms < 1, `BR-06 ${label} exceeded the 1 ms budget (${result.p99Ms} ms)`)
+  }
+  return measurements
+}
+
 /** Waits for the requested number of stream packets without touching the native callback. */
 async function workerPackets(worker, count, code) {
   return worker.evaluate(async ({ count, code }) => {
@@ -118,6 +232,27 @@ export async function verifyImConnectionStream(page, { appId, ticket, hostUser }
   assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
 }
 
+/** Checks the IM group routes and their ticket failures through the real worker. */
+export async function verifyImGroupWorker(page, { appId, ticket }) {
+  const catalog = loadCatalog()
+  const group = catalog.modules.find(module => module.module === 'MPIM').events
+    .filter(event => event.feature === 'im-group')
+  const entries = group.map(event => {
+    const { request } = materializeFixture(catalog, event, ticket)
+    request.__mp.appId = appId
+    return { module: event.module, name: `${event.module}.${event.event}`, request }
+  })
+  const worker = serviceWorker(page)
+  assert.deepEqual(await invokeWorker(worker, entries),
+    entries.map(({ name }) => ({ failure: fixtureFailure(catalog, 'not_implemented', name) })))
+  const mismatched = entries.map(entry => ({
+    ...entry, request: { ...entry.request, __mp: { ...entry.request.__mp, ticket: 'wrong-ticket' } },
+  }))
+  assert.deepEqual(await invokeWorker(worker, mismatched),
+    entries.map(({ name }) => ({ failure: fixtureFailure(catalog, 'ticket_mismatch', name) })))
+  return entries.map(entry => entry.name)
+}
+
 /** Fills a logical watch with real IM credential denials before its callback is attached. */
 async function rejectImConnections(page, count) {
   const codes = await page.evaluate(async count => {
@@ -172,17 +307,19 @@ export async function verifyImWatchOverflow(page, { appId, ticket, hostUser }) {
 }
 
 /** Verifies watch, onEvent, idempotent unwatch, and scoping of the terminal event. */
-async function verifyReadinessStream(page, worker, envelope, firstSub, stream, { capabilities, modules }) {
+async function verifyReadinessStream(page, worker, envelope, firstSub, stream, { capabilities, modules }, taskStreams) {
   const watch = { module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: envelope } }
   const [created] = await invokeWorker(worker, [watch])
   const secondSub = created.success?.sub
   assert.match(secondSub ?? '', /^w_/)
   assert.notEqual(firstSub, secondSub)
-  await worker.evaluate(() => {
+  await worker.evaluate(taskModules => {
     globalThis.bridgeFixturePackets = []
-    globalThis.wx.extOnBridge({ module: 'MPUpdate', event: 'onEvent',
-      callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
-  })
+    for (const module of ['MPUpdate', ...taskModules]) {
+      globalThis.wx.extOnBridge({ module, event: 'onEvent',
+        callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
+    }
+  }, taskStreams.map(({ module }) => module))
   const initial = await workerPackets(worker, 2)
   const payload = { ...stream.success.payload,
     vector: { ...stream.success.payload.vector, capabilities,
@@ -193,8 +330,10 @@ async function verifyReadinessStream(page, worker, envelope, firstSub, stream, {
   await page.evaluate(async ({ ticket, appId }) => {
     (await window.hostReady).sdk.closeLaunchTicket(ticket, appId)
   }, envelope)
-  const terminal = await workerPackets(worker, 3)
-  assert.deepEqual(terminal.slice(2), [{ type: 'end', sub: secondSub }])
+  const expected = [secondSub, ...taskStreams.map(({ sub }) => sub)].sort()
+  const terminal = await workerPackets(worker, 2 + expected.length)
+  assert.deepEqual(terminal.slice(2).sort((a, b) => a.sub.localeCompare(b.sub)),
+    expected.map(sub => ({ type: 'end', sub })))
 }
 
 /** Exercises worker-side denials on a valid ticket before the app is bound. */
@@ -254,9 +393,11 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
       request.path = virtualFilePrefix + request.path.slice('difile://'.length)
     }
     if (event.module === 'MPRequest' && event.event === 'request') request.url = developerUrl
+    if (event.module === 'MPUpdate' && event.event === 'track') request.events[0].ts = Date.now()
     return {
       name: `${event.module}.${event.event}`, module: event.module, stream: event.event === 'onEvent',
       request, success, implemented: event.implemented, feature: event.feature,
+      nativeOnly: module.native_only || event.native_only === true,
       available: metadata.modules.includes(event.module),
       missingCapability: event.event === '__hello' ? undefined
         : [module.capability, event.capability].find(required => required && !capabilities.includes(required)),
@@ -264,16 +405,20 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }))
   const workerEntries = entries.filter(entry => entry.available && !entry.stream && !entry.feature)
   const worker = serviceWorker(page)
-  const requestIndex = workerEntries.findIndex(entry => entry.name === 'MPRequest.request')
-  // Start auth watches before the developer request causes the first scope grant.
-  const workerResponses = await invokeWorker(worker, workerEntries.filter((_, index) => index !== requestIndex))
-  if (requestIndex !== -1) {
-    const [response] = await invokeWorker(worker, [workerEntries[requestIndex]])
-    workerResponses.splice(requestIndex, 0, response)
+  const deferred = new Set(['MPRequest.request', 'MPUpdate.flush'])
+  // Watches must precede the first grant, and tracking must precede its flush.
+  const workerResponses = await invokeWorker(worker, workerEntries.filter(entry => !deferred.has(entry.name)))
+  for (const [index, entry] of workerEntries.entries()) {
+    if (!deferred.has(entry.name)) continue
+    const [response] = await invokeWorker(worker, [entry])
+    workerResponses.splice(index, 0, response)
   }
   const stream = entries.find(entry => entry.name === 'MPUpdate.onEvent')
   const authStream = entries.find(entry => entry.name === 'MPAuth.onEvent')
-  const hostEntries = entries.filter(entry => entry !== stream && entry !== authStream && !workerEntries.includes(entry))
+  const taskStreams = entries.filter(entry => entry.stream && ['MPFile', 'MPMedia'].includes(entry.module)
+    && entry.available && !entry.missingCapability)
+  const hostEntries = entries.filter(entry => entry !== stream && entry !== authStream
+    && !taskStreams.includes(entry) && !workerEntries.includes(entry))
   const hostResponses = await page.evaluate(async ({ entries, appId, ticket }) => {
     const { sdk } = await window.hostReady
     return Promise.all(entries.map(async entry => {
@@ -301,10 +446,15 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
 
   for (const [index, entry] of workerEntries.entries()) {
     const response = workerResponses[index]
-    if (entry.missingCapability) {
+    if (entry.nativeOnly) {
+      assert.deepEqual(response, { failure: failure('surface_disabled', entry) }, entry.name)
+    } else if (entry.missingCapability) {
       assert.deepEqual(response, { failure: capabilityFailure(entry) }, entry.name)
     } else if (!entry.implemented) {
       assert.deepEqual(response, { failure: failure('not_implemented', entry) }, entry.name)
+    } else if (entry.name === 'MPAuth.authorize') {
+      // The catalog requests profile while this launch receipt approves only openid.
+      assert.deepEqual(response, { failure: failure('invalid_scope', entry) }, entry.name)
     } else if (entry.name.endsWith('.__hello')) {
       const { contract_release_id, ...reported } = response.success ?? {}
       assert.match(contract_release_id ?? '', /^(?:dev|[0-9a-f]{12})-[0-9a-f]{8}$/)
@@ -321,7 +471,7 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   for (const [index, entry] of hostEntries.entries()) {
     const response = hostResponses[index]
     // The WASM IM feature includes its group operations.
-    const compiled = entry.available && (!entry.feature || entry.feature === 'im-group')
+    const compiled = entry.available && !entry.nativeOnly && (!entry.feature || entry.feature === 'im-group')
     const name = compiled ? 'not_implemented' : 'surface_disabled'
     const expected = compiled && entry.missingCapability
       ? capabilityFailure(entry) : failure(name, entry)
@@ -372,10 +522,14 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }
   await verifyAuthStream(worker, envelope, auth.success.sub, authPackets)
   const hello = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.__hello')]
-  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success)
+  const taskWatches = taskStreams.map(({ module }) => {
+    const index = workerEntries.findIndex(entry => entry.name === `${module}.watch`)
+    return { module, sub: workerResponses[index].success.sub }
+  })
+  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success, taskWatches)
   return {
-    total: workerEntries.length + hostEntries.length + 2,
-    worker: workerEntries.length + 2,
+    total: workerEntries.length + hostEntries.length + 2 + taskStreams.length,
+    worker: workerEntries.length + 2 + taskStreams.length,
     host: hostEntries.length,
   }
 }

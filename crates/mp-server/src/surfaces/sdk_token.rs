@@ -1,7 +1,14 @@
 //! OAuth form grants for authenticated mini-app SDK clients.
 
+pub(super) mod authorizations;
+mod developer;
+mod identity;
+pub(super) mod store_sync;
+pub(super) mod userinfo;
+pub use identity::IdTokenRuntime;
+
 use actix_web::{
-    http::header, middleware::DefaultHeaders, web, HttpRequest, HttpResponse, ResponseError,
+    guard, http::header, middleware::DefaultHeaders, web, HttpRequest, HttpResponse, ResponseError,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use mp_contract::{
@@ -21,6 +28,10 @@ use super::{
 use crate::{
     errors::{ErrorCode, JsonApiError},
     middleware::rate_limit::{check_oauth_token_client, OAuthTokenQuotaError},
+    monitoring::{
+        oauth_metrics::{OAuthGrantKind, OAuthTokenFailure},
+        SystemMetrics,
+    },
     repository::{
         diesel_impl::{
             device_session::DeviceSessionRepository,
@@ -42,13 +53,23 @@ pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
         TokenForm,
         8192,
         |resource| {
-            resource.wrap(
-                DefaultHeaders::new()
-                    .add((header::CACHE_CONTROL, "no-store"))
-                    .add((header::PRAGMA, "no-cache")),
-            )
+            resource
+                .guard(guard::fn_guard(|context| {
+                    context
+                        .head()
+                        .headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|header| header.to_str().ok())
+                        .is_some_and(|header| header.starts_with("Device "))
+                }))
+                .wrap(
+                    DefaultHeaders::new()
+                        .add((header::CACHE_CONTROL, "no-store"))
+                        .add((header::PRAGMA, "no-cache")),
+                )
         },
     );
+    developer::mount(cfg, prefix);
 }
 
 #[derive(Clone, Copy)]
@@ -70,14 +91,41 @@ impl Wrap for TokenForm {
 struct DeviceGrant;
 
 #[derive(Debug, thiserror::Error)]
-enum DeviceGrantError {
+enum TokenEndpointError {
     #[error("{0}")]
     Api(#[from] JsonApiError),
-    #[error("SDK OAuth client quota check denied the request")]
+    #[error("OAuth client quota check denied the request")]
     Quota(#[from] OAuthTokenQuotaError),
 }
 
-impl ResponseError for DeviceGrantError {
+impl TokenEndpointError {
+    /// Reports the outcome once using only the request's normalized grant and error class.
+    fn observe(&self, request: &HttpRequest, grant: OAuthGrantKind) {
+        use OAuthTokenFailure as Failure;
+        let Some(metrics) = request.app_data::<web::Data<SystemMetrics>>() else {
+            return;
+        };
+        let failure = match self {
+            Self::Api(error) => match error.code {
+                ErrorCode::OAuthInvalidGrant | ErrorCode::OAuthTokenRevoked => {
+                    Failure::InvalidGrant
+                }
+                ErrorCode::OAuthInvalidClient
+                | ErrorCode::OAuthClientAuthRequired
+                | ErrorCode::TokenInvalid => Failure::InvalidClient,
+                ErrorCode::OAuthInvalidScope => Failure::InvalidScope,
+                ErrorCode::OAuthRefreshReuse => Failure::Reuse,
+                _ if error.status_code().is_server_error() => Failure::ServerError,
+                _ => return,
+            },
+            Self::Quota(OAuthTokenQuotaError::Unavailable) => Failure::ServerError,
+            Self::Quota(OAuthTokenQuotaError::Limited { .. }) => return,
+        };
+        metrics.oauth_token.record(grant, failure);
+    }
+}
+
+impl ResponseError for TokenEndpointError {
     /// Preserves the underlying HTTP error status.
     fn status_code(&self) -> actix_web::http::StatusCode {
         use actix_web::http::StatusCode;
@@ -91,28 +139,50 @@ impl ResponseError for DeviceGrantError {
     /// Retains protocol error fields and any quota metadata.
     fn error_response(&self) -> HttpResponse {
         match self {
-            Self::Api(error) => error.error_response(),
+            Self::Api(error) => {
+                let mut response = error.error_response();
+                if matches!(error.code, ErrorCode::OAuthClientAuthRequired) {
+                    response.headers_mut().insert(
+                        header::WWW_AUTHENTICATE,
+                        header::HeaderValue::from_static("Basic"),
+                    );
+                }
+                response
+            }
             Self::Quota(error) => error.error_response(),
         }
     }
 }
 
 impl Handle<OauthTokenDevice> for DeviceGrant {
-    type Error = DeviceGrantError;
+    type Error = TokenEndpointError;
 
-    /// Applies either the one-time code grant or a refresh using the same device authority.
+    /// Observes the final rejection after the selected device grant finishes.
     async fn handle(
         &self,
         req: HttpRequest,
         _path: Vec<String>,
         body: OauthTokenDeviceRequest,
     ) -> Result<OauthTokenDeviceResponse, Self::Error> {
+        let grant = OAuthGrantKind::from_form(Some(&body.grant_type));
+        Self::exchange(&req, body)
+            .await
+            .inspect_err(|error| error.observe(&req, grant))
+    }
+}
+
+impl DeviceGrant {
+    /// Applies either the one-time code grant or a refresh using the same device authority.
+    async fn exchange(
+        req: &HttpRequest,
+        body: OauthTokenDeviceRequest,
+    ) -> Result<OauthTokenDeviceResponse, TokenEndpointError> {
         let kind = CredentialKind::DeviceSession;
-        if !kind.is_present(&req) {
+        if !kind.is_present(req) {
             return Err(JsonApiError::new(kind.missing_code()).into());
         }
         let session =
-            session_digest(&req).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+            session_digest(req).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
         let (client, input) = parse_grant(body)?;
 
         let (pool, clock) = req
@@ -191,15 +261,32 @@ impl Handle<OauthTokenDevice> for DeviceGrant {
                 })
             }
             SdkTokenOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
+            SdkTokenOutcome::CodeReused(_revoked) => {
+                #[cfg(feature = "redis-cache")]
+                evict_replayed_access(req, &_revoked).await;
+                Err(grant_error("code_reused").into())
+            }
             SdkTokenOutcome::InvalidScope => {
                 Err(JsonApiError::new(ErrorCode::OAuthInvalidScope).into())
             }
             SdkTokenOutcome::Revoked => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into()),
-            SdkTokenOutcome::RefreshReuse => {
+            SdkTokenOutcome::RefreshReuse(_revoked) => {
+                #[cfg(feature = "redis-cache")]
+                evict_replayed_access(req, &_revoked).await;
                 tracing::info!("SDK refresh reuse revoked a token family");
                 Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
             }
         }
+    }
+}
+
+/// Evicts the access keys of a replay denial after its transaction has committed.
+#[cfg(feature = "redis-cache")]
+async fn evict_replayed_access(request: &HttpRequest, digests: &[[u8; 32]]) {
+    use crate::services::CredentialCacheInvalidator;
+
+    if let Some(cache) = request.app_data::<web::Data<CredentialCacheInvalidator>>() {
+        cache.access_tokens().evict(digests).await;
     }
 }
 

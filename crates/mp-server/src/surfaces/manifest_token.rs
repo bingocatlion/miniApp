@@ -21,11 +21,23 @@ use crate::{
 
 use super::credentials::{Credential, CredentialKind, CredentialVerifier};
 
+#[cfg(feature = "redis-cache")]
+use {
+    crate::{
+        monitoring::SystemMetrics,
+        repository::diesel_impl::manifest_token::ManifestTokenBinding,
+        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
+    },
+    mp_infra::cache::CacheClient,
+};
+
 /// Verifies a distribution manifest token using PostgreSQL.
 pub struct ManifestTokenVerifier {
     pool: DbPool,
     clock: Arc<dyn Clock>,
     usage: moka::sync::Cache<[u8; 32], ()>,
+    #[cfg(feature = "redis-cache")]
+    cache: Option<CredentialHintCache>,
 }
 
 /// Verified device attributes needed by the manifest handler.
@@ -46,7 +58,20 @@ impl ManifestTokenVerifier {
                 .max_capacity(100_000)
                 .time_to_live(Duration::from_secs(60))
                 .build(),
+            #[cfg(feature = "redis-cache")]
+            cache: None,
         }
+    }
+
+    /// Enables shared positive hints, with live confirmation on every hit.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        self.cache = Some(CredentialHintCache::new(
+            CredentialHintKind::ManifestToken,
+            client,
+            metrics,
+        ));
+        self
     }
 }
 
@@ -122,20 +147,64 @@ impl CredentialVerifier for ManifestTokenVerifier {
     ) -> LocalBoxFuture<'static, Result<Credential, JsonApiError>> {
         let req = req.clone();
         let digest = presented_digest(&req);
-        let now = self.clock.now();
+        let clock = self.clock.clone();
         let pool = self.pool.clone();
         let usage = self.usage.clone();
+        #[cfg(feature = "redis-cache")]
+        let cache = self.cache.clone();
         Box::pin(async move {
             let digest = digest.ok_or_else(|| JsonApiError::manifest_token_invalid("invalid"))?;
+            #[cfg(feature = "redis-cache")]
+            let observed = match &cache {
+                Some(cache) => cache.read(&digest).await,
+                None => None,
+            };
+            let now = clock.now();
+            #[cfg(feature = "redis-cache")]
+            let hint = observed
+                .as_deref()
+                .and_then(|value| serde_json::from_slice::<ManifestTokenBinding>(value).ok())
+                .filter(|binding| binding.expires_at > now);
             let lookup_pool = pool.clone();
-            let context = tokio::task::spawn_blocking(move || {
+            let (context, _confirmed) = tokio::task::spawn_blocking(move || {
                 let mut conn = lookup_pool.get().map_err(|_| unavailable())?;
+                #[cfg(feature = "redis-cache")]
+                if let Some(hint) = hint {
+                    if let Some(context) =
+                        ManifestTokenRepository::confirm_context(&mut conn, &digest, hint, now)
+                            .map_err(|_| unavailable())?
+                    {
+                        return Ok((Ok(context), true));
+                    }
+                }
                 ManifestTokenRepository::lookup_context(&mut conn, &digest, now)
+                    .map(|context| (context, false))
                     .map_err(|_| unavailable())
             })
             .await
-            .map_err(|_| unavailable())??
-            .map_err(rejected)?;
+            .map_err(|_| unavailable())??;
+            #[cfg(feature = "redis-cache")]
+            if let Some(cache) = cache {
+                cache.record_lookup(_confirmed);
+                if !_confirmed {
+                    if let Some(observed) = observed {
+                        cache.forget_observed(&digest, &observed).await;
+                    }
+                    if let Ok(context) = &context {
+                        if context.tenant_state == "active" {
+                            cache
+                                .remember(
+                                    &digest,
+                                    &context.binding,
+                                    context.binding.expires_at,
+                                    clock.now(),
+                                )
+                                .await;
+                        }
+                    }
+                }
+            }
+            let context = context.map_err(rejected)?;
 
             let binding = context.binding;
             let mut extensions = req.extensions_mut();

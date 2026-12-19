@@ -5,7 +5,11 @@
 //! while reporting an explicit unsupported engine.
 
 pub mod composition;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod image_processing;
 mod types;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub(crate) mod webm;
 
 #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
 pub mod ffmpeg;
@@ -38,6 +42,11 @@ pub fn ffmpeg_probe_json() -> String {
 #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
 pub fn unsupported_message() -> String {
     "media operation is not implemented by the linked FFmpeg engine".to_string()
+}
+
+/// Reports an execution capability that this SDK or device does not have.
+pub(crate) fn unsupported_error(message: impl Into<String>) -> crate::SdkError {
+    crate::SdkError::api_failure(9016, message.into())
 }
 
 #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]

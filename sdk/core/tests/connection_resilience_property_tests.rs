@@ -259,7 +259,7 @@ mod property_tests {
             let result = timeout(budget, manager.connect()).await;
             assert!(result.is_ok(),
                 "attempts exceeded capped backoff of {backoff_ms} ms ({initial_delay} ms initial, {max_delay} ms maximum)");
-            assert!(matches!(result.unwrap(), Err(mp_sdk_core::errors::SdkError::InvalidInput(_))));
+            assert!(matches!(result.unwrap(), Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_), .. })));
             assert!(began.elapsed() >= Duration::from_millis(backoff_ms));
 
             let stats = manager.get_stats().await;

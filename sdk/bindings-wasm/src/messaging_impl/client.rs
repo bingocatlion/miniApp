@@ -326,10 +326,9 @@ fn wire2_outbox_not_ready() -> JsValue {
 /// Preserves input, rejection and storage categories across the browser boundary.
 #[cfg(target_arch = "wasm32")]
 fn map_outbox_error(error: mp_sdk_core::SdkError) -> JsValue {
-    use mp_sdk_core::SdkError;
     let kind = match error {
-        SdkError::InvalidInput(_) => "InvalidInput",
-        SdkError::Api { code: 409, .. } => "Conflict",
+        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_), .. } => "InvalidInput",
+        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 409, .. }, .. } => "Conflict",
         _ => "StorageUnavailable",
     };
     to_js_sdk_error(kind, error.to_string())
@@ -407,9 +406,16 @@ pub struct MessagingClient {
 
 #[wasm_bindgen]
 impl MessagingClient {
-    /// Create a new messaging client
+    /// Preserves the original constructor for applications using the compatibility build.
+    #[cfg(feature = "legacy-client")]
     #[wasm_bindgen(constructor)]
     pub fn new(api_endpoint: String, _auth_manager: &AuthManager) -> Self {
+        Self::for_wire2(api_endpoint)
+    }
+
+    /// Creates a standalone browser IM client for subsequent Wire2 authentication.
+    #[wasm_bindgen(js_name = forWire2)]
+    pub fn for_wire2(api_endpoint: String) -> Self {
         let update_callback = Arc::new(std::sync::Mutex::new(None));
         Self {
             api_endpoint,

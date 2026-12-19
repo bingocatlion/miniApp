@@ -41,7 +41,7 @@ pub struct Claims {
     pub tenant_id: Uuid,
     pub aud: Audience,          // mp-dev | mp-tenant | mp-ops
     pub kind: AccountKind,      // developer | tenant_staff | operator
-    pub sid: Uuid,              // auth_refresh_sessions.id
+    pub sid: Uuid,              // mp_identity.console_session.id
     pub mfa: bool,              // 本会话已通过 TOTP
     pub exp: i64, pub iat: i64, pub token_type: TokenType /* access | refresh */,
 }
@@ -59,27 +59,81 @@ impl Audience {
 登录算法 `login(aud, username, password, captcha?, totp?)`：
 
 1. `sign_in_throttle` 检查（`subject = aud:username`）：`failures ≥ 5` 要求 `captcha`；`locked_until > now` → `AuthFailed`（不区分，防枚举）[搬: `api/auth.rs` 限流器语义]。
-2. `UserRepository::find_by_username(tenant?, username)` [搬: `repository/traits.rs:81`]；Dev 面按 email 全局查（`find_by_username_global`）；Tenant 面按自定义域名解析出的 tenant 查；Ops 面只接受 `account_kind=operator` 且 `tenant_id = system`。
+2. 由 `mp_identity.locate_console_account` 按当前面定位账号，再在对应租户读取凭据。
 3. argon2id 校验 [搬: `hash_password`:765]；失败 → `failures += 1`。
 4. `kind` 与 `aud` 必须匹配（developer↔Dev、tenant_staff↔Tenant、operator↔Ops），否则 `AuthFailed`。
 5. 用户 `status != active` → `UserDisabled`；租户 `state` ≠ active → `TenantInactive` / `TenantSuspended`（Dev 面允许 `pending` 租户登录仅为了接受邀请）。
 6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
-7. 并发会话：该用户在本 aud 的有效会话数 ≥ `max_sessions` → 吊销最早创建的会话（最旧下线，`nfr` §4）。`auth_refresh_sessions.upsert(token_hash, user_id, aud, expires_at, ua, ip)` [搬: `AuthRefreshSessionRepository:464`]；签发 access（JWT）+ refresh（不透明 `mpcr_` + base64url(32B)，库内只存 sha256，`ids-time-config.md` §1；原 backend 的 JWT refresh [搬: `services/auth.rs:512`] 改为不透明串以便即时吊销与泄露扫描）；审计 `auth.login`；分析 outbox `ConsoleLogin`。
+7. 当该账号在当前面到达 `max_sessions` 时，吊销最早创建的会话。创建控制台会话和首代刷新摘要后签发 JWT 与 `mpcr_`，并写入 `auth.login` 审计和 `ConsoleLogin` 分析事件。
 
-校验 `validate_token(token, expected_aud)`：解析 header 后用 `aud` 对应密钥验签；`aud ≠ expected` → `TokenInvalid`（三面凭据互不通用）；`exp` → `TokenExpired`；access token 另查 `auth_refresh_sessions.validate_active(sid)`（吊销即时生效，Redis 缓存 60s 的 `revoked:sid` 负缓存）。
+成功登录在同一 PostgreSQL 事务提交会话、首代刷新摘要、成功审计及 `ConsoleLogin`。事件载荷包含 `aud` 和十六进制 `uid_hash`。摘要以部署的 `CONSOLE_THROTTLE_KEY` 派生密钥，按登录分析用途区分域，输入租户 UUID 与内部账号 ID。口令登录、直接 TOTP 登录和完成登录 MFA 挑战都在签发会话时记录事件。刷新和已登录用户的二次认证沿用现有认证审计。分析写入失败时签发事务回滚，客户端收到 1003，可以重试登录。
 
-刷新 `refresh(refresh_token)`：单飞；旧 refresh `touch` 后作废，签发新 refresh（同 `sid`）；超过空闲阈值或绝对期限 → `TokenExpired` 要求重登；已作废的 refresh 再次出现 → 吊销该会话（`TokenInvalid`）。
+控制台登录路由由 `mount_login` 在受保护的控制台 scope 前注册。构造 `ConsoleLogin` 时提供 `ConsoleSignInThrottle` 和 `ConsoleLoginPolicy`，策略在口令校验后决定 MFA 状态。返回令牌的响应使用 `Cache-Control: no-store`。
 
-口令：`auth.password.change{old, new}` 校验旧口令后吊销该用户其他全部会话；`auth.password.reset` 两步：请求发邮件 token（Redis `mp:pwreset:{sha256}` 30 分钟，一次性），提交 token + 新口令后吊销全部会话。`auth.verify_email`：token 见 §10。`auth.menu` 见 §6。
+控制台进程使用同一部署密钥对 `aud:规范化用户名` 做 HMAC，数据库保存 `console:mp-<面>:<摘要>`。同一主体的阈值判断、口令校验和失败计数由 PostgreSQL 事务级锁串行。连续 5 次失败后，先通过已注入的 `ConsoleCaptchaVerifier` 验证凭证，再允许校验口令。验证码校验在持锁事务外执行。第 10 次失败后锁定 15 分钟，锁期内所有尝试返回 1100，锁期结束时可从零开始尝试。持久会话签发在同一事务中清零该主体的计数，写入失败时计数随事务一起回滚。
+
+正式进程在三面 Bearer 鉴权前挂载登录、刷新和登录 MFA 验证。签发与鉴权共享 PostgreSQL 会话目录。MFA 登记使用 Redis 和 KMS，已经登记的 MFA 密钥由 KMS 解封后校验。验证码服务接收带服务 Bearer 的 `POST {"response":"<proof>"}`，以 `{"success":true}` 确认可用证明。服务应校验证明的有效期及一次性使用。拒绝返回 1100，超时和网关异常返回 1003。请求最长两秒，跟随重定向被禁用，HTTP 只允许 development 下的回环地址。
+
+开发者使用不区分大小写的邮箱，命中多个账号时返回 1100。租户面使用当前请求的 Host 和启用的 `console` 域名绑定，运营面从系统租户查找用户名。错误口令、未知账号和错误控制台面共用 1100。凭据校验通过后才按账号和租户状态返回相应错误。签发前在账号锁内重查定位、口令散列和 MFA 启用标记，阻止凭据变更期间签发旧会话。
+
+```rust
+use mp_server::services::auth::{console_login::ConsoleLogin, console_throttle::ConsoleSignInThrottle};
+use mp_server::surfaces::console_login::mount_login;
+
+let throttle = Arc::new(ConsoleSignInThrottle::new(subject_key, clock, captcha));
+let login = Arc::new(ConsoleLogin::new(pool, sessions, jwt, throttle, policy));
+mount_login(cfg, login);
+```
+
+会话签发对同一账号加数据库行锁，在事务内锁定该面的候选会话，再按空闲和绝对期限筛选。Dev、Tenant、Ops 分别保留 10、5、2 个有效会话。淘汰依据创建时间，同一创建时间按会话 ID 排序。刷新会更新最后使用时间，淘汰顺序仍依据创建时间。写入新会话或刷新摘要失败时，已选会话的吊销随事务回滚。
+
+控制台实现位于 `services/auth/console.rs`。验证先按请求所属控制台选密钥，再校验 HS256 签名、`iss`、`aud`、账号类型、系统租户边界和有效期。验签、标识或面校验失败返回 1102，令牌到期返回 1101。通过后，`JwtConsoleTokens` 将可信的 `sid`、账号、租户和面交给会话目录，确认有效后才注入控制台主体。IM 传输登录使用自身的绑定令牌。
+
+`auth.logout` 在 PostgreSQL 事务中吊销当前签名会话。对应的 access token 与 refresh token 随即失效。Redis 按租户、面和会话 ID 保存 60 秒的 `revoked:sid` 标记。缓存未命中或服务不可用时，会话目录查询 PostgreSQL。会话 MFA 状态变化导致旧访问令牌被拒时，当前会话仍可通过新令牌认证。
+
+```rust
+use mp_server::services::auth::console::{Audience, ConsoleJwt};
+use mp_server::surfaces::console::JwtConsoleTokens;
+
+if let Some(jwt) = ConsoleJwt::from_config(&config.jwt.console, clock)? {
+    let bearer = jwt.issue_access(Audience::Tenant, &persisted_identity)?;
+    let verifier = JwtConsoleTokens::new(jwt, session_directory);
+}
+```
+
+刷新通过摘要和预期面定位会话。进入租户事务后先锁定 `mp_identity.console_session`，再读取 `mp_identity.console_refresh_token`。旧摘要标记为已消费、新摘要插入、空闲截止时间续期在同一事务完成。绝对截止时间自登录起算。到达任一期限返回 1101。若再次收到已消费的摘要，事务先提交会话吊销，再返回 1102。已签发的 access token 通过持久会话验证即时看到吊销。
+
+`POST /api/v1/{dev|tenant|admin}/auth/refresh` 接收 `{refresh_token}`，成功返回 `access_token`、`refresh_token`、`expires_in` 和 `user`。该入口允许访问令牌已过期的客户端更新凭据。
+
+```rust
+use mp_server::repository::diesel_impl::console_sessions::PgConsoleSessions;
+use mp_server::services::auth::console::Audience;
+
+let sessions = PgConsoleSessions::new(pool, clock);
+let grant = sessions.rotate(Audience::Tenant, presented_refresh).await?;
+let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
+```
+
+`auth.password.change` 接收 `{old, new}`，按签名会话定位当前账号。新口令至少六个字符，沿用注册校验规则。服务在事务外校验旧口令并生成带随机盐的 Argon2id 散列，随后在账号锁内复核散列和当前会话。同一事务更新口令并吊销其他会话，其访问令牌和刷新令牌立即失效。当前会话可继续访问和刷新。如果两次改密同时使用同一份旧口令，只有第一个提交可成功。
+
+`auth.password.reset` 先发送邮件 token（Redis `mp:pwreset:{sha256}`，30 分钟有效，一次性），再接受 token 和新口令并吊销全部会话。`auth.verify_email` 见 §10，`auth.menu` 见 §6。
 
 ## 4. MFA / TOTP
 
 [参: `0019_mfa_challenge` 设计稿；`db/schema.md` `mp_auth.mfa_challenge`]。
 
-- enroll：生成 20 字节 secret（base32），`otpauth://totp/Owl:{username}?issuer=Owl&secret=…`，暂存 Redis `mp:mfa:enroll:{uid}` 10 分钟；返回 URI 与 10 个一次性恢复码（argon2 哈希存 `users.mfa_recovery_hashes text[]`，schema §1）。enroll 确认成功后 secret 以 KMS 信封加密持久化到 `users.mfa_secret_enc`，`mfa_enabled = true`。
+- 访问限制在控制台鉴权阶段应用。会话目录先核对 JWT 与持久会话，再通过租户事务读取账号当前的 MFA 要求。运营账号、租户 Owner/Admin、活跃开发组织的 Owner、租户策略指定的角色以及已登记 MFA 的账号都需要验证。角色或登记状态变化后，仍持有 `mfa=false` 凭据的用户在下一次请求收到相应限制。白名单精确匹配控制台的 HTTP 方法和目录路径。
+- 登录挑战绑定租户、账号和控制台面。创建前在原租户事务内锁定账号并复核主凭据、账号状态和限流状态。已登记 MFA 且未提交 TOTP 的登录返回 1104 和 `details.challenge_id`。同一账号并发发起挑战时共享当前的五分钟有效期，重复请求不会延长有效期。
+- enroll：生成 20 字节 secret（base32），在 `otpauth://totp/Owl:{username}?issuer=Owl&secret=…` 中对账号标签进行 URL 编码。Redis 键 `mp:mfa:enroll:{uid}:{tenant_id}:{sid}` 保存待确认挑战、KMS 密钥信封和十个 Argon2id 恢复码哈希，十分钟后过期。同一会话重新发起登记会替换先前挑战，明文恢复码只随登记响应返回。确认成功后将信封及恢复码哈希持久化到 `users.mfa_secret_enc` 与 `users.mfa_recovery_hashes`，并设置 `mfa_enabled = true`。
 - verify（enroll 确认或登录）：RFC 6238，30s 步长，允许 ±1 步；`mfa_challenge.attempts ≥ 5` → 作废；成功 `verified_at=now`，登录路径随后签发 `mfa=true` 的 token。
+- 登记确认读取当前会话的 Redis 条目，在 PostgreSQL 租户事务中重新验证会话、记录挑战尝试并启用认证器。成功时将认证器、恢复码哈希和已用时间步写入账号，并将原会话的 MFA 状态升级为 true。新 access token 使用原 `sid`，旧 access token 由于 MFA 状态变化失效。提交成功后按 Redis 原值清理待确认条目。
+- 登录路径从 KMS 信封读取 TOTP 密钥，在租户事务内再次核对口令证明和信封。数据库按账号记录已接受的最大 TOTP 步，在同一事务验证挑战、更新步数、签发新会话并清除口令失败计数。错误码或重放只记录挑战失败次数，五次失败后的挑战保持锁定直至原到期时间。
+- 登录挑战也可由不带 Bearer 凭据的 `auth.mfa.verify` 完成。验证时核对面、当前租户域名、账号状态和签发时的凭据摘要。恢复码先与 Argon2id 哈希校验，成功时在一次事务中消费恢复码和挑战、签发会话并清零口令失败计数。口令、账号标识或认证器变更后，关联的旧挑战失效。
 - step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。
-- disable：需当前口令 + TOTP；Owner / Operator 不允许自行关闭（返回 `PermissionDenied`）。
+- 敏感写入先检查同面、同身份租户、同账号与同会话的证明，再进入业务幂等事务。未通过时签发用途为 `step_up_totp` 的五分钟挑战，并发或重复签发沿用未到期挑战及其截止时间。客户端先完成 TOTP，再使用原 `X-Request-Id` 重放敏感操作。
+- 已通过 MFA 的会话调用 `auth.mfa.verify` 时，服务验证 Bearer 凭据及当前会话，再按挑战绑定读取 KMS 信封。数据库事务重新核对会话、账号和信封，沿用登录共用的账号 TOTP 时间步及挑战的五次尝试上限。挑战消费、账号时间步和审计提交成功后才写入 Redis 证明，并以原 `sid` 返回访问令牌。若 Redis 写入失败，返回 503/1003，已消费的挑战仍然有效阻止重放，客户端可重新发起挑战。
+- 登录直接提交 TOTP、通过无 Bearer 的登录挑战提交 TOTP、首次登记成功，均在会话事务提交后按该次验证时间保存五分钟证明。恢复码登录和刷新不会创建或续期证明。登录或登记后的证明写入失败时仍按原合同返回已提交会话的凭据，敏感操作继续要求有效证明。
+- `auth.mfa.disable` 要求当前口令和未使用的有效 TOTP。运营账号、租户 Owner 及活跃开发组织 Owner 返回 1103。口令或验证码失败共享五分钟内最多五次的验证预算。成功时在同一事务内清除密钥信封、恢复码哈希和 TOTP 步，将当前会话改为 `mfa=false`，并吊销该账号其他已通过 MFA 的会话。
 
 ## 5. Casbin 模型与策略命名
 
@@ -100,7 +154,9 @@ impl Audience {
 
 判定顺序（架构 §Y）：面匹配 → 租户状态 → 套餐配额（`mp-saas.md` QuotaGuard）→ Casbin → 资源归属 → 附加条件（非本人审核、第二审批人）。
 
-策略缓存：每实例内存 enforcer；`admin.policies/roles.*`、成员变更写库后 `PUBLISH mp:casbin:reload`，各实例收到后重载；Redis 不可用时每 30s 以 `SELECT count(*), max(id) FROM casbin_rule` 指纹比对，变化即重载。
+`scripts/gen-sdk.mjs` 会从权限单源生成方法策略和内置角色继承。PostgreSQL 启动时先初始化平台 `*` 域，再通过身份库的受限分页入口为已有租户填充策略。创建租户时，租户记录与生成的策略在同一事务提交。控制台按 `u:{id}`、租户 UUID 或平台 `*`、方法 ID 与 `call` 执行授权。
+
+策略缓存使用每个 API 实例的内存 enforcer。PostgreSQL 在规则写入事务内更新修订号，规则包含权限、角色及成员绑定。Redis 可用时，实例每秒检查修订号，发现变化后向命名空间内的 `mp:casbin:reload` 广播。订阅者重新读取 PostgreSQL 并使用加载完整的新 enforcer 替换旧实例。Redis 不可用时，每 25 秒检查修订号、`count(*)` 和 `max(id)`。修订号覆盖行数和最大 ID 不变的更新。
 
 `init_default_policies(domain)` [搬: `CasbinService`]：对每个新租户写入 `permissions.json` 中租户面角色 → 方法 ID 的 `p` 行；平台面角色只在 `"*"` 域写一次。
 
@@ -109,6 +165,10 @@ impl Audience {
 [搬: `services/menu.rs`、`api/menu`、`admin.menus.sync_policies`]。`routers`（menus）表按 `tenant_id` 保存三套菜单树（`surface ∈ {dev, tenant, admin}` 各一棵，schema §1）；`get_user_menu_tree(user, aud)`：取该 surface 全部菜单 → `filter_by_permission` 用 enforcer 对每个菜单的 `permission_code`（= 方法 ID）判定 → `build_tree`。`sync_policies` 把菜单上的按钮码补齐为 `p` 行（幂等）。
 
 `auth.user_info` 返回 `buttons[]` = 对该用户 `enforcer.get_implicit_permissions_for_user(sub, dom)` 中的方法 ID 全集。
+
+控制台资料按签发会话的账号标识读取。开发者面下发全部 `dev.*` 按钮和活跃组织中该账号的角色，组织权限由成员关系决定。租户和运营按当面方法 ID 执行同一 Casbin 判定以计算按钮。租户 i18n 覆盖摘要随词条内容变化。菜单查询只读取当前面、当前租户及全局菜单，按 `permission_code` 过滤，并保留有可见子项的目录。
+
+开发种子使用三个前端 `menu-keys.json` 生成随服务编译的 `*_menu_seeds.json`，校验与 Elegant Router 的 key、层级及路径一致。菜单可见性由各节点绑定的 catalog 方法决定，清单里的前端角色不会产生后端授权。纯目录由有权限的子项决定是否显示，常量路由由客户端注册。开发账号通过 `mp-server seed console-demo` 安装到指定的开发库。开发者归属示例租户及其组织，租户员工为审核员，运营账号归属系统租户并按现有流程完成 MFA。种子在一个事务内写入，并校验环境、既有账号身份与菜单字段，重复执行时保留账号密码和 MFA 状态。
 
 ## 7. `TenantContext`、`TenantTx` 使用规则与 system tenant
 
@@ -163,7 +223,7 @@ let issued = service.create_key(tenant_id, host.id, HostKeyEnvironment::Producti
 let secret_for_one_time_response = issued.secret.expose().as_str();
 ```
 
-每个宿主环境最多保留一把 `active` 密钥和一把 `rotating` 密钥。`create_key` 在已有 `active` 时返回 1304，`details.quota.name` 为 `host_keys`。轮换在宿主行锁下先吊销先前的 `rotating` 密钥，再把指定活动密钥设为 `rotating`，最后插入新密钥。数据库以 168 小时计算宽限期。旧目标已经轮换时返回 3400。显式吊销可重试，并保留原宽限期供审计。宿主级管理员范围表 `host_app_admin` 见 schema §4。
+每个宿主环境最多保留一把 `active` 密钥和一把 `rotating` 密钥。`create_key` 在已有 `active` 时返回 1304，`details.quota.name` 为 `host_keys`。轮换在宿主行锁下先吊销先前的 `rotating` 密钥，再把指定活动密钥设为 `rotating`，最后插入新密钥。服务取得宿主行锁后用注入时钟计算 168 小时宽限截止，并以同一时刻记录轮换审计。旧目标已经轮换时返回 3400。显式吊销可重试，并保留原宽限期供审计。宿主级管理员范围表 `host_app_admin` 见 schema §4。
 
 ```rust
 let replacement = service.rotate_key(tenant_id, issued.key.id).await?;
@@ -205,6 +265,8 @@ let signed_route = web::resource("/v1/dist/launch:check")
 
 配置 Redis 时，验签通过的请求用 `SET NX EX` 原子登记重放标记。并发提交同一签名时只有首次登记成功，重复请求返回 3401 `replay`。验签失败的请求不登记。Redis 无法确认登记结果时允许已验签的请求继续，并递增 `mp_host_sig_replay_check_skipped_total`。构造中间件时可用 `with_replay_ttl_secs(config.dist.host_sig_replay_ttl_secs)` 读取配置，默认 600 秒。
 
+`/metrics` 的 `mp_host_signature_failures_total` 累计 3400 和 3401 拒绝，包括密钥无效、时间窗拒绝和重放拒绝。每次凭据拒绝写一条带错误码的运行日志，成功认证以 1% 概率记录。日志省略签名、密钥、请求正文和账号信息。签名校验结果无需新增业务审计行。
+
 校验步骤（`HostSignatureMiddleware`）：
 
 1. 取 `host`/`X-Host-Key`；缺失 → `HostKeyInvalid`（3400）。
@@ -228,11 +290,17 @@ web::resource("/launch:check")
 - Dev 注册 `auth.register`：邮箱验证 token（Redis 24h）；`account_kind=developer`，`tenant_id` 由 `tenant_invite` 或注册页选择的租户决定（开发者属于一个租户，架构 §F）。
 - 租户成员 `tenant.members.add`：创建 `tenant_staff` 账号 + 邀请邮件；角色写 `g`。
 - 运营账号 `admin.users.*` [搬: `admin_impl/users.rs`]：`operator`，`tenant_id = system`。
-- 用户禁用 → `revoke_for_user(uid)` 吊销全部刷新会话 [搬: `:478`] + 删除 `g` 行不动（恢复时保留角色）。
+- `public.users` 从启用转为禁用或被软删除时，数据库触发器在同一事务内按租户和账号撤销 `mp_identity.console_session`。旧 access 和 refresh 令牌返回 1102。恢复账号可重新登录，原会话保持已撤销，原角色关系继续有效。迁移同时处理已禁用或已软删除账号的存量会话。
 
 ## 11. 事件与审计
 
-审计动作：`auth.login`、`auth.logout`、`auth.mfa.enroll|disable`、`user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke`、`push_credential.put|delete`。
+控制台的 `auth.login`、`auth.login.locked`、`auth.refresh`、`auth.logout` 和 `auth.mfa.enroll|verify|disable` 使用 AUTH 审计列。已识别的会话或 MFA 挑战使用签名或数据库核实的租户与账号。未经认证的登录失败归入系统租户的 `anonymous`，每次进入锁定状态额外写入一条 `auth.login.locked`。记录包含控制台面、连接对端 IP、有限长度的 User-Agent 和结果码。请求中的账号输入、口令、令牌和验证因子仅用于认证。
+
+会话签发、轮换、吊销及 MFA 凭据变更与权威审计写入在同一 PostgreSQL 事务内完成。由 Redis 保存的待登记挑战在成功设置后追加审计，随后才返回登记凭据。`AUDIT_BACKEND=file|quickwit` 沿用权威行与异步镜像同事务入队。显式关闭审计的本地配置沿用原有语义。
+
+其他审计动作包括 `user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke` 和 `push_credential.put|delete`。
+
+宿主注册、封禁和解封与 STATE 审计在同一 PostgreSQL 事务提交。样例播种也记录首次注册。服务签发、轮换或吊销 Host Key 时同事务写 SECRET 审计，载荷只有内部密钥 ID 和 `[REDACTED]`。轮换行以原密钥为资源，载荷记录新密钥 ID。同一轮换中提前吊销的旧宽限密钥另有吊销记录。重复封禁、解封或吊销保持幂等，只有实际状态变化产生记录。这些内部操作使用系统主体 `host_identity`。本次操作的审计写入失败时，业务写入和撤销任务一起回滚。审计及结构化日志将 `host_key_secret` 和 `sign_key` 遮盖。
 
 推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。登录分析 outbox 使用 `ConsoleLogin{tenant_id, aud, uid_hash}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
 
@@ -242,7 +310,9 @@ web::resource("/launch:check")
 
 ## 12. 配置
 
-`JWT_SECRET_DEV/TENANT/OPS`（必填，≥ 32 字节）、`JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`Owl`，ADR-0008）、`LOGIN_LOCK_MINUTES`（15）、`KMS_HOST_KEY_WRAP_REF`。
+控制台启用时需构建 `redis-cache`，使用 PostgreSQL 和 `CACHE_BACKEND=redis`，并配置 `JWT_SECRET_DEV/TENANT/OPS`（各 ≥ 32 字节且互异）、`CONSOLE_THROTTLE_KEY`（≥ 32 字节，跨实例稳定）、`CONSOLE_CAPTCHA_VERIFY_URL`、`CONSOLE_CAPTCHA_VERIFY_BEARER`、`KMS_BACKEND` 与 `KMS_CONSOLE_MFA_WRAP_REF`。三面签名密钥全部省略时，进程以未启用控制台认证的模式运行。
+
+其他身份配置包括 `JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`Owl`，ADR-0008）、`LOGIN_LOCK_MINUTES`（15）和 `KMS_HOST_KEY_WRAP_REF`。
 
 ## 13. 测试点
 
@@ -250,7 +320,7 @@ web::resource("/launch:check")
 |---|---|
 | L0 | 签名：固定向量（method/path/query/ts/body）与 `openssl dgst` 对照；query 排序与编码；`sign` 参数排除；±300s 边界恰好接受；篡改 body 拒绝 |
 | L0 | `Audience` 交叉：用 `mp-dev` token 访问 `/api/v1/tenant` → `TokenInvalid`；TOTP ±1 步窗口；恢复码一次性 |
-| L1 | `auth_refresh_sessions` 吊销后 access token 60s 内失效；`host_app_key` rotating 期间两 key 均可签名，到期后旧 key 拒绝 |
+| L1 | 控制台会话吊销后 access token 60s 内失效；`host_app_key` rotating 期间两 key 均可签名，到期后旧 key 拒绝 |
 | L1 | Casbin：`permissions.json` 全部方法 ID 在至少一个角色策略中；`tenant_reviewer` 不能调用 `tenant.settings.update` |
 | L2 | 登录限流：5 次失败要求验证码，10 次锁 15 分钟；admin 面 `X-Tenant-Id` 切换后 RLS 看到目标租户数据 |
 | L2 | 重放：同一 `sign` 第二次请求 401 reason=replay；Redis 断开时第二次放行且指标递增 |

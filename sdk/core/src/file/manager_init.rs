@@ -147,6 +147,10 @@ impl FileManager {
     }
 
     /// Returns the completed cache record.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors fields shared by the existing native cache writers"
+    )]
     pub(super) fn completed_cache_record(
         file_id: String,
         server_file_id: Option<String>,
@@ -236,11 +240,26 @@ impl FileManager {
     /// Returns whether not found error holds.
     pub(super) fn is_not_found_error(error: &SdkError) -> bool {
         match error {
-            SdkError::Api { code, .. } => *code == 404,
-            SdkError::NotFound(_) => true,
-            SdkError::FileOperationError(message)
-            | SdkError::NetworkError(message)
-            | SdkError::Unknown(message) => {
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api { code, .. },
+                ..
+            } => *code == 404,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotFound(_),
+                ..
+            } => true,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::FileOperationError(message),
+                ..
+            }
+            | crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NetworkError(message),
+                ..
+            }
+            | crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Unknown(message),
+                ..
+            } => {
                 let lower = message.to_ascii_lowercase();
                 lower.contains("404") || lower.contains("not found")
             }
@@ -434,7 +453,7 @@ impl FileManager {
             let cache_dir = disk_cache_dir.clone();
             let sqlite_path = disk_cache_db_path.clone();
             let redb_path = disk_cache_redb_path.clone();
-            let backend = cache_index_backend.clone();
+            let backend = cache_index_backend;
             tokio::task::spawn_blocking(move || {
                 Self::init_native_cache_index(&backend, &cache_dir, &sqlite_path, &redb_path)
             })

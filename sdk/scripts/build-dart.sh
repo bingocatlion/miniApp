@@ -11,10 +11,18 @@ NC='\033[0m' # No Color
 # Script configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+REPO_DIR="$(dirname "$WORKSPACE_DIR")"
 FFI_DIR="$WORKSPACE_DIR/bindings-ffi"
 DART_DIR="$WORKSPACE_DIR/bindings-dart"
 FLUTTER_DIR="$WORKSPACE_DIR/platforms/flutter"
-FFMPEG_ROOT="${MP_FFMPEG_ROOT:-$(cd "$WORKSPACE_DIR/.." && pwd)/ffmpeg_lib}"
+FFMPEG_ROOT="${MP_FFMPEG_ROOT:-$REPO_DIR/ffmpeg_lib}"
+# Resolve a caller-relative override before the script changes directories.
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_DIR/target}"
+case "$CARGO_TARGET_DIR" in
+    /*) ;;
+    *) CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR" ;;
+esac
+export CARGO_TARGET_DIR
 DART_BIN="${DART_BIN:-}"
 FLUTTER_BIN="${FLUTTER_BIN:-}"
 PUB_RUNNER=""
@@ -321,19 +329,21 @@ build_target() {
             fi
             
             # Use cargo-ndk for Android builds
-            cargo ndk --target "$target" --platform 21 build --release --no-default-features --features "$(feature_list android,im)"
+            cargo ndk --target "$target" --platform 21 build --release --no-default-features --features "$(feature_list android,legacy-client)"
             ;;
         *apple-ios*)
             # iOS builds - disable OpenSSL, use native TLS
-            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls,im)"
+            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls,legacy-client)"
             ;;
-        *windows*)
-            # Windows builds
-            cargo build $build_args --features "$(feature_list bundled-sqlite)"
+        *apple-darwin)
+            # Strip debug data at link time. Rust's Darwin objcopy pass can
+            # misalign the Mach-O string table and make the dylib unloadable.
+            cargo rustc $build_args --lib --no-default-features --features "$(feature_list bundled-sqlite,native-tls,animation,legacy-client)" -- \
+                -C strip=none -C link-arg=-Wl,-S
             ;;
         *)
-            # Linux and macOS builds
-            cargo build $build_args --features "$(feature_list bundled-sqlite)"
+            # Linux and Windows builds
+            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,native-tls,animation,legacy-client)"
             ;;
     esac
     
@@ -415,7 +425,7 @@ generate_c_header() {
     local extension=$(get_lib_extension "$platform")
     
     # Try current platform first
-    local potential_path="$WORKSPACE_DIR/target/$current_target/release/libmp_sdk_ffi.$extension"
+    local potential_path="$CARGO_TARGET_DIR/$current_target/release/libmp_sdk_ffi.$extension"
     if [ -f "$potential_path" ]; then
         lib_path="$potential_path"
     else
@@ -423,7 +433,7 @@ generate_c_header() {
         for target in "x86_64-unknown-linux-gnu" "aarch64-unknown-linux-gnu" "x86_64-pc-windows-msvc" "x86_64-apple-darwin" "aarch64-apple-darwin" "aarch64-linux-android" "armv7-linux-androideabi" "x86_64-linux-android" "i686-linux-android" "aarch64-apple-ios" "aarch64-apple-ios-sim" "x86_64-apple-ios"; do
             local target_platform=$(get_platform_name "$target")
             local target_extension=$(get_lib_extension "$target_platform")
-            potential_path="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$target_extension"
+            potential_path="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$target_extension"
             if [ -f "$potential_path" ]; then
                 lib_path="$potential_path"
                 break
@@ -920,7 +930,7 @@ copy_native_libraries() {
     for target in $all_targets; do
         local platform=$(get_platform_name "$target")
         local extension=$(get_lib_extension "$platform")
-        local src_lib="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$extension"
+        local src_lib="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$extension"
         
         if [ -f "$src_lib" ]; then
             local dst_dir="$lib_dir/$platform"
@@ -1075,18 +1085,18 @@ verify_build_outputs() {
     for target in $all_targets; do
         local platform=$(get_platform_name "$target")
         local extension=$(get_lib_extension "$platform")
-        local lib_path="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$extension"
+        local lib_path="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$extension"
         
         if [ -f "$lib_path" ]; then
             local size=$(stat -f%z "$lib_path" 2>/dev/null || stat -c%s "$lib_path" 2>/dev/null)
             print_status "✅ $target library: $(basename "$lib_path") (${size} bytes)"
-            ((lib_count++))
+            ((++lib_count))
         fi
     done
     
     if [ $lib_count -eq 0 ]; then
         print_error "❌ No FFI libraries found"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check C header
@@ -1095,7 +1105,7 @@ verify_build_outputs() {
         print_status "✅ C header file exists"
     else
         print_error "❌ C header file not found: $header_path"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check Dart bindings
@@ -1104,7 +1114,7 @@ verify_build_outputs() {
         print_status "✅ Dart FFI bindings generated"
     else
         print_error "❌ Dart FFI bindings not found: $bindings_path"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check pubspec.yaml
@@ -1113,7 +1123,7 @@ verify_build_outputs() {
         print_status "✅ pubspec.yaml exists"
     else
         print_error "❌ pubspec.yaml not found: $pubspec_path"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check API wrapper files
@@ -1168,7 +1178,7 @@ print_build_summary() {
     for target in $all_targets; do
         local platform=$(get_platform_name "$target")
         local extension=$(get_lib_extension "$platform")
-        local lib_path="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$extension"
+        local lib_path="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$extension"
         
         if [ -f "$lib_path" ]; then
             echo -e "  • ${GREEN}$platform${NC} ($target)"
@@ -1199,6 +1209,8 @@ show_usage() {
     echo "  --desktop            Build for desktop platforms (Linux, macOS, Windows)"
     echo "  --mobile             Build for mobile platforms (Android, iOS)"
     echo "  --current-only       Build only for current platform"
+    echo "  --platform-host      Build and stage the shared C ABI for MpSdk"
+    echo "  --target TRIPLE      Select a platform-host target (repeatable)"
     echo "  --flutter-plugin     Create Flutter plugin structure"
     echo "  --no-bindings        Skip Dart bindings generation"
     echo "  --generate-header    Regenerate lib/src/mp_sdk_ffi.h"
@@ -1230,6 +1242,8 @@ NO_COPY=false
 RUN_TESTS=false
 FFMPEG_LINKED=false
 REQUIRE_LIBVPX=false
+PLATFORM_HOST=false
+PLATFORM_TARGETS=()
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -1260,6 +1274,18 @@ while [[ $# -gt 0 ]]; do
             BUILD_DESKTOP=false
             BUILD_MOBILE=false
             shift
+            ;;
+        --platform-host)
+            PLATFORM_HOST=true
+            shift
+            ;;
+        --target)
+            if [[ $# -lt 2 || "$2" == --* ]]; then
+                print_error "--target requires a target triple"
+                exit 1
+            fi
+            PLATFORM_TARGETS+=("$2")
+            shift 2
             ;;
         --flutter-plugin)
             CREATE_FLUTTER_PLUGIN=true
@@ -1306,6 +1332,16 @@ done
 main() {
     # Change to workspace directory
     cd "$WORKSPACE_DIR"
+
+    if [ "$PLATFORM_HOST" = true ]; then
+        source "$SCRIPT_DIR/dart-platform-build.sh"
+        build_platform_host
+        return
+    fi
+    if [ ${#PLATFORM_TARGETS[@]} -ne 0 ]; then
+        print_error "--target requires --platform-host"
+        return 1
+    fi
     
     if [ "$VERIFY_ONLY" = true ]; then
         verify_build_outputs

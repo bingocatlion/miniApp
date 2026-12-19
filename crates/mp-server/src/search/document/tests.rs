@@ -176,9 +176,11 @@ fn should_project_versions_and_orgs_with_their_current_lifecycle() {
         id: Uuid::from_u128(5),
         tenant_id: Uuid::from_u128(2),
         miniapp_id: Uuid::from_u128(1),
+        org_id: Uuid::from_u128(3),
         app_id: "mp_app_demo".into(),
         app_name: "Demo".into(),
         version_name: "1.2.3".into(),
+        version_code: Some(1042),
         state: "approved".into(),
         submitted_by: 42,
         submitted_at: Some(now),
@@ -201,8 +203,8 @@ fn should_project_versions_and_orgs_with_their_current_lifecycle() {
         DocumentChange::Upsert {
             id: Uuid::from_u128(5),
             document: json!({
-                "id": Uuid::from_u128(5), "tenant_id": Uuid::from_u128(2), "miniapp_id": Uuid::from_u128(1),
-                "app_id": "mp_app_demo", "app_name": "Demo", "version_name": "1.2.3", "state": "approved",
+                "id": Uuid::from_u128(5), "tenant_id": Uuid::from_u128(2), "miniapp_id": Uuid::from_u128(1), "org_id": Uuid::from_u128(3),
+                "app_id": "mp_app_demo", "app_name": "Demo", "version_name": "1.2.3", "version_code":1042, "state": "approved",
                 "submitted_by": 42, "submitted_at": 1_790_000_123, "updated_at": 1_790_000_123, "generation": 85
             }),
         }

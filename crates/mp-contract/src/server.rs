@@ -87,6 +87,27 @@ fn scoped_resource<M: MethodSpec>(scope_prefix: &str) -> actix_web::Resource {
     web::resource(path).guard(guard::Method(actix_method(M::METHOD)))
 }
 
+/// Mounts a catalog method with a custom HTTP response, preserving its route identity.
+pub fn mount_scoped_http_response<M, F, Fut, R>(
+    cfg: &mut web::ServiceConfig,
+    scope_prefix: &str,
+    handler: F,
+    configure: impl FnOnce(actix_web::Resource) -> R,
+) where
+    M: MethodSpec,
+    F: Fn(HttpRequest) -> Fut + Clone + 'static,
+    Fut: Future + 'static,
+    Fut::Output: Responder + 'static,
+    R: HttpServiceFactory + 'static,
+{
+    let resource =
+        scoped_resource::<M>(scope_prefix).route(web::route().to(move |request: HttpRequest| {
+            request.extensions_mut().insert(MountedMethod(M::ID));
+            handler(request)
+        }));
+    cfg.service(configure(resource));
+}
+
 /// Mounts a catalog resource for a bounded, URL-encoded form.
 pub fn mount_scoped_form<M, H, W, R>(
     cfg: &mut web::ServiceConfig,
@@ -192,13 +213,18 @@ pub fn mount_scoped_resource<M, H, W, R>(
             let wrap = wrap.clone();
             async move {
                 req.extensions_mut().insert(MountedMethod(M::ID));
-                let parsed: M::Req = if has_body && !body.is_empty() {
+                let parsed: M::Req = if M::TYPED_QUERY {
+                    match web::Query::<M::Req>::from_query(req.query_string()) {
+                        Ok(query) => query.into_inner(),
+                        Err(_) => return wrap.invalid_input("invalid query parameters".into()),
+                    }
+                } else if has_body && !body.is_empty() {
                     match serde_json::from_slice(&body) {
                         Ok(v) => v,
                         Err(e) => return wrap.invalid_input(e.to_string()),
                     }
                 } else {
-                    // GET / DELETE (or an empty body): inputs come from the query string.
+                    // Preserve the legacy string-valued query map for loose inputs.
                     let query: serde_json::Map<String, serde_json::Value> = req
                         .query_string()
                         .split('&')

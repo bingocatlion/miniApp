@@ -88,6 +88,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
             sibling_device,
             &[2; 32],
             Some(&hash),
+            "production",
             now,
         ),
         Err(DeviceBindingError::InvalidBinding)
@@ -110,6 +111,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
                             device,
                             &[2; 32],
                             Some(hash),
+                            "production",
                             now,
                         ),
                     )
@@ -146,7 +148,15 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
             .unwrap();
     assert!(unbound.ok);
     assert!(matches!(
-        DeviceBindingRepository::issue(&mut conn, scope, winner, &[2; 32], Some(&[0x31; 32]), now),
+        DeviceBindingRepository::issue(
+            &mut conn,
+            scope,
+            winner,
+            &[2; 32],
+            Some(&[0x31; 32]),
+            "production",
+            now
+        ),
         Err(DeviceBindingError::InvalidBinding)
     ));
     let renewal = DeviceBindingRepository::issue(
@@ -155,6 +165,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
         winner,
         &[2; 32],
         None,
+        "production",
         now + Duration::hours(25),
     )
     .unwrap();
@@ -166,6 +177,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
             winner,
             &[2; 32],
             Some(&hash),
+            "production",
             now + Duration::days(8)
         ),
         Err(DeviceBindingError::InvalidBinding)
@@ -212,6 +224,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
         sibling_device,
         &[2; 32],
         Some(&sibling.token.hash()),
+        "production",
         revoke_at,
     )
     .unwrap();
@@ -231,6 +244,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
                 winner,
                 &[2; 32],
                 Some(&hash),
+                "production",
                 revoke_at,
             )
         });
@@ -271,7 +285,15 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
     )
     .unwrap()
     .is_none());
-    let guest = DeviceBindingRepository::issue(&mut conn, scope, winner, &[2; 32], None, revoke_at)
-        .unwrap();
+    let guest = DeviceBindingRepository::issue(
+        &mut conn,
+        scope,
+        winner,
+        &[2; 32],
+        None,
+        "production",
+        revoke_at,
+    )
+    .unwrap();
     assert!(guest.user_id.is_none());
 }

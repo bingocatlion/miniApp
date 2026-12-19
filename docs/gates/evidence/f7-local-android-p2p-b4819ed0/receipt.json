@@ -1,0 +1,132 @@
+{
+  "checkoutBaseRevision": "b4819ed0",
+  "checkedDate": "2026-12-02",
+  "scope": "Opt-in Android native P2P demo build and first isolated device attempt",
+  "sdkFeatures": ["android", "host", "im", "animation", "p2p-iroh"],
+  "androidAbi": "arm64-v8a",
+  "androidApi": 34,
+  "postgresVersion": "17.12",
+  "sdkGradleTask": ":assembleRelease",
+  "demoGradleTasks": [
+    ":app:testDebugUnitTest",
+    ":app:assembleDebug",
+    ":app:assembleDebugAndroidTest"
+  ],
+  "payloadTests": {
+    "passed": 4,
+    "failed": 0,
+    "firstRoundTripFailedOnMissingImplementation": true,
+    "sampleBytes": 1024,
+    "maxBytes": 65536
+  },
+  "defaultAarExportsP2pClient": false,
+  "optInAarExportsP2pClient": true,
+  "sdkAarSha256": "f44bf839bc454c6bc818ad37888058bd8ea5a1723a28568d2c655e5716960af0",
+  "firstAttemptAppApkSha256": "e892042b1de1f7be44443124e0394cbfc6093ba4cc65521a16fb0267ca6dfe4e",
+  "firstAttemptInstrumentationApkSha256": "884be0be2d3ce95257a5efadce9ef7616710384638f7882cbf90a01c69e4c772",
+  "firstDeviceAttempt": {
+    "hostContract": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+    "instrumentation": "HostP2pRuntimeTest.shouldMoveOpaqueBytesThroughBoundNativeP2p",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "nativeDemoEntryAndUnboundGuardPassed": true,
+    "result": "failed before BOUND_P2P_LISTENER",
+    "emulatorStopped": true
+  },
+  "diagnosticDeviceAttempt": {
+    "checkoutRevision": "edf497f4",
+    "androidApi": 34,
+    "postgresVersion": "17.12",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "signedAppBindingsCompleted": 2,
+    "listenerReceipts": 0,
+    "phase": "listen",
+    "exceptionClass": "SdkException.NetworkException",
+    "runtimeResult": "RED",
+    "appApkSha256": "353523f933e3e6f0d277567b6dce28bebf99c9f913b7467e9ccf7f5cef70c8ac",
+    "instrumentationApkSha256": "80ca478ea4307e559b73d9637012d0511dcdfbc5a82ea6e775d2963aecf2b841",
+    "nextDiagnosticApkSha256": "c9892ec59e7cdf8edb45a89cd812b3f0672a7a5509bc4ad26466d9b01ef2bca4",
+    "nextDiagnosticExecuted": true,
+    "emulatorStopped": true,
+    "postgresStopped": true
+  },
+  "discoveryAndIssuerDiagnostic": {
+    "instrumentationSourceRevision": "7d358c03",
+    "hostFixtureSourceRevision": "edf497f4",
+    "androidApi": 34,
+    "postgresVersion": "17.12",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "installedAppVerifiedBySha256": true,
+    "instrumentationApkSha256": "c9892ec59e7cdf8edb45a89cd812b3f0672a7a5509bc4ad26466d9b01ef2bca4",
+    "signedAppBindingsCompleted": 2,
+    "authenticatedWire2DiscoveriesCompleted": 2,
+    "withoutHttpTap": {
+      "listenerNetworkExceptions": 2,
+      "postgresPeerRows": 0
+    },
+    "withLoopbackHttpTap": {
+      "imCredentials": {
+        "method": "POST",
+        "path": "/oauth2/im:credentials",
+        "status": 200,
+        "count": 4
+      },
+      "issuerJwks": {
+        "method": "GET",
+        "path": "/.well-known/jwks.json",
+        "status": 200,
+        "count": 2
+      },
+      "listenerNetworkExceptions": 2,
+      "postgresPeerRows": 0,
+      "requestAndResponseBodiesRecorded": false
+    },
+    "runtimeResult": "RED",
+    "emulatorStopped": true,
+    "postgresStopped": true
+  },
+  "androidRuntimeBootstrap": {
+    "androidApi": 34,
+    "androidAbi": "arm64-v8a",
+    "postgresVersion": "17.12",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "standaloneProbe": {
+      "sha256": "68bb9ea7b905ae7e9d2e69f0706609319476ff02e4227d1e087830a48f131b9a",
+      "modes": ["n0", "relay-disabled"],
+      "executionContexts": ["run-as application UID", "shell UID"],
+      "jvmPresent": false,
+      "missingAndroidContextPanics": 4
+    },
+    "redAppProcess": {
+      "listenerNetworkExceptions": 2,
+      "missingAndroidContextPanics": 2,
+      "appSpecificStderrCapture": "Android logwrapper"
+    },
+    "greenAppProcess": {
+      "runtimeInitializationEvents": 1,
+      "missingAndroidContextPanics": 0,
+      "instrumentationTestsPassed": 1,
+      "postgresWire2ContractTestsPassed": 1,
+      "payloadTestsPassed": 4,
+      "authenticatedAndroidSessions": 2,
+      "directPayloadBytes": 1024,
+      "offlinePayloadBytes": 1024,
+      "peerEvents": 2,
+      "queued": 1,
+      "received": 1,
+      "replayed": 1,
+      "mailboxConfirmAndDuplicateConfirm": true,
+      "receipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
+    },
+    "nativeSdkEntrySha256": "45d0516adb096aa972ac7a0d5316a3f1f58d9d5bce299c32f327ef4b8ff17ea1",
+    "nativeSdkMatchesPriorAar": true,
+    "appApkSha256": "bfb16be1b5d605d64aec08894cd4be62d7b6ed6641196b98106b94f4cc8c58a5",
+    "instrumentationApkSha256": "b1487f69b656f9f72902f25e0a5ce63831a975fb7d0ec2d36905989f564c65cc",
+    "apkV2SignatureVerified": true,
+    "p2pActivityExported": false,
+    "emulatorStopped": true,
+    "postgresStopped": true
+  },
+  "remaining": [
+    "Verify the physical device pair and complete the native platform matrix for F7 12.2."
+  ]
+}

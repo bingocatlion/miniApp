@@ -123,9 +123,9 @@ impl PostgresCredentialSource {
             })
         })
         .await
-        .map_err(|_| CredentialSourceError("database task"))?
-        .map_err(|_| CredentialSourceError("database"))?;
-        row.ok_or(CredentialSourceError("app mapping"))
+        .map_err(|_| CredentialSourceError::transient("database task"))?
+        .map_err(|_| CredentialSourceError::transient("database"))?;
+        row.ok_or(CredentialSourceError::unavailable("app mapping"))
     }
 }
 
@@ -169,11 +169,11 @@ impl CredentialSource for PostgresCredentialSource {
         let (kms, wrapping_key_ref) = self
             .wrapping
             .as_ref()
-            .ok_or(CredentialSourceError("KMS configuration"))?;
+            .ok_or(CredentialSourceError::unavailable("KMS configuration"))?;
         let credential = kms
             .unwrap(wrapping_key_ref, &encrypted)
             .await
-            .map_err(|_| CredentialSourceError("KMS"))?;
+            .map_err(|_| CredentialSourceError::unavailable("KMS"))?;
         let configured = make_provider(provider, row.sandbox, &credential)?;
         self.providers.insert(key, configured.clone());
         tracing::debug!(%host_app_id, provider = provider.as_str(), revision, "loaded host push credential revision");
@@ -206,8 +206,8 @@ impl CredentialSource for PostgresCredentialSource {
             })
         })
         .await
-        .map_err(|_| CredentialSourceError("notice database task"))?
-        .map_err(|_| CredentialSourceError("notice database"))?;
+        .map_err(|_| CredentialSourceError::unavailable("notice database task"))?
+        .map_err(|_| CredentialSourceError::unavailable("notice database"))?;
         tracing::debug!(
             app_id = credential.app_id,
             provider = credential.provider.as_str(),
@@ -225,7 +225,8 @@ fn make_provider(
     sandbox: bool,
     credential: &[u8],
 ) -> Result<SharedExternalPushProvider, CredentialSourceError> {
-    const CREDENTIAL_FORMAT: CredentialSourceError = CredentialSourceError("credential format");
+    const CREDENTIAL_FORMAT: CredentialSourceError =
+        CredentialSourceError::unavailable("credential format");
     match provider {
         DevicePushProvider::Apns => {
             let data: ApnsCredential =
@@ -259,7 +260,7 @@ fn make_provider(
             let data: HarmonyCredential =
                 serde_json::from_slice(credential).map_err(|_| CREDENTIAL_FORMAT)?;
             let provider = HarmonyProvider::from_host_credential(data, Arc::new(SystemClock))
-                .map_err(CredentialSourceError)?;
+                .map_err(CredentialSourceError::unavailable)?;
             Ok(Arc::new(provider))
         }
     }
@@ -322,7 +323,7 @@ impl HostScopedPushProvider {
             )),
             Err(error) => {
                 tracing::debug!(%tenant_id, app_id, provider = self.kind.as_str(), %error, "host push provider lookup failed");
-                Err(PushResult::Unavailable(error.to_string()))
+                Err(error.into_push_result())
             }
         }
     }

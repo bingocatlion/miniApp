@@ -9,6 +9,7 @@ global:
 rule_files:
   - /etc/prometheus/alerts.backend.rules.yml
   - /etc/prometheus/alerts.updates.rules.yml
+  - /etc/prometheus/alerts.mp.rules.yml
   - /etc/prometheus/slo.rules.yml
 
 scrape_configs:

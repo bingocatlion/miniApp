@@ -1,0 +1,28 @@
+# Local build, tool and test state.
+.dart_tool/
+.gradle/
+.build/
+build/
+target/
+local.properties
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Include only staged shared platform libraries from the native output trees.
+lib/native/*/*
+!lib/native/*/libmp_sdk_dart_platform.so
+!lib/native/*/libmp_sdk_dart_platform.dylib
+!lib/native/*/mp_sdk_dart_platform.dll
+!android/src/main/jniLibs/
+!android/src/main/jniLibs/*/
+android/src/main/jniLibs/*/*
+!android/src/main/jniLibs/*/libmp_sdk_dart_platform.so
+ios/Frameworks/*
+!ios/Frameworks/MpSdkDartPlatform.xcframework/
+!ios/Frameworks/MpSdkDartPlatform.xcframework/*/libmp_sdk_dart_platform.a
+macos/Libraries/*
+!macos/Libraries/libmp_sdk_dart_platform.dylib

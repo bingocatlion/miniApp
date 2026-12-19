@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-03",
+  "task": "F6 7.2 native application Store pagination and clear",
+  "comparisonBase": "aca7ccc6",
+  "scope": "local only",
+  "tdd": {
+    "queryRed": "not yet implemented: application Store pagination",
+    "clearRed": "not yet implemented: clear application Store records",
+    "udlRed": "host UDL lacks KvPage query(string prefix, u32 limit, string? cursor)",
+    "udlFilterTestsPassed": 19
+  },
+  "sqlite": {
+    "platformDeviceSessionTestsPassed": 36,
+    "verified": ["literal SQL wildcard prefix", "expired row skipped", "cursor scoped to the query", "clear count includes expired physical records", "second application unaffected", "logged-out clear rejected"]
+  },
+  "nativeBindings": {
+    "hostOnlyLibraryTestsPassed": 80,
+    "hostOnlyContractTestsPassed": 4,
+    "hostImP2pLibraryTestsPassed": 159,
+    "hostImP2pContractTestsPassed": 4
+  },
+  "indexedDb": {
+    "runtime": "headless Chrome",
+    "testsPassed": 1,
+    "verified": ["Unicode literal prefix range", "resume across pages", "expired row skipped", "atomic range clear count", "application isolation", "foundation isolation", "unbind and reopen"]
+  },
+  "swiftLoopback": {
+    "postgres": "17.12",
+    "storeReceipt": "BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1",
+    "storeCases": ["ordered two-page result", "binary value", "removed count", "empty result after clear", "old handle rejected after logout"],
+    "imReceipt": "BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5"
+  },
+  "android": {
+    "abi": "arm64-v8a",
+    "aarVariant": "release",
+    "nativeBuildProfile": "dev",
+    "verifiedUniFFIExports": 1036,
+    "packagedTypes": ["StoreClient", "KvEntry", "KvPage"],
+    "gradleUnitTests": {"passed": 57, "skipped": 1, "failed": 0},
+    "androidAndSwiftUdlIdentical": true,
+    "managementPathsPresent": false
+  },
+  "pendingUnderTask7_2": [
+    "Store cloud synchronization",
+    "Typed native AuthClient",
+    "Migration of the file and messaging adapters that still expose AuthManager"
+  ]
+}

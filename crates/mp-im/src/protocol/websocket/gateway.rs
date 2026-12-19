@@ -70,6 +70,8 @@ pub struct Wire2WebSocketGateway<S: ServerStorage + 'static> {
     #[cfg(feature = "postgres")]
     envelope_pool: Option<crate::envelope::rpc::PgPool>,
     #[cfg(feature = "postgres")]
+    durable_offline_dispatch: bool,
+    #[cfg(feature = "postgres")]
     platform_sockets: Arc<PlatformSockets>,
 }
 
@@ -90,6 +92,8 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             accepting_connections: AtomicBool::new(true),
             #[cfg(feature = "postgres")]
             envelope_pool: None,
+            #[cfg(feature = "postgres")]
+            durable_offline_dispatch: false,
             #[cfg(feature = "postgres")]
             platform_sockets: Arc::new(PlatformSockets::default()),
         }
@@ -185,7 +189,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketHost for Wire2WebSocketGateway<S>
         if self.config.platform_credentials_only {
             self.platform_sockets.lock().insert(
                 link.connection_id.clone(),
-                PlatformSocket::new(link, outbound),
+                PlatformSocket::new(link, &self.auth, outbound),
             );
         }
     }

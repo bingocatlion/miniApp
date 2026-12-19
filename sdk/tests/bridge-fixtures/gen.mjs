@@ -16,7 +16,7 @@ export function render(catalog) {
     eventFeature: event.feature,
     capabilities: event.event === '__hello' ? [] : [...new Set([module.capability, event.capability].filter(Boolean))],
     implemented: event.implemented,
-    nativeOnly: module.native_only,
+    nativeOnly: module.native_only || event.native_only === true,
     stream: event.event === 'onEvent',
   })))
   const names = events.map(({ name }) => quote(name))

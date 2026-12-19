@@ -6,8 +6,6 @@
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod native_login;
 #[cfg(feature = "diesel-backend")]
-pub(crate) mod native_otp;
-#[cfg(feature = "diesel-backend")]
 pub(crate) mod native_signup;
 
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
@@ -18,8 +16,20 @@ mod auth_refresh_session;
 mod authorization_policy_postgres;
 #[cfg(feature = "diesel-backend")]
 mod casbin;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub(crate) use casbin::PolicyFingerprint;
+#[cfg(feature = "miniapp-distribution")]
+pub mod app_metadata;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod chat_channel;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod console_accounts;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod console_navigation;
+#[cfg(feature = "diesel-backend")]
+pub mod console_sessions;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod console_throttle;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod contact;
 #[cfg(feature = "diesel-backend")]
@@ -38,6 +48,8 @@ pub mod device_session;
 mod device_token_endpoint;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod dialog;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod distribution_search;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
@@ -71,20 +83,37 @@ mod message_visibility;
 mod moderation_keyword;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod moderation_report_outbox;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod native_account;
+#[cfg(feature = "diesel-backend")]
+pub mod native_otp;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod oauth_jwks;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod ops_approvals;
+pub(crate) mod ops_tenants;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod public_website;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod release_lifecycle;
 #[cfg(feature = "miniapp-distribution")]
 pub mod release_snapshot;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod report;
+#[cfg(feature = "miniapp-distribution")]
+pub mod review_decision;
 #[cfg(feature = "diesel-backend")]
-mod revocation;
+pub(crate) mod revocation;
 #[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) mod sdk_token;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod search_scope;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod store_sync;
 #[cfg(feature = "diesel-backend")]
 pub mod subject_mapping;
 #[cfg(feature = "diesel-backend")]
@@ -92,6 +121,13 @@ mod tenant;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod tenant_app_mapping;
+#[cfg(feature = "redis-cache")]
+pub(crate) mod tenant_approval_decision;
+#[cfg(feature = "redis-cache")]
+mod tenant_approval_executor;
+#[cfg(feature = "redis-cache")]
+pub(crate) mod tenant_approval_request;
+pub(crate) mod tenant_branding;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod tenant_inbox;
 #[cfg(feature = "diesel-backend")]

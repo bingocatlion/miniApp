@@ -1,0 +1,20 @@
+{
+  "name": "@mp/console-sdk-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./menu-to-elegant": "./src/menu-to-elegant.ts",
+    "./proxy": "./src/proxy.ts",
+    "./vue": "./src/vue/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mp/console-sdk": "link:../../../sdk/console-sdk",
+    "naive-ui": "2.45.3",
+    "vue": "catalog:"
+  }
+}

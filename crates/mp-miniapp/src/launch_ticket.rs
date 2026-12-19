@@ -1,5 +1,7 @@
 //! Token format and lifetime for an authorized miniapp launch.
 
+use std::num::NonZeroU16;
+
 use chrono::{DateTime, TimeDelta, Utc};
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 
@@ -22,8 +24,16 @@ pub struct LaunchTicket {
 impl LaunchTicket {
     /// Mints a ticket valid for 24 hours from the supplied time.
     pub fn issue(now: DateTime<Utc>) -> Result<Self, LaunchTicketError> {
+        Self::issue_with_ttl(now, NonZeroU16::new(24).unwrap())
+    }
+
+    /// Mints a ticket for the supplied positive number of hours.
+    pub fn issue_with_ttl(
+        now: DateTime<Utc>,
+        ttl_hours: NonZeroU16,
+    ) -> Result<Self, LaunchTicketError> {
         let expires_at = now
-            .checked_add_signed(TimeDelta::hours(24))
+            .checked_add_signed(TimeDelta::hours(i64::from(ttl_hours.get())))
             .ok_or(LaunchTicketError::ExpiryOverflow)?;
         let token = OpaqueToken::generate(TokenPrefix::LaunchTicket)
             .map_err(|_| LaunchTicketError::RandomSourceUnavailable)?;

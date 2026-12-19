@@ -1,0 +1,54 @@
+{
+  "checkedDate": "2026-12-06",
+  "task": "F5 8.5 standalone IM push credential metrics",
+  "candidateBaseRevision": "8fa987d309e5d238b69999493f43a3fa3dd77976",
+  "scope": "local independent gateway, PostgreSQL 17, Redis 7 and fixture push provider outcomes",
+  "artifacts": {
+    "baselineGatewaySha256": "5fdd3d5e172f2a65508831e353bf4146e318494142c119c1ca2ff12ffceed346",
+    "candidateGatewaySha256": "a4399787ab4fb4ce88a2ff5732492bb9c71ddd7d7eda924e5c08ed1a2d6547e8",
+    "processContractSha256": "c2aa63bbf30ec5250e8f7940098f17bbb8718d63b44cfb007dc00e97be105764"
+  },
+  "red": {
+    "scrapeHttpStatus": 404,
+    "expectedScrapeHttpStatus": 200,
+    "observedCredentialRejectionProviders": [],
+    "expectedCredentialRejectionProviders": [
+      "fcm"
+    ]
+  },
+  "green": {
+    "scrapeHttpStatus": 200,
+    "startupCounts": {
+      "apns": 0,
+      "fcm": 0,
+      "harmony": 0
+    },
+    "formatterFixtureCounts": {
+      "apns": 2,
+      "fcm": 0,
+      "harmony": 1
+    },
+    "providerObserverFixture": {
+      "credentialRejection": [
+        "fcm"
+      ],
+      "transient": []
+    },
+    "processContractsPassed": 6,
+    "processMarkers": [
+      "STANDALONE_PUSH_METRICS_PASS providers=3",
+      "STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2",
+      "STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1",
+      "STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5",
+      "STANDALONE_OFFLINE_RETRY_PASS recovered=1 online=1 stale=1 untouched=2",
+      "STANDALONE_P2P_PEER_REVOCATION_PASS delivered=1 removed=1 scope_isolated=1 old_proof_denied=2"
+    ],
+    "drainContractsPassed": 2,
+    "libraryTestsPassed": 917,
+    "libraryTestsIgnoredInDefaultRun": 5,
+    "ignoredRedisTestsRunSeparately": 4,
+    "metricsTestsPassed": 1,
+    "startupTestsPassed": 2,
+    "workflowFixtureTestsPassed": 22
+  }
+}

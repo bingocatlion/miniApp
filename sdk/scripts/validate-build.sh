@@ -204,6 +204,7 @@ validate_ffi_bindings() {
     
     # Check FFI source files
     check_file "bindings-ffi/src/api.udl" "UniFFI interface definition"
+    check_file "bindings-ffi/src/api_im.udl" "UniFFI IM interface definitions"
     check_file "bindings-ffi/src/lib.rs" "FFI library source"
     check_file "bindings-ffi/uniffi.toml" "UniFFI configuration"
     

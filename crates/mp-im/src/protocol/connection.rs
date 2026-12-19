@@ -220,7 +220,9 @@ impl Wire2Connection {
     /// Rechecks the identity under the send lock before queuing a terminal state and closure.
     pub async fn revoke(
         &mut self,
+        connection_id: &str,
         expected: &AuthenticatedIdentity,
+        auth: &Wire2SessionAuth,
         outbound: &mpsc::UnboundedSender<Vec<u8>>,
     ) -> bool {
         if self.identity.as_ref() != Some(expected) {
@@ -237,6 +239,7 @@ impl Wire2Connection {
         self.revoked = true;
         self.session = None;
         self.identity = None;
+        auth.discard_resume_attachment(connection_id);
         let message = auth::session_message(
             session_state::REVOKED,
             &SessionState {

@@ -1,8 +1,53 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { startWebDemo } from './server.mjs'
+
+test('CLI uses the local host profile for the distribution origin and credentials', { timeout: 10_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'mp-web-demo-profile-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const upstream = createServer((request, response) => response.end(request.url))
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  t.after(() => new Promise(resolve => upstream.close(resolve)))
+  const profile = {
+    base_url: `http://127.0.0.1:${upstream.address().port}`,
+    host_key: `hk_${'A'.repeat(24)}`,
+    host_key_secret: Buffer.alloc(32, 5).toString('base64url'),
+  }
+  const profilePath = join(directory, 'host.json')
+  await writeFile(profilePath, JSON.stringify(profile), { mode: 0o600 })
+  const child = spawn(process.execPath, [
+    fileURLToPath(new URL('./server.mjs', import.meta.url)),
+    '--host-credentials', profilePath, '--app-id', 'local_demo',
+    '--dimina-dist', directory, '--mitt-path', 'unused', '--wasm-pkg', directory, '--port', '0',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const stopped = once(child, 'exit')
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill()
+    await stopped
+  })
+  const origin = await Promise.race([
+    once(child.stdout, 'data').then(([chunk]) => chunk.toString().trim()),
+    stopped.then(([code]) => { throw new Error(`Demo CLI exited with ${code}\n${stderr}`) }),
+  ])
+  const config = await (await fetch(`${origin}/demo-config.json`)).json()
+  assert.equal(config.appId, 'local_demo')
+  assert.equal(config.hostKey, profile.host_key)
+  assert.equal(config.hostSecret, profile.host_key_secret)
+  const manifest = '/v1/dist/apps/local_demo/manifest?mt=fixture'
+  const response = await fetch(origin + manifest)
+  assert.equal(response.status, 200)
+  assert.equal(await response.text(), manifest)
+})
 
 test('relays signed distribution requests from the demo origin to the configured service', async t => {
   const received = []

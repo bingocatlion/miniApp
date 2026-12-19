@@ -4,14 +4,18 @@ use mp_sdk_core as core;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod integrated;
+#[cfg(feature = "legacy-client")]
+pub use integrated::{SdkClient, SdkConfig};
 #[cfg(feature = "im")]
-pub(crate) use integrated::CoreUpdateListenerAdapter;
+mod messaging;
 #[cfg(feature = "im")]
-pub use integrated::{
-    DialogId, DialogPeerType, E2eePrivateStoreBackendType, PeerId, PeerType, SdkClient, SdkConfig,
-    SdkUpdateEvent, SdkUpdateListener,
+pub(crate) use messaging::CoreUpdateListenerAdapter;
+#[cfg(feature = "im")]
+pub use messaging::{
+    DialogId, DialogPeerType, E2eePrivateStoreBackendType, PeerId, PeerType, SdkUpdateEvent,
+    SdkUpdateListener,
 };
 
 /// Logging level enumeration

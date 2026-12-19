@@ -2356,12 +2356,21 @@ async fn should_read_verified_wire2_history_during_connection_loss() {
         })
         .await
         .unwrap_err();
-    assert!(matches!(uncovered, SdkError::NotConnected(_)));
+    assert!(matches!(
+        uncovered,
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::NotConnected(_),
+            ..
+        }
+    ));
 
     runtime.disconnect().await.unwrap();
     assert!(matches!(
         api.get_envelope_history(request).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
 }
 
@@ -2514,11 +2523,17 @@ async fn should_wait_for_a_snapshot_before_offline_wire2_dialog_reads() {
 
     assert!(matches!(
         api.get_dialogs_page(0, 10, 0).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
     assert!(matches!(
         api.get_dialog(1, 3301).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
     runtime.disconnect().await.unwrap();
 }
@@ -2543,7 +2558,10 @@ async fn should_deny_cached_wire2_history_after_confirmed_logout() {
         .is_some());
     assert!(matches!(
         api.get_envelope_history(request).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
     runtime.disconnect().await.unwrap();
     server.abort();
@@ -2644,7 +2662,10 @@ async fn should_resume_history_rebuild_after_reopening_an_interrupted_baseline()
     );
     assert!(matches!(
         api.trigger_updates_sync_once().await,
-        Err(SdkError::Api { code: 503, .. })
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 503, .. },
+            ..
+        })
     ));
     drop(api);
     drop(storage);
@@ -2662,15 +2683,24 @@ async fn should_resume_history_rebuild_after_reopening_an_interrupted_baseline()
     let api = history_fixture_api(&runtime, storage.clone());
     assert!(matches!(
         api.get_envelope_history(request.clone()).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
     assert!(matches!(
         api.get_dialogs_page(0, 10, 0).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
     assert!(matches!(
         api.get_dialog(1, 3301).await,
-        Err(SdkError::Config(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        })
     ));
     api.trigger_updates_sync_once().await.unwrap();
     assert!(api
@@ -2940,9 +2970,10 @@ async fn assert_reopened_dialog_snapshot(
         loop {
             match open_store() {
                 Ok(storage) => break storage,
-                Err(SdkError::StorageError(message))
-                    if message.contains("Database already open") =>
-                {
+                Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::StorageError(message),
+                    ..
+                }) if message.contains("Database already open") => {
                     tokio::task::yield_now().await;
                 }
                 Err(error) => panic!("failed to reopen dialog store: {error}"),
@@ -4373,7 +4404,13 @@ async fn should_deduplicate_a_canonical_difference_across_two_device_cursors() {
 async fn should_keep_the_baseline_when_a_canonical_update_exceeds_the_page_cursor() {
     let (result, request, storage) =
         synchronize_over_wire2(true, FixturePage::InvalidCanonicalDifference).await;
-    assert!(matches!(result, Err(SdkError::Serialization(_))));
+    assert!(matches!(
+        result,
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Serialization(_),
+            ..
+        })
+    ));
     assert_eq!(request.from_state, Some(wide_baseline()));
     assert_baseline_unchanged(storage.as_ref()).await;
     assert!(!storage

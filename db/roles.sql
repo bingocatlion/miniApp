@@ -146,6 +146,27 @@ GRANT USAGE ON SCHEMA mp_auth, mp_audit, mp_analytics, mp_notify, mp_release TO 
 -- The platform TTL worker owns bounded cleanup of expired idempotency records.
 GRANT DELETE ON mp_platform.idempotency_key TO mp_platform_worker;
 
+-- The core authorization-session dispatcher uses the narrow cross-tenant lease routine.
+DO $$ BEGIN
+  IF to_regprocedure('mp_identity.claim_auth_session_outbox(text,bigint,bigint,bigint)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_identity.claim_auth_session_outbox(text, bigint, bigint, bigint)
+      FROM PUBLIC, mp_identity_app, mp_identity_worker;
+    GRANT USAGE ON SCHEMA mp_identity TO mp_platform_worker;
+    GRANT EXECUTE ON FUNCTION mp_identity.claim_auth_session_outbox(text, bigint, bigint, bigint)
+      TO mp_platform_worker;
+  END IF;
+END $$;
+
+-- Policy revision advances only in the owner-run trigger.
+DO $$ BEGIN
+  IF to_regclass('mp_identity.casbin_policy_revision') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mp_identity.casbin_policy_revision
+      FROM mp_identity_app, mp_identity_worker;
+    REVOKE EXECUTE ON FUNCTION mp_identity.advance_casbin_policy_revision()
+      FROM PUBLIC, mp_identity_app, mp_identity_worker;
+  END IF;
+END $$;
+
 -- Analytics workers may read only the retention limit of a tenant's plan.
 REVOKE EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) FROM PUBLIC, mp_analytics_app;
 GRANT EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) TO mp_analytics_worker;
@@ -160,11 +181,19 @@ GRANT EXECUTE ON FUNCTION mp_search.read_miniapps(uuid[], uuid[]),
   mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[]),
   mp_search.scan_rebuild_keys(uuid, text, uuid, integer)
 TO mp_search_worker;
+DO $$ BEGIN
+  IF to_regprocedure('mp_search.read_versions_with_scope(uuid[],uuid[])') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_search.read_versions_with_scope(uuid[], uuid[])
+      FROM PUBLIC, mp_search_app, mp_search_readonly;
+    GRANT EXECUTE ON FUNCTION mp_search.read_versions_with_scope(uuid[], uuid[]) TO mp_search_worker;
+  END IF;
+END $$;
 
 -- Distribution snapshots join only the columns used by manifest and launch decisions.
 -- These column grants leave the joined rows subject to RLS and preserve ownership of writes.
-GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity, mp_auth TO mp_dist_app;
-GRANT SELECT (id, tenant_id, app_id, app_alias, state, listing, name, capabilities, approved_scopes)
+GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity, mp_auth, mp_saas TO mp_dist_app;
+GRANT SELECT (id, tenant_id, app_id, app_alias, state, listing, name, category, icon_file_id,
+              capabilities, approved_scopes)
   ON mp_miniapp.miniapp TO mp_dist_app;
 GRANT SELECT (miniapp_id, locale, name) ON mp_miniapp.miniapp_i18n TO mp_dist_app;
 GRANT SELECT (id, tenant_id, miniapp_id, package_id, version_name)
@@ -175,7 +204,8 @@ GRANT SELECT (tenant_id, miniapp_id, version_id, version_code, slot, ratio, stat
   ON mp_release.release TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_dist_app;
-GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
+GRANT SELECT (id, tenant_id, state) ON mp_identity.host_app TO mp_dist_app;
+GRANT SELECT (id, is_default, search_tier) ON mp_saas.tenant_plan TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, environment, allowed_domains) ON mp_auth.oauth_client TO mp_dist_app;
 -- Host-signed SDK events can be the tenant's first device activity.
 GRANT EXECUTE ON FUNCTION mp_auth.initialize_tenant_key(uuid, bytea) TO mp_dist_app;
@@ -192,6 +222,8 @@ END $$;
 -- Identity registration reads only the plan fields required to enforce its host allowance.
 GRANT USAGE ON SCHEMA mp_saas TO mp_identity_app;
 GRANT SELECT (id, is_default, max_host_apps) ON mp_saas.tenant_plan TO mp_identity_app;
+-- The console reads display-only locale overrides under the authenticated tenant transaction.
+GRANT SELECT (tenant_id, locale, key, value) ON mp_saas.tenant_i18n_override TO mp_identity_app;
 
 -- Device registration verifies an active host in the caller's tenant scope.
 GRANT USAGE ON SCHEMA mp_identity TO mp_auth_app;
@@ -200,6 +232,13 @@ GRANT USAGE ON SCHEMA mp_dist TO mp_auth_app;
 GRANT SELECT (id, tenant_id, host_app_id, user_id, expires_at) ON mp_dist.host_session TO mp_auth_app;
 GRANT EXECUTE ON FUNCTION mp_dist.issue_manifest_token(uuid, uuid, uuid, bytea, timestamptz)
   TO mp_auth_app;
+DO $$
+BEGIN
+  IF to_regprocedure('mp_dist.issue_manifest_token(uuid,uuid,uuid,bytea,timestamptz,integer)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_dist.issue_manifest_token(uuid, uuid, uuid, bytea, timestamptz, integer)
+      TO mp_auth_app;
+  END IF;
+END $$;
 -- Authentication also verifies host-signed device challenges through these scoped functions.
 GRANT EXECUTE ON FUNCTION mp_dist.lookup_host_signing_key(text, timestamptz),
   mp_dist.mark_host_signing_key_used(uuid, uuid, uuid, timestamptz) TO mp_auth_app;
@@ -231,18 +270,64 @@ BEGIN
     REVOKE EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_for_job(bigint,timestamptz) FROM mp_dist_app;
     GRANT EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_for_job(bigint,timestamptz) TO mp_auth_worker;
   END IF;
+  IF to_regprocedure('mp_dist.revoke_host_manifest_cache_keys_for_job(bigint,timestamptz)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_cache_keys_for_job(bigint,timestamptz) FROM mp_dist_app;
+    GRANT EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_cache_keys_for_job(bigint,timestamptz) TO mp_auth_worker;
+  END IF;
 END $$;
 
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
 GRANT SELECT (id, tenant_id) ON mp_miniapp.miniapp, mp_developer.developer_org TO mp_auth_app;
+GRANT SELECT (org_id) ON mp_miniapp.miniapp TO mp_auth_app;
+
+-- Metadata changes authorize the caller against the owning organization under tenant RLS.
+GRANT USAGE ON SCHEMA mp_developer TO mp_miniapp_app;
+GRANT SELECT (id, tenant_id, state) ON mp_developer.developer_org TO mp_miniapp_app;
+GRANT SELECT (org_id, user_id, role, state) ON mp_developer.developer_member TO mp_miniapp_app;
+
+-- Review decisions resolve subscription and plan metadata within the workflow tenant.
+GRANT USAGE ON SCHEMA mp_auth, mp_saas TO mp_review_app;
+GRANT SELECT (tenant_id, miniapp_id, client_id, webhook_url, webhook_events, webhook_disabled_at)
+  ON mp_auth.oauth_client TO mp_review_app;
+GRANT SELECT (id, is_default, review_mode, platform_sample_ratio) ON mp_saas.tenant_plan TO mp_review_app;
+GRANT SELECT (tenant_id, review_mode_override) ON mp_saas.tenant_settings TO mp_review_app;
+
+-- Publication reads membership, version and package data and writes only lifecycle columns.
+GRANT USAGE ON SCHEMA mp_miniapp, mp_developer, mp_auth TO mp_release_app;
+GRANT SELECT (id, tenant_id, org_id, app_id, app_alias, state, listing, revision, capabilities,
+              approved_scopes, min_dimina_version) ON mp_miniapp.miniapp TO mp_release_app;
+GRANT UPDATE (listing, listing_reason, revision) ON mp_miniapp.miniapp TO mp_release_app;
+GRANT SELECT (id, tenant_id, miniapp_id, version_name, state, declared_capabilities, declared_scopes,
+              package_id, revision) ON mp_miniapp.miniapp_version TO mp_release_app;
+GRANT UPDATE (state, revision) ON mp_miniapp.miniapp_version TO mp_release_app;
+GRANT SELECT (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes)
+  ON mp_miniapp.package_artifact TO mp_release_app;
+GRANT SELECT (id, tenant_id, state) ON mp_developer.developer_org TO mp_release_app;
+GRANT SELECT (org_id, user_id, role, state) ON mp_developer.developer_member TO mp_release_app;
+GRANT SELECT (tenant_id, miniapp_id, client_id, webhook_url, webhook_events, webhook_disabled_at)
+  ON mp_auth.oauth_client TO mp_release_app;
+DO $$
+BEGIN
+  IF to_regprocedure('mp_release.storage_quota_allows(uuid)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_release.storage_quota_allows(uuid) TO mp_release_app;
+  END IF;
+END $$;
 
 -- SDK authorization evaluates only the current app, host binding and scope policy.
 GRANT USAGE ON SCHEMA mp_release TO mp_auth_app;
-GRANT SELECT (app_id, state, listing, approved_scopes) ON mp_miniapp.miniapp TO mp_auth_app;
+GRANT SELECT (app_id, state, listing, approved_scopes, name) ON mp_miniapp.miniapp TO mp_auth_app;
 GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_auth_app;
 GRANT SELECT (tenant_id, auth_policy) ON mp_saas.tenant_settings TO mp_auth_app;
+
+-- Auth can atomically queue native OTP notifications. Notify owns delivery and retention.
+DO $$
+BEGIN
+  IF to_regclass('mp_notify.native_otp_delivery') IS NOT NULL THEN
+    GRANT INSERT ON mp_notify.native_otp_delivery TO mp_auth_app;
+  END IF;
+END $$;
 
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,

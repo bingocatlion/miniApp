@@ -1,0 +1,61 @@
+{
+  "checkoutBaseRevision": "b9817d44",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 7.3 Android BR-08 and BD-02 in Dimina v1.8.0 using a loopback distribution fixture",
+  "device": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a",
+    "wifiEnabled": false,
+    "mobileDataEnabled": false
+  },
+  "instrumentation": {
+    "test": "HostLaunchTest.shouldLaunchWithWorkerTicketAndHonorBothRefusals",
+    "testsPassed": 1,
+    "durationSeconds": 9.236,
+    "sdkLaunches": 2,
+    "downloadedInitiallyAbsentPackage": true,
+    "aliasResolvedToCanonicalApp": true,
+    "launchQueryKeys": ["__mpt"],
+    "issuedTicketVerifiedByWorkerBridge": "MPAuth.__hello",
+    "relaunchUsedFreshTicket": true,
+    "ticketsRetiredAfterActivityDestroyed": true,
+    "manifestUrlPassedVerbatim": true,
+    "manifestQueryKeys": ["mt", "lang"],
+    "keep": {
+      "code": 9018,
+      "reason": "delisted",
+      "containerOpened": false,
+      "installedPackageRetained": true
+    },
+    "uninstall": {
+      "code": 9018,
+      "reason": "delisted",
+      "containerOpened": false,
+      "installedPackageRemoved": true
+    }
+  },
+  "regressions": {
+    "bd03InstrumentationTestsPassed": 1,
+    "bd03DurationSeconds": 6.606,
+    "adapterDebugUnitTestsPassed": 11,
+    "adapterReleaseUnitTestsPassed": 11,
+    "demoConnectedTestsPassed": 2,
+    "mockDistNodeTestsPassed": 1
+  },
+  "openReleaseChecks": {
+    "logRedaction": {
+      "passed": false,
+      "tag": "QuickJSEngine",
+      "level": "DEBUG",
+      "payload": "firstRender.query",
+      "linesWithFullLaunchTicketInProbeProcess": 2,
+      "linesWithFullManifestTokenInProbeProcess": 0,
+      "origin": "Dimina v1.8.0 QuickJSEngine.publishFromJS logs the entire message"
+    },
+    "offlineNoCacheCode": "Native UniFFI prepareLaunch flattens the underlying 9001 into SdkException.ApiException; this Android facade reports launch_check_failed."
+  },
+  "sdkAarSha256": "5ed92510d48339853cd275bfca700fda4123fae81d8fe477fd6a46b2621e5d34",
+  "adapterAarSha256": "6ee5e246c864daf765fb58e92a60f0344d81e6c24bcd5aebe10d3a9bc42f6bf7",
+  "probeAppApkSha256": "c6dd4941db0f89e03ff2c9acee9a1025d0c30119adf1f397b8c09cbd08f5ab40",
+  "probeTestApkSha256": "5239b9fda7b1a7147c75e9582b243740f861612d6fcdd847ce18e09e9e3db4f4"
+}

@@ -27,6 +27,11 @@ private enum ProbeError: Error {
     case sendRejected
     case missingReceipt
     case staleHistoryAccepted
+    case invalidStoreValue
+    case staleStoreAccepted
+    case invalidDeveloperGrant
+    case localScopeCheckBypassed
+    case staleAuthAccepted
 }
 
 private final class Signer: PlatformDeviceSigner {
@@ -128,6 +133,63 @@ private func receipt(_ client: ImClient, id: String) async throws -> Int64 {
     throw ProbeError.missingReceipt
 }
 
+/// Exercises binary values, expiry, scoped pagination and deletion through the generated bindings.
+private func verifyStore(_ store: StoreClient) async throws {
+    let key = "native-probe"
+    let value = Data([0x00, 0x7f, 0xff])
+    guard try await store.get(key: key) == nil else { throw ProbeError.invalidStoreValue }
+    try await store.set(key: key, value: value, ttlSecs: nil)
+    guard try await store.get(key: key) == value else { throw ProbeError.invalidStoreValue }
+    try await store.set(key: "expired", value: value, ttlSecs: 0)
+    guard try await store.get(key: "expired") == nil else { throw ProbeError.invalidStoreValue }
+    try await store.delete(key: key)
+    guard try await store.get(key: key) == nil else { throw ProbeError.invalidStoreValue }
+    try await store.set(key: "draft_1", value: value, ttlSecs: nil)
+    try await store.set(key: "draft_2", value: value, ttlSecs: nil)
+    let first = try await store.query(prefix: "draft_", limit: 1, cursor: nil)
+    guard first.items.map(\.key) == ["draft_1"], first.items.first?.value == value,
+          let cursor = first.nextCursor else { throw ProbeError.invalidStoreValue }
+    let second = try await store.query(prefix: "draft_", limit: 1, cursor: cursor)
+    guard second.items.map(\.key) == ["draft_2"], second.nextCursor == nil,
+          try await store.clear() == 3 else { throw ProbeError.invalidStoreValue }
+    let cleared = try await store.query(prefix: "draft_", limit: 0, cursor: nil)
+    guard cleared.items.isEmpty else { throw ProbeError.invalidStoreValue }
+}
+
+/// Checks developer grants and reports only the public PKCE challenges for the database contract.
+private func verifyDeveloperAuth(_ auth: AuthClient) async throws {
+    do {
+        _ = try await auth.authorize(scopes: ["profile"], prompt: .none)
+        throw ProbeError.localScopeCheckBypassed
+    } catch NativeAccountError.Platform(code: 3412) {}
+
+    let profile = try await auth.getUserInfo(withScopes: [])
+    guard profile.openid().hasPrefix("o_"), profile.nickname() == nil,
+          profile.email() == nil, profile.phoneNumber() == nil else {
+        throw ProbeError.invalidDeveloperGrant
+    }
+    let receipts = try await auth.getAuthorizations()
+    guard receipts.count == 1, UUID(uuidString: receipts[0].id) != nil,
+          receipts[0].scopes == ["im.session"], !receipts[0].grantedAt.isEmpty else {
+        throw ProbeError.invalidDeveloperGrant
+    }
+    let login = try await auth.login()
+    let authorization = try await auth.authorize(scopes: ["im.session"], prompt: .consent)
+    guard login.grantedScopes() == ["openid"], authorization.grantedScopes() == ["im.session"],
+          login.expiresIn() == 60, authorization.expiresIn() == 60,
+          !login.code().isEmpty, !authorization.code().isEmpty,
+          login.code() != authorization.code() else { throw ProbeError.invalidDeveloperGrant }
+    let challenges = [login, authorization].map {
+        Data(SHA256.hash(data: Data($0.codeVerifier().utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    guard challenges[0] != challenges[1] else { throw ProbeError.invalidDeveloperGrant }
+    let payload = try JSONEncoder().encode(challenges)
+    Reporter.shared.send("SWIFT_IM_DEVELOPER_AUTH", String(decoding: payload, as: UTF8.self))
+}
+
 @main
 private struct ImPlatformProbe {
     /// Drives one generated Swift host for a seeded, isolated application account.
@@ -157,6 +219,11 @@ private struct ImPlatformProbe {
             appId: fixture.app_id,
             options: BindOptions(launchTicket: ticket, hostUserToken: fixture.host_user_token)
         )
+        let auth = try app.auth()
+        try await verifyDeveloperAuth(auth)
+        let store = try app.store()
+        try await verifyStore(store)
+        Reporter.shared.send("SWIFT_IM_STORE")
         let subscription = try app.subscribeImMessages(listener: Messages())
         let watch = try JSONSerialization.data(withJSONObject: [
             "__mp": ["v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": fixture.bridge_request_id],
@@ -188,9 +255,26 @@ private struct ImPlatformProbe {
                 let history = try await client.history(conversation: conversation, query: latest)
                 let sequences = try JSONEncoder().encode(history.messages.map(\.convSeq))
                 Reporter.shared.send("SWIFT_IM_HISTORY", String(decoding: sequences, as: UTF8.self))
+            case "revoke":
+                let receipts = try await auth.getAuthorizations()
+                guard receipts.count == 1 else { throw ProbeError.invalidDeveloperGrant }
+                try await auth.revokeAuthorization(id: receipts[0].id)
+                Reporter.shared.send("SWIFT_IM_AUTHORIZATION_REVOKED")
             case "logout":
                 guard let conversation = command.conversation else { throw ProbeError.unexpectedCommand }
                 try await sdk.onHostLogout()
+                do {
+                    _ = try await auth.login()
+                    throw ProbeError.staleAuthAccepted
+                } catch NativeAccountError.Platform(code: 9010) {
+                    Reporter.shared.send("SWIFT_IM_DEVELOPER_AUTH_CLOSED")
+                }
+                do {
+                    _ = try await store.get(key: "native-probe")
+                    throw ProbeError.staleStoreAccepted
+                } catch SdkError.ApiError(_) {
+                    Reporter.shared.send("SWIFT_IM_STORE_CLOSED")
+                }
                 do {
                     _ = try await client.history(conversation: conversation, query: latest)
                     throw ProbeError.staleHistoryAccepted

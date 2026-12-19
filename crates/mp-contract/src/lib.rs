@@ -28,6 +28,9 @@ pub enum Surface {
 
 impl Surface {
     /// URL prefix placed before the catalog path.
+    ///
+    /// Host SDK call sites evaluate their allowed surface prefix at compile time.
+    #[inline]
     pub const fn prefix(self) -> &'static str {
         match self {
             Surface::Public => "/api/v1/public",
@@ -62,6 +65,7 @@ pub struct MethodInfo {
 
 impl MethodInfo {
     /// Full request path including the surface prefix.
+    #[inline]
     pub fn full_path(&self) -> String {
         format!("{}{}", self.surface.prefix(), self.path)
     }
@@ -75,6 +79,8 @@ pub trait MethodSpec {
     const PATH: &'static str;
     const SURFACE: Surface;
     const IDEMPOTENT: bool;
+    /// The input is an explicitly typed URL-encoded GET query.
+    const TYPED_QUERY: bool = false;
     /// Path parameter names in order of appearance; they become positional arguments.
     const PATH_PARAMS: &'static [&'static str];
     type Req: Serialize + for<'de> Deserialize<'de>;
@@ -84,6 +90,15 @@ pub trait MethodSpec {
 /// Request or response with no fields.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Empty {}
+
+/// Decodes an explicit null as `None` while requiring the wire field to be present.
+fn required_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer)
+}
 
 /// Client transport the generated SDK management methods call (implemented by mp-sdk-core's pipeline, f6).
 pub trait Transport {

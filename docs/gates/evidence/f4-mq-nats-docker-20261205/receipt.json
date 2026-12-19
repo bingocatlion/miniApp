@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "gate": "F4 6.2 and 6.3 local Docker message bus contracts",
+  "source_revision": "34a145b6ba8bd9b1ea9836f7ae68af0e40e27da4",
+  "started_at": "2026-12-05T11:13:54+08:00",
+  "finished_at": "2026-12-05T11:16:00+08:00",
+  "fixture": {
+    "image_id": "sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a",
+    "version": "2.15.3",
+    "architecture": "arm64",
+    "listen_scope": "loopback",
+    "jetstream_ready": true,
+    "container_removed": true
+  },
+  "cargo_exit_code": 0,
+  "test_results": {
+    "mq_contract_test": {"passed": 10, "failed": 0, "ignored": 0, "filtered": 0},
+    "mq_retry_contract_test": {"passed": 1, "failed": 0, "ignored": 0, "filtered": 0}
+  },
+  "log_sha256": {
+    "test.log": "53844b7679702b2cff6dc8a45012686e192e49f78671480dcdcf4d29b016652e",
+    "nats.log": "bc0ebba7aa2c0e451a7136c46d2f052f15bdc8a727d3545532edbca72b61ea53"
+  }
+}

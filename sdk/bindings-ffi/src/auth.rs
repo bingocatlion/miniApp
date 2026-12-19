@@ -322,37 +322,37 @@ impl AuthManager {
     /// Update session metadata
     pub fn update_session_metadata(&self, _metadata: HashMap<String, String>) -> FfiResult<()> {
         // For now, return an error as this would require core SDK support
-        Err(crate::error::SdkError::FeatureNotSupported)
+        Err(crate::error::SdkError::feature_not_supported())
     }
 
     /// Enable multi-factor authentication
     pub fn enable_mfa(&self, _method: String) -> FfiResult<()> {
         // For now, return an error as this would require core SDK support
-        Err(crate::error::SdkError::FeatureNotSupported)
+        Err(crate::error::SdkError::feature_not_supported())
     }
 
     /// Disable multi-factor authentication
     pub fn disable_mfa(&self) -> FfiResult<()> {
         // For now, return an error as this would require core SDK support
-        Err(crate::error::SdkError::FeatureNotSupported)
+        Err(crate::error::SdkError::feature_not_supported())
     }
 
     /// Verify MFA code
     pub fn verify_mfa_code(&self, _code: String) -> FfiResult<()> {
         // For now, return an error as this would require core SDK support
-        Err(crate::error::SdkError::FeatureNotSupported)
+        Err(crate::error::SdkError::feature_not_supported())
     }
 
     /// Change password
     pub fn change_password(&self, _old_password: String, _new_password: String) -> FfiResult<()> {
         // For now, return an error as this would require core SDK support
-        Err(crate::error::SdkError::FeatureNotSupported)
+        Err(crate::error::SdkError::feature_not_supported())
     }
 
     /// Reset password
     pub fn reset_password(&self, _email: String) -> FfiResult<()> {
         // For now, return an error as this would require core SDK support
-        Err(crate::error::SdkError::FeatureNotSupported)
+        Err(crate::error::SdkError::feature_not_supported())
     }
 
     /// Set authentication event listener
@@ -368,16 +368,16 @@ impl AuthManager {
     pub fn validate_credentials(&self, username: String, password: String) -> FfiResult<()> {
         // Basic validation
         if username.trim().is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if password.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if username.len() > 255 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if password.len() > 1024 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         Ok(())
     }
@@ -447,7 +447,7 @@ mod tests {
             .await
             .expect_err("an empty access token must be rejected");
 
-        assert!(matches!(error, crate::error::SdkError::InvalidInput));
+        assert!(matches!(error, crate::error::SdkError::InvalidInput { .. }));
     }
 
     #[tokio::test]

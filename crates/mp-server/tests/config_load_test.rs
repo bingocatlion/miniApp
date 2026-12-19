@@ -18,6 +18,78 @@ fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
     AppConfig::load_from(dir, &env).unwrap()
 }
 
+/// Invalid blocking thread caps must be rejected before the Actix runtime starts.
+#[test]
+fn should_reject_zero_http_worker_blocking_threads() {
+    let directory = tempfile::tempdir().unwrap();
+    let env = HashMap::from([(
+        "APP__SERVER__WORKER_MAX_BLOCKING_THREADS".into(),
+        "0".into(),
+    )]);
+
+    let result = AppConfig::load_from(directory.path(), &env);
+
+    let Err(error) = result else {
+        panic!("zero blocking thread cap must fail");
+    };
+    let message = error.to_string();
+    assert!(
+        message.contains("server.worker_max_blocking_threads"),
+        "{message}"
+    );
+}
+
+/// File and environment settings share the standard server configuration precedence.
+#[test]
+fn should_load_http_worker_blocking_thread_cap_from_file_and_environment() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    assert_eq!(load(path, &[]).server.worker_max_blocking_threads, None);
+
+    fs::write(
+        path.join("default.toml"),
+        "[server]\nworker_max_blocking_threads = 12\n",
+    )
+    .unwrap();
+    assert_eq!(load(path, &[]).server.worker_max_blocking_threads, Some(12));
+    assert_eq!(
+        load(path, &[("APP__SERVER__WORKER_MAX_BLOCKING_THREADS", "8")])
+            .server
+            .worker_max_blocking_threads,
+        Some(8)
+    );
+}
+
+/// An incomplete, shared, or short signing key set cannot configure the console.
+#[test]
+fn should_fail_startup_when_jwt_secret_shorter_than_32_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let dev = "d".repeat(32);
+    let tenant = "t".repeat(32);
+    let ops = "o".repeat(32);
+    let env = |ops: &str| {
+        HashMap::from([
+            ("JWT_SECRET_DEV".into(), dev.clone()),
+            ("JWT_SECRET_TENANT".into(), tenant.clone()),
+            ("JWT_SECRET_OPS".into(), ops.into()),
+        ])
+    };
+    for invalid in ["short-ops-key", &dev] {
+        let error = AppConfig::load_from(directory.path(), &env(invalid)).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("JWT_SECRET_OPS"), "{message}");
+        assert!(!message.contains(invalid), "secret value in error");
+    }
+    let mut incomplete = env(&ops);
+    incomplete.remove("JWT_SECRET_TENANT");
+    let error = AppConfig::load_from(directory.path(), &incomplete).unwrap_err();
+    assert!(error.to_string().contains("JWT_SECRET_TENANT"));
+    let config = AppConfig::load_from(directory.path(), &env(&ops)).unwrap();
+    for secret in [dev, tenant, ops] {
+        assert!(!format!("{config:?}").contains(&secret));
+    }
+}
+
 /// A release process can select a remote Vault provider without reading a local key file.
 #[test]
 fn should_open_vault_kms_in_staging() {
@@ -215,6 +287,64 @@ fn should_load_manifest_quota_settings_and_proxy_addresses() {
             std::sync::Arc::new(SystemMetrics::default())
         )
         .is_err());
+    }
+}
+
+/// Distribution lifetimes and device quotas honor the same file and environment layers.
+#[test]
+fn should_load_distribution_credential_lifetimes_and_launch_quota() {
+    let directory = tempfile::tempdir().unwrap();
+    let defaults = load(directory.path(), &[]).dist;
+    assert_eq!(
+        (
+            defaults.manifest_token_ttl_days.get(),
+            defaults.manifest_token_overlap_days,
+            defaults.launch_ticket_ttl_hours.get(),
+            defaults.launch_check_rpm_per_device.get(),
+        ),
+        (30, 7, 24, 30),
+    );
+    fs::write(
+        directory.path().join("default.toml"),
+        "[dist]\nmanifest_token_ttl_days = 25\nlaunch_ticket_ttl_hours = 16\n",
+    )
+    .unwrap();
+    let selected = load(
+        directory.path(),
+        &[
+            ("MANIFEST_TOKEN_TTL_DAYS", "22"),
+            ("APP__DIST__MANIFEST_TOKEN_TTL_DAYS", "20"),
+            ("MANIFEST_TOKEN_OVERLAP_DAYS", "0"),
+            ("DIST_LAUNCH_CHECK_RPM_PER_DEVICE", "18"),
+        ],
+    )
+    .dist;
+    assert_eq!(
+        (
+            selected.manifest_token_ttl_days.get(),
+            selected.manifest_token_overlap_days,
+            selected.launch_ticket_ttl_hours.get(),
+            selected.launch_check_rpm_per_device.get(),
+        ),
+        (20, 0, 16, 18),
+    );
+    for (alias, value, field) in [
+        ("MANIFEST_TOKEN_TTL_DAYS", "0", "manifest_token_ttl_days"),
+        (
+            "MANIFEST_TOKEN_OVERLAP_DAYS",
+            "-1",
+            "manifest_token_overlap_days",
+        ),
+        ("LAUNCH_TICKET_TTL_HOURS", "0", "launch_ticket_ttl_hours"),
+        (
+            "DIST_LAUNCH_CHECK_RPM_PER_DEVICE",
+            "0",
+            "launch_check_rpm_per_device",
+        ),
+    ] {
+        let env = HashMap::from([(alias.to_owned(), value.to_owned())]);
+        let error = AppConfig::load_from(directory.path(), &env).unwrap_err();
+        assert!(error.to_string().contains(field), "{alias}: {error}");
     }
 }
 

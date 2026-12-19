@@ -17,15 +17,20 @@ use crate::errors::{ErrorCode, JsonApiError};
 use crate::middleware::auth::AuthenticatedUser;
 use crate::middleware::i18n::refine_locale;
 use crate::middleware::tenant::{tenant_status, TenantContext, SYSTEM_ADMIN_TENANT_ID};
+use crate::services::auth::console::{Audience, ConsoleIdentity, ConsoleJwt, ConsoleSessionAccess};
 use actix_web::{
     body::EitherBody,
     dev::{Service, ServiceRequest, ServiceResponse, Transform},
-    http::header::AUTHORIZATION,
+    http::{header::AUTHORIZATION, Method},
     Error, HttpMessage, HttpRequest,
 };
 use futures_util::future::LocalBoxFuture;
 use mp_contract::server::Handle;
-use mp_contract::{MethodSpec, Surface};
+use mp_contract::{
+    AuthLogoutDev, AuthMfaDisableDev, AuthMfaEnrollDev, AuthMfaVerifyDev, AuthUserInfoDev,
+    MethodSpec, Surface,
+};
+use mp_kernel::ids::PublicIdKind;
 use std::future::{ready, Ready};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,12 +51,7 @@ pub fn casbin_decisions() -> u64 {
 
 /// Expected JWT `aud` of a console surface; `None` for other surfaces.
 pub fn expected_aud(surface: Surface) -> Option<&'static str> {
-    match surface {
-        Surface::Dev => Some("mp-dev"),
-        Surface::Tenant => Some("mp-tenant"),
-        Surface::Admin => Some("mp-ops"),
-        _ => None,
-    }
+    Audience::from_path_prefix(surface.prefix()).map(Audience::as_str)
 }
 
 /// Identity a console token resolves to.
@@ -63,12 +63,84 @@ pub struct ConsolePrincipal {
     pub aud: String,
     /// `users.locale`, used to refine the response language.
     pub locale: Option<String>,
+    /// The credential may only be used for MFA and essential account routes.
+    pub mfa_restricted: bool,
+    /// Signed session claims for handlers that operate on the current session.
+    pub identity: Option<ConsoleIdentity>,
 }
 
 /// Verifies a console bearer token (signature, expiry, session); f3 implements it per aud.
 pub trait ConsoleTokenVerifier: Send + Sync + 'static {
     /// `Err` carries the error code to return (1101 expired, 1102 invalid, 1003 unavailable).
-    fn verify(&self, token: &str) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>>;
+    fn verify(
+        &self,
+        audience: Audience,
+        token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>>;
+}
+
+/// Resolves an active session and its current access policy for a verified console JWT.
+pub trait ConsoleSessionLookup: Send + Sync + 'static {
+    /// Checks the session, account and tenant together under the verified audience.
+    fn require_active(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> LocalBoxFuture<'static, Result<ConsoleSessionAccess, ErrorCode>>;
+}
+
+#[cfg(feature = "diesel-backend")]
+impl ConsoleSessionLookup for crate::repository::diesel_impl::console_sessions::PgConsoleSessions {
+    fn require_active(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> LocalBoxFuture<'static, Result<ConsoleSessionAccess, ErrorCode>> {
+        let directory = self.clone();
+        let identity = *identity;
+        Box::pin(async move { directory.active_access(audience, &identity).await })
+    }
+}
+
+/// Authenticates console JWTs against an authoritative session directory.
+pub struct JwtConsoleTokens {
+    jwt: Arc<ConsoleJwt>,
+    sessions: Arc<dyn ConsoleSessionLookup>,
+}
+
+impl JwtConsoleTokens {
+    /// Pairs the JWT codec with a session authority.
+    pub fn new(jwt: impl Into<Arc<ConsoleJwt>>, sessions: Arc<dyn ConsoleSessionLookup>) -> Self {
+        Self {
+            jwt: jwt.into(),
+            sessions,
+        }
+    }
+}
+
+impl ConsoleTokenVerifier for JwtConsoleTokens {
+    /// Verifies the expected audience before consulting the session authority.
+    fn verify(
+        &self,
+        audience: Audience,
+        token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
+        let identity = self.jwt.validate_access(audience, token);
+        let sessions = self.sessions.clone();
+        Box::pin(async move {
+            let identity = identity?;
+            let access = sessions.require_active(audience, &identity).await?;
+            Ok(ConsolePrincipal {
+                user_id: identity.user_id,
+                tenant_id: identity.tenant_id,
+                aud: audience.as_str().into(),
+                locale: access.locale,
+                mfa_restricted: access.mfa_restricted
+                    || (audience == Audience::Ops && !identity.mfa),
+                identity: Some(identity),
+            })
+        })
+    }
 }
 
 /// Tenant facts the console chain needs.
@@ -134,7 +206,11 @@ pub struct ConsoleDeps {
 pub struct RejectAllTokens;
 
 impl ConsoleTokenVerifier for RejectAllTokens {
-    fn verify(&self, _token: &str) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
+    fn verify(
+        &self,
+        _audience: Audience,
+        _token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
         Box::pin(ready(Err(ErrorCode::TokenInvalid)))
     }
 }
@@ -167,6 +243,20 @@ fn system_tenant() -> Uuid {
     Uuid::parse_str(SYSTEM_ADMIN_TENANT_ID).expect("valid system tenant id")
 }
 
+/// Allows system operators to inspect and adjudicate tenant approvals during a suspension.
+fn allows_suspended_target(req: &ServiceRequest, code: ErrorCode) -> bool {
+    cfg!(all(feature = "diesel-backend", feature = "redis-cache"))
+        && code == ErrorCode::TenantSuspended
+        && match *req.method() {
+            Method::POST => super::idempotent::matches_tenant_approval_write(req.path()),
+            Method::GET => {
+                req.path().strip_prefix(Surface::Admin.prefix())
+                    == Some(mp_contract::AdminApprovalsList::PATH)
+            }
+            _ => false,
+        }
+}
+
 /// Short-circuits with the error envelope (rendered inside the request context, so it carries
 /// the request id and the negotiated language).
 fn reject<B>(
@@ -185,17 +275,20 @@ fn reject<B>(
 
 /// Bearer token → [`ConsolePrincipal`]; the token's `aud` must match the surface (else 1102).
 pub struct ConsoleAuth {
-    surface: Surface,
+    audience: Audience,
+    prefix: &'static str,
     verifier: Arc<dyn ConsoleTokenVerifier>,
 }
 
 impl ConsoleAuth {
     pub fn new(surface: Surface, verifier: Arc<dyn ConsoleTokenVerifier>) -> Self {
-        assert!(
-            expected_aud(surface).is_some(),
-            "{surface:?} is not a console surface"
-        );
-        Self { surface, verifier }
+        let audience = Audience::from_path_prefix(surface.prefix())
+            .expect("console authentication requires a console surface");
+        Self {
+            audience,
+            prefix: surface.prefix(),
+            verifier,
+        }
     }
 }
 
@@ -213,7 +306,8 @@ where
     fn new_transform(&self, service: S) -> Self::Future {
         ready(Ok(ConsoleAuthService {
             service: Rc::new(service),
-            aud: expected_aud(self.surface).expect("console surface"),
+            audience: self.audience,
+            prefix: self.prefix,
             verifier: self.verifier.clone(),
         }))
     }
@@ -221,7 +315,8 @@ where
 
 pub struct ConsoleAuthService<S> {
     service: Rc<S>,
-    aud: &'static str,
+    audience: Audience,
+    prefix: &'static str,
     verifier: Arc<dyn ConsoleTokenVerifier>,
 }
 
@@ -245,27 +340,49 @@ where
             .map(str::to_owned);
         let service = self.service.clone();
         let verifier = self.verifier.clone();
-        let aud = self.aud;
+        let audience = self.audience;
+        let prefix = self.prefix;
         Box::pin(async move {
             let Some(token) = token else {
                 return reject(req, ErrorCode::TokenInvalid);
             };
-            let principal = match verifier.verify(&token).await {
+            let principal = match verifier.verify(audience, &token).await {
                 Ok(p) => p,
                 Err(code) => return reject(req, code),
             };
-            if principal.aud != aud {
-                tracing::debug!(expected = aud, got = %principal.aud, "aud mismatch");
+            if principal.aud != audience.as_str() {
+                tracing::debug!(expected = audience.as_str(), got = %principal.aud, "aud mismatch");
                 return reject(req, ErrorCode::TokenInvalid);
+            }
+            refine_locale(&req, principal.locale.as_deref(), None);
+            if principal.mfa_restricted && !allowed_during_mfa(&req, prefix) {
+                return reject(req, ErrorCode::PermissionDenied);
             }
             req.extensions_mut().insert(AuthenticatedUser {
                 user_id: principal.user_id,
                 tenant_id: principal.tenant_id,
             });
-            refine_locale(&req, principal.locale.as_deref(), None);
             req.extensions_mut().insert(principal);
             Ok(service.call(req).await?.map_into_left_body())
         })
+    }
+}
+
+/// Matches the shared console MFA and account routes at their exact method and path.
+fn allowed_during_mfa(req: &ServiceRequest, prefix: &str) -> bool {
+    let Some(path) = req.path().strip_prefix(prefix) else {
+        return false;
+    };
+    match *req.method() {
+        Method::GET => path == AuthUserInfoDev::PATH,
+        Method::POST => [
+            AuthMfaEnrollDev::PATH,
+            AuthMfaVerifyDev::PATH,
+            AuthMfaDisableDev::PATH,
+            AuthLogoutDev::PATH,
+        ]
+        .contains(&path),
+        _ => false,
     }
 }
 
@@ -326,11 +443,6 @@ where
 
     fn call(&self, req: ServiceRequest) -> Self::Future {
         let user = req.extensions().get::<AuthenticatedUser>().cloned();
-        let target = req
-            .headers()
-            .get("X-Tenant-Id")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| Uuid::parse_str(v.trim()).ok());
         let service = self.service.clone();
         let tenants = self.tenants.clone();
         let admin = self.admin;
@@ -339,8 +451,19 @@ where
                 return reject(req, ErrorCode::TokenInvalid);
             };
             let is_system = user.tenant_id == system_tenant();
-            let tenant_id = match (admin && is_system, target) {
-                (true, Some(t)) => t,
+            let tenant_id = match (admin && is_system, req.headers().get("X-Tenant-Id")) {
+                (true, Some(header)) => {
+                    let target = header.to_str().ok().map(str::trim).and_then(|value| {
+                        PublicIdKind::Tenant
+                            .decode(value)
+                            .map(Uuid::from_u128)
+                            .or_else(|| Uuid::parse_str(value).ok())
+                    });
+                    let Some(target) = target else {
+                        return reject(req, ErrorCode::InvalidParams);
+                    };
+                    target
+                }
                 _ => user.tenant_id,
             };
             let (ctx, rate_limit_rpm) = if is_system && tenant_id == user.tenant_id {
@@ -362,7 +485,9 @@ where
                     &info.status,
                     crate::surfaces::tenancy::TenantCheckSurface::Console,
                 ) {
-                    return reject(req, code);
+                    if !(admin && is_system && allows_suspended_target(&req, code)) {
+                        return reject(req, code);
+                    }
                 }
                 let principal_locale = req
                     .extensions()
@@ -470,7 +595,7 @@ mod tests {
     #[actix_web::test]
     async fn reject_all_tokens_returns_1102() {
         assert_eq!(
-            RejectAllTokens.verify("x").await,
+            RejectAllTokens.verify(Audience::Dev, "x").await,
             Err(ErrorCode::TokenInvalid)
         );
     }

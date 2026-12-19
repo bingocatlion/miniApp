@@ -15,6 +15,12 @@ pub struct MigrationManager {
     migrations: Vec<Migration>,
 }
 
+impl Default for MigrationManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MigrationManager {
     pub fn new() -> Self {
         let mut mgr = Self {

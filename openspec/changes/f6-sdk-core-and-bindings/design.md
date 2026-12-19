@@ -26,7 +26,7 @@
 ## Decisions
 
 ### D1. 分叉方式：整仓复制后从叶子到根逐步门控
-- 做法：按 `sdk-fork-plan.md` §4 复制到 `sdk/core`，先删除清单（`integrated_sdk.rs`、`sdk_api/`、`file_protocol_client.rs`、`storage_legacy.rs`、`bin/`、harness），再按 `file_protocol_client → storage_layout → im_updates → messaging_client / im_protocol_adapter → sdk_api → integrated_sdk → platform_adapter` 的顺序加门控；每步 `cargo check --no-default-features` 与默认各一次。
+- 按 `sdk-fork-plan.md` §2 与 §4 迁移到 `sdk/core`，移除 `bin/`、`src/bin/`、上游 harness 示例及 `sdk-difference-harness` feature。`file_protocol_client`、`storage_legacy`、`sdk_api` 与 `integrated_sdk` 留在 `im` feature，供原生和 Web IM 绑定复用。按从叶子到根的顺序完成门控，并在无默认、默认和启用 IM 的配置下分别验证编译。
 - 备选：从空 crate 逐模块“拉入”——拒绝，丢失上游测试与提交历史，且无法证明“全部模块迁移”。
 
 ### D2. 更新模块命名：IM 增量同步与小程序更新分离
@@ -34,7 +34,7 @@
 - 说明：`mp-sdk-core.md` §2 布局图把小程序侧写作 `updates/`，`sdk-fork-plan.md` §2 与 proposal 写作 `mini_updates/`；目录名取 `mini_updates/` 以免与上游同名目录在合并历史时混淆，feature 名仍为 `updates`，对外 API 不受影响。
 
 ### D3. 每实例 runtime 与纯异步
-- `MpSdk` 持有 `RuntimeHolder::{Owned(Runtime), Borrowed(Handle)}`；`Owned` 由 builder 以 `min(4, cores)` 线程、线程名 `mp-sdk-{instance}` 创建；`shutdown` 对 `Owned` 调 `shutdown_timeout(5s)`，对 `Borrowed` 只取消本实例任务（`CancellationToken` + `JoinSet`）。
+- `MpSdk` 持有 `RuntimeHolder::{Owned(Runtime), Borrowed(Handle)}`。自有运行时由 builder 以 `min(4, cores)` 个线程和 `mp-sdk-{instance}` 线程名前缀创建。关闭先写回上传队列、回收应用绑定和票据。从外部关闭自有运行时时，剩余的 5 秒预算用于退出执行器。若有调用正在自有执行器上等待关闭结果，先发布共享结果，再由最后一个等待者触发后台退出。借用的执行器只取消本实例任务。
 - 绑定改造：UniFFI 0.28 的 `[Async]` 导出直接 `await` 内核 future（UniFFI 自带 foreign executor），不再经 `runtime::block_on`；需要在 SDK runtime 上执行的 future 用 `handle.spawn(...)` 后 `await` JoinHandle。Dart C ABI 改为“立即返回 + 回调 `req_id`”。
 - 删除 `runtime.rs` 的 `block_on`、`block_on_with_timeout`；`api_client.rs` 删 `SimpleHttpClient` 的 `ureq` 路径并从 `Cargo.toml` 移除 `ureq`。
 - CI：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中；`cargo tree -i ureq` 为空；debug 构建在 `tokio::runtime::Handle::try_current()` 为平台主线程标记时断言（9030）。
@@ -50,6 +50,7 @@
 - 阶段一 `build()`：配置校验 → HKDF 派生 `sign_key` 并 `zeroize` `host_secret` → HTTP 客户端 → 存储工厂 → 能力表；用 `(host_key, base_url, storage_root)` 为键的进程内注册表实现幂等，返回 `Arc<MpSdk>`。
 - 阶段二 `bind_app()`：`DashMap<AppId, Shared<Future>>` 单飞；`AppSession{ns, sdk: Weak<MpSdk>, epoch}`，`epoch` 在 `unbind_app` / `on_host_logout` 时递增，旧会话调用返回 9010。
 - `CredentialProvider` 统一接口 `current() / refresh(reason)`，刷新用 `tokio::sync::OnceCell` 风格的单飞槽；各提供者实现见 `mp-sdk-core.md` §8。设备会话与宿主会话依赖 f3 接口。
+- 应用刷新记录由宿主注入的受保护存储管理。Swift 和 Kotlin 使用相同的 UniFFI `SecureStorage` 端口，分别支持 Keychain 和 Android Keystore。端口和共享 C ABI 通过同一命名空间及 `grants` 键访问记录，旧凭据接口可继续访问原地址。SDK 在阻塞工作线程序列化回调，宿主提交替换或删除后再返回。刷新前移除旧令牌，退出和解绑清理对应凭据，普通关闭保留记录。
 - 备选：单阶段 `init(config, user)`——拒绝，宿主冷启动时用户未知，且多 appId 需要独立会话。
 
 ### D6. 错误类型
@@ -59,7 +60,7 @@
 ### D7. 绑定导出与共享 C ABI
 - `api.udl` 按 `bindings.md` §2.1 重写，IM 段移入 `api_im.udl`，`udl_filter` 改为 `filter_udl(udl, enabled: &BTreeSet<&str>)`，`build.rs` 从 `CARGO_FEATURE_*` 读取集合。
 - 抽出 `sdk/c-abi-core/`：`mp_sdk_create / free / bridge_invoke / bridge_subscribe / unsubscribe / prepare_launch / verify_launch_ticket / readiness_json / shutdown / free_string`，由 Dart（`mp_sdk_ffi_*`）与 f7 的 Harmony 绑定共用；上游 131 个导出中 E2EE、raw messaging、feed 兼容等 UakWeb 专用导出删除。
-- wasm：`host` 为默认 feature；`console-dev/tenant/ops` 各自 `[features]`，产物名 `mp_console_{dev,tenant,ops}`，体积门禁沿用 `check-bundle-size.js`。
+- wasm：`host` 为默认 feature，`client-storage-indexeddb` 启用 IM 与持久发件箱。平台通过 `AppSession.im()` 使用已绑定会话，独立集成使用 `MessagingClient.forWire2()`。旧顶层 SDK 与认证、文件接口由显式 `legacy-client` 构建保留。标准包使用同次生成的 JS 和 TypeScript 声明。`console-dev/tenant/ops` 各自 `[features]`，产物名 `mp_console_{dev,tenant,ops}`，体积门禁沿用 `check-bundle-size.js`。
 
 ### D8. IM 客户端运行态
 - 模块：`im/{client.rs, sync/, adapter.rs, transport/, dialog.rs, session.rs, outbox.rs, credentials.rs}`；`credentials.rs` 实现 `ImCredentialProvider`：调用 `oauth.im.credentials`（设备会话头），在 `expires_in - 120s` 时后台续期，并通过 wire2 `wire.Authenticate` 在连接内重认证；`server_static_key` 用于 Noise_XK。

@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 12.2, F7 12.3 Harmony SDK notification token and private conversation lookup",
+  "base_revision": "27791e65afe6e2ccdb05c497de68a3c02e2e4cc9",
+  "runtime": "macOS Node N-API, local Auth and Wire2 WSS, isolated Docker PostgreSQL 17",
+  "static_library_sha256": "ec46124d4f3282ec07d411f629923c01d5dbc8f90f3c4957bbaf0a1337a52e80",
+  "verification": {
+    "red": "prior SDK completed baseline IM then failed the typed notification API availability assertion",
+    "napi_and_typed_wrapper_passed": 19,
+    "wire2_integration_passed": 1,
+    "private_reference": "resolved the other participant after catch-up",
+    "unknown_reference": "returned null",
+    "wrong_reference_kind": "rejected",
+    "harmony_token_type": 13,
+    "endpoint_after_rotation": "one current endpoint with a new hash",
+    "endpoint_after_logout": "no remaining owner record",
+    "stale_handle": "token registration and private notification lookup both rejected",
+    "message_positions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "pending": [
+    "Harmony system notification UI and provider delivery",
+    "three-platform physical device delivery"
+  ]
+}

@@ -101,9 +101,16 @@ pub struct SearchRequest {
     pub per_page: usize,
     pub highlight_fields: Option<Vec<String>>,
     pub language: Option<String>,
+    /// The authoritative release lookup only consumes projection UUIDs.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    #[serde(skip)]
+    pub(crate) projection_ids_only: bool,
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     #[serde(skip)]
     localized: Option<LocalizedQuery>,
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    #[serde(skip)]
+    keyword_fields: Option<&'static [&'static str]>,
 }
 
 impl SearchRequest {
@@ -122,7 +129,11 @@ impl SearchRequest {
             highlight_fields: None,
             language: None,
             #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+            projection_ids_only: false,
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
             localized: None,
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+            keyword_fields: None,
         }
     }
 
@@ -148,12 +159,23 @@ impl SearchRequest {
         Ok(self)
     }
 
-    /// Selects the backend-neutral keyword fields when projection locales are bound.
+    /// Binds a fixed list of text fields for a console projection.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub(crate) fn with_keyword_fields(mut self, fields: &'static [&'static str]) -> Self {
+        self.keyword_fields = Some(fields);
+        self
+    }
+
+    /// Selects the backend-neutral keyword fields for the selected projection.
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub(crate) fn search_fields(&self) -> Option<Vec<String>> {
         self.localized
             .as_ref()
             .map(|locales| locales.fields(&self.query, self.language.as_deref()))
+            .or_else(|| {
+                self.keyword_fields
+                    .map(|fields| fields.iter().map(|field| (*field).to_owned()).collect())
+            })
     }
 
     /// Applies the same tenant and optional conditions to both hybrid branches.
@@ -169,6 +191,18 @@ impl SearchRequest {
             request.filters = scope;
         }
         Ok(request)
+    }
+
+    /// Checks the native semantic blend weight shared by both adapters.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub(crate) fn hybrid_weight(&self) -> SearchResult<f32> {
+        let weight = self.hybrid_alpha.unwrap_or(0.3);
+        if (0.0..=1.0).contains(&weight) {
+            return Ok(weight);
+        }
+        Err(super::error::SearchError::InvalidSchemaError(
+            "hybrid semantic weight must be between zero and one".into(),
+        ))
     }
 }
 
@@ -276,6 +310,26 @@ mod filter_tests {
 pub struct SortBy {
     pub field: String,
     pub direction: SortDirection,
+}
+
+impl SortBy {
+    /// Formats a single field and direction for the native search APIs.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub(crate) fn native(&self) -> SearchResult<String> {
+        if self.field.is_empty()
+            || !self
+                .field
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(super::error::SearchError::InvalidFilter);
+        }
+        let direction = match self.direction {
+            SortDirection::Asc => "asc",
+            SortDirection::Desc => "desc",
+        };
+        Ok(format!("{}:{direction}", self.field))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

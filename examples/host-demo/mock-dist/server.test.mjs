@@ -83,4 +83,13 @@ test('serves the shared launch and manifest contracts, rotates the token and swi
   await assert.rejects(post(`${dist}/launch:check`, launch.launch_request), TypeError)
   assert.equal((await set('online')).status, 200)
   assert.equal((await getManifest(renewal.manifest_token)).status, 200)
+
+  const iosRegistration = await post(`${dist}/device:register`, {
+    device: 'example-ios-device', public_key: 'A'.repeat(43), platform: 'ios', sdk: '0.1.0',
+  })
+  assert.equal(iosRegistration.status, 200)
+  const { data: ios } = await iosRegistration.json()
+  const iosReply = await getManifest(ios.manifest_token)
+  assert.equal(iosReply.status, 200)
+  assert.equal((await iosReply.json()).data.path, launch.allowed_response.data.path)
 })

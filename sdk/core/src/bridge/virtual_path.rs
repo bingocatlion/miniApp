@@ -67,16 +67,20 @@ impl VirtualFilePrefix {
             return Ok(());
         };
         let path = path.as_str().ok_or(Rejection::InvalidField(field))?;
-        let confined = path.strip_prefix(self.0.as_str()).is_some_and(|relative| {
-            relative
-                .split('/')
-                .all(|segment| valid_segment(segment, namespace.app_id()))
-        });
-        if confined {
+        if self.contains(path, namespace) {
             return Ok(());
         }
         tracing::debug!(event, field, "host bridge rejected virtual path");
         Err(Rejection::InvalidVirtualPath)
+    }
+
+    /// Accepts only virtual paths whose decoded components belong to the application.
+    pub(crate) fn contains(&self, path: &str, namespace: &AppNamespace) -> bool {
+        path.strip_prefix(self.0.as_str()).is_some_and(|relative| {
+            relative
+                .split('/')
+                .all(|segment| valid_segment(segment, namespace.app_id()))
+        })
     }
 }
 

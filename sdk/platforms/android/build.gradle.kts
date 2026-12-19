@@ -61,6 +61,9 @@ android {
             if (providers.gradleProperty("mp.android.imProbe").orNull == "true") {
                 java.srcDirs("src/androidTestIm/kotlin", "../../bindings-ffi/tests/kotlin-im")
             }
+            if (providers.gradleProperty("mp.android.legacyClient").orNull == "true") {
+                java.srcDir("src/androidTestLegacy/kotlin")
+            }
         }
         getByName("test") {
             resources.srcDirs("../../../demos")
@@ -81,6 +84,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("com.googlecode.mp4parser:isoparser:1.0.6")
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-muxer:1.4.1")
+    implementation("com.airbnb.android:lottie:6.7.1") {
+        // Composition draws LottieDrawable into a bitmap. Host applications provide their own view dependencies.
+        exclude(group = "androidx.appcompat", module = "appcompat")
+    }
     // Android runtime needs jnidispatch from jni/* in AAR; the plain JAR lacks Android native slices.
     implementation("net.java.dev.jna:jna:5.14.0@aar")
     

@@ -200,6 +200,8 @@ cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gatew
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .
 ```
 
+用 `python3 scripts/package/export-im-host.py <新目录>` 导出可搬移的 IM 源码包。包内包含相同的网关 Dockerfile 和构建上下文规则，可在导出目录执行上面的镜像命令。README 提供数据库角色、密钥挂载和就绪探针的用法。Dockerfile 使用构建镜像内固定版本的 Rust 编译。
+
 独立镜像工作流在 Linux 构建 `linux/amd64` 镜像。它以镜像默认的 UID 10001 启动网关，将测试用签名密钥、Wire2 密钥集和 TLS 文件只读挂载。独立 Auth 和两台镜像网关通过真实 PostgreSQL 17 与 Redis 验证就绪、跨节点实时送达、节点退出和五条 PTS 补齐，并验证 P2P 证书吊销。验收通过后打包同一镜像的 Docker 归档、归档 SHA-256、镜像 ID 和测试回执。 [镜像工作流](../../../.github/workflows/im-gateway-image.yml)
 
 `mp-im-gateway` 从 `IM_JWT_KEY_FILE` 读取由密钥提供方挂载的 32 字节 IM JWT 签名密钥，与平台 Auth 使用同一份密钥。Auth 继续通过 `JWT_SECRET_IM` 和 KMS 信封取得密钥。网关从 `MP_WIRE2_SERVER_STATIC_KEYS` 加载 Noise 密钥，用 `MP_WIRE2_SIGNED_KEYSET` 指向离线签名的密钥文档，并使用 `MP_WIRE2_ENVELOPE_V2_HOSTS` 指定宿主范围。宿主映射须与 PostgreSQL 一致。
@@ -481,6 +483,8 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 `mp_im::protocol::account_methods::CompatibilityAccountHandlers` 组装 35 条账号及资料方法。宿主注入账号资料、隐私、黑名单和相片处理器。尚未实现的通知设置、电话与邮箱验证、授权管理和账号密码等方法在认证及解码后返回 501。平台会话调用 `account.getTmpPassword` 时返回 501，平台设备凭据仍由 Auth 签发。 [目录](../../../crates/mp-im/src/protocol/account_methods.rs) [宿主注册示例](../../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs) [生产目录回归](../../../crates/mp-server/src/messaging/message_ops_handlers/tests/registration.rs)
 
 `mp_im::protocol::fallback` 组装 146 个消息候选项和 56 个杂项候选项。宿主传入方法描述符和注册回调。例如，宿主注入 `messages.getInbox` 后使用该处理器，同一消息目录的其他回退入口仍使用原 501。杂项注册只选择声明为不支持的方法，并跳过宿主交给原生设备令牌处理器的入口。 [共享目录合同](../../../crates/mp-im/src/protocol/fallback/tests.rs) [宿主信封注入](../../../crates/mp-server/src/messaging/messages_stub_handlers.rs) [宿主杂项注册](../../../crates/mp-server/src/messaging/misc_stub_handlers.rs)
+
+兼容网关的 RPC 清单门禁核对共享目录的候选项及宿主的实际装配。`acceptEncryption` 和 `requestEncryption` 由共享消息回退目录保留。两个设备令牌方法随清单切换到原生处理器，注册返回的方法 ID 传给共享杂项回退进行排除。 [RPC 清单合同](../../../crates/mp-server/tests/rpc_stub_inventory_contract_test.rs)
 
 ### 3.1 设备会话换取 IM 凭据
 
@@ -1017,15 +1021,29 @@ if let Some(dialog_id) = dialog {
 
 若供应商首次响应 503，重试任务保存接收方的 64 位账号 PTS 作为事件标识。重试重新读取持久会话和已读位置。例如一批两条消息首次外推时未读数为 2，重试前读掉第一条后只外推第二条，未读数为 1，会话引用保持相同。消息正文不会进入供应商载荷或重试任务。
 
+独立网关对同一条消息最多并行派发 4 个已核验的离线端点，每个网关进程的首次派发上限为 16 路。慢端点等待供应商时，同批其他端点可以完成。各端点的结果独立处理，暂时失败按端点版本写入重试队列。
+
+宿主推送凭据查询遇到数据库连接池超时、查询失败或查询任务失败时，首次派发与重试均按暂时故障处理。恢复后重新读取宿主映射及当前凭据版本。宿主映射缺失、配置缺失、凭据格式错误和 KMS 解包失败仍按配置不可用处理。诊断仅记录失败阶段。
+
+PostgreSQL 推送失败记录的主键与逻辑范围均有唯一约束。写入在已绑定租户的事务内按失败记录键串行，避免同一记录的并发写入落到另一个唯一索引后报冲突。不同记录独立写入。
+
 重试发送前使用与首次投递相同的设备在线查询。若设备 1002 在首次 503 后连上另一 Redis 节点，任务以 `device_online` 结束。在线视图不可确认时，本轮按原有指数退避处理，默认最多三轮。在线复核不影响已提交消息的实时投递或补差。
 
 供应商拒绝凭据后，首次投递和重试均记录 `terminal:credential_rejected`，保留设备令牌及宿主凭据。例如 APNs 拒绝签名时，`mp_im_push_credential_invalid_total{provider="apns"}` 加 1。FCM 的 404 仅在明确返回 `UNREGISTERED` 时清理令牌。Harmony 在 JWT 刷新后仍被拒时计入同一指标。终态和指标仅记录分类，不传递供应商正文。 [Apple APNs 响应](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns) · [FCM v1 错误码](https://firebase.google.com/docs/cloud-messaging/error-codes) · [华为 Push Kit 响应](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V5/push-scenariozed-api-response-V5/)
+
+独立网关在服务监听地址的 `GET /metrics` 输出进程级 Prometheus 计数，三个供应商的初始值均为零。Prometheus 直接采集网关服务端口，公开 Wire2 Ingress 保持原有路径。
 
 迁移 0121 提供 `mp_im.enqueue_host_push_credential_alert(tenant_id, app_id, host_app_id, provider, revision)`。首次推送和重试收到凭据拒绝时，使用发送前选定的宿主和版本调用它。若宿主 740 的 APNs 凭据版本 2 被拒，每位已分配的活跃管理员在 `mp_notify.inbox_item` 最多得到一条版本 2 的通知，参数仅含 `host_ref`、`provider` 和 `revision`。过期版本的响应返回零行。写入故障记录告警，推送保留供应商拒绝终态。收件人可通过租户控制台站内信读取和标记已读，接口与数据库角色见 [mp-notify §7](mp-notify.md#7-站内通知)。
 
 首次投递遇到 503 等暂时故障时，消费者按宿主租户写入待重试记录。默认等 60 秒执行第一次重试，后续分别等 120 和 240 秒。第三次仍暂时失败时立即记终态。重放同一消息和设备端点只保留原记录，已认领或已结束的任务保持原状态。原生端点重试时仍核对原端点版本。PostgreSQL 写入可用 `ab_im_app`，全局轮询使用具备 `ab_im_worker` 权限的连接。`EXTERNAL_PUSH_RETRY_WORKER_ENABLED` 默认有效，已有关闭配置可暂停消费。
 
 使用默认 Redis 部署的独立网关只读取 `MP_WIRE2_ENVELOPE_V2_HOSTS` 内的规范私聊任务。PostgreSQL 在限制批次大小前筛选租户、宿主和消息类型。网关启动后立即认领到期或租约已过期的任务，同一条记录以尝试次数校验结果。例如节点在第 1 次尝试中退出，另一节点可在租约到期后认领第 2 次尝试，第 1 次的迟到结果无法改写它。独立网关每次持有 60 秒租约，调用链最长运行 45 秒。重试复核未读消息、端点版本、在线视图和设备授权。Redis 在线视图不完整时按退避重查。
+
+独立网关在提交普通私聊时，将接收方的租户、应用、账号和 PTS 写入 `ab_im.im_offline_push_intents`。提交后唤醒派发，定时扫描也会认领到期的行。多个节点以租户事务、行锁和 60 秒租约认领，只有仍持有原租约的节点能删除任务或延后再试。已读、已在线及没有有效目标的消息在重新核对后结算。已开始的供应商暂时失败继续使用独立重试队列。
+
+IM 迁移 0191 为首次派发任务保存已结算的端点。每个端点完成首次发送、终态写回、无效令牌清理或持久重试入队后，网关以当前租约记录设备号、端点范围摘要和版本。其他端点失败时，下一次认领重查未读、权限和在线状态，跳过已经结算的端点版本。旧任务自动获得空列表。
+
+正常停机排空已认领的工作，未认领的任务留给下一进程。进程在供应商接受请求和数据库记录结算之间退出时，接管节点仍可能重复投递该端点的通知。
 
 PostgreSQL IM 部署先应用 `im` 迁移，再启动连接数据库的 Updates 运行时。运行时要求 `search_path` 将 Updates 表解析到 `ab_im`，并校验迁移安装的表。服务登录继承 `ab_im_app`，仅在重试扫描、认领和状态更新的事务内切换到 `ab_im_worker`。例如以下 PostgreSQL 17 命令使用 `im_service_login` 表示实际服务登录。
 
@@ -1203,6 +1221,8 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 ### 平台授权撤销
 
 平台 Wire2 网关每 30 秒核对本机连接的 PostgreSQL 授权。启用 Redis 时，OAuth 撤销 worker 还会在确认任务已提交并完成后发布 `mp:im:revoke`。各网关收到通知后立即触发复核，并在 Redis 恢复订阅时补一次检查。频道使用与 `mp:revocation` 相同的部署命名空间。
+
+用户主动撤销应用授权时，R1 的完成记录通过同一通知路径触发复核。受影响的是使用该应用用户 Bearer 建立的连接。关闭后原协议凭据和恢复票据都会被拒绝，同宿主的其他有效授权继续服务。
 
 扫描按租户批量调用平台授权函数。设备会话、宿主会话、租户与宿主状态，以及 Bearer 客户端绑定的用户授权均按首连规则检查。确认当前授权失效后，网关先发加密的 `SESSION(REVOKED)`，再以 WebSocket 1008 关闭。数据库读取失败时记录诊断并等待下一轮复核。
 

@@ -15,7 +15,10 @@ use mp_observability::types::Secret;
 use serde::Serialize;
 
 use super::IM_REVOCATION_CHANNEL;
-use crate::repository::RepositoryError;
+use crate::{
+    repository::{diesel_impl::revocation::RevokedCredentialDigests, RepositoryError},
+    services::credential_hint_cache::{delete_hints, CredentialHintKind},
+};
 
 const PG_CHANNEL: &str = "mp_oauth_revocation_done";
 const REDIS_CHANNEL: &str = "mp:revocation";
@@ -58,6 +61,32 @@ impl RevocationNotifications {
                 Vec::new()
             }
         }
+    }
+
+    /// Evicts the affected cache keys after the fenced transaction commits.
+    pub(super) async fn evict_hints(&self, revoked: &RevokedCredentialDigests) {
+        tokio::join!(
+            self.evict_kind(CredentialHintKind::ManifestToken, &revoked.manifests),
+            self.evict_kind(CredentialHintKind::DeviceSession, &revoked.device_sessions),
+            self.evict_kind(CredentialHintKind::AccessToken, &revoked.access_tokens),
+        );
+    }
+
+    /// Deletes committed hints with a deadline, leaving PostgreSQL authoritative.
+    async fn evict_kind(&self, kind: CredentialHintKind, digests: &[[u8; 32]]) {
+        if digests.is_empty() {
+            return;
+        }
+        let deleted = matches!(
+            tokio::time::timeout(DELIVERY_TIMEOUT, delete_hints(&self.cache, kind, digests)).await,
+            Ok(Ok(()))
+        );
+        tracing::debug!(
+            kind = kind.name(),
+            count = digests.len(),
+            deleted,
+            "OAuth revocation cache eviction processed"
+        );
     }
 
     /// Forwards collected completions after the worker has passed its database fence.
@@ -131,7 +160,7 @@ fn read_committed_receipts(conn: &mut PgConnection) -> Result<Vec<Receipt>, Repo
     Ok(diesel::sql_query(
         "SELECT id AS job_id, reason FROM mp_auth.revocation_job
          WHERE id = ANY($1) AND state = 'done'
-           AND reason IN ('user_banned', 'user_deleted', 'device_revoked', 'host_session_revoked',
+           AND reason IN ('consent_revoked', 'user_banned', 'user_deleted', 'device_revoked', 'host_session_revoked',
                           'tenant_suspended', 'host_app_suspended')
          ORDER BY id /* system */",
     )

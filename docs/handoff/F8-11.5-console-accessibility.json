@@ -1,0 +1,191 @@
+{
+  "expectedScans": 12,
+  "scans": [
+    {
+      "app": "developer",
+      "screen": "login",
+      "width": 1280,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 35,
+      "violations": []
+    },
+    {
+      "app": "developer",
+      "screen": "login",
+      "width": 768,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 35,
+      "violations": []
+    },
+    {
+      "app": "developer",
+      "screen": "home",
+      "width": 1280,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 40,
+      "violations": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "targets": [
+            [
+              ".max-w-240px"
+            ],
+            [
+              ".n-notification-main"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "app": "developer",
+      "screen": "home",
+      "width": 768,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 40,
+      "violations": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "targets": [
+            [
+              ".max-w-240px"
+            ],
+            [
+              ".n-notification-main"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "app": "tenant",
+      "screen": "login",
+      "width": 1280,
+      "language": "zh-CN",
+      "version": "4.14.1",
+      "passedRules": 35,
+      "violations": []
+    },
+    {
+      "app": "tenant",
+      "screen": "login",
+      "width": 768,
+      "language": "zh-CN",
+      "version": "4.14.1",
+      "passedRules": 35,
+      "violations": []
+    },
+    {
+      "app": "tenant",
+      "screen": "home",
+      "width": 1280,
+      "language": "zh-CN",
+      "version": "4.14.1",
+      "passedRules": 41,
+      "violations": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "targets": [
+            [
+              ".max-w-240px"
+            ],
+            [
+              ".n-notification-main"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "app": "tenant",
+      "screen": "home",
+      "width": 768,
+      "language": "zh-CN",
+      "version": "4.14.1",
+      "passedRules": 41,
+      "violations": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "targets": [
+            [
+              ".max-w-240px"
+            ],
+            [
+              ".n-notification-main"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "app": "operations",
+      "screen": "login",
+      "width": 1280,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 35,
+      "violations": []
+    },
+    {
+      "app": "operations",
+      "screen": "login",
+      "width": 768,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 35,
+      "violations": []
+    },
+    {
+      "app": "operations",
+      "screen": "home",
+      "width": 1280,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 45,
+      "violations": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "targets": [
+            [
+              ".max-w-240px"
+            ],
+            [
+              ".n-notification-main"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "app": "operations",
+      "screen": "home",
+      "width": 768,
+      "language": "en-US",
+      "version": "4.14.1",
+      "passedRules": 45,
+      "violations": [
+        {
+          "id": "region",
+          "impact": "moderate",
+          "targets": [
+            [
+              ".max-w-240px"
+            ],
+            [
+              ".n-notification-main"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

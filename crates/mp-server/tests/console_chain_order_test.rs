@@ -5,17 +5,283 @@
 mod console_doubles;
 
 use actix_web::{test as atest, web, App, HttpMessage, HttpRequest};
+use chrono::{DateTime, Utc};
 use console_doubles::{RecordingChecker, SYSTEM, TENANT};
+use futures_util::future::LocalBoxFuture;
 use mp_contract::server::Handle;
 use mp_contract::{AdminTenantsList, MethodSpec, Surface, TenantSettingsUpdate};
-use mp_server::errors::JsonApiError;
+use mp_server::config::AppConfig;
+use mp_server::errors::{ErrorCode, JsonApiError};
 use mp_server::middleware::i18n::I18nMiddleware;
 use mp_server::middleware::RequestIdMiddleware;
 use mp_server::roles::Surface as RoleSurface;
+use mp_server::services::auth::console::{
+    AccountKind, Audience, ConsoleIdentity, ConsoleJwt, ConsoleSessionAccess,
+};
+use mp_server::surfaces::console::{ConsoleAuth, ConsoleSessionLookup, JwtConsoleTokens};
 use mp_server::surfaces::{self, console::Guarded};
+use mp_server::worker::Clock;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use uuid::Uuid;
+
+/// A signed developer JWT authenticates on Dev; the Tenant surface rejects it before the session lookup.
+#[actix_web::test]
+async fn should_reject_dev_token_on_tenant_surface() {
+    let directory = tempfile::tempdir().unwrap();
+    let secrets = ["d".repeat(32), "t".repeat(32), "o".repeat(32)];
+    let env = [
+        ("JWT_SECRET_DEV".into(), secrets[0].clone()),
+        ("JWT_SECRET_TENANT".into(), secrets[1].clone()),
+        ("JWT_SECRET_OPS".into(), secrets[2].clone()),
+    ]
+    .into();
+    let config = AppConfig::load_from(directory.path(), &env).unwrap();
+    let now = Arc::new(TestTime(AtomicI64::new(1_900_000_000)));
+    let jwt = ConsoleJwt::from_config(&config.jwt.console, now.clone())
+        .unwrap()
+        .unwrap();
+    let subject = ConsoleIdentity {
+        tenant_id: TENANT,
+        user_id: 71,
+        public_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        kind: AccountKind::Developer,
+        mfa: true,
+    };
+    let token = jwt.issue_access(Audience::Dev, &subject).unwrap();
+    for (audience, identity, ttl, key) in [
+        (Audience::Dev, subject, 3600, &secrets[0]),
+        (
+            Audience::Tenant,
+            ConsoleIdentity {
+                kind: AccountKind::TenantStaff,
+                ..subject
+            },
+            3600,
+            &secrets[1],
+        ),
+        (
+            Audience::Ops,
+            ConsoleIdentity {
+                tenant_id: SYSTEM,
+                kind: AccountKind::Operator,
+                mfa: false,
+                ..subject
+            },
+            1800,
+            &secrets[2],
+        ),
+    ] {
+        use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
+        let issued = jwt.issue_access(audience, &identity).unwrap();
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.set_audience(&[audience.as_str()]);
+        validation.validate_exp = false;
+        let claims = decode::<serde_json::Value>(
+            &issued,
+            &DecodingKey::from_secret(key.as_bytes()),
+            &validation,
+        )
+        .unwrap()
+        .claims;
+        assert_eq!(claims["iss"], "mp-platform");
+        assert_eq!(claims["token_type"], "access");
+        assert_eq!(claims["uid"], identity.user_id);
+        assert_eq!(claims["sid"], identity.session_id.to_string());
+        assert_eq!(claims["mfa"], identity.mfa);
+        assert_eq!(
+            claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
+            ttl
+        );
+        assert!(claims.get("device_id").is_none());
+    }
+    assert!(matches!(
+        jwt.issue_access(Audience::Ops, &subject),
+        Err(ErrorCode::TokenInvalid)
+    ));
+    let sessions = Arc::new(OneSession {
+        subject,
+        active: AtomicBool::new(true),
+        lookups: AtomicUsize::new(0),
+    });
+    let verifier = Arc::new(JwtConsoleTokens::new(jwt, sessions.clone()));
+    let app = atest::init_service(App::new().configure(|cfg| {
+        for surface in [Surface::Dev, Surface::Tenant] {
+            cfg.service(
+                web::scope(surface.prefix())
+                    .wrap(ConsoleAuth::new(surface, verifier.clone()))
+                    .route(
+                        "/user/info",
+                        web::get().to(|| async { actix_web::HttpResponse::Ok().finish() }),
+                    ),
+            );
+        }
+    }))
+    .await;
+    let request = |path| {
+        atest::TestRequest::get()
+            .uri(path)
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request()
+    };
+    assert_eq!(
+        Audience::from_path_prefix("/api/v1/tenant/user/info"),
+        Some(Audience::Tenant)
+    );
+    assert_eq!(
+        Audience::from_path_prefix("/api/v1/admin"),
+        Some(Audience::Ops)
+    );
+    assert_eq!(
+        Audience::from_path_prefix("/api/v1/developer/user/info"),
+        None
+    );
+    let denied = atest::call_service(&app, request("/api/v1/tenant/user/info")).await;
+    assert_eq!(denied.status(), 401);
+    let body: serde_json::Value = atest::read_body_json(denied).await;
+    assert_eq!(body["code"], 1102);
+    assert_eq!(sessions.lookups.load(Ordering::Relaxed), 0);
+
+    let allowed = atest::call_service(&app, request("/api/v1/dev/user/info")).await;
+    assert_eq!(allowed.status(), 200);
+    assert_eq!(sessions.lookups.load(Ordering::Relaxed), 1);
+
+    sessions.active.store(false, Ordering::Relaxed);
+    let revoked = atest::call_service(&app, request("/api/v1/dev/user/info")).await;
+    assert_eq!(revoked.status(), 401);
+    let body: serde_json::Value = atest::read_body_json(revoked).await;
+    assert_eq!(body["code"], 1102);
+    assert_eq!(sessions.lookups.load(Ordering::Relaxed), 2);
+
+    now.0.fetch_add(3600, Ordering::Relaxed);
+    let expired = atest::call_service(&app, request("/api/v1/dev/user/info")).await;
+    assert_eq!(expired.status(), 401);
+    let body: serde_json::Value = atest::read_body_json(expired).await;
+    assert_eq!(body["code"], 1101);
+    assert_eq!(sessions.lookups.load(Ordering::Relaxed), 2);
+}
+
+/// A forward-only test clock for exact expiry boundaries.
+struct TestTime(AtomicI64);
+
+impl Clock for TestTime {
+    fn now(&self) -> DateTime<Utc> {
+        DateTime::from_timestamp(self.0.load(Ordering::Relaxed), 0).unwrap()
+    }
+}
+
+/// A session directory with one account-bound Dev session.
+struct OneSession {
+    subject: ConsoleIdentity,
+    active: AtomicBool,
+    lookups: AtomicUsize,
+}
+
+impl ConsoleSessionLookup for OneSession {
+    fn require_active(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> LocalBoxFuture<'static, Result<ConsoleSessionAccess, ErrorCode>> {
+        self.lookups.fetch_add(1, Ordering::Relaxed);
+        let active = self.active.load(Ordering::Relaxed)
+            && (audience == Audience::Ops) == self.subject.tenant_id.is_nil()
+            && self.subject == *identity;
+        Box::pin(async move {
+            active
+                .then(|| ConsoleSessionAccess {
+                    locale: Some("en-US".to_owned()),
+                    mfa_restricted: false,
+                })
+                .ok_or(ErrorCode::TokenInvalid)
+        })
+    }
+}
+
+/// A signed, unenrolled operator credential reaches only the account recovery routes.
+#[actix_web::test]
+async fn restricts_unverified_operator_before_console_handlers() {
+    use actix_web::{http::Method, HttpResponse};
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        directory.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = ConsoleJwt::from_config(
+        &config.jwt.console,
+        Arc::new(TestTime(AtomicI64::new(1_900_000_000))),
+    )
+    .unwrap()
+    .unwrap();
+    let subject = ConsoleIdentity {
+        tenant_id: SYSTEM,
+        user_id: 72,
+        public_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        kind: AccountKind::Operator,
+        mfa: false,
+    };
+    let token = jwt.issue_access(Audience::Ops, &subject).unwrap();
+    let verifier = Arc::new(JwtConsoleTokens::new(
+        jwt,
+        Arc::new(OneSession {
+            subject,
+            active: AtomicBool::new(true),
+            lookups: AtomicUsize::new(0),
+        }),
+    ));
+    let routes = [
+        (Method::GET, "/menu/user", false),
+        (Method::POST, "/auth/mfa:enroll", true),
+        (Method::POST, "/auth/mfa:verify", true),
+        (Method::POST, "/auth/mfa:disable", true),
+        (Method::GET, "/user/info", true),
+        (Method::POST, "/auth/logout", true),
+        (Method::GET, "/auth/mfa:enroll", false),
+        (Method::POST, "/auth/mfa:enroll-extra", false),
+        (Method::GET, "/user/info/private", false),
+    ];
+    let app = atest::init_service(App::new().service({
+        let mut scope = web::scope(Surface::Admin.prefix());
+        for (method, path, _) in &routes {
+            scope = scope.route(
+                path,
+                web::method(method.clone()).to(|| async { HttpResponse::Ok().finish() }),
+            );
+        }
+        scope.wrap(ConsoleAuth::new(Surface::Admin, verifier))
+    }))
+    .await;
+    for (method, path, allowed) in routes {
+        let response = atest::call_service(
+            &app,
+            atest::TestRequest::default()
+                .method(method.clone())
+                .uri(&format!("{}{path}", Surface::Admin.prefix()))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(
+            response.status().as_u16(),
+            if allowed { 200 } else { 403 },
+            "{method} {path}"
+        );
+        if !allowed {
+            let body: serde_json::Value = atest::read_body_json(response).await;
+            assert_eq!(body["code"], 1103);
+        }
+    }
+}
 
 /// Counts handler executions; a handler run is where the idempotency record would be written.
 #[derive(Clone, Default)]

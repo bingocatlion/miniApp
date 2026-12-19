@@ -42,9 +42,17 @@ if grep -Eq '^zip = ' crates/mp-server/Cargo.toml; then
     echo 'exported IM host retains the miniapp seed ZIP dependency' >&2
     exit 1
 fi
-test "$(cat SOURCE_REVISION)" = "$(git -C "$repo_root" rev-parse HEAD)"
+source_revision=$(cat SOURCE_REVISION)
+test "$source_revision" = "$(git -C "$repo_root" rev-parse HEAD)"
+for path in deploy/staging/im/Dockerfile deploy/staging/im/Dockerfile.dockerignore; do
+    if [[ ! -f "$path" ]]; then
+        printf 'exported IM host is missing the gateway image build input %s\n' "$path" >&2
+        exit 1
+    fi
+    git -C "$repo_root" show "$source_revision:$path" | cmp - "$path"
+done
 sh scripts/migrate/scylla-migrations.sh crates/mp-server/scylla/migrations crates/mp-im/scylla/migrations >/dev/null
-scylla_migrations=$(git -C "$repo_root" ls-tree -r --name-only "$(cat SOURCE_REVISION)" \
+scylla_migrations=$(git -C "$repo_root" ls-tree -r --name-only "$source_revision" \
     -- crates/mp-server/scylla/migrations crates/mp-im/scylla/migrations)
 while IFS= read -r path; do
     if [[ ! -f "$path" ]]; then
@@ -58,6 +66,12 @@ grep -Eq '^mp-im ' <<< "$deps"
 grep -Eq '^diesel ' <<< "$deps"
 if grep -Eq '^mp-(miniapp|dist|sdk)' <<< "$deps"; then
     echo 'exported IM host depends on a platform business or SDK package' >&2
+    exit 1
+fi
+gateway_deps=$(cargo tree --locked -p mp-im --no-default-features --features gateway-bin \
+    --edges normal,build --prefix none --format '{p}')
+if grep -Eq '^mp-(server|miniapp|dist|sdk)' <<< "$gateway_deps"; then
+    echo 'exported standalone image requires the compatibility host or a platform business package' >&2
     exit 1
 fi
 cargo build --locked -p mp-server -p mp-im -p mp-migrate --no-default-features \
@@ -170,8 +184,17 @@ PY
         standalone_process::standalone_delivery::should_finish_offline_push_with_external_endpoint_broker \
         STANDALONE_OFFLINE_PUSH_DRAIN_PASS --ignored
     run_runtime_case \
+        standalone_process::standalone_delivery::should_recover_offline_intents_after_a_gateway_crashes \
+        'STANDALONE_OFFLINE_INTENT_RECOVERY_PASS expired=5 settled=300' --ignored
+    run_runtime_case \
+        standalone_process::standalone_delivery::should_retry_only_unsettled_offline_push_endpoints \
+        'STANDALONE_OFFLINE_ENDPOINT_SETTLEMENT_PASS fcm=1 harmony=2' --ignored
+    run_runtime_case \
         standalone_process::standalone_delivery::readiness::should_report_not_ready_when_gateway_database_permissions_are_lost \
         'STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2' --ignored
+    run_runtime_case \
+        standalone_process::standalone_delivery::readiness::should_export_push_credential_metrics_from_the_standalone_process \
+        'STANDALONE_PUSH_METRICS_PASS providers=3' --ignored
     run_runtime_case \
         standalone_process::standalone_delivery::readiness::should_refuse_new_websockets_while_draining \
         'STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1' --ignored

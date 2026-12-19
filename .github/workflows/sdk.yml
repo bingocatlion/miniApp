@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: 22
       - run: node --test scripts/ci/static-checks.test.mjs sdk/scripts/toolchain-env.test.mjs sdk/scripts/build-wasm-packaging.test.mjs
+      - run: node --test scripts/ci/source-workflows.test.mjs sdk/scripts/verify-feature-matrix.test.mjs sdk/scripts/build-dart.test.mjs
+      - run: node --test sdk/scripts/check-size-report.test.mjs
       - run: node scripts/ci/sdk-static.mjs
 
   sdk-bridge-fixtures:

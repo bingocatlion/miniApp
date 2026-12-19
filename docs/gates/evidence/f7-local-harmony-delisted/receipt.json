@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 11.3 Harmony local E-HOST-02",
+  "checkout_revision": "59e71bbc744b65acf49aaf36617f641aebf8bb41",
+  "native_harmony_base_revision": "f2881d00a999191e041ab3b3c508986e603c3198",
+  "runtime": {
+    "napi": "macOS Node",
+    "distribution": "local mp-server",
+    "database": "Docker PostgreSQL 17",
+    "dimina_config": "1.8.0",
+    "dimina_presentation": "host boundary fixture"
+  },
+  "artifact_digests": {
+    "native_archive_sha256": "3c2dd9c50c1b5666f992a951198f9bbd0e1dc6617de6ef6a4df0bad732b7148f",
+    "distribution_binary_sha256": "4411c184533b500e50e68569dff192474a99501a6b7c986f13e5754ae2d79a9d",
+    "migration_binary_sha256": "db105fb5d745f8b51528c9065572a9afc377f18d068219b3136c736c0d450db6"
+  },
+  "online_refusal_code": 9018,
+  "harmony_contract": {
+    "signedRegistrations": 1,
+    "launchResponses": [
+      {
+        "status": 200,
+        "code": 0,
+        "allowed": true,
+        "reason": null,
+        "action": null,
+        "hasTicket": true
+      },
+      {
+        "status": 200,
+        "code": 0,
+        "allowed": false,
+        "reason": "delisted",
+        "action": "keep",
+        "hasTicket": false
+      }
+    ],
+    "offlineAttempts": {
+      "launchChecks": 1,
+      "registrations": 2
+    },
+    "offlineRefusalCodes": [
+      9018,
+      9018,
+      9018
+    ],
+    "cachedAfterReopen": true,
+    "manifestRequests": 1,
+    "packageDownloads": 1,
+    "containerCreationsAfterDelisting": 0,
+    "uninstallAttemptsAfterDelisting": 0,
+    "retainedPackageDigest": "7fcf3fd2467f25ec734a98c31e165147ca5ef6799c2a881b19d4f338451bc0a4",
+    "listingRestored": true
+  },
+  "verification": {
+    "native_napi": 2,
+    "compiled_sdk": 2,
+    "launch_wrapper": 7,
+    "dimina_extensions": 4,
+    "total_passed": 15,
+    "failed": 0
+  },
+  "fixture_regression": {
+    "http_502_on_offline_reenrollment": 9001,
+    "socket_disconnect_on_offline_reenrollment": 9018
+  },
+  "pending": [
+    "Harmony NEXT on-device Dimina presentation"
+  ]
+}

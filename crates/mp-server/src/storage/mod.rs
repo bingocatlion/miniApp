@@ -8,6 +8,8 @@ pub mod error;
 pub mod local;
 mod object_key;
 pub use object_key::ObjectKey;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod package_integrity;
 mod signing;
 pub mod traits;
 mod transfer;

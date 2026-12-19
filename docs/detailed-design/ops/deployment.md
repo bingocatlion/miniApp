@@ -215,7 +215,7 @@ kubectl kustomize deploy/staging/im
 
 清单设置 `UPDATES_CLUSTER_TOTAL_SHARDS=2`，并通过 Downward API 将每个 Pod 的 `metadata.uid` 注入 `MP_IM_POD_UID`。两个副本在同一 Redis 命名空间各自注册独立节点号，并使用 Redis 转发实时更新。显式 `UPDATES_CLUSTER_NODE_ID` 优先，采用显式配置时须为每个实例指定独立数字。验收时同时检查 Redis 注册表中的两个节点。
 
-PostgreSQL 服务登录用于 IM 授权策略事件和到期 worker 时，沿用 `ab_im_worker`、`mp_identity_app` 与 `mp_platform_worker` 的运行时权限。前者访问 IM 队列，后两者提供核心刷新会话和撤销 outbox 所需的写入权限及后台租户策略。就绪验证可用一条测试策略事件和一个到期会话，分别观察事件送达、会话撤销和两条通知送达。
+PostgreSQL 服务登录用于 IM 授权策略事件和到期 worker 时，沿用 `ab_im_worker`、`mp_identity_app` 与 `mp_platform_worker` 的运行时权限。`ab_im_worker` 访问 IM 队列，`mp_identity_app` 在目标租户事务内写入核心刷新会话和撤销 outbox。迁移 `0079` 和角色授权就绪后，派发器通过 `SET LOCAL ROLE mp_platform_worker` 批量认领到期通知。就绪验证可用一条测试策略事件和一个到期会话，观察事件送达、会话撤销和两条通知送达。
 
 预发的 `RUN_MODE=staging` 需要已接入的非本地 KMS 实现。开发文件 KMS 只供本地验收。预发验收逐一检查两 Pod 的 `/api/v1/health/ready` 返回 200 且 `checks.im=ok`，再验证入口域名的 WSS 升级。
 
@@ -360,9 +360,12 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 独立进程合同启动单台 `mp-im-gateway`、单独的 Auth、PostgreSQL 和 Redis。SDK 确认 10,000 条 Noise 会话持续认证。夹具按设备数为回环 Auth 进程配置请求窗口，容纳同一客户端的凭据交换。独立网关记录设备登记峰值、断开后设备数和本机 WebSocket 入队耗时。可通过 `RUST_LOG=info,mp_im::gateway_telemetry=debug` 开启同一组观测。成功入队计时从构造账号更新包开始，到本机 WebSocket 出站队列接受更新结束。
 
+同批回执的 `offlineDispatchEnqueueP95Ms` 计量消息事务内成功插入 PostgreSQL 推送意图的耗时，标注 `offlineDispatchEnqueueScope=postgres_intent_insert`。`offlineDispatchCommitP95Ms` 从解析消息所属宿主的数据库范围开始，到 PostgreSQL 确认提交结束，标注 `offlineDispatchCommitScope=postgres_message_transaction`。每个产生至少一条派发意图的事务记录一个提交样本。压测每次发送一条私聊消息，并逐条核对插入和提交样本。派发 worker 在提交后判断设备是否离线并选择通道。早期的进程内队列回执沿用原始口径。
+
 ```sh
 cargo build --locked -p mp-im --features gateway-bin --bin mp-im-gateway
 MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/debug/mp-im-gateway" \
+MP_TEST_PG_STORAGE=volume \
 MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
   cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
   --test im_platform_device_id_postgres_test -- \
@@ -370,13 +373,24 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
   --exact --include-ignored --nocapture
 ```
 
+`MP_TEST_PG_STORAGE=volume` 使用一次性 Docker 卷测量 PostgreSQL 提交。测试环境默认使用 tmpfs，适合复跑功能合同。回执记录存储类型和 PostgreSQL 提交设置，结束后清理专用容器及其匿名卷。
+
 复测可迁移源码包时，仍从原工作区运行同一压测合同。把 `MP_TEST_STANDALONE_GATEWAY_BIN`、`MP_TEST_STANDALONE_AUTH_BIN` 和 `MP_TEST_MIGRATE_BIN` 分别指向从同一导出工作区构建的 `mp-im-gateway`、`mp-server` 和 `mp-migrate`。`MP_TEST_STANDALONE_AUTH_SOURCE_DIR` 指向解包目录中的 `crates/mp-server`，用于加载语言资源和 Casbin 配置。源码包性能回执记录源提交和归档 SHA-256。 [源码包构建](../services/mp-server.md#postgresql-im-源码迁移)
+
+PostgreSQL 重试基线测量 `enqueue_retry` 接收一条待重试记录到提交返回的耗时。夹具使用 `ab_im_app` 写入 100 条不同事件，再通过独立的 `ab_im_worker` 连接核对所有键、待重试状态和 60 秒退避。供应商通知送达时延由 F5 8.2 验收。
+
+```sh
+scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
+  --test updates_postgres_runtime_test -- postgres_measures_durable_push_retry_enqueue --exact --nocapture
+```
 
 本地 PG17.12 兼容网关保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项均归零。50 条私聊送达 p95 为 37.72 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.54 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
 
 独立网关在本机以 12 个监听 worker 保持 10,000 条已认证连接 30.005 秒。设备登记峰值为 10,000，断开后归零。50 条私聊送达 p95 为 15.35 ms，100 个本机 WebSocket 入队样本的 p95 为 0.188 ms。 [独立进程实测基线](../../../perf/baseline/im.json)
 
 源码包 `785a3e94` 复测的建连爬升为 34.413 秒。10,000 条认证连接保持 30.006 秒。50 条私聊送达 p95 为 16.223 ms，100 个本机 WebSocket 入队样本的 p95 为 0.213 ms。爬升期间观测到同机另有 Cargo 构建。 [源码包实测回执](../../../perf/baseline/im.json)
+
+`ce9a30b4` 的独立网关复测使用本机 Docker PostgreSQL 17.12 和 Redis 7.4.12。建连爬升 48.289 秒，10,000 条认证连接保持 30.007 秒。50 条私聊送达 p95 为 31.350 ms，100 次本机 WebSocket 入队 p95 为 0.275 ms。设备登记峰值为 10,000，断开后归零。 [复测回执](../../../perf/baseline/im.json)
 
 ## 4. mp-server 角色、扩缩与规格
 
@@ -497,6 +511,24 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 密钥：引导凭据（`DATABASE_URL`、`REDIS_URL`、S3、`JWT_SECRET_*`、`CRON_AUTH_TOKEN`、日志 HMAC key）由 external-secrets 同步为 K8s Secret 挂环境变量；业务密钥（`OAUTH_SIGNING_KEY_REF`、`CDN_SIGN_KEY_REF`、`tenant_key`、TOTP DEK）只存 KMS 引用，进程运行时经 `SecretPort` 解封；镜像与 values 文件中禁止明文（CI gitleaks）。启动时校验所有必填键，缺失即退出（fail-fast）。
 
+控制台签名配置由 Secret 设施成组注入。为 `JWT_SECRET_DEV`、`JWT_SECRET_TENANT` 和 `JWT_SECRET_OPS` 各生成一份独立的随机密钥，每份至少 32 字节。三项也可通过 `[jwt.console]` 下的 `secret_dev`、`secret_tenant`、`secret_ops` 设置，或通过 `APP__JWT__CONSOLE__SECRET_*` 覆盖。任一已配置组出现缺项、长度不足或两面重复时，进程在监听前退出，错误只列配置项名称。
+
+分发凭据和限流的默认环境配置如下。对应 TOML 字段见默认配置的 `[dist]` 节。扁平环境变量覆盖 TOML，`APP__DIST__*` 具有更高优先级，例如 `APP__DIST__LAUNCH_CHECK_RPM_PER_DEVICE`。
+
+```dotenv
+HOST_SIGN_WINDOW_SECS=300
+HOST_SIG_REPLAY_TTL_SECS=600
+MANIFEST_TOKEN_TTL_DAYS=30
+MANIFEST_TOKEN_OVERLAP_DAYS=7
+LAUNCH_TICKET_TTL_HOURS=24
+DIST_MANIFEST_RPM_PER_TOKEN=60
+DIST_MANIFEST_RPM_PER_IP=1200
+DIST_MANIFEST_RPM_PER_HOST=20000
+DIST_LAUNCH_CHECK_RPM_PER_DEVICE=30
+```
+
+每个分发副本使用相同配置。清单令牌按每 24 小时一天计算，部署设置作用于后续签发和轮换。将重叠期设为 0 会在轮换时使旧令牌到期。已有票据和未轮换清单令牌继续按库内截止时刻校验。滚动更新先应用核心迁移 `0090`，旧进程在切换前使用原有默认值。
+
 本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。
 
 #### Vault Transit
@@ -532,6 +564,12 @@ DEVICE_CERT_SIGNING_KEY_REF=vault:im-device-cert#1
 5. 回滚：`helm rollback`（≤ 5 分钟）；数据库只回滚应用不回滚 schema（expand-only 保证旧版本可跑）；contract 阶段迁移（删列 / 删表）单独发布，至少隔一个列车。
 6. SDK 兼容：发布前 `MIN_SDK_VERSION` 不得跳过兼容窗口（API §8）。
 7. 冻结：错误预算耗尽（`nfr` §2）只允许修复发布。
+
+### Casbin 域切换（核心迁移 0080）
+
+升级窗口内先停止旧 API 实例和 `sync_casbin_policies`，再运行核心迁移，随后启动使用 UUID 域的 API 和同步工具。迁移错误会列出有歧义或无法归属的规则 ID、类型和域值。历史启动写入的 `default` 也需要能映射到实际租户。依报错修正租户或规则配置后重新执行迁移。
+
+回到仍按域名读取策略的应用版本时，在恢复旧实例之前执行 0080 的反向迁移。它按租户当前的域名恢复规则。 [数据库规则](../db/schema.md)
 
 ## 12. 备份与灾备
 

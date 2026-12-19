@@ -221,6 +221,14 @@ pub trait TenantRepository: Send + Sync {
     /// 创建租户
     async fn create(&self, tenant: NewTenantEntity) -> Result<TenantEntity, RepositoryError>;
 
+    /// Creates a platform tenant together with its default console policy.
+    async fn create_with_policy_catalog(
+        &self,
+        tenant: NewTenantEntity,
+    ) -> Result<TenantEntity, RepositoryError> {
+        self.create(tenant).await
+    }
+
     /// 更新租户
     async fn update(
         &self,

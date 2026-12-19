@@ -63,7 +63,7 @@ pub fn sampled(version_id: Uuid, ratio: i32) -> bool {
 
 `decide{decision, reason?, checklist, expected_revision}`：
 1. `state = claimed` 否则 `ReviewNotClaimed`（3204）；`decided_by = claimed_by = actor` 否则 `ReviewNotClaimed`；`actor ≠ submitted_by` 否则 `ReviewerConflict`（触发器 `trg_review_no_self` 兜底）。
-2. checklist：模板中 `required=true` 的 item 必须有值；`reject` 必须 `reason`（≥ 10 字）；否则 `InvalidParams{fields}`。
+2. `checklist` 以模板项的 `key` 为键提交答案。服务端校验已保存的模板快照及必填项，只合并答案。驳回原因去除首尾空白后至少 10 字。无效字段返回 `InvalidParams{fields}`，清单字段以 `checklist.<key>` 标识。
 3. 写 `state=approved|rejected, decided_by, decided_at, reason, checklist`。
 4. 版本推进（同事务，锁 `miniapp` → `version`）：
    - stage=tenant & reject → `version=rejected`。
@@ -71,6 +71,8 @@ pub fn sampled(version_id: Uuid, ratio: i32) -> bool {
    - stage=platform & approve → `approved`；reject → `rejected`。
 5. `approved` 时：把 `version.declared_capabilities/scopes` 中经 `tenant.apps.capabilities.decide` 已批的部分保持不变；未批部分保留为待批（发布门禁 `capabilities_approved` 会拦截）。
 6. outbox：webhook `review.decided{version_ref, stage, decision, reason}`（对两个环境的 oauth_client，按订阅）；notify 提交人 + 组织 Admin；平台 stage 新建时 notify 平台复核员组；analytics `ReviewDecided{stage, decision, duration_secs = decided_at − created_at}`；search `versions_` upsert；审计。
+
+租户审核员在当前域名的 `POST /api/v1/tenant/reviews/{id}:decide` 提交裁决。请求携带本次操作的 UUIDv7 `X-Request-Id`，例如 `{"decision":"approve","checklist":{"privacy_policy_present":true},"expected_revision":4}`。成功响应包含 `review_id`、审核修订 `revision`、`review_state`、`version_id`、`version_state` 和可空的 `platform_review_id`。相同请求 ID 和内容返回已提交的结果，权限和领取人校验在读取幂等回执前执行。
 
 ## 6. 审核模板
 

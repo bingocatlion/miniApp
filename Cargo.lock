@@ -2113,6 +2113,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "comprehensive-tests"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "config"
 version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4265,11 +4273,22 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error 2.0.1",
 ]
 
 [[package]]
@@ -5404,9 +5423,19 @@ dependencies = [
 name = "mp-sdk-c-abi-core"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "mp-im-protocol",
+ "mp-sdk-core",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
  "tracing",
+ "url",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -5441,13 +5470,20 @@ dependencies = [
  "mp-im-protocol",
  "mp-kernel",
  "num-bigint 0.4.8",
+ "oxideav-core",
+ "oxideav-mkv",
+ "oxideav-pixfmt",
+ "oxideav-vp8",
+ "oxideav-vp9",
  "parking_lot 0.12.5",
  "pbkdf2",
  "percent-encoding",
+ "png",
  "proptest",
  "prost 0.12.6",
  "rand 0.8.8",
  "redb",
+ "regex",
  "reqwest 0.12.28",
  "rexie",
  "ring",
@@ -5476,6 +5512,15 @@ dependencies = [
  "web-time",
  "ws_stream_wasm",
  "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
+name = "mp-sdk-dart-platform"
+version = "0.1.0"
+dependencies = [
+ "mp-sdk-c-abi-core",
+ "serde_json",
  "zeroize",
 ]
 
@@ -5521,7 +5566,12 @@ dependencies = [
 name = "mp-sdk-harmony"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "ed25519-dalek 2.2.0",
  "mp-sdk-c-abi-core",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -5538,6 +5588,7 @@ dependencies = [
  "getrandom 0.2.17",
  "image",
  "js-sys",
+ "mp-contract",
  "mp-im-protocol",
  "mp-sdk-core",
  "once_cell",
@@ -5560,6 +5611,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
+ "zeroize",
 ]
 
 [[package]]
@@ -5592,6 +5644,7 @@ dependencies = [
  "config",
  "ctor",
  "dashmap 5.5.3",
+ "data-encoding",
  "diesel",
  "dotenvy",
  "duckdb",
@@ -5600,6 +5653,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "image",
  "jsonwebtoken",
  "lettre",
  "log",
@@ -5641,6 +5695,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
+ "sha1 0.10.7",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
@@ -5662,6 +5717,7 @@ dependencies = [
  "validator",
  "whatlang",
  "x509-parser",
+ "xxhash-rust",
  "yaml-rust",
  "zeroize",
  "zip",
@@ -5767,8 +5823,6 @@ dependencies = [
 [[package]]
 name = "netdev"
 version = "0.42.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e30af1a5073b82356d9317c18226826370b4288eba2f71c7e84e18bae51b3847"
 dependencies = [
  "block2",
  "dispatch2",
@@ -5850,8 +5904,6 @@ dependencies = [
 [[package]]
 name = "netwatch"
 version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fc0d4b4134425d9834e591b1a6f807ea365c6d941d738942215564af5f28a97"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -6338,6 +6390,53 @@ name = "outref"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
+
+[[package]]
+name = "oxideav-core"
+version = "0.1.43"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce90bfbe978dfc46d0c98d137b7c4566ac8eaae8c9209585eb53a8aedb0ef53c"
+dependencies = [
+ "bytemuck",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "oxideav-mkv"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24fb386ce649f86b1c38638d4988d90c5532af468b04f9c5d4574c1a66a578be"
+dependencies = [
+ "oxideav-core",
+]
+
+[[package]]
+name = "oxideav-pixfmt"
+version = "0.1.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1364b985b56d0a11a0220c3558064eeaca0e07d08bc9fbdc9e99475ae47766ef"
+dependencies = [
+ "oxideav-core",
+]
+
+[[package]]
+name = "oxideav-vp8"
+version = "0.2.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7e8dcf49bffa8c7dedbe4b040291ff4df3d5e2f863f40d51789ee642b99d15"
+dependencies = [
+ "oxideav-core",
+]
+
+[[package]]
+name = "oxideav-vp9"
+version = "0.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e612718ad22703e536b92053ec5762430a69aa80bc1fc72a23b824cac50aab0"
+dependencies = [
+ "oxideav-core",
+]
 
 [[package]]
 name = "p256"
@@ -7207,6 +7306,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
 
 [[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7566,6 +7671,7 @@ dependencies = [
  "pin-project-lite",
  "quinn",
  "rustls 0.23.46",
+ "rustls-native-certs 0.8.5",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -8036,7 +8142,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc6bf79ff24e648f6da1f8d1f011e9cac26491b619e6b9280f2b47f1774e6ee2"
 dependencies = [
  "fnv",
- "quick-error",
+ "quick-error 1.2.3",
  "tempfile",
  "wait-timeout",
 ]

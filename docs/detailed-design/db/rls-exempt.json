@@ -7,6 +7,7 @@
     "mp_auth.signing_key",
     "mp_analytics.backend_state",
     "casbin_rule",
+    "mp_identity.casbin_policy_revision",
     "routers",
     "mp_platform.worker_lease",
     "mp_platform.audit_partition_archive",

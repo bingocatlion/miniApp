@@ -38,10 +38,11 @@ target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
 
-# List of absolute paths to libraries that should be bundled with the plugin.
-# This list could contain prebuilt libraries, or libraries created by an
-# external build triggered from this build file.
-set(mp_sdk_bundled_libraries
-  ""
-  PARENT_SCOPE
-)
+# Stage the shared native library alongside the application executable.
+set(PLATFORM_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../lib/native/windows-x64/mp_sdk_dart_platform.dll")
+set(BUNDLED_LIBRARIES "")
+if(EXISTS "${PLATFORM_DLL}")
+  get_filename_component(PLATFORM_DLL "${PLATFORM_DLL}" ABSOLUTE)
+  list(APPEND BUNDLED_LIBRARIES "${PLATFORM_DLL}")
+endif()
+set(mp_sdk_bundled_libraries "${BUNDLED_LIBRARIES}" PARENT_SCOPE)

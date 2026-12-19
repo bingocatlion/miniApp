@@ -4,7 +4,7 @@
 //! arguments), `Accept-Language` / `X-SDK-Version`, a UUID v7 `X-Request-Id` on mutations,
 //! `Authorization: Bearer`, `X-Tenant-Id` on the admin (ops) surface, GET / DELETE inputs as
 //! query string and other inputs as JSON body, and envelope parsing (`code == 0` → `data`,
-//! with `pagination` folded into `{items, pagination}`; otherwise [`ManagementError::Api`]).
+//! with `pagination` folded into the result object; otherwise [`ManagementError::Api`]).
 //!
 //! Expired console sessions use a single-flight rotation followed by one replay, preserving
 //! the original request ID. Revision checks, R2–R4 handling and rate observations are separate.
@@ -12,6 +12,9 @@
 use mp_contract::{HttpMethod, MethodSpec, Surface, Transport};
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, rc::Rc};
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{Request, RequestCredentials, RequestInit, Response};
 use zeroize::Zeroizing;
 
 use super::credentials::{
@@ -24,7 +27,7 @@ const REFRESH_METHOD: &str = "auth.refresh";
 /// Static configuration of a [`ManagementPipeline`].
 #[derive(Debug, Clone)]
 pub struct PipelineConfig {
-    /// Server origin, e.g. `https://console.example.com` (no trailing slash needed).
+    /// Server origin with an optional gateway path prefix.
     pub base_url: String,
     /// `Accept-Language` value.
     pub accept_language: Option<String>,
@@ -75,6 +78,26 @@ struct Envelope {
     pagination: Option<serde_json::Value>,
 }
 
+/// Routing data derived from one generated catalog operation.
+pub struct BrowserRoute {
+    surface: Surface,
+    method: HttpMethod,
+    path: &'static str,
+    params: &'static [&'static str],
+}
+
+impl BrowserRoute {
+    /// Reads the same compile-time route as the typed management transport.
+    pub const fn from_method<M: MethodSpec>() -> Self {
+        Self {
+            surface: M::SURFACE,
+            method: M::METHOD,
+            path: M::PATH,
+            params: M::PATH_PARAMS,
+        }
+    }
+}
+
 /// HTTP transport for the generated management methods.
 #[derive(Clone)]
 pub struct ManagementPipeline {
@@ -93,6 +116,56 @@ impl ManagementPipeline {
             credentials: ManagementCredentialProvider::default(),
             tenant_id: Rc::default(),
         }
+    }
+
+    /// Creates a browser client for an HTTPS gateway or local loopback development.
+    pub fn for_origin(config: PipelineConfig) -> Result<Self, ManagementError> {
+        parse_gateway(&config.base_url)?;
+        Ok(Self::new(config))
+    }
+
+    /// Sends a catalog operation for a JS host that owns authentication and response policy.
+    /// The route and verb are selected in Rust. Browser request options retain the host's body and abort signal.
+    pub async fn exchange_browser(
+        &self,
+        route: BrowserRoute,
+        args: &[String],
+        options: RequestInit,
+        query: Option<&str>,
+    ) -> Result<Response, JsValue> {
+        if args.len() != route.params.len() {
+            return Err(JsValue::from_str("invalid management path arguments"));
+        }
+        let mut path = route.path.to_owned();
+        for (param, value) in route.params.iter().zip(args) {
+            let encoded = String::from(js_sys::encode_uri_component(value));
+            path = path.replace(&format!("{{{param}}}"), &encoded);
+        }
+        let prefix = console_prefix(route.surface)
+            .map_err(|_| JsValue::from_str("console surface unavailable"))?;
+        let mut url = url::Url::parse(&format!(
+            "{}{prefix}{path}",
+            self.config.base_url.trim_end_matches('/')
+        ))
+        .map_err(|_| JsValue::from_str("invalid management request URL"))?;
+        url.set_query(query.map(|query| query.strip_prefix('?').unwrap_or(query)));
+        options.set_method(match route.method {
+            HttpMethod::Get => "GET",
+            HttpMethod::Post => "POST",
+            HttpMethod::Put => "PUT",
+            HttpMethod::Patch => "PATCH",
+            HttpMethod::Delete => "DELETE",
+        });
+        options.set_credentials(RequestCredentials::Omit);
+        let request = Request::new_with_str_and_init(url.as_str(), &options)?;
+        if route.surface == Surface::Public {
+            request.headers().delete("Authorization")?;
+            request.headers().delete("X-Tenant-Id")?;
+        }
+        let window = web_sys::window().ok_or_else(|| JsValue::from_str("window unavailable"))?;
+        JsFuture::from(window.fetch_with_request(&request))
+            .await?
+            .dyn_into()
     }
 
     /// Sets (or clears) the Bearer access token.
@@ -127,12 +200,12 @@ impl ManagementPipeline {
                 "invalid console credentials".into(),
             ));
         }
-        let url = parse_origin(&self.config.base_url)
-            .map(|mut url| {
-                url.set_path(&format!("{}{path}", surface.prefix()));
-                url
-            })
-            .map_err(|_| ManagementError::InvalidInput("invalid console origin".into()))?;
+        let prefix = console_prefix(surface)?;
+        let mut url = parse_gateway(&self.config.base_url)?;
+        url.set_path(&format!(
+            "{}{prefix}{path}",
+            url.path().trim_end_matches('/')
+        ));
         self.credentials.replace(
             Some(access_token),
             Some(RefreshCredential {
@@ -147,6 +220,40 @@ impl ManagementPipeline {
     /// Sets (or clears) the default `X-Tenant-Id` sent on the admin (ops) surface.
     pub fn set_tenant_id(&self, tenant_id: Option<String>) {
         *self.tenant_id.borrow_mut() = tenant_id;
+    }
+}
+
+/// Allows a gateway prefix while applying the same transport and credential restrictions as platform origins.
+fn parse_gateway(input: &str) -> Result<url::Url, ManagementError> {
+    let invalid = || ManagementError::InvalidInput("invalid console origin".into());
+    let url = url::Url::parse(input).map_err(|_| invalid())?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid());
+    }
+    parse_origin(&url.origin().ascii_serialization()).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+/// Only embeds HTTP prefixes for management surfaces selected at compilation.
+fn console_prefix(surface: Surface) -> Result<&'static str, ManagementError> {
+    match surface {
+        Surface::Public => Ok(const { Surface::Public.prefix() }),
+        #[cfg(feature = "management-dev")]
+        Surface::Dev => Ok(const { Surface::Dev.prefix() }),
+        #[cfg(feature = "management-tenant")]
+        Surface::Tenant => Ok(const { Surface::Tenant.prefix() }),
+        #[cfg(feature = "management-ops")]
+        Surface::Admin => Ok(const { Surface::Admin.prefix() }),
+        _ => Err(ManagementError::InvalidInput(
+            "console surface unavailable".into(),
+        )),
     }
 }
 
@@ -187,7 +294,7 @@ async fn refresh_console(
     if let Some(language) = language.as_deref() {
         headers.push(("Accept-Language", language));
     }
-    let origin = PlatformOrigin::new(refresh.url.clone()).ok()?;
+    let origin = PlatformOrigin::new(refresh.url.clone(), None).ok()?;
     let reply = origin
         .post(refresh.url.clone(), &headers, body)
         .await
@@ -277,9 +384,15 @@ fn decode_envelope<T: for<'de> Deserialize<'de>>(raw: &[u8]) -> Result<T, Manage
             request_id: envelope.request_id,
         });
     }
-    let data = match envelope.pagination {
-        Some(pagination) => serde_json::json!({ "items": envelope.data, "pagination": pagination }),
-        None => envelope.data,
+    let data = match (envelope.pagination, envelope.data) {
+        (Some(pagination), serde_json::Value::Object(mut data))
+            if data.get("items").is_some_and(serde_json::Value::is_array) =>
+        {
+            data.insert("pagination".into(), pagination);
+            serde_json::Value::Object(data)
+        }
+        (Some(pagination), data) => serde_json::json!({ "items": data, "pagination": pagination }),
+        (None, data) => data,
     };
     serde_json::from_value(data).map_err(|e| ManagementError::InvalidResponse(e.to_string()))
 }
@@ -296,7 +409,7 @@ impl Transport for ManagementPipeline {
         let url = format!(
             "{}{}{}",
             self.config.base_url.trim_end_matches('/'),
-            M::SURFACE.prefix(),
+            console_prefix(M::SURFACE)?,
             path
         );
         let body = serde_json::to_value(&body)
@@ -395,6 +508,17 @@ mod tests {
         .unwrap();
         assert_eq!(page["items"][0], 1);
         assert_eq!(page["pagination"]["total"], 1);
+    }
+
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn should_decode_the_search_page_with_fallback_metadata() {
+        let page: mp_contract::DevSearchResponse = decode_envelope(
+            br#"{"code":0,"data":{"items":[{"kind":"app","app_id":"mp_app_01K4K37TAQFPTC7Z4H18K12EZV","name":"Weather","highlight":[]}],"fallback":true},"pagination":{"page":2,"page_size":20,"total":21,"total_pages":2}}"#,
+        )
+        .unwrap();
+        assert!(page.fallback);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.pagination.page, 2);
     }
 
     #[wasm_bindgen_test::wasm_bindgen_test]

@@ -273,6 +273,7 @@ fn test_progress_handler_adapter() {
 ///
 /// Behavior change (SDK-FIX 2): cancel is now supported in WASM. A well-formed
 /// id is accepted and a blank id is rejected; see the integration test.
+#[cfg(feature = "legacy-client")]
 #[wasm_bindgen_test]
 fn test_cancel_operation_interface() {
     use mp_sdk_wasm::WasmFileClient;

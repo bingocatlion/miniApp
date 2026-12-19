@@ -1,0 +1,78 @@
+{
+  "checkedDate": "2026-12-06",
+  "sourceRevision": "63b77196b0172d59ca2e5bae2573728bb48bf7a2",
+  "measurements": [
+    "control-size.json",
+    "candidate-size.json"
+  ],
+  "androidEmulator": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a"
+  },
+  "savingsBytes": 266088,
+  "remainingOverBudgetBytes": 3454656,
+  "apkUpgrade": {
+    "sameSignedFixtureAndApplicationNamespace": true,
+    "identicalKotlinBindings": true,
+    "nativeLibrariesMatchMeasuredArtifacts": true,
+    "metrics": {
+      "baselineBeforeUpgrade": {
+        "bindStoreRounds": 20,
+        "coldBuildNs": 96364833,
+        "coldMainMaxNs": 1278167,
+        "coldMainSlices": 2,
+        "frameMaxNs": 50601465,
+        "frameMetricDrops": 0,
+        "frames": 45,
+        "priorStoreKeysRead": 0,
+        "sqliteUpgradeMode": "seed",
+        "workMainMaxNs": 6450333,
+        "workMainSlices": 81
+      },
+      "bindStoreRounds": 20,
+      "coldBuildNs": 74630667,
+      "coldMainMaxNs": 374375,
+      "coldMainSlices": 2,
+      "frameMaxNs": 65145781,
+      "frameMetricDrops": 0,
+      "frames": 102,
+      "priorStoreKeysRead": 20,
+      "sqliteUpgradeMode": "read",
+      "workMainMaxNs": 8795541,
+      "workMainSlices": 100
+    },
+    "apkSha256": {
+      "control": "c0aca91f958ce4beae56556d9a1f9b90d9f5012add9834be9e5668899ff35cf6",
+      "candidate": "da42833963008abd09e06a4b6729c1e82b97ee1938760c02595a3e1b31e39ec3"
+    },
+    "baselineMainThreadMaxDuringConcurrentBuildNs": 16585625
+  },
+  "imRelease": {
+    "packagedLibraryBytes": 17099640,
+    "apkAndAarShareExactLibrary": true,
+    "androidUnitSuites": {
+      "testDebugUnitTest": {
+        "tests": 59,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0
+      },
+      "testReleaseUnitTest": {
+        "tests": 59,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0
+      }
+    },
+    "runtimeReceipts": [
+      "BOUND_IM_MESSAGE_JOURNAL_PASS rows=7 first=1 last=7",
+      "BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5"
+    ],
+    "sha256": {
+      "sdk.aar": "608b7857449777f5554c017911fd93f6098390a64056c7514cf3dadbd7633a74",
+      "instrumentation.apk": "260835f2a2bb5fe10c3fc895dc1f3df5c08b6c0f19845f660f8e6ef4aa37deaa",
+      "aar-sdk.so": "359376b31953cfc72b40dd9bb8a7d9cf95d552f3770688e222b113ffeecff864",
+      "filteredUdl": "573514d42b4b50c1429112637ad58d54313702a38e217309a12111f0400e198a"
+    }
+  }
+}

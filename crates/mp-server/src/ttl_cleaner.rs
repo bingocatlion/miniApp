@@ -1,14 +1,79 @@
 //! Bounded TTL cleanup workers (f2 task 11.5).
 
-use crate::worker::{Clock, Worker, WorkerCtx, WorkerError};
+use crate::{
+    audit::{AuditDetails, AuditEntry, AuditLogManager, AuditWriter},
+    outbox::TenantTxConn,
+    worker::{Clock, Worker, WorkerCtx, WorkerError},
+};
 use async_trait::async_trait;
 use chrono::TimeDelta;
-use diesel::sql_types::{BigInt, Timestamptz};
+use diesel::sql_types::{BigInt, Timestamptz, Uuid as SqlUuid};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 const BATCH_LIMIT: usize = 1000;
+
+/// Retains native account verification challenges for their full quota window.
+pub struct NativeOtpCleaner {
+    clock: Arc<dyn Clock>,
+}
+
+impl NativeOtpCleaner {
+    /// Creates a cleaner with an injectable clock.
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self { clock }
+    }
+}
+
+#[async_trait]
+impl Worker for NativeOtpCleaner {
+    /// Identifies the native OTP retention lease.
+    fn name(&self) -> &'static str {
+        "native_otp_cleanup"
+    }
+
+    /// Uses the Auth worker role to clean across tenants.
+    fn domain(&self) -> &'static str {
+        "auth"
+    }
+
+    /// Sweeps expired challenges hourly.
+    fn interval(&self) -> Duration {
+        Duration::from_secs(3600)
+    }
+
+    /// Removes a single bounded batch under a current lease.
+    async fn tick(&self, ctx: &WorkerCtx) -> Result<usize, WorkerError> {
+        let cutoff = self
+            .clock
+            .now()
+            .checked_sub_signed(TimeDelta::hours(24))
+            .ok_or_else(|| WorkerError::Other("native OTP retention cutoff underflow".into()))?;
+        let limit = self.batch_limit() as i64;
+        let worker = ctx.name;
+        ctx.tx_blocking(move |conn| {
+            let deleted = sql_query(
+                "WITH due AS (
+                    SELECT id FROM mp_auth.native_otp_challenge
+                    WHERE expires_at <= $1
+                    ORDER BY expires_at, id
+                    LIMIT $2 FOR UPDATE SKIP LOCKED
+                 )
+                 DELETE FROM mp_auth.native_otp_challenge challenge
+                 USING due WHERE challenge.id = due.id",
+            )
+            .bind::<Timestamptz, _>(cutoff)
+            .bind::<BigInt, _>(limit)
+            .execute(conn)?;
+            tracing::debug!(worker, %cutoff, deleted, "completed native OTP cleanup batch");
+            Ok(deleted)
+        })
+        .await
+    }
+}
 
 /// Cleans distribution credentials after their retention period.
 pub struct DistributionCredentialCleaner {
@@ -151,6 +216,103 @@ impl Worker for IdempotencyKeyCleaner {
             deleted = count,
             "finished idempotency TTL cleanup batch"
         );
+        Ok(count)
+    }
+}
+
+/// Expires pending approval records under the Audit worker lease.
+pub struct ApprovalExpiryCleaner {
+    clock: Arc<dyn Clock>,
+    audit: Option<Arc<AuditLogManager>>,
+}
+
+impl ApprovalExpiryCleaner {
+    /// Creates an approval cleaner with the supplied clock.
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self { clock, audit: None }
+    }
+
+    /// Keeps expiry audits on the configured audit mirroring path.
+    pub fn with_audit(mut self, audit: Option<Arc<AuditLogManager>>) -> Self {
+        self.audit = audit;
+        self
+    }
+}
+
+#[derive(QueryableByName)]
+struct ExpiredApproval {
+    #[diesel(sql_type = SqlUuid)]
+    id: Uuid,
+    #[diesel(sql_type = SqlUuid)]
+    tenant_id: Uuid,
+}
+
+#[async_trait]
+impl Worker for ApprovalExpiryCleaner {
+    /// Identifies the durable expiry lease.
+    fn name(&self) -> &'static str {
+        "approval_expiry"
+    }
+
+    /// Uses the Audit worker's cross-tenant role for approvals and their audit rows.
+    fn domain(&self) -> &'static str {
+        "audit"
+    }
+
+    /// Polls once per minute when there is no full batch remaining.
+    fn interval(&self) -> Duration {
+        Duration::from_secs(60)
+    }
+
+    /// Caps the rows changed in one fenced transaction.
+    fn batch_limit(&self) -> usize {
+        BATCH_LIMIT
+    }
+
+    /// Expires only due pending approvals and records an audit for every changed row.
+    async fn tick(&self, ctx: &WorkerCtx) -> Result<usize, WorkerError> {
+        let now = self.clock.now();
+        let audit = self.audit.clone();
+        let limit = self.batch_limit() as i64;
+        tracing::debug!(worker = ctx.name, %now, limit, "scanning due approvals");
+        let count = ctx
+            .tx_blocking(move |conn| {
+                let expired = sql_query(
+                    "WITH due AS (
+                    SELECT id FROM mp_audit.approval
+                    WHERE state='pending' AND expires_at <= $1
+                    ORDER BY expires_at,id LIMIT $2 FOR UPDATE SKIP LOCKED
+                 )
+                 UPDATE mp_audit.approval AS approval SET state='expired'
+                 FROM due WHERE approval.id=due.id RETURNING approval.id,approval.tenant_id",
+                )
+                .bind::<Timestamptz, _>(now)
+                .bind::<BigInt, _>(limit)
+                .load::<ExpiredApproval>(conn)?;
+                for approval in &expired {
+                    let entry = AuditEntry {
+                        surface: "admin".into(),
+                        actor_kind: "system".into(),
+                        actor_id: "approval_expiry".into(),
+                        action: "approval.expired".into(),
+                        resource_ref: approval.id.to_string(),
+                        created_at: now,
+                        details: AuditDetails::State {
+                            before: json!({"from":"pending"}),
+                            after: json!({"to":"expired","reason":"deadline_elapsed"}),
+                        },
+                    };
+                    let mut tx = TenantTxConn::new(conn, approval.tenant_id);
+                    if let Some(audit) = &audit {
+                        audit.write_in(&mut tx, entry)?;
+                    } else {
+                        AuditWriter.write_in(&mut tx, entry)?;
+                    }
+                }
+                Ok(expired.len())
+            })
+            .await?;
+        tracing::debug!(worker = ctx.name, count, "finished approval expiry batch");
         Ok(count)
     }
 }

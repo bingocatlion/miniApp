@@ -111,10 +111,10 @@ impl FileClient {
     async fn get_file_json<T: for<'de> serde::Deserialize<'de>>(&self, url: String) -> Result<T> {
         let response = self.get_authenticated(url).await?;
         if !response.is_success() {
-            return Err(SdkError::Api {
-                code: i32::from(response.status),
-                message: String::from_utf8(response.body).unwrap_or_default(),
-            });
+            return Err(crate::SdkError::api_failure(
+                i32::from(response.status),
+                String::from_utf8(response.body).unwrap_or_default(),
+            ));
         }
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
@@ -122,15 +122,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -157,15 +153,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -263,15 +255,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -433,10 +421,7 @@ impl FileClient {
         if result.code == 0 {
             Ok(())
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -472,15 +457,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -509,15 +490,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -550,15 +527,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -585,15 +558,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -623,15 +592,11 @@ impl FileClient {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -883,6 +848,10 @@ impl MultipartUploader {
     }
 
     /// 初始化分片上传（带完整选项）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options(
         base_url: &str,
         bucket: &str,
@@ -908,6 +877,10 @@ impl MultipartUploader {
     }
 
     /// 初始化分片上传（带完整选项和 app_id）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options_with_app_id(
         base_url: &str,
         bucket: &str,
@@ -949,16 +922,12 @@ impl MultipartUploader {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code != 0 {
-            return Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            });
+            return Err(crate::SdkError::api_failure(result.code, result.message));
         }
 
-        let init_response = result.data.ok_or_else(|| SdkError::Api {
-            code: -1,
-            message: "响应数据为空".to_string(),
-        })?;
+        let init_response = result
+            .data
+            .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))?;
 
         Ok(Self {
             http_client,
@@ -977,6 +946,10 @@ impl MultipartUploader {
     }
 
     /// 恢复分片上传
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub fn resume(
         base_url: &str,
         bucket: &str,
@@ -1003,6 +976,10 @@ impl MultipartUploader {
     }
 
     /// 恢复分片上传（带 app_id）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub fn resume_with_app_id(
         base_url: &str,
         bucket: &str,
@@ -1124,16 +1101,12 @@ impl MultipartUploader {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code != 0 {
-            return Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            });
+            return Err(crate::SdkError::api_failure(result.code, result.message));
         }
 
-        let part_response = result.data.ok_or_else(|| SdkError::Api {
-            code: -1,
-            message: "响应数据为空".to_string(),
-        })?;
+        let part_response = result
+            .data
+            .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))?;
 
         let part_info = PartInfo {
             part_number: part_response.part_number,
@@ -1185,15 +1158,11 @@ impl MultipartUploader {
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
+            result
+                .data
+                .ok_or_else(|| crate::SdkError::api_failure(-1, "响应数据为空".to_string()))
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 
@@ -1226,10 +1195,7 @@ impl MultipartUploader {
         if result.code == 0 {
             Ok(())
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 }
@@ -1461,6 +1427,10 @@ impl DirectS3MultipartUploader {
     }
 
     /// 初始化 DirectS3 分片上传（带完整选项）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options(
         base_url: &str,
         bucket: &str,
@@ -1486,6 +1456,10 @@ impl DirectS3MultipartUploader {
     }
 
     /// 初始化 DirectS3 分片上传（带完整选项和 app_id）
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Preserves the public upload client signature"
+    )]
     pub async fn init_with_options_with_app_id(
         base_url: &str,
         bucket: &str,
@@ -1842,15 +1816,11 @@ impl FileClient {
             .map_err(|e| SdkError::Serialization(e.to_string()))?;
 
         if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "Upload response data is empty".to_string(),
+            result.data.ok_or_else(|| {
+                crate::SdkError::api_failure(-1, "Upload response data is empty".to_string())
             })
         } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
+            Err(crate::SdkError::api_failure(result.code, result.message))
         }
     }
 

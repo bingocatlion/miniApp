@@ -76,6 +76,8 @@ pub use moderation_report_outbox::*;
 pub use observed::*;
 pub use traits::*;
 
+pub(crate) mod casbin_catalog;
+
 use async_trait::async_trait;
 use std::sync::Arc;
 

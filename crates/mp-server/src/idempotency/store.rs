@@ -14,6 +14,8 @@ use diesel::pg::PgConnection;
 use diesel::sql_types::{Bytea, Integer, Jsonb, Text, Timestamptz, Uuid as SqlUuid};
 use diesel::{QueryableByName, RunQueryDsl};
 
+use super::{IdempotencyCtx, TxOutcome};
+
 pub use super::key::{IdempotencyKey, StoredResponse, IDEMPOTENCY_TTL_SECS};
 
 #[derive(QueryableByName)]
@@ -45,19 +47,70 @@ pub fn find(
     key: &IdempotencyKey,
     now: DateTime<Utc>,
 ) -> Result<Option<StoredResponse>, RepositoryError> {
+    find_record(conn, key, Some(now))
+}
+
+/// Reads the record, optionally filtering out records that are no longer replayable.
+fn find_record(
+    conn: &mut PgConnection,
+    key: &IdempotencyKey,
+    after: Option<DateTime<Utc>>,
+) -> Result<Option<StoredResponse>, RepositoryError> {
     let rows: Vec<Row> = diesel::sql_query(
         "SELECT request_hash, status_code, response, expires_at FROM mp_platform.idempotency_key \
-         WHERE tenant_id = $1 AND surface = $2 AND principal = $3 AND request_id = $4 AND expires_at > $5",
+         WHERE tenant_id = $1 AND surface = $2 AND principal = $3 AND request_id = $4
+             AND ($5::timestamptz IS NULL OR expires_at > $5)",
     )
     .bind::<SqlUuid, _>(key.tenant_id)
     .bind::<Text, _>(&key.surface)
     .bind::<Text, _>(&key.principal)
     .bind::<SqlUuid, _>(key.request_id)
-    .bind::<Timestamptz, _>(now)
+    .bind::<diesel::sql_types::Nullable<Timestamptz>, _>(after)
     .load(conn)?;
     let found = rows.into_iter().next().map(StoredResponse::from);
     tracing::debug!(request_id = %key.request_id, surface = %key.surface, hit = found.is_some(), "idempotency find");
     Ok(found)
+}
+
+/// Serializes external storage side effects for a key before writing business state.
+pub(crate) fn lock_request<T>(
+    conn: &mut PgConnection,
+    ctx: &IdempotencyCtx,
+) -> Result<Option<TxOutcome<T>>, RepositoryError> {
+    let key = &ctx.key;
+    diesel::sql_query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(
+            jsonb_build_array($1::uuid, $2::text, $3::text, $4::uuid)::text, 0))",
+    )
+    .bind::<SqlUuid, _>(key.tenant_id)
+    .bind::<Text, _>(&key.surface)
+    .bind::<Text, _>(&key.principal)
+    .bind::<SqlUuid, _>(key.request_id)
+    .execute(conn)?;
+    Ok(find_record(conn, key, None)?.map(|stored| {
+        if stored.expires_at > Utc::now() && stored.request_hash == ctx.request_hash {
+            TxOutcome::Replay(stored)
+        } else {
+            TxOutcome::Conflict
+        }
+    }))
+}
+
+/// Keeps the endpoint's successful envelope in the same transaction as its upload state.
+pub(crate) fn save_success<T: serde::Serialize>(
+    conn: &mut PgConnection,
+    ctx: &IdempotencyCtx,
+    data: &T,
+) -> Result<InsertOutcome, RepositoryError> {
+    let response = super::tx::success_envelope(&ctx.message, data)?;
+    insert(
+        conn,
+        &ctx.key,
+        &ctx.request_hash,
+        super::tx::SUCCESS_STATUS,
+        &response,
+        Utc::now(),
+    )
 }
 
 /// Outcome of [`insert`].

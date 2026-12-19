@@ -1,0 +1,32 @@
+{
+  "checkoutBaseRevision": "c6246677",
+  "checkedDate": "2026-12-02",
+  "scope": "Android API 34 ARM64; Dimina v1.8.0 QuickJS workers; loopback distribution fixture",
+  "nativeSdkFeatures": ["android", "host", "im", "animation"],
+  "instrumentationTest": "HostBridgeAppIdTest.shouldRejectValidTicketFromForeignDiminaWorker",
+  "instrumentationTestsPassed": 1,
+  "instrumentationDurationSeconds": 6.67,
+  "distinctDiminaActivities": 2,
+  "trustedIdentitySource": "DiminaActivity.getMiniProgram().appId",
+  "bridgeRoute": "wx.extBridge → MiniApp.registerApi → BaseApiHandler → native typed bridge",
+  "event": "MPAuth.__hello",
+  "sameWireEnvelope": true,
+  "ownAppSucceeded": true,
+  "foreignAppRejection": {
+    "code": 1302,
+    "errCode": 1302,
+    "errorKey": "error.tenant.access_denied",
+    "reason": "ticket_mismatch",
+    "requestIdPreserved": true,
+    "retryable": false
+  },
+  "originalTicketStillValid": true,
+  "adapterDebugUnitTestsPassed": 9,
+  "adapterReleaseUnitTestsPassed": 9,
+  "demoConnectedCheckTestsPassed": 2,
+  "hostImRegression": "BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5",
+  "sdkAarSha256": "5ed92510d48339853cd275bfca700fda4123fae81d8fe477fd6a46b2621e5d34",
+  "adapterAarSha256": "3cdf776c94563fdd25f56e793a7e5ca22f5045f10fcb611a78128f06ce147705",
+  "probeAppApkSha256": "3d69c2f05fb9144f8246161b41bc5883486216c27f5c6dae0c865a48461422ae",
+  "probeTestApkSha256": "fd88003ba71b52d53b3b79a6ce4d400cbd810ed02d996534fd019cd0dae5154c"
+}

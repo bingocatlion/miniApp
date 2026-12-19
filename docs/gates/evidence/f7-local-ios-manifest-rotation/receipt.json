@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 11.4 BR-11 iOS",
+  "test": "examples/host-demo/ios/BridgeUITests/run_rotation.py",
+  "platform": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "configuration": "Release",
+    "runtime": "DiminaKit 1.8.0 with generated Swift UniFFI host,im library"
+  },
+  "backend": {
+    "mp_server": "real loopback process with the iOS release entry path fix",
+    "server_binary_sha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+    "database": "disposable PostgreSQL 17.12",
+    "package_delivery": "loopback CDN serving the real seeded package",
+    "seeded_version_code": 1000
+  },
+  "credential_rotation": {
+    "registered_devices": 1,
+    "original_expiry_days": 6,
+    "sdk_rotation_attempts": 2,
+    "initial_transient_response": 503,
+    "real_signed_rotation_response": 200,
+    "replacement_expiry_over_days": 29
+  },
+  "manifest_requests": {
+    "issued_urls_observed_from_dimina": 2,
+    "old_exact_url_after_rotation": 200,
+    "new_exact_url_after_rotation": 200,
+    "cache_control": "no-store",
+    "query_keys": ["lang", "mt"],
+    "locale_unchanged": true,
+    "canonical_app_version_and_sha256_match_seeded_release": true
+  },
+  "xctest": {
+    "name": "RotationTests/testPublishedLaunchAcrossManifestRotation",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 25.592,
+    "rendered_before_and_after_rotation": true
+  },
+  "chrome_regression_on_same_server": {
+    "browser": "158.0.8127.38",
+    "br11": "passed",
+    "e_host_02": "passed",
+    "tests_passed": 2
+  }
+}

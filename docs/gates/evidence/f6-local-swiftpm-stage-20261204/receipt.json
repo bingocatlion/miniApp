@@ -1,0 +1,20 @@
+{
+  "product": "MpSdk",
+  "version": "0.1.0",
+  "tag": "0.1.0",
+  "artifact": "artifacts/MpSdk.xcframework.zip",
+  "artifact_url": "https://sdk.example.test/releases/0.1.0/MpSdk.xcframework.zip",
+  "sha256": "616ae78e31eccfbd90a794fd737a5153be057ac597e1a0752c10aacc91cfb94b",
+  "slices": [
+    "ios-arm64",
+    "ios-arm64_x86_64-simulator",
+    "macos-arm64"
+  ],
+  "binding_source_revision": "c40b72170fbc56a8641449ce255d8e3cc39fbadf",
+  "binary_source": "historical local xcframework with matching generated headers on all three slices",
+  "archive_bytes": 133898709,
+  "swiftpm_version": "6.4.2",
+  "local_manifest_and_checksum": "passed",
+  "stale_checkout_xcframework": "rejected due to FFI header mismatch",
+  "fixture_url_used": true
+}

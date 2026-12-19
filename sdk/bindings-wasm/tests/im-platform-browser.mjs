@@ -18,8 +18,7 @@ try {
     'pkcs8', decodeHex('302e020100300506032b657004220420' + signingPrivateKey),
     'Ed25519', false, ['sign'],
   );
-  const auth = new wasm.AuthManager(location.origin);
-  const client = new wasm.MessagingClient(location.origin, auth);
+  const client = wasm.MessagingClient.forWire2(location.origin);
   let signatures = 0;
   const sign = async input => {
     signatures++;
@@ -272,7 +271,8 @@ async function verifyBoundIm(wasm, fixture, bound, fromHex, check, sleep) {
       await left.history('dm:' + foreignUser + ':' + (foreignUser + 1n), { limit: 1 });
       throw new Error('browser accepted history for another account');
     } catch (error) {
-      check(error.code === 4000, 'browser must reject history outside the bound account');
+      check(error.code === 1001 && error.error_key === 'error.params.invalid',
+        'browser must reject history outside the bound account with the SDK error record');
     }
     const first = await send(left, 0, 'from first browser');
     await incoming(rightEvents, first, 'from first browser');

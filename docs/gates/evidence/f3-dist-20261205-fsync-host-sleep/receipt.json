@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-05",
+  "scope": "Local mixed-load attempt interrupted by host sleep",
+  "windowValid": false,
+  "imageId": "sha256:233d8fa0b6d4a3ac629c6c3504ff86ed6a11cc0f5eb1cae84a48927f01277675",
+  "serverEnvironment": {
+    "architecture": "aarch64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg12+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/arm64)",
+    "serverBinarySha256": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+    "harnessSha256": "33e9ddcef33f18c34efe6c7407af8f3689f333203b48bba3641da18ad3625ec7",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "postgresSettings": {
+    "fsync": "on",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "on",
+    "wal_sync_method": "fsync"
+  },
+  "containerExit": {
+    "code": 1,
+    "oomKilled": false,
+    "failure": "HTTP timeout during formal phase cache warmup"
+  },
+  "hostPowerEvents": [
+    "2026-12-05 09:07:08 +0800 Sleep",
+    "2026-12-05 09:07:10 +0800 Wake",
+    "2026-12-05 09:07:10 +0800 DarkWake",
+    "2026-12-05 09:07:17 +0800 Sleep",
+    "2026-12-05 09:07:18 +0800 Wake",
+    "2026-12-05 09:07:30 +0800 DarkWake",
+    "2026-12-05 09:07:42 +0800 Sleep",
+    "2026-12-05 09:07:43 +0800 Wake",
+    "2026-12-05 09:16:45 +0800 DarkWake",
+    "2026-12-05 09:16:51 +0800 Sleep",
+    "2026-12-05 09:16:54 +0800 Wake",
+    "2026-12-05 09:33:22 +0800 DarkWake",
+    "2026-12-05 09:33:41 +0800 Sleep",
+    "2026-12-05 09:33:44 +0800 Wake",
+    "2026-12-05 09:51:34 +0800 DarkWake",
+    "2026-12-05 09:51:36 +0800 Sleep",
+    "2026-12-05 09:51:38 +0800 Wake",
+    "2026-12-05 10:06:45 +0800 DarkWake",
+    "2026-12-05 10:06:52 +0800 Sleep",
+    "2026-12-05 10:06:59 +0800 Wake",
+    "2026-12-05 10:23:19 +0800 DarkWake",
+    "2026-12-05 10:23:21 +0800 Sleep",
+    "2026-12-05 10:23:26 +0800 Wake",
+    "2026-12-05 10:39:12 +0800 Wake"
+  ],
+  "warmup": {
+    "configuredDurationSeconds": 120,
+    "durationMs": 1664771.001877,
+    "droppedIterations": 91909,
+    "manifest": {
+      "requests": 49565,
+      "p50Ms": 664.402584,
+      "p95Ms": 1536023.0556893998,
+      "p99Ms": 1545294.64630524,
+      "failed": 19192,
+      "errorRate": 0.387208715827701,
+      "transportErrors": 19189,
+      "requestsPerSecond": 413.04
+    },
+    "launch": {
+      "requests": 25889,
+      "p50Ms": 780.4945,
+      "p95Ms": 1533035.1693793999,
+      "p99Ms": 1544596.6494869601,
+      "failed": 11232,
+      "errorRate": 0.4338522152265441,
+      "transportErrors": 11225,
+      "requestsPerSecond": 215.74
+    }
+  },
+  "warm": {
+    "scheduledDurationSeconds": 1800,
+    "timedLoadStarted": false,
+    "completed": false
+  },
+  "rawAggregateSha256": "f4cceef618e074209de7791efd44dd714384ebded6acf4a440a1edde1a91a8a1"
+}

@@ -94,10 +94,7 @@ async fn login() -> Result<String> {
     result
         .data
         .map(|d| d.access_token)
-        .ok_or_else(|| SdkError::Api {
-            code: -1,
-            message: "Empty Login Response".to_string(),
-        })
+        .ok_or_else(|| mp_sdk_core::SdkError::api_failure(-1, "Empty Login Response".to_string()))
 }
 
 /// Generate unique test data

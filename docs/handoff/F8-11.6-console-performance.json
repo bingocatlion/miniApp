@@ -1,0 +1,206 @@
+{
+  "host": {
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M4 Pro",
+    "node": "26.7.0"
+  },
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "contractReleaseId": "dev-878a1371",
+  "sampleCount": 3,
+  "reports": [
+    {
+      "app": "developer",
+      "chrome": "158.0.8127.91",
+      "assets": {
+        ".css": {
+          "files": 3,
+          "raw": 34109,
+          "gzip": 7289
+        },
+        ".html": {
+          "files": 1,
+          "raw": 1023,
+          "gzip": 470
+        },
+        ".js": {
+          "files": 27,
+          "raw": 1942641,
+          "gzip": 567290
+        },
+        ".svg": {
+          "files": 1,
+          "raw": 3933,
+          "gzip": 956
+        },
+        ".wasm": {
+          "files": 1,
+          "raw": 1257621,
+          "gzip": 362929
+        }
+      },
+      "samples": [
+        {
+          "firstContentfulPaintMs": 188,
+          "formVisibleMs": 227.5,
+          "wasm": {
+            "transferMs": 4.300000190734863,
+            "loadAndInstantiateMs": 21.90000009536743,
+            "glueTransferMs": 4.799999952316284,
+            "bytes": 1257621
+          }
+        },
+        {
+          "firstContentfulPaintMs": 108,
+          "formVisibleMs": 139.30000019073486,
+          "wasm": {
+            "transferMs": 4,
+            "loadAndInstantiateMs": 20.09999990463257,
+            "glueTransferMs": 3.4000000953674316,
+            "bytes": 1257621
+          }
+        },
+        {
+          "firstContentfulPaintMs": 104,
+          "formVisibleMs": 151.60000014305115,
+          "wasm": {
+            "transferMs": 3.200000047683716,
+            "loadAndInstantiateMs": 21.09999990463257,
+            "glueTransferMs": 4.299999952316284,
+            "bytes": 1257621
+          }
+        }
+      ]
+    },
+    {
+      "app": "tenant",
+      "chrome": "158.0.8127.91",
+      "assets": {
+        ".css": {
+          "files": 3,
+          "raw": 34237,
+          "gzip": 7324
+        },
+        ".html": {
+          "files": 1,
+          "raw": 1021,
+          "gzip": 469
+        },
+        ".js": {
+          "files": 34,
+          "raw": 2069237,
+          "gzip": 607838
+        },
+        ".svg": {
+          "files": 1,
+          "raw": 3933,
+          "gzip": 956
+        },
+        ".wasm": {
+          "files": 1,
+          "raw": 1033895,
+          "gzip": 327442
+        }
+      },
+      "samples": [
+        {
+          "firstContentfulPaintMs": 112,
+          "formVisibleMs": 152.79999995231628,
+          "wasm": {
+            "transferMs": 5.200000047683716,
+            "loadAndInstantiateMs": 20.200000047683716,
+            "glueTransferMs": 4.3999998569488525,
+            "bytes": 1033895
+          }
+        },
+        {
+          "firstContentfulPaintMs": 128,
+          "formVisibleMs": 172.69999980926514,
+          "wasm": {
+            "transferMs": 5.299999952316284,
+            "loadAndInstantiateMs": 20.399999856948853,
+            "glueTransferMs": 3.8999998569488525,
+            "bytes": 1033895
+          }
+        },
+        {
+          "firstContentfulPaintMs": 112,
+          "formVisibleMs": 158.20000004768372,
+          "wasm": {
+            "transferMs": 9.100000143051147,
+            "loadAndInstantiateMs": 20.600000143051147,
+            "glueTransferMs": 8,
+            "bytes": 1033895
+          }
+        }
+      ]
+    },
+    {
+      "app": "operations",
+      "chrome": "158.0.8127.91",
+      "assets": {
+        ".css": {
+          "files": 3,
+          "raw": 34195,
+          "gzip": 7314
+        },
+        ".html": {
+          "files": 1,
+          "raw": 1017,
+          "gzip": 467
+        },
+        ".js": {
+          "files": 38,
+          "raw": 1977159,
+          "gzip": 576766
+        },
+        ".svg": {
+          "files": 1,
+          "raw": 3933,
+          "gzip": 956
+        },
+        ".wasm": {
+          "files": 1,
+          "raw": 1021653,
+          "gzip": 325759
+        }
+      },
+      "samples": [
+        {
+          "firstContentfulPaintMs": 112,
+          "formVisibleMs": 138.40000009536743,
+          "wasm": {
+            "transferMs": 8.700000047683716,
+            "loadAndInstantiateMs": 26.5,
+            "glueTransferMs": 3.3999998569488525,
+            "bytes": 1021653
+          }
+        },
+        {
+          "firstContentfulPaintMs": 92,
+          "formVisibleMs": 128.19999980926514,
+          "wasm": {
+            "transferMs": 29,
+            "loadAndInstantiateMs": 44.09999990463257,
+            "glueTransferMs": 9.399999856948853,
+            "bytes": 1021653
+          }
+        },
+        {
+          "firstContentfulPaintMs": 92,
+          "formVisibleMs": 126,
+          "wasm": {
+            "transferMs": 10.299999952316284,
+            "loadAndInstantiateMs": 26.59999990463257,
+            "glueTransferMs": 3.299999952316284,
+            "bytes": 1021653
+          }
+        }
+      ]
+    }
+  ]
+}

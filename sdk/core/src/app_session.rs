@@ -3,24 +3,76 @@
 use std::{
     collections::HashMap,
     fmt,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
+#[cfg(any(
+    feature = "file",
+    feature = "store",
+    feature = "im",
+    feature = "request"
+))]
+use crate::SdkModule;
 use crate::{
     mini_updates::launch::ticket_mismatch,
     readiness::{AccountState, ReadinessVector},
     AppNamespace, HostIdentity, MpSdk, SdkError, SdkResult,
 };
 
+mod track;
+pub use track::TrackClient;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod composition;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use composition::ComposeVideoOptions;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod media;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFormat};
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub(crate) mod video;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use video::{
+    AppVideoTask, CompressVideoOptions, TranscodeVideoOptions, VideoAudioCodec, VideoCodec,
+    VideoContainer, VideoQuality,
+};
+#[cfg(all(feature = "file", not(target_arch = "wasm32")))]
+mod virtual_files;
+#[cfg(all(feature = "file", not(target_arch = "wasm32")))]
+pub use virtual_files::VirtualPathResolver;
+
+/// Indicates why the host should refresh its cached mapped credential.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostTokenRefreshReason {
+    /// Auth rejected the mapped device binding with code 3414.
+    Rejected,
+}
+
+/// Trusted host port for cached mapped account credentials and refresh notifications.
+pub trait HostUserTokenProvider: Send + Sync {
+    /// Returns the current cached host token without performing network or UI work.
+    fn current_token(&self) -> Option<String> {
+        None
+    }
+
+    /// Reads the in-memory token, allowing a binding to cross its foreign event loop.
+    fn read_cached_token(&self) -> futures::future::BoxFuture<'_, Option<String>> {
+        Box::pin(std::future::ready(self.current_token()))
+    }
+
+    /// Notifies the host to start an asynchronous refresh.
+    fn request_refresh(&self, reason: HostTokenRefreshReason);
+}
+
 /// Authority supplied by the host when binding an admitted mini-app.
 #[derive(Clone, Copy)]
 pub struct BindOptions<'a> {
     /// The ticket returned for the current container.
     pub launch_ticket: &'a str,
-    /// Current host-mapped credential. Native devices omit it.
+    /// Explicit host credential. Mapped hosts may supply it through their configured port.
     pub host_user_token: Option<&'a str>,
 }
 
@@ -102,16 +154,49 @@ impl AppSession {
     /// Opens the Store facade of the current launch and binding generation.
     #[cfg(feature = "store")]
     pub fn store(&self) -> SdkResult<crate::app_store::StoreClient> {
-        self.require_capability("store")?;
-        Ok(crate::app_store::StoreClient::new(self.clone()))
+        let sdk = self.require_capability("store")?;
+        let cloud = sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |policy| {
+                policy
+                    .scopes
+                    .iter()
+                    .any(|scope| scope == crate::app_store::SYNC_SCOPE)
+            },
+        )?;
+        let account = cloud.then(|| self.bound_account(&sdk)).transpose()?;
+        Ok(crate::app_store::StoreClient::new(
+            self.clone(),
+            account.as_deref(),
+            sdk.store_limit_bytes,
+        ))
     }
 
     /// Rechecks a module's capability against the exact approved launch.
-    #[cfg(feature = "store")]
+    #[cfg(any(feature = "file", feature = "store"))]
     pub(crate) fn require_capability(&self, capability: &'static str) -> SdkResult<Arc<MpSdk>> {
+        self.require_capability_for_generation(capability, false)
+    }
+
+    /// Rejects writes from a generation that was replaced while the SDK remained open.
+    #[cfg(feature = "store")]
+    pub(crate) fn require_store_write(&self) -> SdkResult<Arc<MpSdk>> {
+        self.require_capability_for_generation("store", true)
+    }
+
+    /// Authorizes a capability for the current generation of the bound application.
+    #[cfg(any(feature = "file", feature = "store"))]
+    fn require_capability_for_generation(
+        &self,
+        capability: &'static str,
+        store_write: bool,
+    ) -> SdkResult<Arc<MpSdk>> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
         sdk.ensure_open()?;
-        sdk.bindings.user(&self.namespace, self.epoch)?;
+        sdk.bindings
+            .bound_user(&self.namespace, self.epoch, store_write)?;
         let approved = sdk.tickets.with_digest(
             &self.ticket,
             self.namespace.app_id(),
@@ -123,11 +208,14 @@ impl AppSession {
                     .any(|approved| approved == capability)
             },
         )?;
+        if let Some(module) = SdkModule::named(capability) {
+            sdk.modules().require(module)?;
+        }
         if !approved {
-            return Err(SdkError::Api {
-                code: 3004,
-                message: format!("{capability} capability not approved for this launch"),
-            });
+            return Err(crate::SdkError::api_failure(
+                3004,
+                format!("{capability} capability not approved for this launch"),
+            ));
         }
         Ok(sdk)
     }
@@ -152,7 +240,9 @@ impl AppSession {
         )?;
         let readiness = ReadinessVector {
             #[cfg(feature = "store")]
-            store: if capabilities.iter().any(|capability| capability == "store") {
+            store: if sdk.modules().contains(SdkModule::Store)
+                && capabilities.iter().any(|capability| capability == "store")
+            {
                 crate::readiness::StoreState::Ready
             } else {
                 crate::readiness::StoreState::Disabled
@@ -178,7 +268,7 @@ impl AppSession {
     /// Rechecks the current binding and the ticket's scope approval before using OAuth.
     pub(crate) fn oauth_context(&self, scopes: &[String]) -> SdkResult<(Arc<MpSdk>, String)> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
-        let user = sdk.bindings.user(&self.namespace, self.epoch)?;
+        let user = self.bound_account(&sdk)?;
         let approved = sdk.tickets.with_digest(
             &self.ticket,
             self.namespace.app_id(),
@@ -190,12 +280,32 @@ impl AppSession {
             },
         )?;
         if !approved {
-            return Err(SdkError::Api {
-                code: 3412,
-                message: "application scope not approved for this launch".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                3412,
+                "application scope not approved for this launch".into(),
+            ));
         }
         Ok((sdk, user))
+    }
+
+    /// Checks the account generation independently of the lifetime of this container's ticket.
+    pub(crate) fn bound_account(&self, sdk: &MpSdk) -> SdkResult<String> {
+        sdk.bindings.user(&self.namespace, self.epoch)
+    }
+
+    /// Completes a confirmed revocation's durable cleanup while holding the OAuth gate exclusively.
+    pub(crate) async fn finish_oauth_cleanup(
+        &self,
+        sdk: &MpSdk,
+        pending: &mut bool,
+    ) -> SdkResult<()> {
+        if *pending {
+            if let Some(vault) = &sdk.credential_vault {
+                vault.clear_revoked_app(sdk, self).await?;
+            }
+            *pending = false;
+        }
+        Ok(())
     }
 
     /// Delivers a confirmed OAuth revocation to the requesting launch generation.
@@ -219,6 +329,7 @@ impl AppSession {
         token_scopes: Option<&[&str]>,
     ) -> SdkResult<crate::trusted_request::TrustedResponse> {
         let (sdk, _) = self.oauth_context(&[])?;
+        sdk.modules().require(SdkModule::Request)?;
         let request = sdk.tickets.with_digest(
             &self.ticket,
             self.namespace.app_id(),
@@ -229,10 +340,10 @@ impl AppSession {
                     .iter()
                     .any(|capability| capability == "request")
                 {
-                    return Err(SdkError::Api {
-                        code: 3004,
-                        message: "request capability not approved for this launch".into(),
-                    });
+                    return Err(crate::SdkError::api_failure(
+                        3004,
+                        "request capability not approved for this launch".into(),
+                    ));
                 }
                 request.prepare(&policy.allowed_domains.request)
             },
@@ -278,11 +389,12 @@ impl AppSession {
         &self,
     ) -> SdkResult<(Arc<MpSdk>, Arc<crate::im::app_runtime::ImSlot>)> {
         let (sdk, _) = self.oauth_context(&[])?;
+        sdk.modules().require(SdkModule::Im)?;
         if sdk.app_im.is_none() {
-            return Err(SdkError::Api {
-                code: 9012,
-                message: "application IM is not configured".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                9012,
+                "application IM is not configured".into(),
+            ));
         }
         let (ticket, expires) = sdk
             .tickets
@@ -350,6 +462,8 @@ impl AppLifetime {
 pub(crate) struct ApplicationBindings {
     state: Mutex<BindingState>,
     auth_changes: watch::Sender<()>,
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    store_backend: crate::app_store::AppStoreBackend,
     // A device cannot publish two platform account changes simultaneously.
     device_gate: Arc<AsyncMutex<()>>,
 }
@@ -361,11 +475,14 @@ struct BindingState {
     next_epoch: u64,
     epochs: HashMap<AppNamespace, BoundApp>,
     flights: HashMap<BindKey, Weak<BindFlight>>,
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    memory_stores: HashMap<AppNamespace, Arc<crate::app_store::StoreSlot>>,
 }
 
 struct BoundApp {
     epoch: u64,
     tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
+    oauth_cleanup: Arc<tokio::sync::RwLock<bool>>,
     closed: tokio_util::sync::CancellationToken,
     containers: HashMap<[u8; 32], BoundContainer>,
     #[cfg(feature = "store")]
@@ -379,6 +496,11 @@ struct BoundContainer {
     ticket: tokio_util::sync::CancellationToken,
     expires: chrono::DateTime<chrono::Utc>,
     watches: Arc<crate::bridge::BridgeWatches>,
+    file_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
+    media_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    video_tasks: Arc<video::VideoTasks>,
+    p2p_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
     #[cfg(feature = "request")]
     requests: Arc<crate::bridge::request::RequestTasks>,
     #[cfg(feature = "im")]
@@ -424,7 +546,7 @@ impl Drop for BindLeader<'_> {
         if self.flight.result.borrow().is_none() {
             self.flight
                 .result
-                .send_replace(Some(Err(SdkError::OperationCancelled)));
+                .send_replace(Some(Err(crate::SdkError::operation_cancelled())));
         }
         if let Ok(mut state) = self.registry.state.lock() {
             state.flights.remove(&self.key);
@@ -433,6 +555,21 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
+    /// Configures the native application Store before any binding is established.
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    pub(crate) fn with_store_backend(store_backend: crate::app_store::AppStoreBackend) -> Self {
+        Self {
+            store_backend,
+            ..Self::default()
+        }
+    }
+
+    /// Returns the native Store mode used by this SDK instance.
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    pub(crate) fn store_backend(&self) -> crate::app_store::AppStoreBackend {
+        self.store_backend
+    }
+
     /// Enqueues account transitions before the latest readiness snapshot wakes consumers.
     pub(crate) fn publish_bridge_account_state(&self, account: AccountState) {
         let Ok(state) = self.state.lock() else {
@@ -492,31 +629,39 @@ impl ApplicationBindings {
     }
 
     /// Shares the gate for mutations that depend on the current device binding.
-    #[cfg(any(feature = "im", feature = "store"))]
     pub(crate) fn device_gate(&self) -> Arc<AsyncMutex<()>> {
         self.device_gate.clone()
     }
 
-    /// Gets the shared Store connection slot for this bound generation.
+    /// Gets the Store slot after checking the live binding generation.
     #[cfg(feature = "store")]
     pub(crate) fn store_slot(
         &self,
         session: &AppSession,
     ) -> SdkResult<Arc<crate::app_store::StoreSlot>> {
         let state = self.state.lock().map_err(|_| registry_unavailable())?;
-        state
+        let binding = state
             .epochs
             .get(&session.namespace)
             .filter(|binding| binding.epoch == session.epoch)
-            .map(|binding| binding.store.clone())
-            .ok_or_else(inactive_session)
+            .ok_or_else(inactive_session)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.store_backend == crate::app_store::AppStoreBackend::Memory {
+            let mut state = state;
+            return Ok(state
+                .memory_stores
+                .entry(session.namespace.clone())
+                .or_default()
+                .clone());
+        }
+        Ok(binding.store.clone())
     }
 
     /// Start a new account operation or subscribe to an identical in-flight request.
     fn enter(&self, key: BindKey) -> SdkResult<(Arc<BindFlight>, Option<BindLeader<'_>>)> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.closed {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         if let Some(existing) = state.flights.get(&key).and_then(Weak::upgrade) {
             return Ok((existing, None));
@@ -544,7 +689,7 @@ impl ApplicationBindings {
     ) -> SdkResult<u64> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.closed {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         if state.account.as_deref() != Some(account) {
             state.epochs.clear();
@@ -561,6 +706,7 @@ impl ApplicationBindings {
                 BoundApp {
                     epoch,
                     tokens: HashMap::new(),
+                    oauth_cleanup: Default::default(),
                     closed: Default::default(),
                     containers: HashMap::new(),
                     #[cfg(feature = "store")]
@@ -584,6 +730,11 @@ impl ApplicationBindings {
                 watches: Arc::new(crate::bridge::BridgeWatches::new(
                     crate::bridge::BridgeStream::Update,
                 )),
+                file_watches: OnceLock::new(),
+                media_watches: OnceLock::new(),
+                #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+                video_tasks: Default::default(),
+                p2p_watches: OnceLock::new(),
                 #[cfg(feature = "request")]
                 requests: Default::default(),
                 #[cfg(feature = "im")]
@@ -623,8 +774,20 @@ impl ApplicationBindings {
 
     /// Return the bound user only if this application's generation is current.
     fn user(&self, app: &AppNamespace, epoch: u64) -> SdkResult<String> {
+        self.bound_user(app, epoch, false)
+    }
+
+    /// Looks up the account under the same lock that observes the binding generation.
+    fn bound_user(&self, app: &AppNamespace, epoch: u64, store_write: bool) -> SdkResult<String> {
         let state = self.state.lock().map_err(|_| registry_unavailable())?;
-        if state.epochs.get(app).map(|binding| binding.epoch) != Some(epoch) {
+        let binding = state.epochs.get(app).ok_or_else(inactive_session)?;
+        if store_write && binding.epoch > epoch {
+            return Err(crate::SdkError::api_failure(
+                9022,
+                "store writer belongs to a previous application binding".into(),
+            ));
+        }
+        if binding.epoch != epoch {
             return Err(inactive_session());
         }
         state.account.clone().ok_or_else(inactive_session)
@@ -643,6 +806,34 @@ impl ApplicationBindings {
             .filter(|binding| binding.epoch == session.epoch)
             .ok_or_else(inactive_session)?;
         Ok(Arc::downgrade(binding.tokens.entry(scopes).or_default()))
+    }
+
+    /// Shares the grant and revocation gate across all launches of this application.
+    pub(crate) fn oauth_gate(
+        &self,
+        session: &AppSession,
+    ) -> SdkResult<Arc<tokio::sync::RwLock<bool>>> {
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state
+            .epochs
+            .get(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .map(|binding| binding.oauth_cleanup.clone())
+            .ok_or_else(inactive_session)
+    }
+
+    /// Retires the in-memory grants for the current binding without closing its launch tickets.
+    pub(crate) fn clear_oauth_tokens(&self, session: &AppSession) -> SdkResult<()> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        let binding = state
+            .epochs
+            .get_mut(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .ok_or_else(inactive_session)?;
+        binding.tokens.clear();
+        drop(state);
+        self.notify_auth_changes();
+        Ok(())
     }
 
     /// Reuses one slot per live launch ticket and prunes expired containers.
@@ -700,18 +891,17 @@ impl ApplicationBindings {
     }
 
     /// Invalidates every application binding and its cached OAuth token slots.
-    fn clear_account(&self) -> SdkResult<()> {
+    pub(crate) fn clear_account(&self) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         state.epochs.clear();
-        state.account = None;
-        Ok(())
+        Ok(state.account.take().is_some())
     }
 
     /// Records a verified host refresh only when it matches the existing principal.
     fn accept_host_refresh(&self, user_ref: &str) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.closed {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         match state.account.as_deref() {
             Some(current) => Ok(current == user_ref),
@@ -727,14 +917,22 @@ impl ApplicationBindings {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         state.closed = true;
         state.epochs.clear();
+        #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+        state.memory_stores.clear();
         state.account = None;
         Ok(())
     }
 
     /// Remove exactly the requested application; report whether the account still has bindings.
-    fn remove(&self, app: &AppNamespace) -> SdkResult<bool> {
+    fn remove(&self, app: &AppNamespace, keep_data: bool) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         state.epochs.remove(app);
+        #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+        if !keep_data {
+            state.memory_stores.remove(app);
+        }
+        #[cfg(not(all(feature = "store", not(target_arch = "wasm32"))))]
+        let _ = keep_data;
         if state.epochs.is_empty() {
             state.account = None;
         }
@@ -772,6 +970,33 @@ impl Drop for PendingAccount<'_> {
 }
 
 impl MpSdk {
+    /// Resolves the application session bound to this exact bridge ticket.
+    pub(crate) fn bound_bridge_session(
+        self: &Arc<Self>,
+        namespace: &AppNamespace,
+        ticket: [u8; 32],
+    ) -> SdkResult<AppSession> {
+        self.with_bound_bridge_container(namespace, ticket, |session, _| Ok(session))
+    }
+
+    /// Returns the task table for this precise bound launch, without adopting another generation.
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    pub(crate) fn video_tasks(
+        self: &Arc<Self>,
+        session: &AppSession,
+    ) -> SdkResult<Arc<video::VideoTasks>> {
+        self.with_bound_bridge_container(
+            &session.namespace,
+            session.ticket,
+            |current, container| {
+                if current.epoch != session.epoch {
+                    return Err(inactive_session());
+                }
+                Ok(container.video_tasks.clone())
+            },
+        )
+    }
+
     /// Resolves a bridge call to the exact container that completed account binding.
     pub(crate) fn bound_bridge_container(
         self: &Arc<Self>,
@@ -782,11 +1007,20 @@ impl MpSdk {
         self.with_bound_bridge_container(namespace, ticket, |session, container| {
             let watches = match stream {
                 crate::bridge::BridgeStream::Auth => return Err(bridge_account_not_bound()),
-                crate::bridge::BridgeStream::Update => container.watches.clone(),
+                crate::bridge::BridgeStream::Update => {
+                    return Ok((session, container.watches.clone()))
+                }
+                crate::bridge::BridgeStream::File => &container.file_watches,
+                crate::bridge::BridgeStream::Media => &container.media_watches,
+                crate::bridge::BridgeStream::P2p => &container.p2p_watches,
                 #[cfg(feature = "im")]
-                crate::bridge::BridgeStream::Im => container.im_watches.clone(),
+                crate::bridge::BridgeStream::Im => {
+                    return Ok((session, container.im_watches.clone()))
+                }
             };
-            Ok((session, watches))
+            let watches =
+                watches.get_or_init(|| Arc::new(crate::bridge::BridgeWatches::new(stream)));
+            Ok((session, watches.clone()))
         })
     }
 
@@ -845,6 +1079,18 @@ impl MpSdk {
         app_id: &str,
         options: BindOptions<'_>,
     ) -> SdkResult<AppSession> {
+        let binding = self.bind_app_session(app_id, options);
+        #[cfg(not(target_arch = "wasm32"))]
+        let binding = self.trace_app(app_id, binding);
+        binding.await
+    }
+
+    /// Admits a launch ticket and coalesces concurrent account bindings.
+    async fn bind_app_session(
+        self: &Arc<Self>,
+        app_id: &str,
+        options: BindOptions<'_>,
+    ) -> SdkResult<AppSession> {
         self.ensure_open()?;
         let namespace = AppNamespace::new(app_id)?;
         self.verify_launch_ticket(options.launch_ticket, app_id)?;
@@ -855,8 +1101,19 @@ impl MpSdk {
         }
         let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, options.launch_ticket)
             .ok_or_else(ticket_mismatch)?;
-        let host_user = options
+        let cached = match (&self.host_user_token_provider, options.host_user_token) {
+            (Some(provider), None) => Some(zeroize::Zeroizing::new(
+                provider
+                    .read_cached_token()
+                    .await
+                    .ok_or_else(bridge_account_not_bound)?,
+            )),
+            _ => None,
+        };
+        let host_user_token = options
             .host_user_token
+            .or(cached.as_deref().map(String::as_str));
+        let host_user = host_user_token
             .map(|token| {
                 OpaqueToken::presented_hash(TokenPrefix::HostUser, token)
                     .ok_or_else(|| SdkError::AuthenticationError("invalid host user token".into()))
@@ -868,9 +1125,14 @@ impl MpSdk {
             host_user,
         })?;
         if let Some(leader) = leader {
-            let result = self
-                .bind_once(namespace, ticket, options.host_user_token)
-                .await;
+            let result = self.bind_once(namespace, ticket, host_user_token).await;
+            if host_user.is_some()
+                && result
+                    .as_ref()
+                    .is_err_and(|error| error.error_code() == 3414)
+            {
+                self.request_host_token_refresh();
+            }
             return leader.finish(result);
         }
         let mut result = flight.result.subscribe();
@@ -879,6 +1141,14 @@ impl MpSdk {
             .await
             .map_err(|_| registry_unavailable())?;
         completed.clone().ok_or_else(registry_unavailable)?
+    }
+
+    /// Notifies the configured host after the device operation has released its lock.
+    pub(crate) fn request_host_token_refresh(&self) {
+        if let Some(provider) = &self.host_user_token_provider {
+            tracing::debug!("requesting refresh of a rejected mapped host binding");
+            provider.request_refresh(HostTokenRefreshReason::Rejected);
+        }
     }
 
     /// Perform the platform device proof and record the resulting binding once.
@@ -917,10 +1187,13 @@ impl MpSdk {
                 return Err(error);
             }
         };
-        let account = authenticated.user_ref().ok_or_else(|| SdkError::Api {
-            code: 9011,
-            message: "platform account not bound".into(),
+        let account = authenticated.user_ref().ok_or_else(|| {
+            crate::SdkError::api_failure(9011, "platform account not bound".into())
         })?;
+        let _credential_turn = match &self.credential_vault {
+            Some(vault) => Some(vault.lock_account(self, account).await?),
+            None => None,
+        };
         let (closed, expires) = self.tickets.lifetime(&ticket, namespace.app_id())?;
         let epoch = self
             .bindings
@@ -969,10 +1242,11 @@ impl MpSdk {
             drop(device.take_session().await);
             let _launches = self.launch_gate.lock().await;
             self.tickets.revoke_all()?;
-            return Err(SdkError::Api {
-                code: 3414,
-                message: "host account changed during device session refresh".into(),
-            });
+            self.clear_app_credentials(None).await?;
+            return Err(crate::SdkError::api_failure(
+                3414,
+                "host account changed during device session refresh".into(),
+            ));
         }
         pending.authenticated();
         tracing::debug!("platform host account credential refreshed");
@@ -993,8 +1267,9 @@ impl MpSdk {
         self.set_account_state(AccountState::Unbound);
         self.tickets.revoke_all()?;
         drop(launches);
+        let storage_result = self.clear_app_credentials(None).await;
         let Some(device) = device else {
-            return Ok(());
+            return storage_result;
         };
         #[cfg(feature = "im")]
         let push_result =
@@ -1004,17 +1279,22 @@ impl MpSdk {
         if self.identity == HostIdentity::Native && device.user_ref().is_some() {
             crate::app_token::logout_native(self, &device).await?;
         }
-        push_result
+        storage_result.and(push_result)
     }
 
-    /// Close this application's binding and optionally clear its local file directory.
+    /// Closes this application's binding and optionally clears its local data.
     pub async fn unbind_app(&self, app_id: &str, keep_data: bool) -> SdkResult<()> {
         let namespace = AppNamespace::new(app_id)?;
         let turn = self.bindings.device_gate.clone().lock_owned().await;
-        if !self.bindings.remove(&namespace)? {
+        if !self.bindings.remove(&namespace, keep_data)? {
             self.set_account_state(AccountState::Unbound);
         }
         self.tickets.revoke_selector(app_id, None)?;
+        self.clear_app_credentials(Some(namespace.app_id())).await?;
+        #[cfg(feature = "file")]
+        self.open_uploads
+            .close_app(self, &namespace, keep_data)
+            .await?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if !keep_data {
@@ -1041,14 +1321,19 @@ impl MpSdk {
         drop(turn);
         Ok(())
     }
+
+    /// Clears stored grants even when regular application data will be kept.
+    pub(crate) async fn clear_app_credentials(&self, app_id: Option<&str>) -> SdkResult<()> {
+        if let Some(vault) = &self.credential_vault {
+            vault.clear(self, app_id).await?;
+        }
+        Ok(())
+    }
 }
 
 /// A valid launch still needs an account binding before opening its readiness stream.
 fn bridge_account_not_bound() -> SdkError {
-    SdkError::Api {
-        code: 9011,
-        message: "platform account not bound".into(),
-    }
+    crate::SdkError::api_failure(9011, "platform account not bound".into())
 }
 
 /// Remove only the canonical application's directory under the configured root.
@@ -1080,8 +1365,5 @@ fn registry_unavailable() -> SdkError {
 
 /// Use the platform's initialization code for an invalidated binding.
 fn inactive_session() -> SdkError {
-    SdkError::Api {
-        code: 9010,
-        message: "application session is no longer bound".into(),
-    }
+    crate::SdkError::api_failure(9010, "application session is no longer bound".into())
 }

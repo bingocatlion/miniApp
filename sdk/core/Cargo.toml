@@ -10,8 +10,11 @@ description = "Owl SDK core (forked from mp-sdk-core, f6)"
 [features]
 # sdk-fork-plan.md §1 / f6 design D4. Default: the non-IM host SDK; IM, P2P and animation are opt-in.
 default = ["file", "media", "store", "updates", "request", "native-tls"]
-file = []            # file upload / download / multipart / resume
-media = ["file"]     # media tasks through platform codecs (D14)
+file = ["dep:send_wrapper", "dep:tempfile"] # file upload / download / multipart / resume
+media = [
+    "file", "image/webp",
+    "dep:oxideav-core", "dep:oxideav-mkv", "dep:oxideav-pixfmt", "dep:oxideav-vp8", "dep:oxideav-vp9",
+] # image codecs and platform media tasks (D14)
 store = []           # offline KV (app_kv + storage backends)
 updates = ["dep:percent-encoding"] # mini-program manifest / package updates and host bridge
 request = []         # trusted requests (mp.request, OAuth domain allow-list)
@@ -30,7 +33,7 @@ im-group = ["im"]
 p2p = ["im"]
 # Optional native iroh P2P transport integration (implies `p2p`).
 p2p-iroh = ["p2p", "dep:iroh"]
-animation = []
+animation = ["dep:png"]
 # Internal: native rlottie renderer slot (empty upstream). Never in a release build or the UDL (D4).
 animation-rlottie = ["animation"]
 # Placeholder: upstream removed E2EE; P7 brings it back or rewrites it with MLS (D15).
@@ -71,7 +74,7 @@ percent-encoding = { version = "2.3", optional = true }
 
 # Serialization
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 bincode = "1.3"
 
 # Generated platform routes and shared identity primitives.
@@ -98,6 +101,7 @@ prost = "0.12"
 md5 = "0.7"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = { version = "0.18", optional = true }
 flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
 libc = "0.2"
 
@@ -151,6 +155,14 @@ uuid = { workspace = true, features = ["v4","js"] }
 
 # Native-only dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# SDK log redaction needs Unicode word boundaries, whitespace and case folding.
+# Keep the lazy DFA, bounded backtracking, and literal search for long and short events.
+regex = { version = "1", default-features = false, features = ["std", "perf-backtrack", "perf-dfa", "perf-literal", "unicode-case", "unicode-perl"] }
+oxideav-core = { version = "0.1.43", optional = true }
+oxideav-mkv = { version = "0.0.12", optional = true }
+oxideav-pixfmt = { version = "0.1.13", optional = true }
+oxideav-vp8 = { version = "0.2.10", optional = true }
+oxideav-vp9 = { version = "0.0.15", optional = true }
 parking_lot = "0.12"
 tokio = { workspace = true, features = ["rt-multi-thread","macros","sync","time","net","fs"] }
 tokio-tungstenite = { workspace = true }
@@ -160,6 +172,7 @@ send_wrapper = { version = "0.6", optional = true }
 ed25519-dalek = "2.1"
 x25519-dalek = { version = "2.0", features = ["static_secrets"] }
 iroh = { version = "0.98.2", optional = true }
+tempfile = { version = "3.8", optional = true }
 
 [[example]]
 name = "sync_example"

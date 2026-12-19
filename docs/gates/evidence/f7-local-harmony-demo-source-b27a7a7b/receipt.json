@@ -1,0 +1,57 @@
+{
+  "checkedDate": "2026-12-02",
+  "checkoutBaseRevision": "b27a7a7b",
+  "scope": "Harmony demo source assembly with actual pinned Dimina resources and both previously cross-linked SDK ELFs, plus pure configuration and IM controller checks",
+  "dimina": {
+    "version": "1.8.0",
+    "sourceArchiveSha256": "57f5d28f3e10117f821a7efecc0ca432fa31168770ade657671d813685d56ffa",
+    "jsSdkZipSha256": "fa4adf61a5e262b503b8de77a81e1deb963cdc2b188b93eb8b1467853b3968bc",
+    "jsSdkZipIntegrity": "pass",
+    "vendorNativeCmakePathResolution": "pass",
+    "abiConstraint": "The upstream Harmony CMakeLists uses -march=armv8-a unconditionally, so the project retains the arm64-v8a container default."
+  },
+  "stage": {
+    "receipt": "HARMONY_DEMO_STAGE_PASS modules=4 native_abis=2 wrong_abi=refused overwrite=refused",
+    "modules": [
+      "dimina",
+      "mp_sdk",
+      "mp_sdk_dimina",
+      "entry"
+    ],
+    "localDependenciesResolve": true,
+    "sdkHarDiminaDependency": false,
+    "arm64-v8aSha256": "c5212e1a8ff4bbc1aa19195296b6301cfa34f88b926d7430379efd1f3801d0c7",
+    "x86_64Sha256": "60671e5bc1c2d058ba7d0810dd3c54999211ac95c210c02537e37be7af940b7f"
+  },
+  "strictTypeScriptAndNode": {
+    "node": "26.7.0",
+    "typescript": "5.9.3",
+    "controllerTestsPassed": 4,
+    "profileTestsPassed": 3,
+    "baselineRed": "A profile with an empty mphu_ suffix was accepted.",
+    "checks": [
+      "profile validation",
+      "Ed25519 PKCS#8 interoperable signature",
+      "UUIDv7 timestamp and variant"
+    ],
+    "existingPinnedDiminaLaunchWrapperTestsPassed": 6
+  },
+  "localToolchain": {
+    "installed": [
+      "OpenHarmony 5.0.1 native SDK",
+      "HDC"
+    ],
+    "missing": [
+      "ArkTS SDK",
+      "DevEco Studio/Hvigor",
+      "OHPM",
+      "Harmony device or simulator"
+    ]
+  },
+  "pendingValidations": [
+    "ArkTS/Hvigor builds for HARs and HAP",
+    "Harmony system import and signing",
+    "Dimina UI launch and ticket retirement",
+    "Harmony device dual-account UI test"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "checkoutBaseRevision": "3f07f0b9",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 E-HOST-02 Chrome, loopback production distribution routes",
+  "test": "sdk/platforms/web/browser/manifest-rotation.mjs",
+  "chrome": "158.0.8127.38",
+  "postgres": "17.12",
+  "serverFeatures": ["database", "diesel", "diesel-backend", "miniapp-distribution", "miniapp-sdk-oauth"],
+  "serverSha256": "2379a29211aea37ab96416613ad1a36dcd7edc0be6a1ba327a2571843a4b1199",
+  "wasmSha256": "fa906a05f37131bb5443f7c59e7a81d45aed531a4dbf0f6d60c9f5a87d11325c",
+  "initialOnlineLaunch": 200,
+  "diminaRenderedInitially": true,
+  "delistedLaunchCheck": 200,
+  "onlineDenial": { "code": 9018, "reason": "delisted", "action": "keep", "issuedTicket": false },
+  "delistedFixturePersisted": true,
+  "offlineDistributionRequestAborted": true,
+  "offlineDenialCode": 9018,
+  "manifestRequests": 1,
+  "launchedViewsOnDeniedAttempts": 0,
+  "runtimeChecksPassed": 2
+}

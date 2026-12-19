@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{
     device_key::DeviceScope,
     host_app::RedactedBind,
-    revocation::{RevocationCause, RevocationChain},
+    revocation::{RevocationCause, RevocationChain, RevokedCredentialDigests},
     TenantTx,
 };
 use crate::repository::RepositoryError;
@@ -102,7 +102,7 @@ pub struct DeviceSessionRepository;
 
 /// Authorization result for a logout by the currently bound native device.
 pub(crate) enum DeviceLogout {
-    Revoked,
+    Revoked(RevokedCredentialDigests),
     Inactive,
     NotNative,
 }
@@ -274,8 +274,24 @@ impl DeviceSessionRepository {
             if device.is_none() {
                 return Ok(DeviceLogout::NotNative);
             }
-            Self::retire_native_device(conn, binding, user_id, binding.device_key_id, now)?;
-            Ok(DeviceLogout::Revoked)
+            diesel::sql_query(
+                "UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
+                 WHERE tenant_id = $1 AND host_app_id = $2 AND id = $3 AND user_id = $4",
+            )
+            .bind::<SqlUuid, _>(binding.tenant_id)
+            .bind::<SqlUuid, _>(binding.host_app_id)
+            .bind::<SqlUuid, _>(binding.device_key_id)
+            .bind::<SqlUuid, _>(user_id)
+            .execute(conn)?;
+            let outcome = RevocationChain::execute_with_effects(
+                conn,
+                binding.tenant_id,
+                RevocationCause::DeviceLoggedOut {
+                    device_key_id: binding.device_key_id,
+                },
+                now,
+            )?;
+            Ok(DeviceLogout::Revoked(outcome.digests))
         })
     }
 
@@ -296,7 +312,7 @@ impl DeviceSessionRepository {
         .bind::<SqlUuid, _>(device_key_id)
         .bind::<SqlUuid, _>(user_id)
         .execute(conn)?;
-        RevocationChain::execute(
+        RevocationChain::execute_with_effects(
             conn,
             binding.tenant_id,
             RevocationCause::DeviceLoggedOut { device_key_id },

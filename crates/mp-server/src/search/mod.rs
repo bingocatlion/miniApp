@@ -18,6 +18,8 @@ pub mod filter_safety;
     any(feature = "search-typesense", feature = "search-meilisearch")
 ))]
 pub mod indexer;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod metrics;
 pub mod models;
 #[cfg(all(
     feature = "diesel-backend",

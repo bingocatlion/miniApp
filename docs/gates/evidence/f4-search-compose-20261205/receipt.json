@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    "F4 8.6",
+    "F4 9.5"
+  ],
+  "search_source_revision": "8fd68e3ef6d2a66e3e98d636d99474f6b1e2a87f",
+  "started_at": "2026-12-05 12:20:03 CST",
+  "finished_at": "2026-12-05 12:22:09 CST",
+  "features": [
+    "search-typesense",
+    "search-meilisearch"
+  ],
+  "images": [
+    {
+      "id": "sha256:5c12af89130b8ee0be11541321ba8a3a7c7a538d7c6cd95e0409dc2d75ca6455",
+      "architecture": "arm64",
+      "repository_digest": "typesense/typesense@sha256:5c12af89130b8ee0be11541321ba8a3a7c7a538d7c6cd95e0409dc2d75ca6455"
+    },
+    {
+      "id": "sha256:c9fac23131cca4db95173d41cc50fd5639121ee381795528fdd7522d7978a7b8",
+      "architecture": "arm64",
+      "repository_digest": "getmeili/meilisearch@sha256:c9fac23131cca4db95173d41cc50fd5639121ee381795528fdd7522d7978a7b8"
+    }
+  ],
+  "compose_profile": "search",
+  "compose_test": {
+    "engine": "Typesense 27.1",
+    "endpoint_scope": "loopback",
+    "contract": "should_report_the_configured_native_search_engine_healthy::case_1_typesense",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0
+  },
+  "dual_engine_test": {
+    "engines": [
+      "Typesense 27.1",
+      "Meilisearch 1.12.8"
+    ],
+    "dependencies": [
+      "PostgreSQL 17",
+      "Redis 7"
+    ],
+    "passed": 12,
+    "failed": 0,
+    "ignored": 0
+  },
+  "exit_code": 0,
+  "raw_artifacts": [
+    {
+      "file": "images.txt",
+      "sha256": "b110f92c45e2b07975e307a3d5b205d41acd7d80cdd3a5098f85709341175633"
+    },
+    {
+      "file": "typesense-health.json",
+      "sha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93"
+    },
+    {
+      "file": "compose-test.log",
+      "sha256": "53c0022feedc4380f266bab1e89476864b9f6c6eeaed47f1919c1942a811cea0"
+    },
+    {
+      "file": "dual-engine-test.log",
+      "sha256": "b9b9d5ac029cfa47cfdad1c3ca2906dd0e5da3923a5f82878518b935103372df"
+    },
+    {
+      "file": "cleanup.log",
+      "sha256": "74d4ed2464da4bdf28ffaa48eee23349fb97e120119197a846f8f929a359a9ea"
+    }
+  ]
+}

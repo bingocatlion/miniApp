@@ -150,7 +150,10 @@ async fn should_exchange_device_proofs_before_delivering_an_iroh_envelope() {
         sender
             .send_envelope(&wrong_endpoint, envelope.clone())
             .await,
-        Err(mp_sdk_core::errors::SdkError::Auth(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+            ..
+        })
     ));
 
     let ack = tokio::time::timeout(
@@ -182,7 +185,10 @@ async fn should_exchange_device_proofs_before_delivering_an_iroh_envelope() {
     .unwrap();
     assert!(matches!(
         rejected,
-        Err(mp_sdk_core::errors::SdkError::Auth(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+            ..
+        })
     ));
     assert_eq!(target.inbound_envelopes(), vec![envelope]);
     sender.stop().await.unwrap();

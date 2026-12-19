@@ -4,7 +4,6 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
-    use mp_sdk_core::errors::SdkError;
     use mp_sdk_core::{EnhancedFileClient, ProgressCallback};
     use std::sync::{Arc, Mutex};
     use std::thread;
@@ -75,7 +74,10 @@ mod tests {
 
         assert!(result.is_err());
         match result {
-            Err(SdkError::Validation(msg)) => {
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Validation(msg),
+                ..
+            }) => {
                 assert!(msg.contains("not found"));
             }
             _ => panic!("Expected Validation error"),

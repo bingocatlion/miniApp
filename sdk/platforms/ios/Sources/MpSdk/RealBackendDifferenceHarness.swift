@@ -74,7 +74,7 @@ public enum RealBackendDifferenceHarness {
     /// Runs the configured recovery and RPC assertions after awaiting client initialization.
     public static func run(_ config: RealBackendDifferenceHarnessConfig) async throws -> RealBackendDifferenceHarnessResult {
         if config.requireE2eeQtsFailureMetrics {
-            return try await runE2eeQtsFailureMetrics(config)
+            throw PlatformImOpenError.EncryptionUnavailable(code: 9012)
         }
         if config.requireModeration501 {
             return try await runModeration501(config)
@@ -86,10 +86,8 @@ public enum RealBackendDifferenceHarness {
             return try await runInitConnectionForbidden(config)
         }
 
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let messagingClient = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -187,106 +185,11 @@ public enum RealBackendDifferenceHarness {
         )
     }
 
-    private static func runE2eeQtsFailureMetrics(
-        _ config: RealBackendDifferenceHarnessConfig
-    ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
-            preferredStorageBackend: config.preferredStorageBackend,
-            storagePath: config.storageDir
-        )
-
-        try await runStep("configureProtocolRuntimeWithStorageAndAppId") {
-            try await messagingClient.configureProtocolRuntimeWithStorageAndAppId(
-                userId: String(config.receiverUserId),
-                accessToken: "AUTH_JSON:\(config.receiverAuthJson)",
-                serverUrl: config.apiEndpoint,
-                preferredStorageBackend: config.preferredStorageBackend,
-                storagePath: config.storageDir,
-                appId: config.appId
-            )
-        }
-        try await runStep("e2eeInitPrivateRuntime") {
-            try messagingClient.e2eeInitPrivateRuntime(
-                userId: config.receiverUserId,
-                deviceId: "ios-service-smoke-receiver-device",
-                storeBackend: .memory,
-                storePath: nil,
-                storageKeyHex: nil
-            )
-        }
-        try await runStep("e2eeAttachPrivateRuntimeToUpdates") {
-            try messagingClient.e2eeAttachPrivateRuntimeToUpdates()
-        }
-        try await runStep("e2eeSetChatPeerMapping") {
-            try messagingClient.e2eeSetChatPeerMapping(
-                chatId: config.e2eeChatId,
-                peerUserId: config.senderUserId
-            )
-        }
-
-        let before = await messagingClient.getE2eeMetricsSnapshot()
-        var after = before
-        var syncReturnedError = false
-        for _ in 0..<5 {
-            do {
-                try await runStep("triggerUpdatesSyncOnce") {
-                    try await messagingClient.triggerUpdatesSyncOnce()
-                }
-            } catch {
-                syncReturnedError = true
-            }
-            after = await messagingClient.getE2eeMetricsSnapshot()
-            if after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal &&
-                after.decryptFailureTotal > before.decryptFailureTotal {
-                break
-            }
-        }
-
-        guard after.e2eeSyncBatchTotal == before.e2eeSyncBatchTotal else {
-            throw HarnessError.assertionFailed(
-                "iOS App-facing e2eeSyncBatchTotal changed on failed batch: " +
-                "before=\(before.e2eeSyncBatchTotal) after=\(after.e2eeSyncBatchTotal)"
-            )
-        }
-        guard after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal else {
-            throw HarnessError.assertionFailed(
-                "iOS App-facing e2eeSyncRollbackTotal did not advance: " +
-                "before=\(before.e2eeSyncRollbackTotal) after=\(after.e2eeSyncRollbackTotal)"
-            )
-        }
-        guard after.decryptFailureTotal > before.decryptFailureTotal else {
-            throw HarnessError.assertionFailed(
-                "iOS App-facing decryptFailureTotal did not advance: " +
-                "before=\(before.decryptFailureTotal) after=\(after.decryptFailureTotal)"
-            )
-        }
-
-        return RealBackendDifferenceHarnessResult(
-            peerId: config.senderUserId,
-            messageId: nil,
-            backendName: "sdk-client",
-            holeOpenTotal: 0,
-            holeHitTotal: 0,
-            holeCloseTotal: 0,
-            historyFetchTotal: 0,
-            text: config.expectedText,
-            recoveryEvents: [],
-            e2eeMetricsBefore: before,
-            e2eeMetricsAfter: after,
-            syncReturnedError: syncReturnedError
-        )
-    }
-
     private static func runModeration501(
         _ config: RealBackendDifferenceHarnessConfig
     ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let messagingClient = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -328,10 +231,8 @@ public enum RealBackendDifferenceHarness {
     private static func runAuthorizationTtl(
         _ config: RealBackendDifferenceHarnessConfig
     ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let messagingClient = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -373,10 +274,8 @@ public enum RealBackendDifferenceHarness {
     private static func runInitConnectionForbidden(
         _ config: RealBackendDifferenceHarnessConfig
     ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let client = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let client = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -417,17 +316,17 @@ public enum RealBackendDifferenceHarness {
     ) async throws {
         do {
             try await call()
-        } catch SdkError.ApiError501(let message) {
-            guard message.contains("501") else {
+        } catch SdkError.ApiError501(let failure) {
+            guard failure.code == 501 else {
                 throw HarnessError.assertionFailed(
-                    "\(operation) returned malformed API 501 error: \(message)"
+                    "\(operation) returned malformed API 501 error: \(failure.code)"
                 )
             }
             return
-        } catch SdkError.ApiError(let message) {
-            guard message.contains("501") else {
+        } catch SdkError.ApiError(let failure) {
+            guard failure.code == 501 else {
                 throw HarnessError.assertionFailed(
-                    "\(operation) returned non-501 API error: \(message)"
+                    "\(operation) returned non-501 API error: \(failure.code)"
                 )
             }
             return
@@ -465,14 +364,6 @@ public enum RealBackendDifferenceHarness {
         }
         let limit = max(config.tooLongPtsTotalLimit, 1)
         return "AUTH_JSON_PTS_TOTAL_LIMIT:\(limit):\(config.receiverAuthJson)"
-    }
-
-    private static func runStep(_ name: String, _ operation: () async throws -> Void) async throws {
-        do {
-            try await operation()
-        } catch {
-            throw HarnessError.assertionFailed("\(name) failed: \(String(reflecting: error))")
-        }
     }
 
     public enum HarnessError: Error, Equatable {

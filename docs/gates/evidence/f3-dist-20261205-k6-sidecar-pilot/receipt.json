@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "gate": "F3 15.4 isolated k6 memory pilot",
+  "started_at": "2026-12-05T11:23:59+08:00",
+  "finished_at": "2026-12-05T11:25:43+08:00",
+  "rate_scale": 0.05,
+  "image_id": "sha256:233d8fa0b6d4a3ac629c6c3504ff86ed6a11cc0f5eb1cae84a48927f01277675",
+  "image_revision": "585a96207c85ad2fcbeb6ebd1cd2d27364ce7689",
+  "server_binary_sha256": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+  "harness_sha256": "30c4206d6cf6220ce9cf48a2217ffea2ce08d6b0a3590f0b8e5cc6a07165dba6",
+  "workload_sha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79",
+  "postgres_settings": {
+    "fsync": "on",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "on",
+    "wal_sync_method": "fsync"
+  },
+  "network": "shared loopback only",
+  "fixture": {
+    "tenants": 200,
+    "apps": 20000,
+    "devices": 100000,
+    "launchDevices": 5000
+  },
+  "service_memory_limit_bytes": 5368709120,
+  "load_memory_limit_bytes": 2147483648,
+  "load_memory_peak_bytes": 96817152,
+  "load_memory_samples": 27,
+  "load_oom_kills": 0,
+  "benchmark_exit_code": 0,
+  "phases": {
+    "cold": {
+      "duration_seconds": 5,
+      "manifest_requests_per_second": 15.2,
+      "launch_requests_per_second": null,
+      "failed": 0,
+      "dropped_iterations": 0
+    },
+    "warmup": {
+      "duration_seconds": 15,
+      "manifest_requests_per_second": 50.13,
+      "launch_requests_per_second": 25.07,
+      "failed": 0,
+      "dropped_iterations": 0
+    },
+    "warm": {
+      "duration_seconds": 30,
+      "manifest_requests_per_second": 50.07,
+      "launch_requests_per_second": 25.03,
+      "failed": 0,
+      "dropped_iterations": 0
+    }
+  },
+  "raw_sha256": {
+    "receipt.json": "346e862fa287e9f7b5747c2cb8306daabf4c5acdf38b483153a875c406d0a8b9",
+    "sidecar-resources.jsonl": "1b93ca85ac48c73d31283fe4cf6c4e757ee68107cc24590cb852b4a629d1aef1",
+    "k6_sidecar.py": "a946beaf006c885f6747f201d170b7de9098e1c8049c48ae1887209c18b13f08",
+    "run-pilot.sh": "2055ea6a95887e9552f2bb824914a6f4084538caa90ab50d9c6796893c6edd17"
+  }
+}

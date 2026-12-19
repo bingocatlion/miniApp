@@ -1,0 +1,26 @@
+Scope: 4 of 15 workspace projects
+apps/operations build$ vp build --mode prod
+apps/developer build$ vp build --mode prod
+apps/tenant build$ vp build --mode prod
+apps/website build$ vp build --mode prod && vitepress build docs
+apps/website build: transforming...
+apps/website build: ✓ 188 modules transformed.
+apps/website build: rendering chunks...
+apps/website build: computing gzip size...
+apps/website build: dist/index.html                   0.38 kB │ gzip:   0.26 kB
+apps/website build: dist/assets/index-DKKcnReJ.css    1.22 kB │ gzip:   0.59 kB
+apps/website build: dist/assets/index-CvD2RiY-.js   290.11 kB │ gzip: 103.15 kB
+apps/website build: ✓ built in 268ms
+apps/website build:   vitepress v1.6.4
+apps/website build: - building client + server bundles...
+apps/website build: ✓ building client + server bundles...
+apps/website build: - rendering pages...
+apps/website build: ✓ rendering pages...
+apps/website build: build complete in 1.41s.
+apps/website build: Done
+apps/developer build: Build successful. Please see dist directory
+apps/operations build: Build successful. Please see dist directory
+apps/operations build: Done
+apps/tenant build: Build successful. Please see dist directory
+apps/developer build: Done
+apps/tenant build: Done

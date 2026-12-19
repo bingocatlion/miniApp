@@ -7,6 +7,18 @@
 #![allow(unused_qualifications, clippy::new_without_default)]
 #![allow(clippy::empty_line_after_doc_comments)]
 
+// UniFFI's generated wrappers call `::uniffi::rust_future_new` by absolute path.
+// Route that constructor through the ARM64 Android size optimization; keep the
+// upstream definitions for the generated ABI and all other UniFFI operations.
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+extern crate self as uniffi;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+extern crate uniffi as uniffi_runtime;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+pub(crate) use uniffi_future::rust_future_new;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+pub(crate) use uniffi_runtime::{deps, *};
+
 #[cfg(feature = "animation")]
 mod animation;
 #[cfg(feature = "p2p")]
@@ -15,7 +27,7 @@ mod auth;
 #[cfg(feature = "im")]
 #[allow(dead_code)]
 mod callbacks;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod dart_c_abi;
 mod error;
 mod file;
@@ -33,9 +45,11 @@ mod p2p_discovery;
 #[allow(dead_code)]
 mod platform;
 mod runtime;
-/// UDL feature filter shared with build.rs (P2P sections are opt-in).
+/// UDL composition and feature filtering shared with build.rs.
 #[allow(dead_code)]
 mod udl_filter;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+mod uniffi_future;
 
 // Property-based tests (only in test builds)
 #[cfg(test)]
@@ -63,7 +77,7 @@ pub use app_p2p::{
     P2pReceivedMessage, P2pSendReceipt,
 };
 pub use auth::{AuthEventListener, AuthManager};
-pub use error::SdkError;
+pub use error::{PlatformRequestFailure, SdkError};
 pub use file::{
     FileClient, FileManager, FileOperationListener, PlatformMediaCompositionProcessor,
     PlatformMediaProcessor, ProgressListener,
@@ -79,12 +93,25 @@ pub use helpers::{
 #[cfg(feature = "im")]
 pub use helpers::{
     DialogId, DialogPeerType, E2eePrivateStoreBackendType, FileRuntimeDiagnostic, PeerId, PeerType,
-    SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener,
+    SdkUpdateEvent, SdkUpdateListener,
 };
+#[cfg(feature = "legacy-client")]
+pub use helpers::{SdkClient, SdkConfig};
 #[cfg(feature = "host")]
 pub use host::{
-    AppSession, BindOptions, EventListener, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
-    PlatformDeviceSigner, Subscription,
+    AppFileClient, AppSession, AppVideoTask, AuthClient, AuthPrompt, Authorization,
+    AuthorizeResult, BindOptions, BridgeCallError, CompressImageOptions, CompressVideoOptions,
+    CompressedImage, ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, EventListener,
+    HostTokenRefreshReason, LaunchCheckError, LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind,
+    LoggingConfig, MediaClient, MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder,
+    NativeAccountError, NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose, OpenFileQueue,
+    PlatformConsentUi, PlatformDeviceSigner, PlatformHostUserTokenProvider,
+    PlatformSecureCredentialStore, ReadinessAccount, ReadinessConnection, ReadinessFoundation,
+    ReadinessIm, ReadinessP2p, ReadinessStore, ReadinessVector, RequestClient, SdkLogSink,
+    SdkModule, SecureStorage, StoreClient, Subscription, TrackClient, TrackFlushResult,
+    TranscodeVideoOptions, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
+    TrustedRequestResponse, UserInfo, VideoAudioCodec, VideoCodec, VideoContainer, VideoQuality,
+    VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};
@@ -100,6 +127,10 @@ pub use messaging::{
     ConnectionState, ConnectionStateListener, E2eeMetricsSnapshot, HoleMetricsSnapshot, Message,
     MessageListener, MessagingClient, SdkDialogId, SdkDialogPage, SdkDialogSummary,
 };
+#[cfg(feature = "host")]
+pub use mp_sdk_core::app_store::{KvEntry, KvPage, StoreInfo, SyncReport};
+#[cfg(feature = "host")]
+pub use mp_sdk_core::open_files::OpenFileMetadata;
 #[cfg(feature = "p2p")]
 pub use p2p::{P2pChatService, P2pDeliveryAck, P2pServerState, P2pTransportCapability};
 #[cfg(feature = "p2p")]
@@ -170,7 +201,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_free_string(ptr: *mut std::os::raw::c_char) 
 }
 
 /// Create a new SDK client with the given configuration
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub fn create_client(config: SdkConfig) -> std::sync::Arc<SdkClient> {
     std::sync::Arc::new(SdkClient::new(config))
 }
@@ -178,6 +209,11 @@ pub fn create_client(config: SdkConfig) -> std::sync::Arc<SdkClient> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Loads the comprehensive interface for assertions covering legacy exported names.
+    fn full_binding_definition() -> String {
+        udl_filter::filter_api_udl(&udl_filter::FILTERED_FEATURES.into_iter().collect()).unwrap()
+    }
 
     #[test]
     fn test_version_info() {
@@ -195,7 +231,7 @@ mod tests {
         init_logging(LogLevel::Debug);
     }
 
-    #[cfg(feature = "im")]
+    #[cfg(feature = "legacy-client")]
     #[tokio::test]
     async fn test_create_client() {
         let config = SdkConfig::default();
@@ -207,7 +243,7 @@ mod tests {
     #[test]
     #[cfg(feature = "p2p")]
     fn test_p2p_mailbox_sync_is_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("dictionary P2pMailboxSyncSummary"));
         assert!(udl.contains("P2pMailboxSyncSummary sync_p2p_mailbox_once"));
@@ -217,7 +253,7 @@ mod tests {
 
     #[test]
     fn test_local_dialog_summary_api_is_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("dictionary SdkDialogId"));
         assert!(udl.contains("dictionary SdkDialogSummary"));
@@ -229,23 +265,24 @@ mod tests {
 
     #[test]
     fn test_checked_moderation_report_apis_are_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("void report_channel_spam("));
         assert!(udl.contains("void report_channel_antispam_false_positive("));
-        assert!(udl.contains("\"ApiError\""));
+        assert!(udl.contains("[Error]\ninterface SdkError"));
+        assert!(udl.contains("ApiError(PlatformRequestFailure failure);"));
     }
 
     #[test]
     fn test_authorization_ttl_raw_api_is_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("sequence<u8> account_set_authorization_ttl_raw("));
     }
 
     #[test]
     fn test_init_connection_raw_api_is_exposed_across_native_bindings() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
         let c_abi = include_str!("dart_c_abi.rs");
         let dart_header = include_str!("../../bindings-dart/lib/src/mp_sdk_ffi.h");
         let dart_bindings = include_str!("../../bindings-dart/lib/src/bindings.dart");
@@ -263,7 +300,7 @@ mod tests {
 
     #[test]
     fn test_messages_get_dh_config_raw_api_is_exposed_across_native_bindings() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
         let c_abi = include_str!("dart_c_abi.rs");
         let dart_header = include_str!("../../bindings-dart/lib/src/mp_sdk_ffi.h");
         let dart_bindings = include_str!("../../bindings-dart/lib/src/bindings.dart");
@@ -303,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "p2p")]
+    #[cfg(all(feature = "p2p", feature = "legacy-client"))]
     fn test_p2p_call_media_recorder_json_records_platform_commands() {
         let input = r#"{
             "engine":"WebRtcRs",
@@ -356,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "p2p")]
+    #[cfg(all(feature = "p2p", feature = "legacy-client"))]
     fn test_p2p_call_media_recorder_json_rejects_livekit_protocol() {
         let input = r#"{
             "engine":"LiveKitRustSdk",

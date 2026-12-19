@@ -3,8 +3,37 @@
 
 #[path = "support/adapter_startup.rs"]
 mod adapter_startup;
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+#[path = "contract/distribution_hybrid_search.rs"]
+mod distribution_hybrid_search;
+#[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+#[path = "contract/distribution_redis_outage.rs"]
+mod distribution_redis_outage;
+#[cfg(all(
+    feature = "miniapp-distribution",
+    any(
+        feature = "redis-cache",
+        all(feature = "search-typesense", feature = "search-meilisearch")
+    )
+))]
+#[path = "support/manifest_fixture.rs"]
+#[allow(dead_code)] // Search-only builds do not use the device field.
+mod manifest_fixture;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
+#[path = "support/signed_search_host.rs"]
+mod signed_search_host;
+
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+use signed_search_host::search_url_for;
 
 use std::time::Duration;
 use std::{num::NonZeroU16, path::Path, sync::Arc};
@@ -42,6 +71,338 @@ const TENANT_WRAP_REF: &str = "local:device-registration-tenant";
 const HOST_SESSION: &str = "/v1/dist/host-sessions:issue";
 const ROTATE: &str = "/v1/dist/manifest-token:rotate";
 const EVENTS: &str = "/v1/dist/events";
+
+/// Indexed candidates are returned only when their current release is visible to the signed host.
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+#[rstest::rstest]
+#[case::typesense(
+    "TYPESENSE",
+    "typesense",
+    mp_server::search::config::SearchBackend::Typesense
+)]
+#[case::meilisearch(
+    "MEILISEARCH",
+    "meilisearch",
+    mp_server::search::config::SearchBackend::Meilisearch
+)]
+#[tokio::test]
+async fn should_return_current_release_when_signed_host_searches_stale_projection(
+    #[case] fixture: &str,
+    #[case] engine: &str,
+    #[case] backend: mp_server::search::config::SearchBackend,
+) {
+    use mp_server::{
+        search::{client::SearchClient, config::SearchConfig, schema::projection_schema},
+        search_index::IndexKind,
+    };
+
+    // given
+    let search_url = std::env::var(format!("MP_TEST_{fixture}_URL")).unwrap();
+    assert_eq!(
+        reqwest::Url::parse(&search_url).unwrap().host_str(),
+        Some("127.0.0.1")
+    );
+    let search_key = std::env::var(format!("MP_TEST_{fixture}_API_KEY")).unwrap();
+    let index = SearchClient::configured(
+        SearchConfig::default(),
+        backend,
+        Some(&search_url),
+        Some(&search_key),
+    )
+    .await
+    .unwrap();
+    let initialized = adapter_startup::serving_database("dist_search_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin.username()).unwrap();
+    database.set_password(admin.password()).unwrap();
+    let mut owner = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("dist_search_{}", Uuid::new_v4().simple());
+    let (tenant, host, plan) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let (second_host, second_tenant, foreign_host) =
+        (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let (visible, delisted, unbound) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let app_ref = PublicIdKind::MiniApp.encode(visible.as_u128());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_dist_app, mp_identity_app, mp_identity_readonly TO {role};
+         GRANT SELECT ON public.__diesel_schema_migrations TO {role};
+         INSERT INTO mp_saas.tenant_plan(id,name,search_tier) VALUES ('{plan}','Search','multilingual');
+         INSERT INTO public.tenants(id,name,domain,plan_id,default_locale)
+           VALUES ('{tenant}','Search','search.example','{plan}','en-US'),
+                  ('{second_tenant}','Other','other.example','{plan}','en-US');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host}','{tenant}','search-host','Search',ARRAY['web']),
+                  ('{second_host}','{tenant}','second-host','Second',ARRAY['web']),
+                  ('{foreign_host}','{second_tenant}','foreign-host','Foreign',ARRAY['web']);"
+    )).unwrap();
+    let device = manifest_fixture::Device {
+        tenant,
+        host,
+        id: Uuid::nil(),
+    };
+    for (app, code) in [(visible, 71), (delisted, 72), (unbound, 73)] {
+        manifest_fixture::seed_manifest_release(&mut owner, &device, app, "stable", code, "4.0.0");
+    }
+    owner.batch_execute(&format!(
+        "UPDATE mp_miniapp.miniapp SET app_id='{app_ref}', category='weather' WHERE id='{visible}';
+         INSERT INTO mp_miniapp.miniapp_i18n(miniapp_id,locale,name) VALUES ('{visible}','ja-JP','天気 予報');
+         UPDATE mp_miniapp.miniapp SET listing='delisted' WHERE id='{delisted}';
+         DELETE FROM mp_release.miniapp_host_binding WHERE miniapp_id='{unbound}' AND host_app_id='{host}';"
+    )).unwrap();
+    let prefix = "mp_dist_contract_";
+    let locales = ["en-US".into(), "ja-JP".into()];
+    let schema = projection_schema(IndexKind::MiniApps, prefix, tenant, 0, &locales).unwrap();
+    index.create_index(&schema).await.unwrap();
+    index.add_documents(&schema.name, [(visible, 1), (delisted, 100), (unbound, 50)].map(|(id, launches)| json!({
+        "id": id, "tenant_id": tenant, "app_id": "stale-index-id", "org_id": "org_fixture",
+        "state": "active", "listing": "listed", "name": "Weather", "name_en": "Weather",
+        "name_ja": "天気 予報", "tags": [], "host_app_ids": [host],
+        "updated_at": 1, "generation": 1, "launch_30d": launches,
+    })).to_vec()).await.unwrap();
+    index
+        .swap_alias(&IndexKind::MiniApps.alias(prefix, tenant), &schema.name)
+        .await
+        .unwrap();
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    std::fs::write(&kms_key, [0x62; 32]).unwrap();
+    let icon_contents = b"fixture icon bytes";
+    let icon_key = "current-search-icon.png";
+    let icon_path = directory
+        .path()
+        .join("uploads/public")
+        .join(mp_server::storage::utils::generate_hash_path(icon_key));
+    std::fs::create_dir_all(icon_path.parent().unwrap()).unwrap();
+    std::fs::write(icon_path, icon_contents).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let (key, signing_key) = seed_host_key(&mut owner, &kms, host).await;
+    let (second_key, second_signing_key) = seed_host_key(&mut owner, &kms, second_host).await;
+    let (foreign_key, foreign_signing_key) = seed_host_key(&mut owner, &kms, foreign_host).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let (mut server, origin) = start_server(
+        &client,
+        directory.path(),
+        database.as_str(),
+        &[
+            ("KMS_BACKEND", "local"),
+            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+            ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+            ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
+            ("SEARCH_ENGINE", engine),
+            ("SEARCH_URL", &search_url),
+            ("SEARCH_API_KEY", &search_key),
+            ("SEARCH_INDEX_PREFIX", prefix),
+            ("APP__STORAGE_TRANSFER__BASE_URL", "http://127.0.0.1"),
+            (
+                "APP__STORAGE_TRANSFER__SIGNING_KEY",
+                "local-search-test-only-signing-key",
+            ),
+        ],
+    )
+    .await;
+
+    // when
+    let response = client
+        .get(search_url_for(
+            &origin,
+            &key.host_key,
+            &signing_key,
+            &[("q", "天気"), ("lang", "ja-JP")],
+        ))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let body = response.json::<Value>().await.unwrap();
+
+    // then
+    assert_eq!(status, 200, "{engine}: {body}");
+    assert_eq!(
+        body["data"]["items"],
+        json!([{
+            "appId": app_ref, "name": "天気 予報", "icon_url": null, "category": "weather",
+            "versionCode": 71, "highlight": [{"text": "天気", "matched": true}, {"text": " 予報", "matched": false}],
+        }])
+    );
+    assert!(body["data"]["next_cursor"].is_null());
+
+    // The cursor consumes indexed positions even when a whole page is stale.
+    let lookup = |terms: &[(&str, &str)]| {
+        client.get(search_url_for(&origin, &key.host_key, &signing_key, terms))
+    };
+    let unsigned: Value = client
+        .get(format!("{origin}/v1/dist/search?q=Weather"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unsigned["code"], 3400);
+    let invalid_limit: Value = lookup(&[("q", "Weather"), ("limit", "101")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(invalid_limit["code"], 1001);
+    let first: Value = lookup(&[("q", "天気"), ("limit", "1")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        first["data"]["items"],
+        json!([]),
+        "ranked delisted app was the first engine candidate on {engine}"
+    );
+    let cursor = first["data"]["next_cursor"].as_str().unwrap();
+    for (other, other_signing_key) in [
+        (&second_key, &second_signing_key),
+        (&foreign_key, &foreign_signing_key),
+    ] {
+        let body: Value = client
+            .get(search_url_for(
+                &origin,
+                &other.host_key,
+                other_signing_key,
+                &[("q", "天気"), ("limit", "1"), ("cursor", cursor)],
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(body["code"], 1004);
+    }
+    let changed_query: Value = lookup(&[("q", "Weather"), ("limit", "1"), ("cursor", cursor)])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(changed_query["code"], 1004);
+    let icon_id = Uuid::now_v7();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO mp_release.miniapp_host_binding(tenant_id,miniapp_id,host_app_id,state)
+             VALUES ('{tenant}','{unbound}','{host}','approved');
+             INSERT INTO public.files(id,tenant_id,file_id,original_name,file_size,md5_hash,bucket,storage_path,upload_status,uploader_id)
+             VALUES ('{icon_id}','{tenant}','{icon_key}','icon.png',{},repeat('a',32),'public','fixture','completed',100073);
+             UPDATE mp_miniapp.miniapp SET icon_file_id='{icon_id}' WHERE id='{unbound}';",
+            icon_contents.len(),
+        ))
+        .unwrap();
+    let second: Value = lookup(&[("q", " 天気 "), ("limit", "1"), ("cursor", cursor)])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(second["data"]["items"][0]["versionCode"], 73);
+    let mut icon =
+        reqwest::Url::parse(second["data"]["items"][0]["icon_url"].as_str().unwrap()).unwrap();
+    assert_eq!(icon.host_str(), Some("127.0.0.1"));
+    assert_eq!(icon.path(), "/api/v1/storage/transfer");
+    icon.set_port(reqwest::Url::parse(&origin).unwrap().port())
+        .unwrap();
+    let downloaded = client
+        .get(icon)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(downloaded.as_ref(), icon_contents);
+    let cursor = second["data"]["next_cursor"].as_str().unwrap();
+    let last: Value = lookup(&[("q", "天気"), ("limit", "1"), ("cursor", cursor)])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(last["data"]["items"][0]["versionCode"], 71);
+    assert_eq!(last["data"]["items"][0]["name"], "天気 予報");
+    assert!(last["data"]["next_cursor"].is_null());
+
+    let default_language: Value = lookup(&[("q", "Weather")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(default_language["data"]["items"][0]["name"], "English name");
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET search_tier='vector' WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let vector_without_index: Value = lookup(&[("q", "天気")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        vector_without_index["data"]["items"][1]["name"],
+        "天気 予報"
+    );
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET search_tier='none' WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let plan_disabled: Value = lookup(&[("q", "Weather")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(plan_disabled["code"], 3500);
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET search_tier='keyword' WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let keyword_only: Value = lookup(&[("q", "天気"), ("lang", "ja-JP")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(keyword_only["data"]["items"], json!([]));
+    index.delete_index(&schema.name).await.unwrap();
+    let unavailable: Value = lookup(&[("q", "Weather")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unavailable["code"], 3501);
+    server.kill().await.unwrap();
+}
 
 #[derive(QueryableByName)]
 struct Check {
@@ -105,7 +466,7 @@ async fn events_batch_test() {
     owner
         .batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT mp_dist_app, mp_identity_app TO {role};
          GRANT SELECT ON public.__diesel_schema_migrations TO {role};
          INSERT INTO public.tenants (id,name,domain)
            VALUES ('{tenant}', 'Events', 'events.example'),
@@ -422,23 +783,7 @@ async fn seed_host_key(
     kms: &LocalKmsEnvelope,
     host: Uuid,
 ) -> (GeneratedHostKey, zeroize::Zeroizing<[u8; 32]>) {
-    let credential = GeneratedHostKey::generate().unwrap();
-    let signing_key =
-        mp_kernel::host_key::derive_sign_key(&credential.host_key, &credential.secret);
-    let wrapped = kms
-        .wrap(HOST_WRAP_REF, signing_key.as_slice())
-        .await
-        .unwrap();
-    diesel::sql_query(
-        "INSERT INTO mp_identity.host_app_key (host_app_id,host_key,secret_hash,sign_key_enc)
-           VALUES ($1,$2,'fixture',$3)",
-    )
-    .bind::<SqlUuid, _>(host)
-    .bind::<Text, _>(&credential.host_key)
-    .bind::<Binary, _>(&wrapped)
-    .execute(owner)
-    .unwrap();
-    (credential, signing_key)
+    signed_search_host::seed_host_key(owner, kms, host, HOST_WRAP_REF).await
 }
 
 /// Starts a restricted server process and waits until its HTTP listener is ready.
@@ -501,7 +846,7 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     let device_signer = SigningKey::from_bytes(&[0x47; 32]);
     owner.batch_execute(&format!(
         "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT mp_dist_app, mp_identity_app TO {role};
          GRANT SELECT ON public.__diesel_schema_migrations TO {role};
          INSERT INTO public.tenants (id,name,domain) VALUES ('{tenant}', 'Rotation', 'rotation.example');
          INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
@@ -523,7 +868,7 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         tenant,
         host,
         device,
-        Utc::now() - chrono::Duration::days(24),
+        Utc::now() - chrono::Duration::days(26),
     )
     .unwrap();
     database.set_username(&role).unwrap();
@@ -534,17 +879,29 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
     let (host_key, sign_key) = seed_host_key(&mut owner, &kms, host).await;
     let client = reqwest::Client::new();
-    let (mut server, origin) = start_server(
-        &client,
-        directory.path(),
-        database.as_str(),
-        &[
-            ("KMS_BACKEND", "local"),
-            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
-            ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
-        ],
-    )
-    .await;
+    let settings = [
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+        ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+        ("MANIFEST_TOKEN_TTL_DAYS", "11"),
+        ("MANIFEST_TOKEN_OVERLAP_DAYS", "5"),
+    ];
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let namespace = format!("mp:rotate-cache:{}:", Uuid::new_v4());
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let settings = {
+        let mut settings = settings.to_vec();
+        settings.extend([
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
+            ("REDIS_KEY_PREFIX", namespace.as_str()),
+        ]);
+        settings
+    };
+    let (mut server, origin) =
+        start_server(&client, directory.path(), database.as_str(), &settings).await;
 
     let timestamp = Utc::now().timestamp();
     let send = |offset: i64, elapsed: i64, signer: &SigningKey| {
@@ -591,7 +948,19 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     let expiry =
         chrono::DateTime::parse_from_rfc3339(first["data"]["expires_at"].as_str().unwrap())
             .unwrap();
-    assert!(expiry > Utc::now() + chrono::Duration::days(29));
+    let configured = diesel::sql_query(
+        "SELECT (expires_at = created_at + interval '264 hours'
+                 AND date_trunc('milliseconds', expires_at) = $2) AS ok
+           FROM mp_dist.manifest_token WHERE token_hash = $1",
+    )
+    .bind::<Binary, _>(first_digest.as_slice())
+    .bind::<Timestamptz, _>(expiry.to_utc())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(
+        configured.ok,
+        "rotation must persist the configured 11-day expiry"
+    );
     let clock = Utc::now();
     let status = |conn: &mut PgConnection, digest| {
         ManifestTokenRepository::lookup(conn, &digest, clock).unwrap()
@@ -599,6 +968,36 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     assert!(
         matches!(status(&mut owner, original.token.hash()), ManifestTokenStatus::Active(binding) if binding.expires_at == original.expires_at)
     );
+
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let (mut redis, old_addresses, other_address) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+
+        let cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap();
+        let mut connection = cache.connect().await.unwrap();
+        let mut addresses = Vec::new();
+        for digest in [original.token.hash(), first_digest] {
+            let ManifestTokenStatus::Active(binding) = status(&mut owner, digest) else {
+                panic!("expected a valid prior manifest binding");
+            };
+            let address = format!("mp:mt:{}", hex::encode(digest));
+            connection
+                .set(&address, &serde_json::to_vec(&binding).unwrap(), Some(60))
+                .await
+                .unwrap();
+            addresses.push(address);
+        }
+        let other_address = format!("mp:mt:{}", hex::encode([0x7; 32]));
+        connection
+            .set(&other_address, b"other", Some(60))
+            .await
+            .unwrap();
+        (connection, addresses, other_address)
+    };
 
     for (offset, elapsed, signer) in [
         (1, -600, &device_signer),
@@ -609,8 +1008,49 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         let invalid: Value = invalid.json().await.unwrap();
         assert_eq!(invalid["code"], 3401);
     }
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    {
+        owner
+            .batch_execute(&format!(
+                "ALTER TABLE mp_dist.manifest_token ADD CONSTRAINT reject_rotation_cache_fixture
+             CHECK (host_app_id <> '{host}') NOT VALID",
+            ))
+            .unwrap();
+        let failing_rotation = send(6, 6, &device_signer).send().await.unwrap();
+        assert_eq!(failing_rotation.status().as_u16(), 503);
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_dist.manifest_token DROP CONSTRAINT reject_rotation_cache_fixture",
+            )
+            .unwrap();
+        for address in &old_addresses {
+            assert!(redis
+                .get::<Option<Vec<u8>>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+    }
     let second = send(3, 3, &device_signer).send().await.unwrap();
     assert_eq!(second.status().as_u16(), 200);
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    {
+        for address in &old_addresses {
+            assert_eq!(
+                redis.get::<Option<Vec<u8>>>(address).await.unwrap(),
+                None,
+                "a committed rotation must evict the preceding bindings",
+            );
+        }
+        assert_eq!(
+            redis
+                .get::<Option<String>>(&other_address)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("other"),
+        );
+    }
     let second: Value = second.json().await.unwrap();
     let second_digest = OpaqueToken::presented_hash(
         TokenPrefix::Manifest,
@@ -621,9 +1061,20 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         status(&mut owner, original.token.hash()),
         ManifestTokenStatus::Revoked
     ));
-    assert!(
-        matches!(status(&mut owner, first_digest), ManifestTokenStatus::Active(binding) if binding.expires_at <= Utc::now() + chrono::Duration::days(7))
-    );
+    assert!(matches!(
+        status(&mut owner, first_digest),
+        ManifestTokenStatus::Active(_)
+    ));
+    let overlap = diesel::sql_query(
+        "SELECT (prior.expires_at = next.created_at + interval '120 hours') AS ok
+           FROM mp_dist.manifest_token prior, mp_dist.manifest_token next
+          WHERE prior.token_hash = $1 AND next.token_hash = $2",
+    )
+    .bind::<Binary, _>(first_digest.as_slice())
+    .bind::<Binary, _>(second_digest.as_slice())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(overlap.ok, "the previous token must have a 5-day overlap");
     assert!(matches!(
         status(&mut owner, second_digest),
         ManifestTokenStatus::Active(_)
@@ -751,7 +1202,7 @@ async fn should_be_idempotent_when_same_public_key() {
     owner
         .batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-             GRANT mp_auth_app, mp_dist_app, mp_identity_readonly TO {role};
+             GRANT mp_auth_app, mp_dist_app, mp_identity_app TO {role};
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};
              INSERT INTO public.tenants (id,name,domain,tenant_ref)
                VALUES ('{tenant}','Register','signed-device-registration.example','mp_tnt_devicefixture');
@@ -785,6 +1236,8 @@ async fn should_be_idempotent_when_same_public_key() {
         ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
         ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
         ("PLATFORM_AUTH_BASE_DOMAIN", "example.test"),
+        ("MANIFEST_TOKEN_TTL_DAYS", "12"),
+        ("APP__DIST__MANIFEST_TOKEN_TTL_DAYS", "9"),
     ];
     #[cfg(feature = "redis-cache")]
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -917,6 +1370,22 @@ async fn should_be_idempotent_when_same_public_key() {
     )
     .is_ok());
     let device = Uuid::from_u128(PublicIdKind::DeviceKey.decode(id).unwrap());
+    let expiry =
+        DateTime::parse_from_rfc3339(first["data"]["manifest_token_expires_at"].as_str().unwrap())
+            .unwrap();
+    let duration = diesel::sql_query(
+        "SELECT (expires_at = created_at + interval '216 hours'
+                 AND date_trunc('milliseconds', expires_at) = $2) AS ok
+           FROM mp_dist.manifest_token WHERE device_key_id = $1",
+    )
+    .bind::<SqlUuid, _>(device)
+    .bind::<Timestamptz, _>(expiry.to_utc())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(
+        duration.ok,
+        "registration must persist the configured 9-day expiry"
+    );
     #[cfg(feature = "redis-cache")]
     {
         use mp_infra::{
@@ -928,7 +1397,7 @@ async fn should_be_idempotent_when_same_public_key() {
         let auth_role = format!("device_challenge_{}", Uuid::new_v4().simple());
         owner.batch_execute(&format!(
             "CREATE ROLE {auth_role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_challenge_fixture';
-             GRANT mp_auth_app, mp_identity_readonly TO {auth_role};
+             GRANT mp_auth_app, mp_identity_app TO {auth_role};
              GRANT SELECT ON public.__diesel_schema_migrations TO {auth_role};"
         )).unwrap();
         let mut auth_url = database.clone();
@@ -1019,7 +1488,10 @@ async fn should_be_idempotent_when_same_public_key() {
                 SESSION,
                 &credential.host_key,
                 &signing_key,
-                &json!({"device_key_ref": id, "challenge": challenge, "signature": signature}),
+                &json!({
+                    "device_key_ref": id, "challenge": challenge, "signature": signature,
+                    "host_key_environment": "sandbox",
+                }),
                 request_ts + offset,
             )
             .header("Host", ISSUER_HOST)
@@ -1050,10 +1522,18 @@ async fn should_be_idempotent_when_same_public_key() {
         assert_eq!(valid.status().as_u16(), 200);
         let valid: Value = valid.json().await.unwrap();
         assert_eq!(valid["data"]["expires_in"], 86_400);
-        assert!(valid["data"]["device_session"]
-            .as_str()
-            .unwrap()
-            .starts_with("mpdv_"));
+        let token = valid["data"]["device_session"].as_str().unwrap();
+        use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+        let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, token).unwrap();
+        let signer_environment = diesel::sql_query(
+            "SELECT host_key_environment = 'production' AS ok
+             FROM mp_auth.device_session WHERE token_hash = $1",
+        )
+        .bind::<Binary, _>(digest.as_slice())
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(signer_environment.ok);
+        assert!(valid["data"].get("host_key_environment").is_none());
         assert!(valid["data"].get("user_ref").is_none());
         assert_eq!(raw.ttl(&format!("{namespace}devch:{value}")).unwrap(), -2);
         let reuse = session(value, &signature, 6).send().await.unwrap();
@@ -1262,8 +1742,16 @@ async fn should_be_idempotent_when_same_public_key() {
              INSERT INTO mp_auth.access_token
                  (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,expires_at)
                VALUES (decode(repeat('86',32),'hex'),'{tenant}','user','{mapped_user}',
-                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes');"
+                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes'),
+                      (decode(repeat('87',32),'hex'),'{tenant}','user','{mapped_user}',
+                       'client',ARRAY['im.session'],NULL,now()+interval '15 minutes');"
         )).unwrap();
+        let access_addresses =
+            ["86", "87"].map(|byte| format!("{namespace}at:{}", byte.repeat(32)));
+        for address in &access_addresses {
+            raw.set_bytes(address, b"credential binding").unwrap();
+            raw.set_expiry(address, 60).unwrap();
+        }
         let revoke = |offset| {
             signed_at(
                 &client,
@@ -1275,11 +1763,57 @@ async fn should_be_idempotent_when_same_public_key() {
                 request_ts + offset,
             )
         };
+        let bound_digest =
+            OpaqueToken::presented_hash(TokenPrefix::DeviceSession, bound_session).unwrap();
+        let bound_address = format!("{namespace}dv:{}", hex::encode(bound_digest));
+        let anonymous_address = format!("{namespace}dv:{}", hex::encode(digest));
+        assert!(raw.exists(&bound_address).unwrap());
+        let anonymous = client
+            .get(format!("{auth_origin}/oauth2/session"))
+            .header("Authorization", format!("Device {token}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status().as_u16(), 200);
+        assert!(raw.exists(&anonymous_address).unwrap());
+        owner.batch_execute(
+            "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_host_session_cache_fixture
+             CHECK (reason <> 'host_session_revoked') NOT VALID"
+        ).unwrap();
+        let failed = revoke(30).send().await.unwrap();
+        assert_eq!(failed.status().as_u16(), 503);
+        owner.batch_execute(
+            "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_host_session_cache_fixture"
+        ).unwrap();
+        assert!(
+            raw.exists(&bound_address).unwrap(),
+            "R5 rollback must retain the cached binding"
+        );
+        assert!(
+            raw.exists(&access_addresses[0]).unwrap(),
+            "R5 rollback must retain the access-token hint"
+        );
         for offset in [20, 21] {
             let revoked = revoke(offset).send().await.unwrap();
             assert_eq!(revoked.status().as_u16(), 200);
             let revoked: Value = revoked.json().await.unwrap();
             assert_eq!(revoked["code"], 0);
+            assert!(
+                !raw.exists(&bound_address).unwrap(),
+                "R5 must evict revoked session hints before returning"
+            );
+            assert!(
+                raw.exists(&anonymous_address).unwrap(),
+                "R5 must retain hints outside the revoked user scope"
+            );
+            assert!(
+                !raw.exists(&access_addresses[0]).unwrap(),
+                "R5 must evict the revoked access-token hint before returning"
+            );
+            assert!(
+                raw.exists(&access_addresses[1]).unwrap(),
+                "R5 must retain access-token hints outside the revoked host family"
+            );
         }
         let invalidated = client
             .get(format!("{auth_origin}/oauth2/session"))
@@ -1365,6 +1899,7 @@ async fn should_be_idempotent_when_same_public_key() {
             device_key_id: device,
             public_key: public_key.as_slice().try_into().unwrap(),
             host_session_id: None,
+            host_key_environment: "production",
         },
         Utc::now(),
     )
@@ -1381,6 +1916,41 @@ async fn should_be_idempotent_when_same_public_key() {
     assert_eq!(current_status, 200, "{current}");
     assert_eq!(current["data"]["user_ref"], user_ref);
     assert!(!current.to_string().contains(&user.to_string()));
+
+    #[cfg(feature = "redis-cache")]
+    let (mut session_cache, session_address, cached_binding) = {
+        let mut cache = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let address = format!("{namespace}dv:{}", hex::encode(session.token.hash()));
+        let ttl = cache.ttl(&address).unwrap();
+        assert!(
+            (1..=60).contains(&ttl),
+            "an active device session must be cached for at most 60 seconds"
+        );
+        let binding = cache.get_bytes(&address).unwrap().unwrap();
+        assert!(!binding
+            .windows(session.token.expose().len())
+            .any(|candidate| candidate == session.token.expose().as_bytes()));
+        owner
+            .batch_execute(
+                "REVOKE EXECUTE ON FUNCTION mp_auth.resolve_device_session(bytea,timestamptz)
+                 FROM mp_auth_app",
+            )
+            .unwrap();
+        let hot = current_session().send().await.unwrap();
+        owner
+            .batch_execute(
+                "GRANT EXECUTE ON FUNCTION mp_auth.resolve_device_session(bytea,timestamptz)
+                 TO mp_auth_app",
+            )
+            .unwrap();
+        assert_eq!(hot.status(), reqwest::StatusCode::OK);
+        let hot: Value = hot.json().await.unwrap();
+        assert_eq!(hot["data"], current["data"]);
+        (cache, address, binding)
+    };
 
     body["sdk"] = json!("1.1");
     let again: Value = send(&body).send().await.unwrap().json().await.unwrap();
@@ -1416,13 +1986,133 @@ async fn should_be_idempotent_when_same_public_key() {
     let replacement =
         hex::decode("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c").unwrap();
     body["public_key"] = json!(URL_SAFE_NO_PAD.encode(replacement));
+    #[cfg(feature = "redis-cache")]
+    let r4_access_addresses = {
+        let family = Uuid::now_v7();
+        owner
+            .batch_execute(&format!(
+                "INSERT INTO mp_auth.refresh_family
+                 (id,tenant_id,user_id,client_id,device_key_id,absolute_expires_at)
+               VALUES ('{family}','{tenant}','{user}','client','{device}',now()+interval '1 day');
+             INSERT INTO mp_auth.access_token
+                 (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,expires_at)
+               VALUES (decode(repeat('88',32),'hex'),'{tenant}','user','{user}',
+                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes'),
+                      (decode(repeat('89',32),'hex'),'{tenant}','user','{user}',
+                       'client',ARRAY['im.session'],NULL,now()+interval '15 minutes');"
+            ))
+            .unwrap();
+        let addresses = ["88", "89"].map(|byte| format!("{namespace}at:{}", byte.repeat(32)));
+        for address in &addresses {
+            session_cache
+                .set_bytes(address, b"credential binding")
+                .unwrap();
+            session_cache.set_expiry(address, 60).unwrap();
+        }
+        addresses
+    };
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let (mut redis, prior_addresses) = {
+        use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let mut addresses = Vec::new();
+        for registration in [&first, &again] {
+            let mt = registration["data"]["manifest_token"].as_str().unwrap();
+            let result: Value = client
+                .get(format!("{origin}/v1/dist/apps/fixture/manifest"))
+                .query(&[("mt", mt)])
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(result["code"], 3000);
+            let digest = OpaqueToken::presented_hash(TokenPrefix::Manifest, mt).unwrap();
+            let address = format!("{namespace}mt:{}", hex::encode(digest));
+            assert!(redis.exists(&address).unwrap());
+            addresses.push(address);
+        }
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_r4_cache_fixture
+             CHECK (reason <> 'device_revoked') NOT VALID",
+            )
+            .unwrap();
+        let rejected = signed_at(
+            &client,
+            &origin,
+            PATH,
+            &credential.host_key,
+            &signing_key,
+            &body,
+            Utc::now().timestamp() + 10,
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected.status().as_u16(), 503);
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_r4_cache_fixture",
+            )
+            .unwrap();
+        for address in &addresses {
+            assert!(
+                redis.exists(address).unwrap(),
+                "rollback must retain the active hint"
+            );
+        }
+        assert!(session_cache.exists(&session_address).unwrap());
+        assert!(
+            session_cache.exists(&r4_access_addresses[0]).unwrap(),
+            "R4 rollback must retain the access-token hint"
+        );
+        (redis, addresses)
+    };
     let changed: Value = send(&body).send().await.unwrap().json().await.unwrap();
     assert_eq!(changed["code"], 0);
     assert_eq!(changed["data"]["device_key_ref"], id);
+    #[cfg(feature = "redis-cache")]
+    {
+        assert!(
+            !session_cache.exists(&session_address).unwrap(),
+            "R4 must evict the device-session hint before returning"
+        );
+        assert!(
+            !session_cache.exists(&r4_access_addresses[0]).unwrap(),
+            "R4 must evict the revoked access-token hint before returning"
+        );
+        assert!(
+            session_cache.exists(&r4_access_addresses[1]).unwrap(),
+            "R4 must retain access-token hints outside the revoked device family"
+        );
+        // Simulate an in-flight pre-commit read writing a stale hint after eviction.
+        session_cache
+            .set_bytes(&session_address, &cached_binding)
+            .unwrap();
+        session_cache.set_expiry(&session_address, 60).unwrap();
+    }
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    for address in &prior_addresses {
+        assert!(
+            !redis.exists(address).unwrap(),
+            "R4 must evict prior hints before returning"
+        );
+    }
     let old_session = current_session().send().await.unwrap();
     assert_eq!(old_session.status().as_u16(), 401);
     let old_session: Value = old_session.json().await.unwrap();
     assert_eq!(old_session["code"], 3414);
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        !session_cache.exists(&session_address).unwrap(),
+        "live confirmation must discard a reinserted hint for a revoked session"
+    );
     for registration in [first, again] {
         let mt = registration["data"]["manifest_token"].as_str().unwrap();
         let old_token = client

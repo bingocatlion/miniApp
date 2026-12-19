@@ -1091,10 +1091,18 @@ async fn should_reconnect_bound_native_im_over_wss() {
 async fn should_reconnect_bound_swift_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_swift_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F6_IM_SWIFT",
-            runtime: "SWIFT",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::SwiftSdk)),
+    )
+    .await;
+}
+
+/// Runs the iOS demo adapter over the same real transport as the SDK probe.
+#[actix_web::test]
+#[ignore = "requires a native iOS host demo probe built with the Swift SDK"]
+async fn should_reconnect_bound_swift_host_demo_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_swift_host_demo_im_over_wss",
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::SwiftHostDemo)),
     )
     .await;
 }
@@ -1105,10 +1113,7 @@ async fn should_reconnect_bound_swift_im_over_wss() {
 async fn should_reconnect_bound_kotlin_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_kotlin_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F6_IM_KOTLIN",
-            runtime: "KOTLIN",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Kotlin)),
     )
     .await;
 }
@@ -1119,10 +1124,91 @@ async fn should_reconnect_bound_kotlin_im_over_wss() {
 async fn should_reconnect_bound_android_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_android_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F6_IM_ANDROID",
-            runtime: "ANDROID",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Android)),
+    )
+    .await;
+}
+
+/// Runs the two Android SDK instances through separately launched Auth and IM processes.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires the Android instrumentation APK, Android device and packaged Auth and Wire2 binaries"]
+async fn should_reconnect_bound_android_im_through_standalone_gateway() {
+    run_platform_wss_case(
+        "should_reconnect_bound_android_im_through_standalone_gateway",
+        Some(BoundAppCase::PackagedGeneratedIm(GeneratedImProbe::Android)),
+    )
+    .await;
+}
+
+/// Measures Android SDK cold start and main-thread Store calls using the signed launch fixture.
+#[actix_web::test]
+#[ignore = "requires the Android host SDK performance instrumentation APK"]
+async fn should_measure_android_host_sdk_cold_start_and_store() {
+    run_platform_wss_case(
+        "should_measure_android_host_sdk_cold_start_and_store",
+        Some(BoundAppCase::SdkPerf(SdkPerfPlatform::Android)),
+    )
+    .await;
+}
+
+/// Measures the iOS demo from a cold process through the same signed Store workload.
+#[actix_web::test]
+#[ignore = "requires the iOS host SDK performance XCUITest bundle"]
+async fn should_measure_ios_host_sdk_cold_start_and_store() {
+    run_platform_wss_case(
+        "should_measure_ios_host_sdk_cold_start_and_store",
+        Some(BoundAppCase::SdkPerf(SdkPerfPlatform::Ios)),
+    )
+    .await;
+}
+
+/// Validates the real Android and iOS demo screens against the same Wire2 message journal.
+#[actix_web::test]
+#[ignore = "requires the Android demo instrumentation and iOS Network UI test bundle"]
+async fn should_exchange_bound_android_and_ios_host_im_over_wss() {
+    run_platform_wss_case(
+        "should_exchange_bound_android_and_ios_host_im_over_wss",
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::AndroidIos)),
+    )
+    .await;
+}
+
+/// Runs the two mobile demo screens against separately launched Auth and IM processes.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires both mobile demo test bundles and the packaged Auth and Wire2 binaries"]
+async fn should_exchange_bound_android_and_ios_host_im_through_standalone_gateway() {
+    run_platform_wss_case(
+        "should_exchange_bound_android_and_ios_host_im_through_standalone_gateway",
+        Some(BoundAppCase::PackagedGeneratedIm(
+            GeneratedImProbe::AndroidIos,
+        )),
+    )
+    .await;
+}
+
+/// Drives the Harmony ArkTS host API and real N-API addon in two local Node processes.
+#[actix_web::test]
+#[ignore = "requires the Harmony real-kernel IM addon and typed host probe"]
+async fn should_reconnect_bound_harmony_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_harmony_im_over_wss",
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Harmony)),
+    )
+    .await;
+}
+
+/// Exchanges messages between the Harmony controller and the browser demo through packaged Auth and IM.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires the Harmony addon, Chrome demo assets and packaged Auth and Wire2 binaries"]
+async fn should_exchange_bound_harmony_and_web_host_im_through_standalone_gateway() {
+    run_platform_wss_case(
+        "should_exchange_bound_harmony_and_web_host_im_through_standalone_gateway",
+        Some(BoundAppCase::PackagedGeneratedIm(
+            GeneratedImProbe::HarmonyWeb,
+        )),
     )
     .await;
 }
@@ -1169,10 +1255,10 @@ enum BoundAppCase {
     LoadGate,
     NativeBinding,
     PushTokens(GatewayRepository),
-    GeneratedIm {
-        program_env: &'static str,
-        runtime: &'static str,
-    },
+    GeneratedIm(GeneratedImProbe),
+    #[cfg(feature = "redis-cache")]
+    PackagedGeneratedIm(GeneratedImProbe),
+    SdkPerf(SdkPerfPlatform),
     PeerRegistration(GatewayRepository),
     BrowserHost,
     Resume,
@@ -1181,6 +1267,91 @@ enum BoundAppCase {
         observation_secs: u64,
         credential_ttl_secs: i64,
     },
+}
+
+/// Selects the platform-specific transport for the shared signed performance workload.
+#[derive(Clone, Copy)]
+enum SdkPerfPlatform {
+    Android,
+    Ios,
+}
+
+impl SdkPerfPlatform {
+    /// Returns the harness path variable and its receipt marker.
+    fn adapter(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Android => ("MP_TEST_F6_ANDROID_SDK_PERF", "ANDROID_SDK_PERF_RECEIPT "),
+            Self::Ios => ("MP_TEST_F6_IOS_SDK_PERF", "IOS_SDK_PERF_RECEIPT "),
+        }
+    }
+}
+
+/// Selects the capabilities and transcript of a generated SDK or demo probe.
+#[derive(Clone, Copy)]
+enum GeneratedImProbe {
+    SwiftSdk,
+    SwiftHostDemo,
+    Kotlin,
+    Android,
+    AndroidIos,
+    Harmony,
+    HarmonyWeb,
+    WebHost,
+}
+
+impl GeneratedImProbe {
+    /// Names the environment variable containing the selected executable.
+    fn program_env(self) -> &'static str {
+        match self {
+            Self::SwiftSdk => "MP_TEST_F6_IM_SWIFT",
+            Self::SwiftHostDemo => "MP_TEST_F7_IM_SWIFT_DEMO",
+            Self::Kotlin => "MP_TEST_F6_IM_KOTLIN",
+            Self::Android | Self::AndroidIos => "MP_TEST_F6_IM_ANDROID",
+            Self::Harmony | Self::HarmonyWeb => "MP_TEST_F7_IM_HARMONY",
+            Self::WebHost => "MP_TEST_F7_IM_WEB_DEMO",
+        }
+    }
+
+    /// Returns the native probe's standard input/output protocol name.
+    fn runtime(self) -> &'static str {
+        match self {
+            Self::SwiftSdk | Self::SwiftHostDemo => "SWIFT",
+            Self::Kotlin => "KOTLIN",
+            Self::Android | Self::AndroidIos => "ANDROID",
+            Self::Harmony | Self::HarmonyWeb => "HARMONY_NAPI",
+            Self::WebHost => "WEB_HOST",
+        }
+    }
+
+    /// Selects the receiving platform. Single-platform contracts use the same probe twice.
+    fn right(self) -> Self {
+        match self {
+            Self::AndroidIos => Self::SwiftHostDemo,
+            Self::HarmonyWeb => Self::WebHost,
+            _ => self,
+        }
+    }
+
+    /// Enables developer authorization routes for probes that exercise their lifecycle.
+    fn developer_auth(self) -> bool {
+        matches!(self, Self::SwiftSdk | Self::Kotlin)
+    }
+
+    /// Enables the local Store fixture for the SDK probe that exercises it.
+    fn store(self) -> bool {
+        matches!(self, Self::SwiftSdk)
+    }
+
+    /// Identifies the two host surfaces in the independent gateway's delivery receipt.
+    #[cfg(feature = "redis-cache")]
+    fn packaged_receipt(self) -> &'static str {
+        match self {
+            Self::Android => "BOUND_ANDROID_STANDALONE_PASS",
+            Self::AndroidIos => "BOUND_ANDROID_IOS_STANDALONE_PASS",
+            Self::HarmonyWeb => "BOUND_HARMONY_WEB_STANDALONE_PASS",
+            _ => unreachable!("expected a paired packaged host probe"),
+        }
+    }
 }
 
 /// Selects the gateway's native repository backend independently of platform identity.
@@ -1321,9 +1492,31 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("IM_LOAD_RECEIPT ")
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
+                || line.starts_with("BOUND_ANDROID_IOS_P2P_PASS ")
+                || line.starts_with("BOUND_ANDROID_P2P_RECEIVER_UI_PASS ")
+                || line.starts_with("BOUND_ANDROID_P2P_DUAL_UI_PASS ")
+                || line.starts_with("BOUND_IOS_P2P_DUAL_UI_PASS ")
+                || line.starts_with("BOUND_HARMONY_P2P_PANEL_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
+                || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
+                || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
+                || line.starts_with("BOUND_IOS_PUSH_OPEN_PASS ")
+                || line.starts_with("BOUND_ANDROID_PUSH_OPEN_PASS ")
+                || line.starts_with("BOUND_SWIFT_STORE_PASS ")
+                || line.starts_with("BOUND_SWIFT_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
+                || line.starts_with("BOUND_KOTLIN_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
+                || line.starts_with("BOUND_ANDROID_STANDALONE_PASS ")
+                || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
+                || line.starts_with("BOUND_ANDROID_IOS_STANDALONE_PASS ")
+                || line.starts_with("BOUND_HARMONY_WEB_STANDALONE_PASS ")
+                || line.starts_with("BOUND_HARMONY_WEB_IM_PASS ")
+                || line.starts_with("ANDROID_SDK_PERF_RECEIPT ")
+                || line.starts_with("IOS_SDK_PERF_RECEIPT ")
+                || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
+                || line.starts_with("BOUND_HARMONY_PUSH_SDK_PASS ")
+                || line.starts_with("BOUND_HARMONY_PUSH_CONTROLLER_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
     {
@@ -1506,9 +1699,16 @@ fn seed_im_load_devices(
             now,
         )
         .unwrap();
-        let device =
-            DeviceBindingRepository::issue(auth, scope, id, &public, Some(&host.token.hash()), now)
-                .unwrap();
+        let device = DeviceBindingRepository::issue(
+            auth,
+            scope,
+            id,
+            &public,
+            Some(&host.token.hash()),
+            "production",
+            now,
+        )
+        .unwrap();
         devices.push(serde_json::json!({
             "deviceSession": device.token.expose(),
             "ed25519SeedHex": hex::encode(signing_key),
@@ -1692,9 +1892,19 @@ async fn exercise_bound_platform_credentials(
         }
     }
 
+    let packaged_probe = match bound_app {
+        #[cfg(feature = "redis-cache")]
+        Some(BoundAppCase::PackagedGeneratedIm(probe)) => Some(probe),
+        _ => None,
+    };
+    let generated_im = match bound_app {
+        Some(BoundAppCase::GeneratedIm(probe)) => Some(probe),
+        _ => packaged_probe,
+    };
     let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
         .filter(|_| demo_user.is_none() && wss.is_none());
     let packaged_backend = match bound_app {
+        _ if packaged_probe.is_some() => Some(GatewayRepository::Postgres),
         Some(BoundAppCase::Gate(repository)) if repository.uses_packaged_gateway() => {
             Some(repository)
         }
@@ -1774,6 +1984,7 @@ async fn exercise_bound_platform_credentials(
             device_key_id: device,
             public_key: &public_key,
             host_session_id: None,
+            host_key_environment: "production",
         },
         started,
     )
@@ -1795,6 +2006,7 @@ async fn exercise_bound_platform_credentials(
         device,
         &public_key,
         Some(&host_token.token.hash()),
+        "production",
         started,
     )
     .unwrap();
@@ -1867,7 +2079,13 @@ async fn exercise_bound_platform_credentials(
         // Keep packaged-only futures out of the shared WSS fixture's stack frame.
         Some(
             Box::pin(standalone_process::PackagedG4::start(
-                repository, &url, tenant, app_id, &app_ref, &secret,
+                repository,
+                &url,
+                tenant,
+                app_id,
+                &app_ref,
+                &secret,
+                packaged_probe.is_some(),
             ))
             .await,
         )
@@ -1955,21 +2173,27 @@ async fn exercise_bound_platform_credentials(
     } else {
         None
     };
-    let interrupted_link = if matches!(
-        bound_app,
-        Some(BoundAppCase::Resume | BoundAppCase::GeneratedIm { .. })
-    ) {
+    let interrupted_link = if !packaged_gate
+        && (generated_im.is_some() || matches!(bound_app, Some(BoundAppCase::Resume)))
+    {
         Some(InterruptedWssLink::relay(&tls_gateway.as_ref().unwrap().0).await)
     } else {
         None
     };
-    let endpoint = interrupted_link
+    #[cfg(feature = "redis-cache")]
+    let packaged_link = packaged_g4
         .as_ref()
+        .and_then(|gate| gate.interrupted_link.as_ref());
+    #[cfg(not(feature = "redis-cache"))]
+    let packaged_link: Option<&InterruptedWssLink> = None;
+    let endpoint = packaged_link
+        .or(interrupted_link.as_ref())
         .map(|link| &link.endpoint)
-        .or_else(|| tls_gateway.as_ref().map(|(endpoint, _, _)| endpoint));
+        .or_else(|| tls_gateway.as_ref().map(|(endpoint, _, _)| endpoint))
+        .cloned();
     let settings = ImCredentialSettings::new(
         endpoint
-            .cloned()
+            .clone()
             .unwrap_or_else(|| "wss://im.example.test/ws".to_string()),
         pinned.public,
         "production",
@@ -1981,7 +2205,7 @@ async fn exercise_bound_platform_credentials(
             Some(
                 BoundAppCase::Resume
                 | BoundAppCase::LoadGate
-                | BoundAppCase::GeneratedIm { .. }
+                | BoundAppCase::GeneratedIm(_)
                 | BoundAppCase::BrowserHost
                 | BoundAppCase::PushTokens(_)
                 | BoundAppCase::GatewayShutdown
@@ -1992,6 +2216,19 @@ async fn exercise_bound_platform_credentials(
         },
     )
     .unwrap();
+    let userinfo_keys = web::Data::new(TenantKeyService::new(
+        pool.clone(),
+        kms.clone(),
+        FIXTURE_TENANT_WRAP_REF,
+    ));
+    let oauth_issuer = web::Data::new(mp_server::surfaces::oauth_jwks::JwksRuntime::new(
+        pool.clone(),
+        clock.clone(),
+        None,
+    ));
+    let cursor_codec = web::Data::new(mp_server::pagination::CursorCodec::from_server_secret(
+        b"native authorization list fixture",
+    ));
     let issuer = ImCredentialService::new(
         pool.clone(),
         TenantKeyService::new(pool.clone(), kms, FIXTURE_TENANT_WRAP_REF),
@@ -2002,18 +2239,37 @@ async fn exercise_bound_platform_credentials(
     );
     let mut chains = SurfaceChains::offline();
     chains.features.im = !packaged_gate;
-    let served = BTreeSet::from([Surface::OAuth]);
+    let mut served = BTreeSet::from([Surface::OAuth]);
     let verifier = web::Data::new(DeviceSessionVerifier::new(pool, clock.clone()));
     let issuer = web::Data::new(issuer);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let host_config =
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
+    let (developer_auth, store_enabled) = match bound_app {
+        Some(BoundAppCase::GeneratedIm(probe)) => (probe.developer_auth(), probe.store()),
+        Some(BoundAppCase::SdkPerf(_)) => (false, true),
+        _ => (false, false),
+    };
+    if developer_auth {
+        served.insert(Surface::Open);
+        seed.batch_execute(&format!(
+            "INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id)
+             VALUES ('{tenant}', '{miniapp}', 'production', '{miniapp_id}');
+             INSERT INTO mp_auth.scope_catalog
+                (scope, title_i18n, description_i18n, consent_required, tenant_disableable)
+             VALUES ('openid', '{{}}', '{{}}', false, false) ON CONFLICT (scope) DO NOTHING;
+             INSERT INTO mp_saas.tenant_domain (tenant_id,domain,kind,state,verify_token)
+             VALUES ('{tenant}','userinfo.fixture.invalid','auth_issuer','active','local-only');"
+        ))
+        .unwrap();
+    }
     let mut devices = std::collections::HashMap::new();
     let peer = host_config.as_ref().map(|config| {
         let mut fixture =
             AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer);
         fixture.p2p_enabled = peer_registration;
+        fixture.store_enabled = store_enabled;
         fixture.request_port = browser_request_port;
         devices.insert(config.host_key.clone(), fixture);
         let peer_config = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
@@ -2036,7 +2292,7 @@ async fn exercise_bound_platform_credentials(
             started,
         ).unwrap();
         let peer_session = DeviceBindingRepository::issue(
-            &mut auth, scope, peer_device, &peer_key, Some(&peer_host_token.token.hash()), started,
+            &mut auth, scope, peer_device, &peer_key, Some(&peer_host_token.token.hash()), "production", started,
         ).unwrap();
         let peer_user = peer_session.user_id.unwrap();
         assert_ne!(peer_user, user);
@@ -2048,12 +2304,14 @@ async fn exercise_bound_platform_credentials(
             &miniapp_id, peer_user, peer_device, peer_session.token.expose(), &peer_signer,
         );
         peer_fixture.p2p_enabled = peer_registration;
+        peer_fixture.store_enabled = store_enabled;
         devices.insert(peer_config.host_key.clone(), peer_fixture);
         (peer_config, peer_signer, peer_host_token.token)
     });
     let devices = Arc::new(devices);
     let publish_foreign_key = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let http = {
+        use actix_web::{dev::Service, http::header};
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
         let verifier = verifier.clone();
@@ -2075,6 +2333,20 @@ async fn exercise_bound_platform_credentials(
             App::new()
                 .app_data(verifier.clone())
                 .app_data(issuer.clone())
+                .app_data(userinfo_keys.clone())
+                .app_data(oauth_issuer.clone())
+                .app_data(cursor_codec.clone())
+                .wrap_fn(move |mut request, service| {
+                    // The local probe connects to a random loopback port. Simulate the issuer's
+                    // edge routing for issuer-scoped requests before entering the handlers.
+                    if developer_auth && (matches!(request.path(), "/oauth2/userinfo" | "/v1/open/authorizations")
+                        || request.path().starts_with("/v1/open/authorizations/")) {
+                        request.headers_mut().insert(
+                            header::HOST, header::HeaderValue::from_static("userinfo.fixture.invalid"),
+                        );
+                    }
+                    service.call(request)
+                })
                 .configure(|cfg| {
                     if !devices.is_empty() {
                         AppImBindingFixture::mount(cfg, &devices);
@@ -2138,6 +2410,61 @@ async fn exercise_bound_platform_credentials(
     let http_handle = http.handle();
     let http_task = actix_web::rt::spawn(http);
     let noise_private = [0x7a; 32];
+    let native_fixture = |config: mp_kernel::host_key::GeneratedHostKey,
+                          signer: SigningKey,
+                          token: &OpaqueToken,
+                          noise_key: [u8; 32]| {
+        serde_json::json!({
+            "app_id": miniapp_id,
+            "wire_app_ref": app_ref,
+            "wire_endpoint": endpoint.as_deref(),
+            "origin": origin,
+            "host_key": config.host_key,
+            "host_secret": config.secret.as_str(),
+            "host_user_token": token.expose(),
+            "signer_seed": signer.to_bytes(),
+            "signer_public_key": signer.verifying_key().to_bytes(),
+            "noise_key": noise_key,
+            "bridge_request_id": Uuid::now_v7(),
+        })
+    };
+    if let Some(probe) = generated_im {
+        let program_env = probe.program_env();
+        let program = std::env::var_os(program_env)
+            .unwrap_or_else(|| panic!("{program_env} must point to the native IM probe"));
+        let (other_config, other_signer, other_token) = peer.unwrap();
+        #[cfg(feature = "redis-cache")]
+        if let Some(gate) = packaged_g4.as_ref() {
+            // This case runs in a dedicated WSS child. Both adapters inherit its test CA.
+            std::env::set_var("SSL_CERT_FILE", gate.tls_certificate());
+        }
+        verify_bound_generated_im(
+            (&program, probe),
+            native_fixture(
+                host_config.unwrap(),
+                device_signer,
+                &host_token.token,
+                noise_private,
+            ),
+            native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
+            packaged_probe.is_none().then_some(protocol.as_ref()),
+            packaged_link.or(interrupted_link.as_ref()).unwrap(),
+            (&mut seed, tenant, app_id),
+        )
+        .await;
+        if let Some((_, gateway, gateway_task)) = tls_gateway {
+            gateway.stop(false).await;
+            gateway_task.await.unwrap().unwrap();
+        }
+        socket_server.stop().await;
+        http_handle.stop(false).await;
+        http_task.await.unwrap().unwrap();
+        #[cfg(feature = "redis-cache")]
+        if let Some(gate) = packaged_g4 {
+            gate.finish_host_pair(probe.packaged_receipt()).await;
+        }
+        return;
+    }
     if matches!(bound_app, Some(BoundAppCase::Gate(_)))
         && (packaged_gate || std::env::var_os("MP_TEST_G3_IM_GATE").is_none())
     {
@@ -2159,7 +2486,7 @@ async fn exercise_bound_platform_credentials(
         #[cfg(not(feature = "redis-cache"))]
         let packaged_endpoint: Option<String> = None;
         let expected_endpoint = packaged_endpoint
-            .or_else(|| endpoint.cloned())
+            .or_else(|| endpoint.clone())
             .expect("G4 exercises a specific WSS listener");
         let fixture = serde_json::json!({
             "platformOrigin": origin,
@@ -2333,47 +2660,46 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(config_secret) = host_config {
-            let native_fixture = |config: mp_kernel::host_key::GeneratedHostKey,
-                                  signer: SigningKey,
-                                  token: &OpaqueToken,
-                                  noise_key: [u8; 32]| {
-                serde_json::json!({
-                    "app_id": miniapp_id,
-                    "wire_app_ref": app_ref,
-                    "wire_endpoint": interrupted_link.as_ref().map(|link| link.endpoint.as_str()),
-                    "origin": origin,
-                    "host_key": config.host_key,
-                    "host_secret": config.secret.as_str(),
-                    "host_user_token": token.expose(),
-                    "signer_seed": signer.to_bytes(),
-                    "signer_public_key": signer.verifying_key().to_bytes(),
-                    "noise_key": noise_key,
-                    "bridge_request_id": Uuid::now_v7(),
-                })
-            };
-            if let Some(BoundAppCase::GeneratedIm {
-                program_env,
-                runtime,
-            }) = bound_app
-            {
+            if let Some(BoundAppCase::SdkPerf(platform)) = bound_app {
+                let (program_env, receipt_marker) = platform.adapter();
                 let program = std::env::var_os(program_env)
-                    .unwrap_or_else(|| panic!("{program_env} must point to the native IM probe"));
-                let (other_config, other_signer, other_token) = peer.unwrap();
-                verify_bound_generated_im(
-                    (&program, runtime),
+                    .unwrap_or_else(|| panic!("{program_env} must point to the device adapter"));
+                let mut probe = NativeHostProbe::start(
+                    &program,
+                    &[],
                     native_fixture(
                         config_secret,
                         device_signer,
                         &host_token.token,
                         noise_private,
                     ),
-                    native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
-                    &protocol,
-                    interrupted_link.as_ref().unwrap(),
-                    &mut seed,
-                    tenant,
                 )
                 .await;
+                let transcript = probe.read(receipt_marker).await;
+                let receipt: serde_json::Value = serde_json::from_str(&transcript).unwrap();
+                println!("{receipt_marker}{receipt}");
+                assert_eq!(receipt["bindStoreRounds"], 20);
+                for metric in ["coldBuildNs", "coldMainSlices", "workMainSlices"] {
+                    assert!(receipt[metric].as_u64().unwrap() > 0, "missing {metric}");
+                }
+                for metric in ["coldMainMaxNs", "workMainMaxNs"] {
+                    assert!(
+                        receipt[metric].as_u64().unwrap() <= 16_000_000,
+                        "{metric} exceeds 16 ms"
+                    );
+                }
+                if matches!(platform, SdkPerfPlatform::Android) {
+                    assert!(receipt["frames"].as_u64().unwrap() > 0);
+                    assert_eq!(receipt["frameMetricDrops"], 0);
+                }
+                assert!(tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    probe.child.wait()
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .success());
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
                 socket_server.stop().await;
@@ -2496,6 +2822,7 @@ async fn exercise_bound_platform_credentials(
                     ),
                     native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
                     &mut seed,
+                    app_id,
                 )
                 .await;
                 gateway.stop(false).await;
@@ -3780,7 +4107,10 @@ async fn exercise_bound_platform_credentials(
     renewed.device_id = 0;
     assert!(matches!(
         renewed.reauthenticate(&runtime).await,
-        Err(mp_sdk_core::errors::SdkError::Auth(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+            ..
+        })
     ));
     renewed.device_id = expected_device;
     assert_eq!(
@@ -3929,14 +4259,14 @@ impl InterruptedWssLink {
     async fn relay(endpoint: &str) -> Self {
         use tokio::net::{TcpListener, TcpStream};
 
-        let upstream = endpoint
+        let (upstream, path) = endpoint
             .strip_prefix("wss://")
             .unwrap()
-            .strip_suffix("/ws")
-            .unwrap()
-            .to_owned();
+            .split_once('/')
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("wss://{}/ws", listener.local_addr().unwrap());
+        let endpoint = format!("wss://{}/{path}", listener.local_addr().unwrap());
+        let upstream = upstream.to_owned();
         let interrupt = tokio_util::sync::CancellationToken::new();
         let mut first_link = Some(interrupt.clone());
         let task = tokio::spawn(async move {
@@ -4439,7 +4769,7 @@ async fn verify_bound_native_im(
     };
     assert!(matches!(
         attached.configure_outbox("/unused".into()).await,
-        Err(SdkError::FeatureNotSupported)
+        Err(SdkError::FeatureNotSupported { .. })
     ));
 
     // Releasing one foreign wrapper must leave the admitted app's link intact.
@@ -4505,7 +4835,7 @@ async fn verify_bound_native_im(
     assert_eq!(sent.text.as_deref(), Some("first online"));
     assert!(matches!(
         attached.history("dm:1:2".into(), latest(10)).await,
-        Err(SdkError::InvalidInput)
+        Err(SdkError::InvalidInput { .. })
     ));
     assert!(matches!(
         attached
@@ -4517,7 +4847,7 @@ async fn verify_bound_native_im(
                 }
             )
             .await,
-        Err(SdkError::InvalidInput)
+        Err(SdkError::InvalidInput { .. })
     ));
 
     attached.disconnect().await.unwrap();
@@ -4595,6 +4925,35 @@ async fn verify_bound_native_im(
         let json: serde_json::Value = serde_json::from_str(&message.message_json).unwrap();
         assert_eq!(json["key"]["convSeq"], message.conv_seq.to_string());
     }
+    let session_ref =
+        native_push_reference(seed, tenant, wire_app_id, lo.im_user_id, hi.im_user_id);
+    assert_eq!(
+        replacement
+            .resolve_private_push_peer(session_ref.clone())
+            .await
+            .unwrap(),
+        Some(peer.user_id().unwrap()),
+        "the recipient can open the notified private chat after reconnecting"
+    );
+    assert_eq!(
+        peer.resolve_private_push_peer(session_ref.clone())
+            .await
+            .unwrap(),
+        Some(replacement.user_id().unwrap()),
+        "each participant resolves the other account"
+    );
+    let unknown = mp_kernel::ids::PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128());
+    assert_eq!(
+        replacement
+            .resolve_private_push_peer(unknown)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(replacement
+        .resolve_private_push_peer("mp_ses_wrong_kind".into())
+        .await
+        .is_err());
     replacement
         .send(conversation.clone(), offline.clone(), "first queued".into())
         .await
@@ -4607,7 +4966,7 @@ async fn verify_bound_native_im(
         replacement
             .send(conversation.clone(), offline.clone(), "changed".into())
             .await,
-        Err(SdkError::AlreadyExists)
+        Err(SdkError::AlreadyExists { .. })
     ));
     replacement.disconnect().await.unwrap();
     let cached = replacement
@@ -4630,6 +4989,10 @@ async fn verify_bound_native_im(
 
     left.on_host_logout().await.unwrap();
     assert_eq!(push_owners(seed), 0);
+    assert!(matches!(
+        active.resolve_private_push_peer(session_ref).await,
+        Err(SdkError::ApiError { .. })
+    ));
     tokio::time::timeout(Duration::from_secs(5), async {
         while let Some(after) = first_events.recv().await {
             assert!(after.outgoing, "duplicate incoming notification {after:?}");
@@ -4639,15 +5002,15 @@ async fn verify_bound_native_im(
     .expect("logout ended the native message subscription");
     assert!(matches!(
         active.send_status(offline).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     assert!(matches!(
         active.history(conversation.clone(), latest(10)).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     assert!(matches!(
         replacement.history(conversation, latest(10)).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     assert_eq!(
         wait_for_native_im_send(&peer, &last_reply).await,
@@ -5096,7 +5459,10 @@ async fn verify_bound_app_outbox(
     let invalid_id = Uuid::now_v7();
     assert!(matches!(
         connected.queue_message(Uuid::nil(), invalid.clone()).await,
-        Err(mp_sdk_core::SdkError::InvalidInput(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        })
     ));
     assert_eq!(connected.outbox_status(invalid_id).await.unwrap(), None);
     connected.queue_message(invalid_id, invalid).await.unwrap();
@@ -5258,7 +5624,7 @@ async fn verify_native_host_outbox(
             connected
                 .send(conversation.clone(), id, text + "-conflict")
                 .await,
-            Err(mp_sdk_ffi::SdkError::AlreadyExists)
+            Err(mp_sdk_ffi::SdkError::AlreadyExists { .. })
         ));
         let stored = diesel::sql_query(format!(
             "SELECT count(*) AS total FROM ab_im.im_messages
@@ -5298,7 +5664,7 @@ async fn verify_native_host_outbox(
                 "after-logout".to_owned()
             )
             .await,
-        Err(mp_sdk_ffi::SdkError::NotInitialized)
+        Err(mp_sdk_ffi::SdkError::NotInitialized { .. })
     ));
     assert_eq!(registered(db), 0);
 }
@@ -5816,11 +6182,11 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
 /// Sends an encrypted 1 KiB payload between two independently bound native SDK processes.
 async fn verify_bound_p2p_link(
     probe: &std::ffi::OsStr,
-    first: serde_json::Value,
-    second: serde_json::Value,
+    mut first: serde_json::Value,
+    mut second: serde_json::Value,
     seed: &mut PgConnection,
+    app_id: i64,
 ) {
-    use mp_sdk_core::p2p::P2pPeerId;
     use serde_json::json;
 
     let args = [
@@ -5829,32 +6195,75 @@ async fn verify_bound_p2p_link(
         "--nocapture",
         "--ignored",
     ];
+    let android_receiver_screen = std::env::var_os("MP_TEST_F7_P2P_RECEIVER_SCREEN").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let android_dual_screen = std::env::var_os("MP_TEST_F7_P2P_DUAL_SCREEN").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let ios_dual_screen = std::env::var_os("MP_TEST_F7_IOS_P2P_DUAL_SCREEN").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let harmony_panel = std::env::var_os("MP_TEST_F7_HARMONY_P2P_PANEL").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let cross_simulators = std::env::var_os("MP_TEST_F7_P2P_CROSS_SIMULATORS").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    assert!(!(ios_dual_screen && android_receiver_screen));
+    assert!(!(harmony_panel && (ios_dual_screen || android_receiver_screen)));
+    if cross_simulators {
+        assert!(android_receiver_screen && !android_dual_screen);
+        first["cross_simulator_target"] = json!("ios");
+        second["cross_simulator_target"] = json!("android");
+    }
+    let dual_presentation = android_dual_screen || ios_dual_screen || harmony_panel;
+    let receiver_presentation = android_receiver_screen || ios_dual_screen || harmony_panel;
+    if android_dual_screen {
+        assert!(
+            android_receiver_screen,
+            "dual P2P screens require the receiver screen"
+        );
+        first["android_p2p_sender"] = json!(true);
+        first["p2p_receiver_screen"] = json!(true);
+    }
+    if android_receiver_screen {
+        second["p2p_receiver_screen"] = json!(true);
+    }
+    if ios_dual_screen {
+        first["ios_p2p_role"] = json!("sender");
+        second["ios_p2p_role"] = json!("receiver");
+    }
     let mut left = NativeHostProbe::start(probe, &args, first).await;
+    // The two applications on a single device need separate foreground launches.
+    let left_screen_listener = if android_dual_screen || ios_dual_screen {
+        Some(left.read("BOUND_P2P_LISTENER ").await)
+    } else {
+        None
+    };
     let mut right = NativeHostProbe::start(probe, &args, second.clone()).await;
-    let (left_peer, right_peer) = tokio::join!(
-        left.read("BOUND_P2P_LISTENER "),
-        right.read("BOUND_P2P_LISTENER "),
-    );
-    let left_peer: P2pPeerId = serde_json::from_str(&left_peer).unwrap();
-    let right_peer: P2pPeerId = serde_json::from_str(&right_peer).unwrap();
+    let (left_peer, right_peer) = match left_screen_listener {
+        Some(left_peer) => (left_peer, right.read("BOUND_P2P_LISTENER ").await),
+        None => tokio::join!(
+            left.read("BOUND_P2P_LISTENER "),
+            right.read("BOUND_P2P_LISTENER ")
+        ),
+    };
+    let left_peer = read_bound_p2p_peer(seed, &left_peer, app_id, dual_presentation);
+    let right_peer = read_bound_p2p_peer(seed, &right_peer, app_id, receiver_presentation);
+    assert_eq!(left_peer.app_id, app_id);
+    assert_eq!(right_peer.app_id, app_id);
     assert_ne!(left_peer.account_id, right_peer.account_id);
     assert_ne!(left_peer.endpoint_id, right_peer.endpoint_id);
     left.write(json!({"action": "peer_event", "peer": right_peer, "found": true}))
         .await;
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "true");
-    left.write(json!({"action": "send", "peer": right_peer}))
-        .await;
-    right
-        .write(json!({"action": "receive", "peer": left_peer}))
-        .await;
-    let (sent, received) = tokio::join!(
-        left.read("BOUND_P2P_SENT "),
-        right.read("BOUND_P2P_RECEIVED "),
-    );
-    assert_eq!(
-        Uuid::parse_str(&sent).unwrap(),
-        Uuid::parse_str(&received).unwrap()
-    );
+    let sent =
+        verify_direct_p2p_payload(&mut left, &left_peer, &mut right, &right_peer, 0x6e).await;
+    if dual_presentation || cross_simulators {
+        right
+            .write(json!({"action": "peer_event", "peer": left_peer, "found": true}))
+            .await;
+        assert_eq!(right.read("BOUND_P2P_PEER_EVENT ").await, "true");
+        let returned =
+            verify_direct_p2p_payload(&mut right, &right_peer, &mut left, &left_peer, 0x6f).await;
+        assert_ne!(sent, returned);
+    }
     right.finish().await;
     // The fixture advances the online directory lifetime without waiting 120 seconds.
     let expired = diesel::sql_query(
@@ -5870,10 +6279,7 @@ async fn verify_bound_p2p_link(
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "false");
     left.write(json!({"action": "send_offline"})).await;
     let queued = left.read("BOUND_P2P_QUEUED ").await;
-    assert_ne!(
-        Uuid::parse_str(&queued).unwrap(),
-        Uuid::parse_str(&sent).unwrap()
-    );
+    assert_ne!(Uuid::parse_str(&queued).unwrap(), sent);
     #[derive(QueryableByName)]
     struct MailboxReceipt {
         #[diesel(sql_type = diesel::sql_types::Binary)]
@@ -5899,8 +6305,9 @@ async fn verify_bound_p2p_link(
     left.read("BOUND_P2P_MAILBOX_EMPTY").await;
     left.finish().await;
     let mut restarted = NativeHostProbe::start(probe, &args, second).await;
-    let restarted_peer: P2pPeerId =
-        serde_json::from_str(&restarted.read("BOUND_P2P_LISTENER ").await).unwrap();
+    let restarted_listener = restarted.read("BOUND_P2P_LISTENER ").await;
+    let restarted_peer =
+        read_bound_p2p_peer(seed, &restarted_listener, app_id, receiver_presentation);
     assert_eq!(restarted_peer.device_id, right_peer.device_id);
     assert_ne!(restarted_peer.endpoint_id, right_peer.endpoint_id);
     restarted
@@ -5908,9 +6315,97 @@ async fn verify_bound_p2p_link(
         .await;
     assert_eq!(restarted.read("BOUND_P2P_MAILBOX_SYNC ").await, queued);
     restarted.finish().await;
-    println!(
-        "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
-    );
+    if receiver_presentation {
+        #[derive(QueryableByName)]
+        struct RemainingMailboxItems {
+            #[diesel(sql_type = BigInt)]
+            count: i64,
+        }
+        let remaining = diesel::sql_query(
+            "SELECT count(*) AS count FROM ab_im.p2p_mailbox_items
+             WHERE app_id = $1 AND trace_id::text = $2",
+        )
+        .bind::<BigInt, _>(right_peer.app_id)
+        .bind::<Text, _>(&queued)
+        .get_result::<RemainingMailboxItems>(seed)
+        .expect("check mailbox storage after screen acknowledgement");
+        assert_eq!(remaining.count, 0);
+    }
+    if android_receiver_screen {
+        println!("BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1");
+    }
+    if cross_simulators {
+        println!(
+            "BOUND_ANDROID_IOS_P2P_PASS direct_messages=2 bytes_each=1024 queued=1 acknowledged=1"
+        );
+    } else if harmony_panel {
+        println!("BOUND_HARMONY_P2P_PANEL_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
+    } else if ios_dual_screen {
+        println!("BOUND_IOS_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
+    } else if android_dual_screen {
+        println!("BOUND_ANDROID_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
+    } else {
+        println!(
+            "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
+        );
+    }
+}
+
+/// Checks that both sides report the same trace for a direct send of the given sample.
+async fn verify_direct_p2p_payload(
+    sender: &mut NativeHostProbe,
+    sender_id: &mp_sdk_core::p2p::P2pPeerId,
+    receiver: &mut NativeHostProbe,
+    receiver_id: &mp_sdk_core::p2p::P2pPeerId,
+    payload_byte: u8,
+) -> Uuid {
+    use serde_json::json;
+
+    sender
+        .write(json!({"action": "send", "peer": receiver_id, "payload_byte": payload_byte}))
+        .await;
+    let sent = sender.read("BOUND_P2P_SENT ").await;
+    receiver
+        .write(json!({"action": "receive", "peer": sender_id, "payload_byte": payload_byte, "trace_id": sent}))
+        .await;
+    let received = receiver.read("BOUND_P2P_RECEIVED ").await;
+    let trace = Uuid::parse_str(&sent).unwrap();
+    assert_eq!(trace, Uuid::parse_str(&received).unwrap());
+    trace
+}
+
+/// Reads typed SDK identity or resolves a rendered endpoint through the app-scoped directory.
+fn read_bound_p2p_peer(
+    database: &mut PgConnection,
+    report: &str,
+    app_id: i64,
+    screen: bool,
+) -> mp_sdk_core::p2p::P2pPeerId {
+    if !screen {
+        return serde_json::from_str(report).unwrap();
+    }
+    #[derive(QueryableByName)]
+    struct Coordinates {
+        #[diesel(sql_type = BigInt)]
+        account_id: i64,
+        #[diesel(sql_type = BigInt)]
+        device_id: i64,
+    }
+    let endpoint_id: String =
+        serde_json::from_str(report).expect("endpoint displayed by the native screen");
+    let device = diesel::sql_query(
+        "SELECT account_id, device_id FROM ab_im.p2p_peers WHERE app_id = $1 AND endpoint_id = $2",
+    )
+    .bind::<BigInt, _>(app_id)
+    .bind::<Text, _>(&endpoint_id)
+    .get_result::<Coordinates>(database)
+    .expect("the endpoint rendered by the screen must be registered for this app");
+    mp_sdk_core::p2p::P2pPeerId {
+        app_id,
+        account_id: device.account_id,
+        device_id: device.device_id,
+        endpoint_id,
+    }
 }
 
 struct NativeHostProbe {
@@ -5960,6 +6455,9 @@ impl NativeHostProbe {
                 if let Some(receipt) = line.strip_prefix(prefix) {
                     return receipt.to_string();
                 }
+                if let Some(failure) = line.strip_prefix("BOUND_P2P_ERROR ") {
+                    panic!("native SDK probe failed: {failure}");
+                }
             }
             panic!("native SDK probe exited before publishing {prefix}");
         })
@@ -5981,26 +6479,51 @@ impl NativeHostProbe {
 
 /// Checks real callbacks, physical bearer loss, resume and history through generated FFI.
 async fn verify_bound_generated_im(
-    (program, runtime): (&std::ffi::OsStr, &str),
+    (program, probe): (&std::ffi::OsStr, GeneratedImProbe),
     first: serde_json::Value,
     second: serde_json::Value,
-    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
+    protocol: Option<&mp_server::messaging::protocol_server::ProtocolServer>,
     link: &InterruptedWssLink,
-    seed: &mut PgConnection,
-    tenant: Uuid,
+    (seed, tenant, app_id): (&mut PgConnection, Uuid, i64),
 ) {
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
     use serde_json::{json, Value};
     use std::sync::Arc;
 
+    let runtime = probe.runtime();
     let marker = |event| format!("{runtime}_IM_{event} ");
+    let right_probe = probe.right();
+    let right_runtime = right_probe.runtime();
+    let right_marker = |event| format!("{right_runtime}_IM_{event} ");
     let ready = marker("READY");
     let sent = marker("SENT");
     let message = marker("MESSAGE");
+    let developer = first["app_id"].as_str().unwrap().to_owned();
+    let developer_auth = probe.developer_auth();
     let mut left = NativeHostProbe::start(program, &[], first).await;
+    let left_grants = if developer_auth {
+        let grants = left.read(&marker("DEVELOPER_AUTH")).await;
+        Some(serde_json::from_str::<Vec<String>>(&grants).unwrap())
+    } else {
+        None
+    };
+    if probe.store() {
+        left.read(&marker("STORE")).await;
+    }
     left.read(&ready).await;
-    let mut right = NativeHostProbe::start(program, &[], second).await;
-    right.read(&ready).await;
+    let right_env = right_probe.program_env();
+    let right_program = std::env::var_os(right_env)
+        .unwrap_or_else(|| panic!("{right_env} must point to the receiving IM probe"));
+    let mut right = NativeHostProbe::start(&right_program, &[], second).await;
+    if let Some(left_grants) = left_grants {
+        let grants = right.read(&right_marker("DEVELOPER_AUTH")).await;
+        let right_grants = serde_json::from_str::<Vec<String>>(&grants).unwrap();
+        verify_native_developer_grants(seed, tenant, &developer, [&left_grants, &right_grants]);
+    }
+    if probe.store() {
+        right.read(&right_marker("STORE")).await;
+    }
+    right.read(&right_marker("READY")).await;
     let users = diesel::sql_query(
         "SELECT im_user_id FROM mp_im.user_map WHERE tenant_id = $1 ORDER BY im_user_id",
     )
@@ -6008,16 +6531,25 @@ async fn verify_bound_generated_im(
     .load::<ProtocolUserId>(seed)
     .unwrap();
     let [lo, hi] = users.as_slice() else {
-        panic!("expected two independent {runtime} accounts authenticated through Auth");
+        panic!("expected two independent accounts authenticated through Auth");
     };
     let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
-    let consumer = protocol
-        .updates_manager()
-        .build_event_consumer()
-        .unwrap()
-        .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
-            protocol.message_server().clone(),
-        )));
+    let web_host = matches!(right_probe, GeneratedImProbe::WebHost);
+    if web_host {
+        right
+            .write(json!({"action": "open", "conversation": conversation}))
+            .await;
+        right.read(&right_marker("OPENED")).await;
+    }
+    let consumer = protocol.map(|protocol| {
+        protocol
+            .updates_manager()
+            .build_event_consumer()
+            .unwrap()
+            .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
+                protocol.message_server().clone(),
+            )))
+    });
 
     let command = |text: &str| {
         json!({
@@ -6026,16 +6558,27 @@ async fn verify_bound_generated_im(
     };
     left.write(command("left-online")).await;
     let first_seq: i64 = left.read(&sent).await.parse().unwrap();
-    assert!(consumer.consume_once_async(32).await > 0);
-    let incoming: Value = serde_json::from_str(&right.read(&message).await).unwrap();
+    if let Some(consumer) = &consumer {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
+    if web_host {
+        right
+            .write(json!({"action": "expect-message", "text": "left-online"}))
+            .await;
+    }
+    let incoming: Value =
+        serde_json::from_str(&right.read(&right_marker("MESSAGE")).await).unwrap();
     assert_eq!(
         incoming,
         json!({"conversation": conversation, "seq": first_seq, "text": "left-online"})
     );
     right.write(command("right-online")).await;
-    let second_seq: i64 = right.read(&sent).await.parse().unwrap();
+    let right_sent = right_marker("SENT");
+    let second_seq: i64 = right.read(&right_sent).await.parse().unwrap();
     assert_eq!(second_seq, first_seq + 1);
-    assert!(consumer.consume_once_async(32).await > 0);
+    if let Some(consumer) = &consumer {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
     let incoming: Value = serde_json::from_str(&left.read(&message).await).unwrap();
     assert_eq!(
         incoming,
@@ -6046,10 +6589,12 @@ async fn verify_bound_generated_im(
     left.read(&marker("OFFLINE")).await;
     for index in 1..=5 {
         right.write(command(&format!("offline-{index}"))).await;
-        let received: i64 = right.read(&sent).await.parse().unwrap();
+        let received: i64 = right.read(&right_sent).await.parse().unwrap();
         assert_eq!(received, second_seq + index);
     }
-    assert!(consumer.consume_once_async(32).await > 0);
+    if let Some(consumer) = &consumer {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
     left.write(json!({"action": "reconnect"})).await;
     // The reader may receive catch-up callbacks before the connect call returns.
     for index in 1..=5 {
@@ -6069,12 +6614,344 @@ async fn verify_bound_generated_im(
         history,
         (second_seq + 1..=second_seq + 5).rev().collect::<Vec<_>>()
     );
+    verify_message_journal(
+        seed,
+        tenant,
+        app_id,
+        &conversation,
+        first_seq..=second_seq + 5,
+    );
+    let harmony_push_account = if matches!(probe, GeneratedImProbe::Harmony)
+        && std::env::var_os("MP_TEST_HARMONY_DEMO_MODULE").is_none()
+    {
+        Some(
+            verify_harmony_push_sdk(
+                &mut left,
+                (seed, tenant, app_id),
+                [lo.im_user_id, hi.im_user_id],
+            )
+            .await,
+        )
+    } else {
+        None
+    };
+    let push_recipient = match probe {
+        GeneratedImProbe::SwiftHostDemo
+            if std::env::var_os("MP_TEST_F7_IOS_PUSH_HARNESS").is_some() =>
+        {
+            Some((&mut right, &mut left, right_runtime, runtime, "ios"))
+        }
+        GeneratedImProbe::AndroidIos
+            if std::env::var_os("MP_TEST_F7_ANDROID_PUSH_HARNESS").is_some() =>
+        {
+            Some((&mut left, &mut right, runtime, right_runtime, "android"))
+        }
+        GeneratedImProbe::Harmony if std::env::var_os("MP_TEST_HARMONY_DEMO_MODULE").is_some() => {
+            Some((&mut left, &mut right, runtime, right_runtime, "harmony"))
+        }
+        _ => None,
+    };
+    if let Some((recipient, sender, recipient_runtime, sender_runtime, platform)) = push_recipient {
+        let gateway = protocol.expect("the notification contract observes the local Wire2 gateway");
+        let online_peer_count = || async {
+            let server = gateway.message_server().read().await;
+            let registry = server.online_registry();
+            [lo.im_user_id, hi.im_user_id]
+                .iter()
+                .filter(|user| {
+                    !registry
+                        .normal_connections_for_user_for_app(**user, app_id)
+                        .is_empty()
+                })
+                .count()
+        };
+        assert_eq!(online_peer_count().await, 2);
+        recipient
+            .write(json!({"action":"background-for-push"}))
+            .await;
+        recipient
+            .read(&format!("{recipient_runtime}_IM_PUSH_BACKGROUNDED "))
+            .await;
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while online_peer_count().await != 1 {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the app entering the background must release its Wire2 connection");
+        let previous = second_seq + 5;
+        for index in 1..=5 {
+            sender
+                .write(command(&format!("{platform}-offline-{index}")))
+                .await;
+            let position: i64 = sender
+                .read(&format!("{sender_runtime}_IM_SENT "))
+                .await
+                .parse()
+                .unwrap();
+            assert_eq!(position, previous + index);
+        }
+        if let Some(consumer) = &consumer {
+            assert!(consumer.consume_once_async(32).await > 0);
+        }
+        let reference = native_push_reference(seed, tenant, app_id, lo.im_user_id, hi.im_user_id);
+        recipient
+            .write(json!({"action":"open-push", "session_ref": reference}))
+            .await;
+        let positions: Vec<i64> = serde_json::from_str(
+            &recipient
+                .read(&format!("{recipient_runtime}_IM_PUSH_OPENED "))
+                .await,
+        )
+        .unwrap();
+        assert_eq!(positions, (previous + 1..=previous + 5).collect::<Vec<_>>());
+        assert_eq!(online_peer_count().await, 2);
+        verify_message_journal(
+            seed,
+            tenant,
+            app_id,
+            &conversation,
+            first_seq..=previous + 5,
+        );
+        let (receipt, event) = match platform {
+            "harmony" => (
+                "BOUND_HARMONY_PUSH_CONTROLLER_PASS".to_owned(),
+                "notification_route",
+            ),
+            _ => (
+                format!("BOUND_{}_PUSH_OPEN_PASS", platform.to_uppercase()),
+                "notification_tap",
+            ),
+        };
+        println!(
+            "{receipt} backgrounded=1 {event}=1 history=5 first={} last={}",
+            previous + 1,
+            previous + 5
+        );
+    }
+    if developer_auth {
+        left.write(json!({"action": "revoke"})).await;
+        left.read(&marker("AUTHORIZATION_REVOKED")).await;
+        #[derive(QueryableByName)]
+        struct R1Job {
+            #[diesel(sql_type = BigInt)]
+            count: i64,
+        }
+        let job = diesel::sql_query(
+            "SELECT count(*) FROM mp_auth.revocation_job j
+             JOIN mp_auth.consent c ON c.tenant_id = j.tenant_id
+               AND c.user_id::text = j.scope->>'user_id'
+               AND c.miniapp_id::text = j.scope->>'miniapp_id'
+             WHERE j.tenant_id = $1 AND j.reason = 'consent_revoked' AND j.state = 'done'
+               AND c.revoked_at IS NOT NULL AND c.revoked_by = 'user'",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<R1Job>(seed)
+        .unwrap();
+        assert_eq!(job.count, 1);
+    }
     left.write(json!({"action": "logout", "conversation": conversation}))
         .await;
+    if developer_auth {
+        left.read(&marker("DEVELOPER_AUTH_CLOSED")).await;
+        println!(
+            "BOUND_{runtime}_DEVELOPER_AUTH_PASS hosts=2 grants=4 revocations=1 logout_closes=1"
+        );
+    }
+    if probe.store() {
+        left.read(&marker("STORE_CLOSED")).await;
+        println!("BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1");
+    }
     left.read(&marker("LOGOUT")).await;
+    if let Some(account) = harmony_push_account {
+        assert!(harmony_push_hashes(seed, tenant, app_id, account).is_empty());
+        println!("BOUND_HARMONY_PUSH_SDK_PASS resolved=1 unknown=1 wrong_kind=1 rotated=1 logout_cleared=1");
+    }
     left.finish().await;
     right.finish().await;
-    println!("BOUND_{runtime}_IM_PASS hosts=2 online=2 offline=5 history=5");
+    let receipt = match probe {
+        GeneratedImProbe::SwiftHostDemo => "SWIFT_HOST_DEMO",
+        GeneratedImProbe::AndroidIos => "ANDROID_IOS",
+        GeneratedImProbe::HarmonyWeb => "HARMONY_WEB",
+        _ => runtime,
+    };
+    println!("BOUND_{receipt}_IM_PASS hosts=2 online=2 offline=5 history=5");
+}
+
+/// Resolves an actual private notification and rotates the Harmony device endpoint.
+async fn verify_harmony_push_sdk(
+    probe: &mut NativeHostProbe,
+    (seed, tenant, app_id): (&mut PgConnection, Uuid, i64),
+    [low, high]: [i64; 2],
+) -> i64 {
+    use serde_json::json;
+
+    let session_ref = native_push_reference(seed, tenant, app_id, low, high);
+    let unknown_ref = mp_kernel::ids::PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128());
+    probe
+        .write(json!({
+            "action": "verify-push",
+            "session_ref": session_ref,
+            "unknown_ref": unknown_ref,
+            "participants": [low.to_string(), high.to_string()],
+            "token": format!("harmony-fixture-{}", Uuid::now_v7()),
+        }))
+        .await;
+    assert_eq!(
+        probe.read("HARMONY_NAPI_IM_PUSH_API ").await,
+        "true",
+        "Harmony AppImClient must expose registration and private notification lookup"
+    );
+    let account = probe
+        .read("HARMONY_NAPI_IM_PUSH_REGISTERED ")
+        .await
+        .parse::<i64>()
+        .unwrap();
+    assert!([low, high].contains(&account));
+    let initial = harmony_push_hashes(seed, tenant, app_id, account);
+    assert_eq!(initial.len(), 1);
+
+    probe
+        .write(json!({
+            "action": "rotate-push",
+            "token": format!("harmony-fixture-{}", Uuid::now_v7()),
+        }))
+        .await;
+    probe.read("HARMONY_NAPI_IM_PUSH_ROTATED ").await;
+    let rotated = harmony_push_hashes(seed, tenant, app_id, account);
+    assert_eq!(rotated.len(), 1);
+    assert_ne!(rotated, initial);
+    account
+}
+
+/// Reads only endpoint hashes to verify durable ownership without exposing the device token.
+fn harmony_push_hashes(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    user: i64,
+) -> Vec<String> {
+    #[derive(QueryableByName)]
+    struct TokenHash {
+        #[diesel(sql_type = Text)]
+        token_hash: String,
+    }
+    diesel::sql_query(
+        "SELECT token_hash FROM ab_im.device_token_endpoint_owners
+         WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND token_type = 13",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(user)
+    .load::<TokenHash>(seed)
+    .unwrap()
+    .into_iter()
+    .map(|row| row.token_hash)
+    .collect()
+}
+
+/// Reads the opaque notification reference from the actual committed private conversation.
+fn native_push_reference(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    low_user: i64,
+    high_user: i64,
+) -> String {
+    #[derive(QueryableByName)]
+    struct NotificationReference {
+        #[diesel(sql_type = SqlUuid)]
+        push_ref: Uuid,
+    }
+    let row = diesel::sql_query(
+        "SELECT push_ref FROM ab_im.im_conversations
+         WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(low_user)
+    .bind::<BigInt, _>(high_user)
+    .get_result::<NotificationReference>(seed)
+    .unwrap();
+    mp_kernel::ids::PublicIdKind::ImConversation.encode(row.push_ref.as_u128())
+}
+
+/// Correlates the SDK receipts and replay with the gateway's durable message positions.
+fn verify_message_journal(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    conversation: &str,
+    expected: std::ops::RangeInclusive<i64>,
+) {
+    #[derive(QueryableByName)]
+    struct MessagePosition {
+        #[diesel(sql_type = BigInt)]
+        conv_seq: i64,
+    }
+
+    let rows = diesel::sql_query(
+        "SELECT conv_seq FROM ab_im.im_messages
+         WHERE tenant_id = $1 AND app_id = $2 AND conversation_id = $3
+         ORDER BY conv_seq",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<Text, _>(conversation)
+    .load::<MessagePosition>(seed)
+    .unwrap();
+    let positions = rows.iter().map(|row| row.conv_seq).collect::<Vec<_>>();
+    let (first, last) = (*expected.start(), *expected.end());
+    assert_eq!(positions, expected.collect::<Vec<_>>());
+    println!(
+        "BOUND_IM_MESSAGE_JOURNAL_PASS rows={} first={first} last={last}",
+        positions.len()
+    );
+}
+
+/// Matches each native verifier's public S256 challenge against the actual issuer rows.
+fn verify_native_developer_grants(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    developer: &str,
+    challenges: [&[String]; 2],
+) {
+    #[derive(QueryableByName)]
+    struct Grant {
+        #[diesel(sql_type = Text)]
+        code_challenge: String,
+        #[diesel(sql_type = diesel::sql_types::Array<Text>)]
+        scopes: Vec<String>,
+        #[diesel(sql_type = SqlUuid)]
+        user_id: Uuid,
+    }
+    let rows = diesel::sql_query(
+        "SELECT code_challenge, scopes, user_id FROM mp_auth.authorization_code
+         WHERE tenant_id = $1 AND client_id = $2",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(developer)
+    .load::<Grant>(seed)
+    .unwrap();
+    assert_eq!(rows.len(), 4);
+    let users = challenges.map(|challenges| {
+        let [login, authorize] = challenges else {
+            panic!("expected one login and one developer grant");
+        };
+        let login = rows
+            .iter()
+            .find(|row| &row.code_challenge == login)
+            .unwrap();
+        let authorize = rows
+            .iter()
+            .find(|row| &row.code_challenge == authorize)
+            .unwrap();
+        assert_eq!(login.scopes, ["openid"]);
+        assert_eq!(authorize.scopes, ["im.session"]);
+        assert_eq!(login.user_id, authorize.user_id);
+        login.user_id
+    });
+    assert_ne!(users[0], users[1]);
 }
 
 /// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.
@@ -6125,14 +7002,31 @@ async fn verify_sdk_peer_registration(
         .await
         .expect("current platform device and issuer key");
     publish_foreign_key.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(matches!(
-        bound.p2p_certificate_identity().await,
-        Err(mp_sdk_core::SdkError::AuthenticationError(_))
-    ));
+    let wrong_issuer = match bound.p2p_certificate_identity().await {
+        Ok(_) => {
+            panic!("the existing certificate must be rejected when its issuer key is withdrawn")
+        }
+        Err(error) => error,
+    };
+    assert!(
+        matches!(
+            wrong_issuer.diagnostic,
+            mp_sdk_core::SdkErrorKind::AuthenticationError(_)
+        ),
+        "issuer rejection must use the host authentication diagnostic, got {:?}",
+        wrong_issuer.diagnostic
+    );
     publish_foreign_key.store(false, std::sync::atomic::Ordering::SeqCst);
+    bound
+        .p2p_certificate_identity()
+        .await
+        .expect("restoring the current issuer key makes the existing certificate usable again");
     assert!(matches!(
         bound.register_p2p_endpoint(endpoint(""), 60).await,
-        Err(mp_sdk_core::SdkError::InvalidInput(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        })
     ));
     let registered = bound
         .register_p2p_endpoint(endpoint("bound-peer"), 60)
@@ -6514,6 +7408,7 @@ struct AppImBindingFixture {
     manifest: String,
     ticket: String,
     p2p_enabled: bool,
+    store_enabled: bool,
     request_port: Option<u16>,
     verifying_key: ed25519_dalek::VerifyingKey,
 }
@@ -6543,6 +7438,7 @@ impl AppImBindingFixture {
                 .expose()
                 .to_owned(),
             p2p_enabled: false,
+            store_enabled: false,
             request_port: None,
             verifying_key: signer.verifying_key(),
         }
@@ -6576,6 +7472,9 @@ impl AppImBindingFixture {
                             let mut capabilities = vec!["im"];
                             if device.p2p_enabled {
                                 capabilities.push("p2p");
+                            }
+                            if device.store_enabled {
+                                capabilities.push("store");
                             }
                             let mut request_domains = Vec::new();
                             if let Some(port) = device.request_port {

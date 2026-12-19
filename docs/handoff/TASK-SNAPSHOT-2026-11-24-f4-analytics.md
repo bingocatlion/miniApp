@@ -1,6 +1,6 @@
 # f4 分析存储任务快照
 
-本机交接路径中的 UakWeb 和上游服务目录不存在，当前仓库各引用的历史也未找到 `duckdb_impl.rs` 或 `clickhouse_impl.rs`。按 f4 设计 D-7 从 DuckDB schema 恢复实现。10.1 的来源说明待纳入 PR。
+本机交接路径中的 UakWeb 和上游服务目录不存在。复查 `miniApp` 的新增历史与 `zymi-windows` 本机检出，确认当前适配器文件从 F4 重写提交加入。ADR-0009 已记录 D4 的来源核对及 PR 说明草稿，10.1 的 PR 记录仍待验收。 [来源说明](../adr/0009-analytics-backends-reimplementation.md#pr-来源说明草稿)
 
 11.1 在 `analytics-duckdb` 下提供 `DuckDbAnalyticsStore`。本机用锁定 DuckDB 2.0.0 的动态库运行验证。初始化事务创建 `events`、`_meta` 和租户时间索引；读取通过同实例的独立连接和数据库只读事务执行。
 
@@ -37,6 +37,18 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 13.2 已完成。RED 在 PostgreSQL 事务写入和 flusher 确认之后触发双存储扫描桩。GREEN 从新建的 DuckDB 和 ClickHouse 数据库发现表并扫描所有列，核对 `MiniAppLaunch` 与 `ConsoleLogin` 的两条记录和预期 HMAC，未发现 `MP_SENTINEL_`。源 outbox 明确校验了两个原始标识，也验证跨事务重复投递去重。双分析 feature 的严格测试通过 20 项契约，下一步接入 `analytics-parity` CI 作业。
 
 13.1 已接入 Rust workflow。`analytics-parity` 使用项目的 `analytics` compose profile 启动 ClickHouse 24，复用 `test-env.sh` 的一次性 PG17，在严格模式运行 SA-05、CT-24、schema、flusher 及 readiness 合同。作业失败时输出 ClickHouse 日志并清理独立项目的容器与卷。配置和命令已本地核对。远端 GitHub Actions 的 Rust workflow 为 `disabled_manually`，因此 13.1 的 CI 验收仍待完成。
+
+## 2026-12-05 ClickHouse 24 容器
+
+F4 12.1 已通过。编译仓库中的 DDL 渲染函数，单节点、集群模板的列布局一致。ARM64 ClickHouse 24.10.2.80 用 `analytics` profile 启动并通过回环 HTTP 鉴权。两轮建表后读到事件表、启动视图、活跃设备视图和水位表。事件表按月分区，排序键以租户开头，TTL 引用 `retention_days`。首次插入三条事件，两个视图分别返回一个活跃设备和两次启动。 [容器回执](../gates/evidence/f4-clickhouse-compose-schema-20261205/receipt.json)
+
+直接重放 `INSERT SELECT` 时，事件表仍有三条记录，启动视图计数增至四。应用写入路径会先读回已写入的 outbox ID，再写入缺失行。
+
+F4 12.4 通过。在同一 Compose profile 上执行原生 Rust 客户端的两项实库契约，分别验证重复建表与批次重放。模拟水位写入失败，重开存储后重放并补写缺失 ID，最终记录七次启动、一个活跃设备，水位为 30。两项均零失败、零忽略，独立测试容器及卷已清理。13.1 继续验收双后端门禁。 [Rust 容器回执](../gates/evidence/f4-clickhouse-compose-rust-20261205/receipt.json)
+
+## 2026-12-05 分析双后端本地门禁
+
+按 CI `analytics-parity` 的命令使用本机 Compose ClickHouse 24.10.2.80、同一 Rust 进程集成的 DuckDB 及隔离 PostgreSQL 17。首轮在 API 启动时因测试登录缺少身份角色而退出。按实际 Casbin 启动路径补齐受限夹具后，六个测试目标共 22 项通过，零失败、零忽略。SA-05 的六项指标逐项相等，CT-24 验证同租户已提交事件去重。脱敏、flusher 恢复及 ClickHouse 断线前后的实际 HTTP 就绪合同同时通过。远端 Rust 作业仍待验收。 [门禁回执](../gates/evidence/f4-analytics-parity-compose-20261205/receipt.json)
 
 13.3 的本地全 feature 编译和严格 Clippy 已通过。首轮检查在库阶段报告 69 条诊断，修复后保留排序方向、错误行为和公开默认值。消息总线投递保证枚举沿用公开 Rust 名称和序列化值，仅对此枚举保留命名 lint 例外。双后端与 PG17 的 20 项严格契约再次通过，消息队列指标 4 项与 CI 脚本回归 11 项通过。`test-features (all)` 已加入严格 Clippy，远端 CI 证据仍待补齐。排查记录见 [BF-20261124-12](../bugfix/BugFix-20261124-all-features-clippy.md)。
 

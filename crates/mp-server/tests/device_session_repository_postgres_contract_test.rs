@@ -13,6 +13,7 @@ use diesel::{
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use mp_server::repository::{
     diesel_impl::{
+        device_binding::{DeviceBindingError, DeviceBindingRepository},
         device_key::DeviceScope,
         device_session::{DeviceSessionProof, DeviceSessionRepository},
     },
@@ -24,6 +25,156 @@ use uuid::Uuid;
 struct Check {
     #[diesel(sql_type = Bool)]
     ok: bool,
+}
+
+/// A verified native login upgrades only the exact anonymous device and invalidates its old tokens.
+#[test]
+fn should_bind_authenticated_native_account_and_retire_anonymous_sessions() {
+    let url = pg_test_db::fresh_database_url("native_account_device_binding");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant_id = Uuid::now_v7();
+    let host_app_id = Uuid::now_v7();
+    let mapped_host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let sibling = Uuid::now_v7();
+    let mapped_device = Uuid::now_v7();
+    let user = Uuid::now_v7();
+    let rival = Uuid::now_v7();
+    let banned_user = Uuid::now_v7();
+    let now = Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+    owner.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain)
+             VALUES ('{tenant_id}','Native','native-binding.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms,user_source) VALUES
+             ('{host_app_id}','{tenant_id}','native-binding-host','Native',ARRAY['web'],'native'),
+             ('{mapped_host}','{tenant_id}','mapped-binding-host','Mapped',ARRAY['web'],'host');
+         INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,state) VALUES
+             ('{user}','{tenant_id}','native-binding-user','native','active'),
+             ('{rival}','{tenant_id}','native-binding-rival','native','active'),
+             ('{banned_user}','{tenant_id}','native-binding-banned','native','banned');
+         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key) VALUES
+             ('{device}','{tenant_id}','{host_app_id}',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex')),
+             ('{sibling}','{tenant_id}','{host_app_id}',decode(repeat('03',32),'hex'),decode(repeat('02',32),'hex')),
+             ('{mapped_device}','{tenant_id}','{mapped_host}',decode(repeat('04',32),'hex'),decode(repeat('02',32),'hex'));"
+    )).unwrap();
+
+    let mut conn = PgConnection::establish(&url).unwrap();
+    conn.batch_execute("SET ROLE mp_auth_app").unwrap();
+    let mut issue = |host_app_id, device_key_id| {
+        DeviceSessionRepository::issue(
+            &mut conn,
+            DeviceScope {
+                tenant_id,
+                host_app_id,
+            },
+            DeviceSessionProof {
+                device_key_id,
+                public_key: &[2; 32],
+                host_session_id: None,
+                host_key_environment: "sandbox",
+            },
+            now,
+        )
+        .unwrap()
+        .token
+    };
+    let anonymous = issue(host_app_id, device);
+    let second = issue(host_app_id, device);
+    let sibling_token = issue(host_app_id, sibling);
+    let mapped_token = issue(mapped_host, mapped_device);
+    let binding_of = |conn: &mut PgConnection, token: &OpaqueToken| {
+        DeviceSessionRepository::lookup(conn, token.expose(), now)
+            .unwrap()
+            .unwrap()
+    };
+    let binding = binding_of(&mut conn, &anonymous);
+    let second_binding = binding_of(&mut conn, &second);
+    let mapped_binding = binding_of(&mut conn, &mapped_token);
+    for (binding, digest, target) in [
+        (binding, sibling_token.hash(), user),
+        (mapped_binding, mapped_token.hash(), user),
+        (binding, anonymous.hash(), banned_user),
+    ] {
+        assert!(matches!(
+            DeviceBindingRepository::bind_authenticated_native(
+                &mut conn, binding, &digest, target, now
+            ),
+            Err(DeviceBindingError::InvalidBinding)
+        ));
+    }
+    assert_eq!(binding_of(&mut conn, &anonymous).user_id, None);
+
+    let barrier = std::sync::Barrier::new(2);
+    let competing = [
+        (binding, anonymous.hash(), user),
+        (second_binding, second.hash(), rival),
+    ];
+    let results = std::thread::scope(|threads| {
+        competing
+            .map(|(binding, digest, target)| {
+                let url = &url;
+                let barrier = &barrier;
+                threads.spawn(move || {
+                    let mut connection = PgConnection::establish(url).unwrap();
+                    connection.batch_execute("SET ROLE mp_auth_app").unwrap();
+                    barrier.wait();
+                    let result = DeviceBindingRepository::bind_authenticated_native(
+                        &mut connection,
+                        binding,
+                        &digest,
+                        target,
+                        now,
+                    );
+                    (target, result)
+                })
+            })
+            .map(|thread| thread.join().unwrap())
+    });
+    let [(target_a, first), (target_b, second_result)] = results;
+    let (winner, next) = match (first, second_result) {
+        (Ok(issued), Err(DeviceBindingError::InvalidBinding)) => (target_a, issued),
+        (Err(DeviceBindingError::InvalidBinding), Ok(issued)) => (target_b, issued),
+        other => panic!("one native account must win the device binding: {other:?}"),
+    };
+    assert_eq!(next.user_id, Some(winner));
+    assert_eq!(binding_of(&mut conn, &next.token).user_id, Some(winner));
+    let renewed = DeviceBindingRepository::issue(
+        &mut conn,
+        DeviceScope {
+            tenant_id,
+            host_app_id,
+        },
+        device,
+        &[2; 32],
+        None,
+        "sandbox",
+        now,
+    )
+    .unwrap();
+    assert_eq!(binding_of(&mut conn, &renewed.token).user_id, Some(winner));
+    for token in [&anonymous, &second] {
+        assert!(
+            DeviceSessionRepository::lookup(&mut conn, token.expose(), now)
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(binding_of(&mut conn, &sibling_token).user_id, None);
+    assert!(matches!(
+        DeviceBindingRepository::bind_authenticated_native(
+            &mut conn,
+            binding,
+            &anonymous.hash(),
+            user,
+            now
+        ),
+        Err(DeviceBindingError::InvalidBinding)
+    ));
+    assert!(diesel::sql_query(
+        "SELECT host_key_environment = 'sandbox' AS ok FROM mp_auth.device_session WHERE token_hash = $1"
+    )
+    .bind::<Binary, _>(next.token.hash().as_slice())
+    .get_result::<Check>(&mut owner).unwrap().ok);
 }
 
 /// Rejects a previously accepted Device credential one second past its lifetime.
@@ -80,6 +231,7 @@ async fn should_return_3414_when_session_expired_by_1s() {
             device_key_id,
             public_key: &[2; 32],
             host_session_id: None,
+            host_key_environment: "production",
         },
         Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap(),
     )
@@ -208,6 +360,7 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
                 device_key_id,
                 public_key: &[2; 32],
                 host_session_id,
+                host_key_environment: "production",
             },
             now,
         )
@@ -226,12 +379,41 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
         .max_size(2)
         .build(ConnectionManager::new(restricted.as_str()))
         .unwrap();
+    let verifier = DeviceSessionVerifier::new(pool, Arc::new(SystemClock));
+    #[cfg(feature = "redis-cache")]
+    let (verifier, mut redis, session_hints, access_hints) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::monitoring::SystemMetrics;
+
+        let url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let namespace = format!("mp:native-logout:{}:", Uuid::new_v4());
+        let cache =
+            CacheClient::open(&url, CacheKeyspace::new("test", Some(&namespace)).unwrap()).unwrap();
+        let mut redis = cache.connect().await.unwrap();
+        let hints = [
+            &first_session,
+            &sibling_session,
+            &second_session,
+            &mapped_session,
+        ]
+        .map(|session| format!("mp:dv:{}", hex::encode(session.token.hash())));
+        let access_hints = ["10", "11"].map(|byte| format!("mp:at:{}", byte.repeat(32)));
+        for address in &access_hints {
+            redis
+                .set(address, b"credential binding", Some(60))
+                .await
+                .unwrap();
+        }
+        (
+            verifier.with_redis(cache, Arc::new(SystemMetrics::default())),
+            redis,
+            hints,
+            access_hints,
+        )
+    };
     let app = test::init_service(
         App::new()
-            .app_data(web::Data::new(DeviceSessionVerifier::new(
-                pool,
-                Arc::new(SystemClock),
-            )))
+            .app_data(web::Data::new(verifier))
             .configure(|cfg| {
                 surfaces::configure(
                     cfg,
@@ -251,10 +433,99 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
     };
     let denied = test::call_service(&app, request(&mapped_session.token)).await;
     assert_eq!(denied.status().as_u16(), 403);
+    #[cfg(feature = "redis-cache")]
+    {
+        for (session, address) in [
+            &first_session,
+            &sibling_session,
+            &second_session,
+            &mapped_session,
+        ]
+        .into_iter()
+        .zip(&session_hints)
+        {
+            let lookup = test::TestRequest::get()
+                .uri("/oauth2/session")
+                .insert_header((
+                    "Authorization",
+                    format!("Device {}", session.token.expose()),
+                ))
+                .to_request();
+            let current = test::call_service(&app, lookup).await;
+            assert_eq!(current.status().as_u16(), 200);
+            assert!(redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_logout_cache_fixture
+             CHECK (reason <> 'device_logout') NOT VALID",
+            )
+            .unwrap();
+        let rejected = test::call_service(&app, request(&first_session.token)).await;
+        assert_eq!(rejected.status().as_u16(), 503);
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_logout_cache_fixture",
+            )
+            .unwrap();
+        for address in session_hints.iter().chain(&access_hints) {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "rolling back logout must retain active device and access-token hints"
+            );
+        }
+    }
     let response = test::call_service(&app, request(&first_session.token)).await;
     assert_eq!(response.status().as_u16(), 200);
     let body: Value = test::read_body_json(response).await;
     assert_eq!(body["code"], 0);
+    #[cfg(feature = "redis-cache")]
+    {
+        assert!(
+            redis
+                .get::<Option<String>>(&access_hints[0])
+                .await
+                .unwrap()
+                .is_none(),
+            "native logout must evict the revoked access-token hint before returning"
+        );
+        assert!(
+            redis
+                .get::<Option<String>>(&access_hints[1])
+                .await
+                .unwrap()
+                .is_some(),
+            "native logout must retain access-token hints for other devices"
+        );
+        for address in &session_hints[..2] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "native logout must evict every revoked device-session hint before returning"
+            );
+        }
+        for address in &session_hints[2..] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "native logout must preserve session hints for other devices"
+            );
+        }
+    }
     for expired in [&first_session, &sibling_session] {
         assert!(
             DeviceSessionRepository::lookup(&mut owner, expired.token.expose(), now)
@@ -285,7 +556,7 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
     assert!(changed.ok);
 }
 
-/// Verifies hash-only storage, host isolation, expiry and live device revocation.
+/// Verifies issuer provenance, hash-only storage, host isolation, expiry and revocation.
 #[test]
 fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
     let url = pg_test_db::fresh_database_url("platform_device_session");
@@ -313,6 +584,7 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
         device_key_id,
         public_key: key,
         host_session_id: None,
+        host_key_environment: "sandbox",
     };
     let issued = DeviceSessionRepository::issue(&mut conn, scope, proof(&[2; 32]), now).unwrap();
     assert!(issued.token.expose().starts_with("mpdv_"));
@@ -335,8 +607,9 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
     );
     assert!(binding.user_id.is_none() && binding.host_session_id.is_none());
     let stored = diesel::sql_query(
-        "SELECT octet_length(token_hash) = 32 AND right(tableoid::regclass::text, 8) =
-                   to_char(created_at AT TIME ZONE 'UTC', 'YYYYMMDD') AS ok
+        "SELECT octet_length(token_hash) = 32 AND host_key_environment = 'sandbox'
+                AND right(tableoid::regclass::text, 8) =
+                    to_char(created_at AT TIME ZONE 'UTC', 'YYYYMMDD') AS ok
            FROM mp_auth.device_session WHERE token_hash = $1",
     )
     .bind::<Binary, _>(issued.token.hash().as_slice())
@@ -376,7 +649,8 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
                 DeviceSessionProof {
                     device_key_id,
                     public_key: &key,
-                    host_session_id: None
+                    host_session_id: None,
+                    host_key_environment: "production",
                 },
                 now,
             ),
@@ -421,6 +695,7 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
         device_key_id,
         public_key: &[2; 32],
         host_session_id: Some(host_session),
+        host_key_environment: "production",
     };
     let host_issued = DeviceSessionRepository::issue(&mut conn, scope, host_proof(), now).unwrap();
     let host_binding = DeviceSessionRepository::lookup(&mut conn, host_issued.token.expose(), now)

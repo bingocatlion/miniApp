@@ -7,6 +7,8 @@
 [server]
 host = "127.0.0.1"
 port = 8080
+# 可选的每 HTTP worker 阻塞线程上限。APP__SERVER__WORKER_MAX_BLOCKING_THREADS 可覆盖。
+# 省略时使用 Actix 默认设置。
 # 平台默认 app_id（多租户 IM 数据隔离标识）
 # 单租户部署保持 0；多租户部署需设置为具体 app_id 值
 # 也可通过环境变量 APP__SERVER__DEFAULT_APP_ID 覆盖
@@ -32,9 +34,13 @@ instance_count = 1
 [dist]
 host_sign_window_secs = 300
 host_sig_replay_ttl_secs = 600
+manifest_token_ttl_days = 30
+manifest_token_overlap_days = 7
 manifest_rpm_per_token = 60
 manifest_rpm_per_ip = 1200
 manifest_rpm_per_host = 20000
+launch_check_rpm_per_device = 30
+launch_ticket_ttl_hours = 24
 # 只列出可转发客户端地址的代理 IP。空值表示使用连接对端 IP。
 # trusted_proxies = "10.0.0.10,10.0.0.11"
 # 配置 CDN 时提供端点、KMS 引用和二进制密文文件。
@@ -47,6 +53,7 @@ manifest_rpm_per_host = 20000
 [kms]
 # backend = "local"
 # local_key_file = "/path/to/development-kms.key"
+# host_key_wrap_ref = "local:host-signing"
 # device_cert_signing_key_ref = "local:/path/to/development-device-certificate.key"
 
 # ============================================================================
@@ -97,6 +104,10 @@ max_connections = 10
 secret = "change-this-in-production"
 access_expires_in = 3600        # 1 小时
 refresh_expires_in = 604800     # 7 天
+
+# 从部署密钥注入 JWT_SECRET_DEV、JWT_SECRET_TENANT、JWT_SECRET_OPS。
+# 三个密钥同时配置，各至少 32 字节且彼此独立。
+[jwt.console]
 
 # ============================================================================
 # CORS 配置

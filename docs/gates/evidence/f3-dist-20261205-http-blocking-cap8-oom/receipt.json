@@ -1,0 +1,197 @@
+{
+  "date": "2026-12-05",
+  "scope": "Local mixed-load diagnostic with eight blocking threads per HTTP worker",
+  "previousOomReceipt": "../f3-dist-20261205-launch-ticket-5g-oom/receipt.json",
+  "imageId": "sha256:233d8fa0b6d4a3ac629c6c3504ff86ed6a11cc0f5eb1cae84a48927f01277675",
+  "sourceRevision": "585a96207c85ad2fcbeb6ebd1cd2d27364ce7689",
+  "environment": {
+    "architecture": "aarch64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg12+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/arm64)",
+    "serverBinarySha256": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+    "harnessSha256": "60afafffeb8ec2cd6bfc091dc9088aaa724ec0f18256b7c04beced9c719a1cc2",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "serverAndHarnessSha256": {
+    "/usr/local/bin/mp-server": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+    "/usr/local/bin/mp-migrate": "d35b80cf26280a56a8154d5de174e2ee09c14e190feb851c958b49320ba56367",
+    "/workspace/scripts/gates/dist-baseline.py": "60afafffeb8ec2cd6bfc091dc9088aaa724ec0f18256b7c04beced9c719a1cc2",
+    "/workspace/perf/k6/dist.js": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "fixture": {
+    "tenants": 200,
+    "apps": 20000,
+    "devices": 100000,
+    "launchDevices": 5000
+  },
+  "workerMaxBlockingThreads": 8,
+  "network": "isolated container loopback",
+  "containerMemoryLimitBytes": 5368709120,
+  "containerMemorySwapLimitBytes": 5368709120,
+  "postgresFilesystem": "ext4",
+  "postgresSettings": {
+    "fsync": "on",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "on",
+    "wal_sync_method": "fdatasync"
+  },
+  "containerExit": {
+    "code": 1,
+    "oomKilled": true,
+    "k6WarmExitStatus": -9
+  },
+  "rawAggregateSha256": "2ab689a278c3f468d10c2b1eae43054e21ede8b9e39879a48483f6865e5e05f3",
+  "warmup": {
+    "durationSeconds": 120,
+    "manifest": {
+      "requests": 120001,
+      "p50Ms": 1.085958,
+      "p95Ms": 6.126417,
+      "p99Ms": 90.053167,
+      "failed": 0,
+      "errorRate": 0,
+      "transportErrors": 0,
+      "requestsPerSecond": 1000.01
+    },
+    "launch": {
+      "requests": 60001,
+      "p50Ms": 2.1235,
+      "p95Ms": 10.476625,
+      "p99Ms": 75.6085,
+      "failed": 0,
+      "errorRate": 0,
+      "transportErrors": 0,
+      "requestsPerSecond": 500.01
+    },
+    "configuredRates": {
+      "hot": 900,
+      "cold": 100,
+      "launch": 500
+    },
+    "droppedIterations": 0,
+    "k6SummarySha256": "134e9866bb58c3b2a7e64dc5340e26ad5489f313ce5cdc024f9ae7cf420e1ad8",
+    "resourceSamplesSha256": "52d58f7ca75c9b7d988987bb3cd68338571c6b5ae840503eedd894480686d0c9"
+  },
+  "warm": {
+    "scheduledDurationSeconds": 600,
+    "completed": false,
+    "k6SummaryAvailable": false,
+    "sampleCount": 57,
+    "peakApiThreads": [
+      115,
+      114,
+      114
+    ],
+    "peakContainerMemoryBytes": 5368446976,
+    "sampleNearPreviousRunLastSample": {
+      "elapsedSeconds": 281.434,
+      "memoryBytes": 3241574400,
+      "anonymousBytes": 2253549568,
+      "k6AnonymousRssBytes": 1531453440,
+      "apiAnonymousRssBytes": [
+        134066176,
+        136994816,
+        139272192
+      ],
+      "apiThreads": [
+        114,
+        114,
+        114
+      ]
+    },
+    "firstMemoryCapSample": {
+      "elapsedSeconds": 574.054,
+      "memoryBytes": 5368446976,
+      "anonymousBytes": 4682444800,
+      "k6AnonymousRssBytes": 1584979968,
+      "apiAnonymousRssBytes": [
+        923734016,
+        949395456,
+        897339392
+      ],
+      "apiThreads": [
+        115,
+        114,
+        114
+      ]
+    },
+    "lastSample": {
+      "elapsedSeconds": 574.054,
+      "memoryBytes": 5368446976,
+      "anonymousBytes": 4682444800,
+      "k6AnonymousRssBytes": 1584979968,
+      "apiAnonymousRssBytes": [
+        923734016,
+        949395456,
+        897339392
+      ],
+      "apiThreads": [
+        115,
+        114,
+        114
+      ]
+    },
+    "memoryEventsAtLastSample": {
+      "low": 0,
+      "high": 0,
+      "max": 2250,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0,
+      "sock_throttled": 0
+    },
+    "peakMeanWalSyncInterval": {
+      "startSeconds": 553.322,
+      "endSeconds": 563.955,
+      "syncs": 263,
+      "meanMs": 29.983
+    },
+    "resourceSamplesSha256": "f7f91faecf3eef8ff69907108d06b4e1433aa417098eb660f99d491027e0e703"
+  },
+  "isolatedFsyncProbe": {
+    "scope": "Fresh ext4 Docker volume with no distribution load and no PostgreSQL server",
+    "programVersion": "pg_test_fsync (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)",
+    "secondsPerOperationTest": 2,
+    "rawOutputSha256": "92a3c4079a85af802d0a0d93c3d434772c9a5a71a9542660cad59bf918dfe275",
+    "observations": {
+      "single8KiBWrite": {
+        "open_datasync": {
+          "operationsPerSecond": 6397.095,
+          "meanMicrosecondsPerOperation": 156
+        },
+        "fdatasync": {
+          "operationsPerSecond": 9968.698,
+          "meanMicrosecondsPerOperation": 100
+        },
+        "fsync": {
+          "operationsPerSecond": 5782.832,
+          "meanMicrosecondsPerOperation": 173
+        },
+        "open_sync": {
+          "operationsPerSecond": 2607.042,
+          "meanMicrosecondsPerOperation": 384
+        }
+      },
+      "two8KiBWrites": {
+        "open_datasync": {
+          "operationsPerSecond": 1907.453,
+          "meanMicrosecondsPerOperation": 524
+        },
+        "fdatasync": {
+          "operationsPerSecond": 985.69,
+          "meanMicrosecondsPerOperation": 1015
+        },
+        "fsync": {
+          "operationsPerSecond": 5364.248,
+          "meanMicrosecondsPerOperation": 186
+        },
+        "open_sync": {
+          "operationsPerSecond": 3631.066,
+          "meanMicrosecondsPerOperation": 275
+        }
+      }
+    }
+  }
+}

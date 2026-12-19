@@ -69,7 +69,7 @@ refresh token SHALL 为 `mpcr_` + base64url(32 字节 CSPRNG)，服务端只存 
 - **THEN** 响应 `code=1102`，且随后用 R2 刷新也返回 `code=1102`
 
 #### Scenario: 库内不存明文
-- **WHEN** 登录成功后查询 `auth_refresh_sessions`
+- **WHEN** 登录成功后查询 `mp_identity.console_session` 和 `mp_identity.console_refresh_token`
 - **THEN** 表中只有 `token_hash`，不存在以 `mpcr_` 开头的列值
 
 ### Requirement: 会话吊销即时生效

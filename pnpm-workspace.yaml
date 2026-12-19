@@ -1,6 +1,5 @@
 packages:
-  - 'web/apps/*'
-  - 'web/packages/*'
+  - 'web/apps/im'
   - 'sdk/console-sdk'
   - 'sdk/miniapp-js'
   - 'sdk/platforms/web'

@@ -1,5 +1,6 @@
 # Build output
 /target/
+/sdk/console-sdk/wasm/
 **/node_modules/
 **/dist/
 *.log
@@ -9,14 +10,16 @@
 .env
 .env.*
 !.env.example
-
+crates/mp-server/logs/
+crates/mp-server/uploads/
 # Read-only reference checkouts kept beside the monorepo (separate git repos)
 /dimina/
 /soybean-admin/
-
+output/
 # Tool state
 /.agents/
 /.claude/
 
 # CI artifacts
 /contracts/
+/web/coverage/

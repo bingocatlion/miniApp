@@ -1,0 +1,295 @@
+{
+  "date": "2026-12-04",
+  "scope": "F3 15.4 full warmed mixed load and independent cold retry",
+  "imageSourceRevision": "d747d0b11bd9d521d50d8f6fe309b52bca27752d",
+  "imageId": "sha256:874291a603a935d485f238d7383f521713b68b0e270fc312b9305327241a235f",
+  "serverBinarySha256": "9942695913bcdcc438193923a0b25c8a4d7efbcfc8ceac550b1dd8f415866ac1",
+  "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79",
+  "fixture": {
+    "tenants": 200,
+    "apps": 20000,
+    "devices": 100000,
+    "launchDevices": 5000
+  },
+  "network": "isolated container loopback",
+  "containerMemoryLimitBytes": 4294967296,
+  "warmPostgresFilesystem": "ext4",
+  "warmPostgresDurability": {
+    "fsync": "on",
+    "synchronous_commit": "on",
+    "wal_sync_method": "fdatasync"
+  },
+  "combinedRun": {
+    "harnessSourceRevision": "4b56db17bb674a4ca36b3ca58ba2bcf605a8de15",
+    "recordedHarnessRevision": "d747d0b11bd9d521d50d8f6fe309b52bca27752d",
+    "harnessSha256": "eae128320e2a33c59f1e49f38342388e2a361a2cfde10cd1870aa0b26c5a1772",
+    "aggregateSha256": "69126a0e087dda2692a643a1da4441507af027f976e7465c0b84fb23e05c8c3e",
+    "exitCode": 0,
+    "oomKilled": false,
+    "phases": {
+      "cold": {
+        "manifest": {
+          "requests": 17301,
+          "p50Ms": 19.714834,
+          "p95Ms": 2010.165042,
+          "p99Ms": 2950.763793,
+          "failed": 0,
+          "errorRate": 0,
+          "transportErrors": 0,
+          "requestsPerSecond": 288.35
+        },
+        "launch": null,
+        "droppedIterations": 700,
+        "durationMs": 60011.093625,
+        "configuredRates": {
+          "cold": 300
+        },
+        "configuredVUs": {
+          "cold": {
+            "preAllocated": 150,
+            "maximum": 900
+          }
+        },
+        "peakActiveVUs": 501,
+        "configuredDurationSeconds": 60,
+        "snapshotPostgresLoads": 17301,
+        "redisConnectionsAccepted": 4,
+        "manifestSnapshotHitRateLowerBound": 0,
+        "apiCpuPctOfOneCore": [
+          31.4,
+          29.75,
+          29.75
+        ],
+        "resourceSamples": 5,
+        "peakMemoryBytes": 1379954688,
+        "postgresPeakCpuPctOfOneCore": 172.52,
+        "postgresPeakWalWriteWaiters": 20,
+        "affectedWindows": [
+          {
+            "startSeconds": 0,
+            "endSeconds": 60,
+            "requestDeficitFromConfiguredRate": 699,
+            "transportErrors": 0
+          }
+        ]
+      },
+      "warmup": {
+        "manifest": {
+          "requests": 119460,
+          "p50Ms": 1.451458,
+          "p95Ms": 13.533585399999938,
+          "p99Ms": 681.22667022,
+          "failed": 0,
+          "errorRate": 0,
+          "transportErrors": 0,
+          "requestsPerSecond": 995.5
+        },
+        "launch": {
+          "requests": 59638,
+          "p50Ms": 3.59675,
+          "p95Ms": 22.16287854999995,
+          "p99Ms": 870.5932119999985,
+          "failed": 0,
+          "errorRate": 0,
+          "transportErrors": 0,
+          "requestsPerSecond": 496.98
+        },
+        "droppedIterations": 905,
+        "durationMs": 120010.906042,
+        "configuredRates": {
+          "hot": 900,
+          "cold": 100,
+          "launch": 500
+        },
+        "configuredVUs": {
+          "hot": {
+            "preAllocated": 450,
+            "maximum": 2700
+          },
+          "cold": {
+            "preAllocated": 50,
+            "maximum": 300
+          },
+          "launch": {
+            "preAllocated": 250,
+            "maximum": 1500
+          }
+        },
+        "peakActiveVUs": 1013,
+        "configuredDurationSeconds": 120,
+        "snapshotPostgresLoads": 11947,
+        "redisConnectionsAccepted": 1,
+        "manifestSnapshotHitRateLowerBound": 0.8999916289971539,
+        "apiCpuPctOfOneCore": [
+          43.98,
+          43.98,
+          43.98
+        ],
+        "resourceSamples": 12,
+        "peakMemoryBytes": 2155524096,
+        "postgresPeakCpuPctOfOneCore": 186.28,
+        "postgresPeakWalWriteWaiters": 3,
+        "affectedWindows": [
+          {
+            "startSeconds": 0,
+            "endSeconds": 60,
+            "requestDeficitFromConfiguredRate": 915,
+            "transportErrors": 0
+          }
+        ]
+      },
+      "warm": {
+        "manifest": {
+          "requests": 1794080,
+          "p50Ms": 1.754083,
+          "p95Ms": 339.5654996999999,
+          "p99Ms": 1978.7792947499995,
+          "failed": 54,
+          "errorRate": 3.0098992241148666e-05,
+          "transportErrors": 54,
+          "requestsPerSecond": 996.71
+        },
+        "launch": {
+          "requests": 897760,
+          "p50Ms": 4.340792,
+          "p95Ms": 210.8301711499983,
+          "p99Ms": 1693.27446729,
+          "failed": 90,
+          "errorRate": 0.00010024950989128498,
+          "transportErrors": 90,
+          "requestsPerSecond": 498.76
+        },
+        "droppedIterations": 8162,
+        "durationMs": 1800013.007999,
+        "configuredRates": {
+          "hot": 900,
+          "cold": 100,
+          "launch": 500
+        },
+        "configuredVUs": {
+          "hot": {
+            "preAllocated": 450,
+            "maximum": 2700
+          },
+          "cold": {
+            "preAllocated": 50,
+            "maximum": 300
+          },
+          "launch": {
+            "preAllocated": 250,
+            "maximum": 1500
+          }
+        },
+        "peakActiveVUs": 3632,
+        "configuredDurationSeconds": 1800,
+        "snapshotPostgresLoads": 180825,
+        "redisConnectionsAccepted": 12,
+        "manifestSnapshotHitRateLowerBound": 0.8992071463847235,
+        "apiCpuPctOfOneCore": [
+          46.5,
+          46.95,
+          46.95
+        ],
+        "resourceSamples": 179,
+        "peakMemoryBytes": 3952295936,
+        "postgresPeakCpuPctOfOneCore": 246.72,
+        "postgresPeakWalWriteWaiters": 29,
+        "affectedWindows": [
+          {
+            "startSeconds": 60,
+            "endSeconds": 120,
+            "requestDeficitFromConfiguredRate": 4263,
+            "transportErrors": 97
+          },
+          {
+            "startSeconds": 120,
+            "endSeconds": 180,
+            "requestDeficitFromConfiguredRate": 665,
+            "transportErrors": 0
+          },
+          {
+            "startSeconds": 180,
+            "endSeconds": 240,
+            "requestDeficitFromConfiguredRate": 850,
+            "transportErrors": 0
+          },
+          {
+            "startSeconds": 240,
+            "endSeconds": 300,
+            "requestDeficitFromConfiguredRate": 622,
+            "transportErrors": 0
+          },
+          {
+            "startSeconds": 660,
+            "endSeconds": 720,
+            "requestDeficitFromConfiguredRate": 1763,
+            "transportErrors": 46
+          },
+          {
+            "startSeconds": 1020,
+            "endSeconds": 1080,
+            "requestDeficitFromConfiguredRate": 1,
+            "transportErrors": 1
+          }
+        ]
+      }
+    }
+  },
+  "independentColdRun": {
+    "harnessSourceRevision": "c96da18307b081953878dfba58879411537fe473",
+    "recordedHarnessRevision": "c96da18307b081953878dfba58879411537fe473",
+    "harnessSha256": "7bf5d8dc9c002fb5eb59886626a2ae77f0ba7a24b8c524232259f743a0bbe3cb",
+    "aggregateSha256": "7ce2bd5562f82966c29a49d98a709a08948efa19c932e007764433a5f5731fcb",
+    "exitCode": 0,
+    "oomKilled": false,
+    "phases": {
+      "cold": {
+        "manifest": {
+          "requests": 17830,
+          "p50Ms": 2.016562,
+          "p95Ms": 6.8606161499999985,
+          "p99Ms": 983.4274086399989,
+          "failed": 0,
+          "errorRate": 0,
+          "transportErrors": 0,
+          "requestsPerSecond": 297.17
+        },
+        "launch": null,
+        "droppedIterations": 171,
+        "durationMs": 60003.547083,
+        "configuredRates": {
+          "cold": 300
+        },
+        "configuredVUs": {
+          "cold": {
+            "preAllocated": 150,
+            "maximum": 900
+          }
+        },
+        "peakActiveVUs": 278,
+        "configuredDurationSeconds": 60,
+        "snapshotPostgresLoads": 17830,
+        "redisConnectionsAccepted": 4,
+        "manifestSnapshotHitRateLowerBound": 0,
+        "apiCpuPctOfOneCore": [
+          8.3,
+          8.3,
+          8.3
+        ],
+        "resourceSamples": 6,
+        "peakMemoryBytes": 1251348480,
+        "postgresPeakCpuPctOfOneCore": 42.4,
+        "postgresPeakWalWriteWaiters": 1,
+        "affectedWindows": [
+          {
+            "startSeconds": 0,
+            "endSeconds": 60,
+            "requestDeficitFromConfiguredRate": 170,
+            "transportErrors": 0
+          }
+        ]
+      }
+    }
+  },
+  "sustainedLoadAudit": "incomplete: measured rates below target with dropped iterations"
+}

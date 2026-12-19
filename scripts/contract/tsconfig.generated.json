@@ -8,5 +8,10 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["../../sdk/console-sdk/src/**/*.ts", "../../web/packages/shared/src/**/*.ts"]
+  "include": [
+    "../../sdk/console-sdk/src/**/*.ts",
+    "../../web/packages/shared/src/form-rules.ts",
+    "../../web/packages/shared/src/perm-codes.ts",
+    "../../web/packages/locales/src/generated-keys.ts"
+  ]
 }

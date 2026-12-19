@@ -299,7 +299,7 @@ impl SdkStorage for RedbSdkStorage {
             }
         }
 
-        messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        messages.sort_by_key(|message| std::cmp::Reverse(message.timestamp));
         messages.truncate(limit);
 
         Ok(messages)

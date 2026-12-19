@@ -92,6 +92,274 @@ struct StateCheck {
     ok: bool,
 }
 
+/// The search route calls its query backend only with the verified host and tenant.
+#[cfg(feature = "miniapp-distribution")]
+#[actix_web::test]
+async fn should_bind_distribution_search_to_the_signed_host() {
+    use actix_web::{test, web, App, HttpMessage, HttpRequest};
+    use mp_contract::{server::Handle, DistSearch, DistSearchRequest, DistSearchResponse};
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        config::DistConfig,
+        errors::JsonApiError,
+        middleware::{rate_limit::dist_rate_limit::DistRateLimit, TenantContext},
+        monitoring::SystemMetrics,
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::{
+            self,
+            host_signature::{HostContext, HostSignatureMiddleware},
+        },
+        worker::SystemClock,
+    };
+
+    type Observed = (Uuid, Uuid, String, Option<i64>);
+    #[derive(Clone)]
+    struct ObserveSearch(Arc<std::sync::Mutex<Vec<Observed>>>);
+
+    impl Handle<DistSearch> for ObserveSearch {
+        type Error = JsonApiError;
+
+        /// Records the verified scope and the normalized query received by the backend.
+        async fn handle(
+            &self,
+            req: HttpRequest,
+            _path: Vec<String>,
+            input: DistSearchRequest,
+        ) -> Result<DistSearchResponse, Self::Error> {
+            let context = req.extensions();
+            let tenant = context.get::<TenantContext>().unwrap().tenant_id;
+            let host = context.get::<HostContext>().unwrap().host_app_id;
+            self.0
+                .lock()
+                .unwrap()
+                .push((tenant, host, input.q, input.limit));
+            Ok(DistSearchResponse {
+                items: Vec::new(),
+                next_cursor: None,
+            })
+        }
+    }
+
+    const PATH: &str = "/v1/dist/search";
+    let database = pg_test_db::fresh_database_url("dist_search_scope");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("search-host"))
+        .await
+        .unwrap();
+    let other = identity.create(OTHER, profile("other-host")).await.unwrap();
+    let key = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let other_key = identity
+        .create_key(OTHER, other.id, Production)
+        .await
+        .unwrap();
+    let dist = scoped_pool(&mut admin, &database, "dist_search", "mp_dist_app", 2);
+    let signature = HostSignatureMiddleware::new(dist, kms, KEY_REF, Arc::new(SystemClock), 300);
+    let quota = DistRateLimit::from_env(&DistConfig::default(), Arc::new(SystemMetrics::default()))
+        .unwrap();
+    let observations = ObserveSearch(Arc::default());
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(signature))
+            .app_data(web::Data::new(quota))
+            .service(web::scope("/v1/dist").configure(|cfg| {
+                surfaces::search::mount_dist(cfg, "/v1/dist", observations.clone())
+            }))
+            .default_service(web::to(surfaces::not_mounted)),
+    )
+    .await;
+    let timestamp = chrono::Utc::now().timestamp().to_string();
+    let material = derive_sign_key(&key.key.host_key, key.secret.expose().as_str());
+    let signature_for = |query: &str| {
+        sign(
+            &material,
+            &HostSignatureRequest {
+                method: "GET",
+                path: PATH,
+                query,
+                timestamp: &timestamp,
+                body: b"",
+            },
+        )
+        .unwrap()
+    };
+
+    let unsigned = test::TestRequest::get()
+        .uri(&format!("{PATH}?q=maps"))
+        .to_request();
+    let body: serde_json::Value = test::call_and_read_body_json(&app, unsigned).await;
+    assert_eq!(body["code"], 3400);
+
+    let query = format!("host={}&q=maps", other_key.key.host_key);
+    let mismatch = test::TestRequest::get()
+        .uri(&format!("{PATH}?{query}"))
+        .insert_header(("x-host-key", key.key.host_key.as_str()))
+        .insert_header(("x-host-ts", timestamp.as_str()))
+        .insert_header(("x-host-sign", signature_for(&query)))
+        .to_request();
+    let body: serde_json::Value = test::call_and_read_body_json(&app, mismatch).await;
+    assert_eq!(body["code"], 3401);
+
+    let request = |terms: &str| {
+        let query = format!("host={}&ts={timestamp}&{terms}", key.key.host_key);
+        test::TestRequest::get()
+            .uri(&format!("{PATH}?{query}&sign={}", signature_for(&query)))
+            .insert_header(("X-Tenant-Id", OTHER.to_string()))
+            .to_request()
+    };
+    let invalid: serde_json::Value =
+        test::call_and_read_body_json(&app, request("q=maps&limit=101")).await;
+    assert_eq!(invalid["code"], 1001);
+    assert!(observations.0.lock().unwrap().is_empty());
+    let allowed: serde_json::Value =
+        test::call_and_read_body_json(&app, request("q=+%E5%A4%A9%E6%B0%97+")).await;
+    assert_eq!(allowed["code"], 0);
+    assert!(allowed["data"]["next_cursor"].is_null());
+    assert_eq!(
+        *observations.0.lock().unwrap(),
+        [(TENANT, host.id, "天気".into(), Some(20))]
+    );
+}
+
+/// Lifecycle actions commit masked audit metadata, and an audit failure rolls back rotation.
+#[actix_web::test]
+async fn should_audit_host_and_key_changes_without_recording_credentials() {
+    use diesel::sql_types::{Jsonb, Uuid as SqlUuid};
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::services::host_app::HostKeyEnvironment::Production;
+    use serde_json::Value;
+
+    #[derive(QueryableByName)]
+    struct AuditRow {
+        #[diesel(sql_type = Jsonb)]
+        event: Value,
+    }
+
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let sink = log.reopen().unwrap();
+    tracing::subscriber::set_global_default(
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(std::sync::Mutex::new(sink))
+            .finish(),
+    )
+    .unwrap();
+    let (mut owner, pool, kms) = fixture("host_lifecycle_audit");
+    let repo = Arc::new(DieselHostAppRepository);
+    let service = HostAppService::new(pool, repo.clone(), kms, KEY_REF);
+    let host = service
+        .create(TENANT, profile("audited host"))
+        .await
+        .unwrap();
+    let first = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let audit = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT jsonb_build_object('action',action,'resource',resource_ref,
+                      'before',before,'after',after) AS event
+             FROM mp_audit.audit_log WHERE tenant_id=$1 ORDER BY id",
+        )
+        .bind::<SqlUuid, _>(TENANT)
+        .load::<AuditRow>(conn)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.event)
+        .collect::<Vec<_>>()
+    };
+    let rows = audit(&mut owner);
+    assert_eq!(
+        rows.len(),
+        2,
+        "host registration and key issuance must each be audited"
+    );
+    assert_eq!(rows[0]["action"], "host_app.create");
+    assert_eq!(rows[0]["resource"], host.host_ref);
+    assert_eq!(rows[0]["after"]["to"], "active");
+    assert_eq!(rows[1]["action"], "host_key.create");
+    assert_eq!(
+        rows[1]["after"],
+        json!({"key_id":first.key.id,"mask":"[REDACTED]"})
+    );
+
+    owner
+        .batch_execute(
+            "ALTER TABLE mp_audit.audit_log ADD CONSTRAINT fixture_deny_rotation
+           CHECK (action <> 'host_key.rotate')",
+        )
+        .unwrap();
+    let error = service
+        .rotate_key(TENANT, first.key.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::ServiceUnavailable);
+    let keys = repo.list_keys(&mut owner, TENANT, host.id).unwrap();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].state, "active");
+    assert_eq!(audit(&mut owner), rows);
+    owner
+        .batch_execute("ALTER TABLE mp_audit.audit_log DROP CONSTRAINT fixture_deny_rotation")
+        .unwrap();
+
+    let second = service.rotate_key(TENANT, first.key.id).await.unwrap();
+    for _ in 0..2 {
+        service.revoke_key(TENANT, first.key.id).await.unwrap();
+    }
+    assert!(service.suspend(TENANT, host.id).await.unwrap());
+    assert!(!service.suspend(TENANT, host.id).await.unwrap());
+    assert!(service.unsuspend(TENANT, host.id).await.unwrap());
+    assert!(!service.unsuspend(TENANT, host.id).await.unwrap());
+    let rows = audit(&mut owner);
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[2]["action"], "host_key.rotate");
+    assert_eq!(
+        rows[2]["after"],
+        json!({"key_id":second.key.id,"mask":"[REDACTED]"})
+    );
+    assert_eq!(rows[3]["action"], "host_key.revoke");
+    assert_eq!(
+        rows[3]["after"],
+        json!({"key_id":first.key.id,"mask":"[REDACTED]"})
+    );
+    assert_eq!(rows[4]["action"], "host_app.suspend");
+    assert_eq!(rows[4]["before"]["from"], "active");
+    assert_eq!(rows[4]["after"]["to"], "suspended");
+    assert_eq!(rows[5]["action"], "host_app.unsuspend");
+    assert_eq!(rows[5]["before"]["from"], "suspended");
+    assert_eq!(rows[5]["after"]["to"], "active");
+
+    let observed = std::fs::read_to_string(log.path()).unwrap();
+    assert!(observed.contains("host key stored"));
+    let saved = Value::Array(rows).to_string();
+    for key in [first, second] {
+        let secret = key.secret.expose().as_str();
+        let sign_key = hex::encode(derive_sign_key(&key.key.host_key, secret).as_slice());
+        for material in [secret, sign_key.as_str(), key.key.host_key.as_str()] {
+            assert!(
+                !saved.contains(material),
+                "credential material leaked into audit"
+            );
+            assert!(
+                !observed.contains(material),
+                "credential material leaked into tracing"
+            );
+        }
+    }
+}
+
 /// Rolls back a host transition, then races two suspends and confirms one R8 job.
 #[actix_web::test]
 async fn should_queue_one_revocation_with_the_host_suspension() {
@@ -931,6 +1199,288 @@ impl mp_server::worker::Clock for ExpiryClock {
     }
 }
 
+/// Host session issuance and revocation use the clock of the signed distribution request.
+#[actix_web::test]
+async fn should_use_the_signed_request_clock_for_host_sessions() {
+    use actix_web::{http::StatusCode, test, web, App};
+    use chrono::{DateTime, TimeDelta, Utc};
+    use diesel::sql_types::Timestamptz;
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::{host_session, host_signature::HostSignatureMiddleware},
+    };
+    use serde_json::Value;
+
+    let database = pg_test_db::fresh_database_url("host_session_clock");
+    let (mut admin, identity_pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        identity_pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("clock host"))
+        .await
+        .unwrap();
+    let credential = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let signing_key = derive_sign_key(
+        &credential.key.host_key,
+        credential.secret.expose().as_str(),
+    );
+    let before = DateTime::from_timestamp(Utc::now().timestamp() - 7_200, 0).unwrap();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+    let dist = scoped_pool(
+        &mut admin,
+        &database,
+        "host_session_clock",
+        "mp_dist_app, mp_auth_app",
+        2,
+    );
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(dist.clone()))
+            .app_data(web::Data::new(HostSignatureMiddleware::new(
+                dist,
+                kms,
+                KEY_REF,
+                clock.clone(),
+                300,
+            )))
+            .service(web::scope("/v1/dist").configure(|cfg| host_session::mount(cfg, "/v1/dist"))),
+    )
+    .await;
+    let send = |path, body, at: DateTime<Utc>| {
+        let timestamp = at.timestamp().to_string();
+        let signature = sign(
+            &signing_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path,
+                query: "",
+                timestamp: &timestamp,
+                body,
+            },
+        )
+        .unwrap();
+        test::TestRequest::post()
+            .uri(path)
+            .insert_header(("content-type", "application/json"))
+            .insert_header(("x-host-key", credential.key.host_key.as_str()))
+            .insert_header(("x-host-ts", timestamp))
+            .insert_header(("x-host-sign", signature))
+            .set_payload(body)
+            .to_request()
+    };
+
+    let issued = test::call_service(
+        &app,
+        send(
+            "/v1/dist/host-sessions:issue",
+            br#"{"host_user_id":"clock-user","ttl":180}"#,
+            before,
+        ),
+    )
+    .await;
+    assert_eq!(issued.status(), StatusCode::OK);
+    let body: Value = test::read_body_json(issued).await;
+    let expiry = DateTime::parse_from_rfc3339(body["data"]["expires_at"].as_str().unwrap())
+        .unwrap()
+        .to_utc();
+    assert_eq!(expiry, before + TimeDelta::seconds(180));
+
+    let after = before + TimeDelta::seconds(30);
+    *clock.0.lock().unwrap() = after;
+    let revoked = test::call_service(
+        &app,
+        send(
+            "/v1/dist/host-sessions:revoke",
+            br#"{"host_user_id":"clock-user"}"#,
+            after,
+        ),
+    )
+    .await;
+    assert_eq!(revoked.status(), StatusCode::OK);
+    let job = diesel::sql_query(
+        "SELECT count(*) = 1 AND bool_and(created_at = $1 AND done_at = $1) AS ok
+         FROM mp_auth.revocation_job WHERE reason = 'host_session_revoked'",
+    )
+    .bind::<Timestamptz, _>(after)
+    .get_result::<StateCheck>(&mut admin)
+    .unwrap();
+    assert!(job.ok);
+}
+
+/// The challenge stops authorizing sessions when the application clock passes its expiry.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_reject_expired_device_challenge_while_redis_still_retains_it() {
+    use actix_web::{http::StatusCode, test, web, App};
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use chrono::{DateTime, TimeDelta, Utc};
+    use diesel::sql_types::{Binary, Uuid as SqlUuid};
+    use ed25519_dalek::{Signer, SigningKey};
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_kernel::{host_key::derive_sign_key, ids::PublicIdKind};
+    use mp_server::{
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::{device_challenge, host_signature::HostSignatureMiddleware},
+    };
+    use serde_json::Value;
+
+    const ISSUER_HOST: &str = "auth.mp_tnt_deviceclock.example.test";
+    let database = pg_test_db::fresh_database_url("device_challenge_clock");
+    let (mut admin, identity_pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        identity_pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("challenge host"))
+        .await
+        .unwrap();
+    let credential = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let sign_key = derive_sign_key(
+        &credential.key.host_key,
+        credential.secret.expose().as_str(),
+    );
+    let device_key = SigningKey::from_bytes(&[0x59; 32]);
+    let device = Uuid::now_v7();
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET tenant_ref = 'mp_tnt_deviceclock' WHERE id = '{TENANT}'"
+        ))
+        .unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_auth.device_key (tenant_id, host_app_id, id, device_hash, public_key)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind::<SqlUuid, _>(TENANT)
+    .bind::<SqlUuid, _>(host.id)
+    .bind::<SqlUuid, _>(device)
+    .bind::<Binary, _>([0x61; 32].as_slice())
+    .bind::<Binary, _>(device_key.verifying_key().as_bytes())
+    .execute(&mut admin)
+    .unwrap();
+    let device_ref = PublicIdKind::DeviceKey.encode(device.as_u128());
+    let pool = scoped_pool(
+        &mut admin,
+        &database,
+        "device_challenge_clock",
+        "mp_auth_app, mp_dist_app",
+        4,
+    );
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let namespace = format!("mp:device-clock:{}:", Uuid::new_v4());
+    let cache = CacheClient::open(
+        &redis_url,
+        CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+    )
+    .unwrap();
+    let before = Utc::now();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(HostSignatureMiddleware::new(
+                pool.clone(),
+                kms,
+                KEY_REF,
+                clock.clone(),
+                300,
+            )))
+            .app_data(web::Data::new(
+                device_challenge::DeviceChallengeRuntime::new(
+                    pool,
+                    cache.clone(),
+                    Some("example.test".into()),
+                    clock.clone(),
+                ),
+            ))
+            .service(
+                web::scope("/oauth2").configure(|cfg| device_challenge::mount(cfg, "/oauth2")),
+            ),
+    )
+    .await;
+    let request = |path, body: Value, at: DateTime<Utc>| {
+        let body = serde_json::to_vec(&body).unwrap();
+        let timestamp = at.timestamp().to_string();
+        let signature = sign(
+            &sign_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path,
+                query: "",
+                timestamp: &timestamp,
+                body: &body,
+            },
+        )
+        .unwrap();
+        test::TestRequest::post()
+            .uri(path)
+            .insert_header(("host", ISSUER_HOST))
+            .insert_header(("content-type", "application/json"))
+            .insert_header(("x-host-key", credential.key.host_key.as_str()))
+            .insert_header(("x-host-ts", timestamp))
+            .insert_header(("x-host-sign", signature))
+            .set_payload(body)
+            .to_request()
+    };
+    let issued = test::call_service(
+        &app,
+        request(
+            "/oauth2/device:challenge",
+            json!({"device_key_ref": device_ref}),
+            before,
+        ),
+    )
+    .await;
+    assert_eq!(issued.status(), StatusCode::OK);
+    let body: Value = test::read_body_json(issued).await;
+    assert_eq!(body["data"]["expires_in"], 60);
+    let challenge = body["data"]["challenge"].as_str().unwrap();
+    let mut proof = URL_SAFE_NO_PAD.decode(challenge).unwrap();
+    proof.extend_from_slice(format!("https://{ISSUER_HOST}").as_bytes());
+    let signature = URL_SAFE_NO_PAD.encode(device_key.sign(&proof).to_bytes());
+
+    let mut redis = cache.connect().await.unwrap();
+    let address = format!("mp:devch:{challenge}");
+    let (stored, deadline) = redis
+        .get_expiring::<String>(&address)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, device.to_string());
+    let after = DateTime::from_timestamp_millis(deadline).unwrap();
+    assert!(after > before + TimeDelta::seconds(50));
+    *clock.0.lock().unwrap() = after;
+    let response = test::call_service(
+        &app,
+        request(
+            "/oauth2/device:session",
+            json!({"device_key_ref": device_ref, "challenge": challenge, "signature": signature}),
+            after,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3411);
+    assert_eq!(body["details"]["reason"], "challenge_invalid");
+    let untouched: Option<String> = redis.get(&address).await.unwrap();
+    assert_eq!(untouched.as_deref(), Some(stored.as_str()));
+}
+
 /// Run the expiry worker under a separate login with only its runtime roles.
 fn expiry_context(admin: &mut PgConnection, database: &str) -> mp_server::worker::WorkerCtx {
     use mp_server::worker::{lease, WorkerCtx};
@@ -1155,12 +1705,15 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
 
     let database = pg_test_db::fresh_database_url("host_signed_grace_http");
     let (mut admin, pool, kms) = fixture_in(&database);
+    let rotated_at = DateTime::from_timestamp(Utc::now().timestamp() - 7_200, 0).unwrap();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(rotated_at)));
     let identity = HostAppService::new(
         pool.clone(),
         Arc::new(DieselHostAppRepository),
         kms.clone(),
         KEY_REF,
-    );
+    )
+    .with_clock(clock.clone());
     let host = identity.create(TENANT, profile("host")).await.unwrap();
     let old = identity
         .create_key(TENANT, host.id, Production)
@@ -1175,9 +1728,10 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
         .unwrap()
         .expires_at
         .unwrap();
+    assert_eq!(deadline, rotated_at + TimeDelta::days(7));
     let before = deadline - TimeDelta::seconds(1);
     let after = deadline + TimeDelta::seconds(1);
-    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+    *clock.0.lock().unwrap() = before;
 
     let dist = scoped_pool(&mut admin, &database, "host_signed", "mp_dist_app", 2);
     let app = test::init_service(
@@ -1265,12 +1819,13 @@ async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
     use actix_web::{test, web, App, HttpMessage, HttpRequest, HttpResponse};
     use chrono::{TimeDelta, TimeZone, Utc};
     use diesel::{
-        sql_types::{Bool, Nullable, Timestamptz},
+        sql_types::{BigInt, Bool, Nullable, Timestamptz},
         QueryableByName, RunQueryDsl,
     };
     use mp_kernel::host_key::derive_sign_key;
     use mp_server::{
         middleware::TenantContext,
+        monitoring::{self, SystemMetrics},
         repository::diesel_impl::TenantTx,
         security::host_signature::{sign, HostSignatureRequest},
         services::host_app::HostKeyEnvironment::Production,
@@ -1331,6 +1886,8 @@ async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
     };
     let app = test::init_service(
         App::new()
+            .app_data(web::Data::new(SystemMetrics::default()))
+            .configure(monitoring::configure)
             .app_data(web::Data::new(dist.clone()))
             .service(
                 web::resource(INDEX)
@@ -1391,6 +1948,43 @@ async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
             "own_tenant_only": true,
         })
     );
+
+    #[derive(QueryableByName)]
+    struct AuditCount {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+    let count_audit = |conn: &mut PgConnection| {
+        diesel::sql_query("SELECT count(*) AS count FROM mp_audit.audit_log")
+            .get_result::<AuditCount>(conn)
+            .unwrap()
+            .count
+    };
+    let audit_before = count_audit(&mut admin);
+    for _ in 0..10 {
+        let request = test::TestRequest::post()
+            .uri(INDEX)
+            .insert_header(("x-host-key", issued.key.host_key.as_str()))
+            .insert_header(("x-host-ts", now.timestamp().to_string()))
+            .insert_header(("x-host-sign", "0".repeat(64)))
+            .set_payload("{}")
+            .to_request();
+        let failed: Value = test::call_and_read_body_json(&app, request).await;
+        assert_eq!(failed["code"], 3401);
+    }
+    let scrape =
+        test::call_and_read_body(&app, test::TestRequest::get().uri("/metrics").to_request()).await;
+    let metrics = std::str::from_utf8(&scrape).unwrap();
+    let failures = metrics.lines().find_map(|line| {
+        line.strip_prefix("mp_host_signature_failures_total ")
+            .and_then(|count| count.parse::<u64>().ok())
+    });
+    assert_eq!(
+        failures,
+        Some(11),
+        "the unknown key and ten invalid signatures must be counted"
+    );
+    assert_eq!(count_audit(&mut admin), audit_before);
 
     #[derive(QueryableByName)]
     struct Usage {

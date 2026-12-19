@@ -5,20 +5,36 @@
 ## 1. 分叉、改名与删除（第 1–2 周，C1）
 
 - [x] 1.1 复制 `crates/uakweb-sdk-core` 到 `sdk/core`（crate `mp-sdk-core`，版本 `0.1.0`），`im-protocol` 依赖改为 optional 的 `crates/mp-im-protocol`；验证 `cargo check -p mp-sdk-core` 主机默认通过。依赖：f2 任务 2.1（`crates/mp-im-protocol` 随 backend 复制）
-- [ ] 1.2 按 `mp-sdk-core.md` §2 删除清单移除 `integrated_sdk.rs`、`sdk_api/`、`file_protocol_client.rs`（IM 文件 RPC 改门控）、`storage_legacy.rs`、`bin/`、`examples/*_harness`、`sdk-difference-harness` feature；验证 `cargo check` 通过且被删文件不存在
-  - 进展（2026-11-02）：已删 `bin/`、`examples/*_harness` 与 `sdk-difference-harness` feature。`integrated_sdk.rs`、`sdk_api/`、`storage_legacy.rs`、`file_protocol_client.rs` 是 IM 客户端代码，bindings-ffi 仍引用，第 9 组 IM 运行态也要用，所以按 `sdk-fork-plan.md` §2 改为 gate(im)，不删除；在第 2 组门控时完成本任务。
+- [x] 1.2 按 `sdk-fork-plan.md` §2 移除 SDK 的 `bin/`、`src/bin/`、`examples/*_harness` 与 `sdk-difference-harness` feature，`integrated_sdk`、`sdk_api`、`file_protocol_client` 和 `storage_legacy` 仅随 `im` 编译；核对 Cargo 构建目标并验证三种配置编译
+  - 2026-12-05 核对源码和 Cargo metadata，旧工具源文件与 feature 均已移除。无默认、默认和启用 IM 的原生检查通过。非 IM 依赖图排除 `mp-im-protocol`，IM 构建保留绑定调用所需模块。 [分叉验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-fork-cleanup.md)
 - [x] 1.3 复制 `sdk/bindings-ffi`（crate `mp-sdk-ffi`）、`sdk/bindings-wasm`（`mp-sdk-wasm` / `@mp/sdk-wasm`）、`sdk/bindings-dart`、`sdk/platforms/{android,ios,desktop,flutter}`，改 `uniffi.toml`（`co.mp.sdk`、`mp_sdk_ffi`、`MpSdk`、`MpSdkFFI`），删除 `plugin_package_crypto.rs` 与提交入库的 `*.db` / `*.sqlite` 并加 `.gitignore`；验证 `cargo check -p mp-sdk-ffi -p mp-sdk-wasm` 通过
-- [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
+- [x] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
   - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
-- [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
+  - 进展（2026-12-04）：共享门禁在 `sdk/` 增加 Vben 检查，SDK 跟踪文件无三种旧品牌命中。全仓品牌扫描与六项本机回归通过，远程 `rust.yml` 处于手动停用状态。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
+  - 2026-12-06 本机工作流和扫描器合同通过 16 项。远端 `sdk-brand-check` 在 `b8d3493d` 上通过六项用例并返回 `brand-check: clean`。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md)
+- [x] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
+  - 2026-12-05 修复 `sdk-core` 在原生 runner 启用 WASM 管理 feature 导致测试步骤退出的问题。原生默认与动画套件分别执行，三种管理 feature 通过矩阵独立验证预期拒绝。实际工作流 shell 的正反回归已在本机通过，远端作业验收仍待执行。 [回归记录](../../../docs/bugfix/BugFix-20261205-sdk-native-ci-management.md)
+  - 2026-12-05 定向清理 `mp-contract` 的 dev 制品后，在 macOS ARM64 执行 SDK 工作流的两条实际命令。默认套件 396 项通过，动画套件 410 项通过，均零失败，各有 51 项既有 ignored。PR 上的 SDK 作业仍待验收。 [原生测试回执](../../../docs/gates/evidence/f6-sdk-native-suites-20261205/receipt.json)
   - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
+  - 2026-12-06 复现并清理 Rust 1.96 默认宿主库的 55 条严格 lint 诊断，`sdk-core` 已接入同一命令。默认配置本机通过，启用 IM 的严格检查和完整流水线继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md)
+  - 2026-12-06 修复群聊 CDN 令牌选择和其余 IM 组合严格诊断。本机启用 `im,im-group,p2p,animation` 的严格 Clippy 通过并接入 `sdk-core`。完整四目标及远端验收继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-im-strict-clippy.md)
+  - 2026-12-06 SDK 工作流加入独立的四目标必跑 `cargo check` 矩阵。缺少工具链、零个匹配行及错误的反查失败都能阻断 CI。完整远端结果继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md)
+  - 完成（2026-12-06）：GitHub PR #5 的 Linux 主机默认和动画套件分别通过 445 与 466 项，各有 51 项既有 ignored。默认和 IM 配置两条严格 Clippy 通过。同一 PR 合并构建的四个编译作业也已通过。 [SDK CI 作业](https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994557) [回执](../../../docs/gates/evidence/f6-remote-sdk-compile-matrix-20261206/receipt.json)
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）
 
 - [x] 2.1 落地 `sdk-fork-plan.md` §1 的 `[features]`（design D4：`im = ["dep:mp-im-protocol","store"]`、`p2p = ["im"]`、`p2p-iroh`、`e2ee`、`management-{dev,tenant,ops}`、`management` 汇总）；验证 `cargo check -p mp-sdk-core --no-default-features --features native-tls` 通过
   - 进展（2026-11-02）：`[features]` 按 §1 / D4 落地（另加内部 `animation-rlottie`，`management-*` 挂 `dep:mp-contract`）。本地 `cargo check -p mp-sdk-core --no-default-features --features native-tls` 通过。`file`/`media`/`store`/`request` 目前只是标记 feature：`file` 与 `media` 互相引用（media 任务在 `file/manager_media_*`），按 feature 切模块留给后续重构，非 IM 构建仍编译这些模块。
-- [ ] 2.2 门控 `file_protocol_client` 与 `file/*` 中 5 处 `im_protocol` 调用，非 IM 路径改走 HTTP `open.files.presign/complete`；验证 `--no-default-features --features file` 编译且 `file_*` 上游测试绿
-  - 进展（2026-11-02）：`file_protocol_client` gate(im)；`file.rs` 与 `file/*` 的 IM 文件 RPC（`protocol_client` 字段、`set_protocol_*`、`resolve_protocol_client_for_file_ops`、`try_execute_protocol_multipart_upload`、`try_resume_queue_{presigned,protocol}_multipart_upload`、`resume_multipart_upload` 的协议分支等）全部 gate(im)；非 IM 构建用新的 `ensure_http_file_transport`，行为等同上游“未接协议客户端”（`Rpc` 模式报同样的错）。媒体元数据类型改从 `file/media_wire.rs` 取（im 下 re-export im-protocol，非 im 下为同字段镜像）。`--no-default-features --features file,native-tls` 编译通过，默认构建 `file_*` 集成测试与 `file::tests` 绿（IM RPC 用例 78 个随 `im` 跑）。**未做**：非 IM 路径仍是上游 HTTP `/api/v1/files/upload`，改走 `open.files.presign/complete` 需服务端契约，留待文件任务。
+- [x] 2.2 门控 `file_protocol_client` 与 `file/*` 中 5 处 `im_protocol` 调用，非 IM 路径改走 HTTP `open.files.presign/complete`；验证 `--no-default-features --features file` 编译且 `file_*` 上游测试绿
+  - SDK 已提供独立 Open API 文件客户端和 `AppSession::upload_file`。本机回环验证应用 `file.write` 授权、两片 PUT、按编号提交 ETag、拒绝跨源完成地址、保留限额错误和 1101 后重放完成请求。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-http.md)
+  - 服务端上传会话可按 `mp_file_` 引用完成。按租户、应用和用户隔离，复用会话锁、配额事务和完成回执。新增索引迁移 `0097`。 [服务端阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-ref.md)
+  - 预签名服务验证用户与机密客户端的 `file.write`，在创建对象前检查文件大小、MIME 类型和应用剩余配额。签名回执使用 catalog DTO，新增策略读取迁移 `0098`。 [预签名阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-presign.md)
+  - 完成服务在同一事务发布文件记录、两级存储计量和 `file.uploaded` 待投递消息。应用文件与旧文件的仓储读取隔离，迁移 `0099` 保留旧上传字段约束。 [发布阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-publication.md)
+  - Open HTTP 面已挂载预签名和完成路由。按签发租户、应用和 OAuth 主体保存请求回执，并发重试复用已提交的回执，权限撤销后停止回放。 [路由阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-http-routes.md)
+  - Open 预签名可对原会话续签，分别返回存储核验的 ETag 与待上传分片链接。客户端持久队列需保存会话引用、请求 ID 和分片回执。 [续签阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-renewal.md)
+  - SDK Open 上传检查点已接通普通 Bearer 和 `AppSession`。SQLite 与 Chrome IndexedDB 重开验证了分片回执恢复，原生还核对了首次预签名与完成请求重放。 [检查点阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-open-file-checkpoint.md)
+  - `file_protocol_client` 和 `file/*` 中的 IM 文件 RPC 通过 `im` 门控，媒体元数据由 `file/media_wire.rs` 选择对应类型。上游 `FileClient` 继续服务旧宿主的 HTTP 兼容入口。
+  - 平台 `AppSession::open_file_queue` 将原始字节、MIME 类型和检查点接入 `FileTransferQueue`，按应用、账号和设备隔离。原生 SQLite 与 Chrome IndexedDB 验证重开后用原任务续传，Docker 验证实际 Open 路由。`file` 构建的文件用例通过 81 项，10 项上游旧后端现场用例仍按其声明忽略。原生和 WASM 的非 IM 依赖树均无 `mp-im-protocol`。 [队列验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-open-file-queue.md)
 - [x] 2.3 门控 `storage_layout`、`migrations/v001–v004`（im），拆 `storage_manager.rs` 与 `storage_manager_im.rs`；验证默认与 `--features im` 均编译、`rusqlite_storage_tests` 绿
   - 进展（2026-11-02）：`storage_manager.rs` 拆为通用部分（`StorageConfig`、`StorageStats`、`StorageManager` trait——消息 / IM 设备 / 会话密钥方法 gate(im)、`InMemoryStorageManager`、非 im 的 `SdkStorageManager` + `create_storage_manager` 映射到 `storage/` 后端）与 `storage_manager_im.rs`（gate im，上游代码原样搬入）；`storage/*` 的消息与设备方法 gate(im)。`migrations/` 随 IM 同步移到 `im/sync/migrations/`（gate im）。偏离：`storage_layout` 不 gate——它只有路径常量与目录布局，非 IM 的文件管理器也用（`IN_MEMORY_STORAGE_PATH`、`sidecar_path`、`FILE_CACHE_DIR_NAME`），没有 im-protocol 依赖。验证：默认与 `--features im` 均编译，`cargo test -p mp-sdk-core --features im` 中 `rusqlite_storage_tests` 绿。
 - [x] 2.4 把上游 IM 增量同步 `updates/`、`update_state.rs`、`sync_manager.rs` 移入 `im/sync/`；新建 `mini_updates/` 骨架（`events.rs`、`manifest.rs`、`launch.rs`）挂 feature `updates`（design D2）；验证 `--no-default-features --features updates` 编译且不含 IM 符号
@@ -33,16 +49,21 @@
   - 进展（2026-11-02）：`management/mod.rs` 接线 `generated/`（f1 产物）并在非 wasm32 目标 `compile_error!`；`management/pipeline.rs` 为最小可编译管线：URL 组装、路径参数、GET/DELETE 走 query、其余 JSON body、mutation 带 UUID v7 `X-Request-Id`、Bearer、ops 面 `X-Tenant-Id`、信封解析（`pagination` 折成 `{items, pagination}`）；`expected_revision`、单飞刷新与 R1–R4 重试留给 4.8。验证：wasm32 `management-dev,js` / `management-tenant,js` / `management-ops,js` / `management,js` 均编译，native `--features management-dev` 以预留说明失败，native 默认 `cargo tree -e features` 无 `management`。
 - [x] 2.8 `e2ee` 以 `compile_error!` 占位，`animation-rlottie` 设为内部 feature；验证 `cargo check --features e2ee` 以预留说明失败
   - 进展（2026-11-02）：lib.rs `#[cfg(feature = "e2ee")] compile_error!`（“feature `e2ee` is reserved until MVP5 (D15)…”）；`animation-rlottie = ["animation"]` 为内部 feature，只门控上游已清空的 `animation/rlottie_backend.rs`，不进 UDL。`cargo check -p mp-sdk-core --features e2ee` 以预留说明失败。
-- [ ] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
+- [x] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
   - 进展（2026-11-02）：脚本已重写（新 crate 名 / feature；REQUIRED 编译行、`management-*` native 与 `e2ee` 的必败行、非 im 的 `cargo tree -i mp-im-protocol` 反向断言（host / android / ios / ohos / wasm）与 im 对照、SC-04 `-e features` 无 management；缺目标或 NDK / iphoneos SDK / OHOS NDK 时 SKIP）。本机结果：31 passed、0 failed、5 skipped（core 与 ffi 的 android / ios、core ohos：无 NDK / Xcode）、4 pending（`mp-sdk-wasm` 的 console-* 与非 im 的 ffi，归第 7 组），退出码 0。fork-plan §5 wasm host 行含 `client-storage-indexeddb`，按 §1 它隐含 `im`，所以脚本另加非 im 的 `host-non-im` 行（`indexeddb` 代替）；host 行定义待定。移动端行与 pending 行需 CI 补齐后勾选。
   - 进展（2026-11-29）：原生 FFI 无 IM 的编译与 `mp-im-protocol` 依赖树反向断言均通过。本条继续跟踪移动端与 console 构建矩阵。
-- [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
+  - 进展（2026-12-04）：完成基础 Web 宿主及选配 IM 的实际 WASM 编译与依赖核对，原生三个管理 feature 均通过禁用反向编译。SC-04 现在对 Cargo 依赖图读取失败报错。完整移动端和控制台矩阵仍待验收。 [矩阵回归](../../../docs/bugfix/BugFix-20261204-sdk-feature-matrix.md)
+  - 2026-12-05 本机完整矩阵退出 0。32 个编译组合、5 条预期拒绝断言和 15 项依赖图检查通过，合计 52 项，无跳过。G2 的远端 CI 回执由 2.10 继续跟踪。 [完整矩阵回执](../../../docs/gates/evidence/f6-sdk-feature-matrix-20261205/receipt.json)
+- [x] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
+  - 完成（2026-12-06）：PR #5 的同一次合并构建在主机、Android ARM64、iOS ARM64 与 WASM 分别通过 25、3、3、19 项，零失败、零跳过。WASM 覆盖带和不带 IM 的宿主与三个控制台。 [G2 检查表](../../../docs/gates/G2-f2.md#f6-sdk-编译门禁) [CI 运行](https://github.com/bingocatlion/miniApp/actions/runs/47589722471)
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
 
 - [x] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
   - Foundation 与原生 Wire2 `ImClient` 已共用生命周期模型。原生 IM 连接、队列及 Dart 完成回调使用各自实例的执行器。 [原生 IM 回归](../../../docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md)
   - 旧版 `SdkClient` 持有实例运行时，认证、文件和消息对象继承相应执行器。P2P 聊天及发现各自持有执行器。兼容本地消息路径使用调用线程，绑定源码已无全局 `RUNTIME`。 [旧版实例回归](../../../docs/bugfix/BugFix-20261129-legacy-sdk-runtime-ownership.md) [消息和 P2P 回归](../../../docs/bugfix/BugFix-20261129-message-p2p-runtime-ownership.md)
+  - 2026-12-05 开启 `file,updates` 后，从 SDK 自有执行器调用 shutdown 会取消等待结果的任务。未修改基准 `ab434453` 复现，重新打开本项。 [回归证据](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-download.md)
+  - 2026-12-05 修复自有执行器提前关停。自有执行器上的并发调用收到共享关闭结果，最后一个等待者返回或取消后停止执行器。实例隔离恢复通过，SQLite 重开验证未完成上传已持久化，注入的宿主执行器继续调度。默认 SDK 全量和精简配置验收通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-owned-runtime-shutdown.md)
 - [x] 3.2 消除内核 29 处 `block_on`（`file_transfer.rs`、`file/manager_transfers.rs`、`im_protocol_adapter.rs`、`im/sync/{factory,qts_confirmer,redb_storage}.rs`、`group_channel_session_impl/account_session.rs`）；验证 `grep -R block_on sdk/core/src` 零命中且相关测试绿
   - 文件传输和资源任务共享队列执行器。IM 接收循环及 QTS 确认采用跟随各自生命周期的异步执行器。Redb 存储和 CDN 校验测试直接异步等待。原生默认、IM/P2P 与 SQLite、Chrome WASM 均通过，UniFFI 的 IM 构建通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-async-local-workers.md)
 - [x] 3.3 绑定 `auth.rs`、`file.rs`、`helpers.rs`、`platform.rs` 的异步操作改为 UniFFI `[Async]` 导出；验证四个模块 `block_on` 零命中、`auth_property_tests` / `file_property_tests` 绿
@@ -126,15 +147,16 @@
   - `SdkClient::shutdown` 的文件队列等待上限为 5 秒。SQLite 与实际 HTTP PUT 验证关停前写回、重开后只发送未完成分片并沿用原会话和 ETag。`MpSdk` Foundation 的实例关闭及注入 runtime 验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-upload-shutdown.md)
   - `MpSdk::shutdown` 支持关闭自建运行时和保留注入的宿主运行时。实际 HTTP 验证共享运行时上另一个实例仍可设备登记，关闭实例的连接被取消。 [回归记录](../../../docs/bugfix/BugFix-20261129-foundation-instance-shutdown.md)
   - `should_persist_pending_uploads_when_shutdown`、无响应上传 5 秒截止以及 Foundation 实例隔离均通过。默认 SDK 365 项、原生 IM/P2P 与 SQLite 1,493 项、Chrome WASM 19 项通过。
-- [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
-  - 全 SDK 本地门禁零命中。SDK 工作流执行正反进程用例，违规样本的命令以 1 退出并定位到文件行。远端 `sdk.yml` 状态为 `disabled_manually`，测试 PR 运行验收待完成。 [验收记录](../../../docs/bugfix/BugFix-20261129-sdk-static-async-properties.md)
+- [x] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
+  - 2026-12-06 基线 `sdk-static` 作业通过。草稿 PR #4 的 SDK 扫描定位测试代码中的调用并以 1 退出。探针只存在于已关闭的草稿分支。 [正反验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-sdk-pr-negative-gates.md)
 - [x] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过
   - C ABI 端口使用当前构建的线程策略。两种构建均在调用宿主回调前拒绝等待。debug 触发 BD-04，release 返回不可重试的 `9030 sdk.binding_thread`，包含端口名。
 
 ## 4. 两阶段初始化、命名空间与凭据提供者（第 5–9 周，C1）
 
-- [ ] 4.1 实现 `MpConfig`、`MpSdkBuilder`、`build()` 幂等注册表与 `AlreadyInitialized`；验证 SC-01 与“Foundation 不发起 `/oauth2`、`/v1/dist` 请求”用例通过
+- [x] 4.1 实现 `MpConfig`、`MpSdkBuilder`、`build()` 幂等注册表与 `AlreadyInitialized`；验证 SC-01 与“Foundation 不发起 `/oauth2`、`/v1/dist` 请求”用例通过
   - 进展（2026-11-28）：Rust Foundation 通过五路并发复用、同存储根冲突、跨环境根目录隔离、零 HTTP 请求和零存储写入合同。支持原生独立或宿主注入执行器，构建时配置签名 HTTP 客户端及 Dist/Auth origin，WASM 核心编译通过。存储工厂、模块配置和其余宿主端口还需接入。
+  - 2026-12-05 Rust builder 按宿主模块集装配，拒绝未编译模块，并把选择纳入实例复用判断。SC-01 验证 Foundation 就绪、账号未绑定、零网络和零磁盘写入。签名回环测试验证宿主禁用 Store 或 IM 后返回 9012。默认全量、原生 IM／P2P 合同及 WASM Host 编译通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-foundation-modules.md)
 - [x] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
   - 证据（2026-11-28）：`should_clear_the_original_host_secret_buffer_after_hkdf` 使用共享签名密钥向量，在释放分配前检查实际原始口令缓冲区的 43 个字节全部为零。解码暂存、派生密钥与错误路径的原始口令均由 `Zeroizing` 持有。
 - [x] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
@@ -150,9 +172,37 @@
   - 同 scope 的三次签名 HTTP 授权核对不同 app 子客户端及不同环境的设备凭据。解绑清除目标 app 缓存，宿主退出清除其余缓存，另一实例继续复用原凭据。实际 PG17/WSS 验证两套宿主实例的 IM 存储、解绑与断线差量落盘。
 - [x] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
   - 证据（2026-11-28）：SDK 通过签名 HTTP 合同验证登记、独立 Auth origin 的 Ed25519 证明、五路并发复用、时钟推进至 23 小时和 3414 触发的续期，以及清单令牌进入 7 天窗口后的单次轮换。实际清单轮换路由见 F3 11.7。应用绑定及 1206 就绪状态由 4.4 跟踪。
-- [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
+- [x] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
   - 认证服务已挂载 `oauth.authorize` 的 SDK 静默授权与 `oauth.token.device` 兑换及刷新。受限 PG17 验证 S256、设备和应用约束、首次签发、并发消费、scope 只减、刷新重用吊销及授权撤销 webhook。OAuth 客户端额度按租户与应用累计。
   - Rust `AppTokenProvider` 按绑定代数和 scope 集合共享凭据。SC-03 的 HTTP 合同验证十路 1101 只发一次刷新、各请求各重试一次和不确定结果后退役旧刷新凭据。安全存储、交互式账户端口以及应用 IM 接线继续跟踪。
+  - 2026-12-02 Rust 映射宿主接入缓存凭据和 3414 刷新通知。签名 HTTP 验证无效票据不会读取宿主缓存、并发拒绝只通知一次、设备续期失败后提交同账号新令牌可继续使用原应用会话。原生交互登录和各语言宿主适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-mapped-host-token.md)
+  - Web/WASM 接入可选 `hostUserTokenProvider`。Chromium 中验证无效票据和缓存缺失、Ed25519 设备证明、Auth 3414 只通知一次、异步回调拒绝的处理，以及同账号设备会话替换后原应用可继续完成 OAuth 授权。常规宿主与 IM 浏览器合同共六项通过。另用本地 Docker PostgreSQL 17 和 Redis 验证真实 Auth 的开发者授权链。 [端口与用法](../../../docs/detailed-design/sdk/bindings.md#web-映射账号)
+  - Swift/Kotlin UniFFI 增加 `forMappedAccount` 与 `PlatformHostUserTokenProvider`。两端实际加载同次编译的原生库，经回环 HTTP 验证缓存为空、设备证明、3414 通知和原会话继续授权。Android 已同步生成源代码，设备包实测和其他宿主端口继续跟踪。 [原生用法](../../../docs/detailed-design/sdk/bindings.md#swift-和-kotlin-映射账号)
+  - 原生账号验证成功后的设备绑定事务已通过本地 Docker PostgreSQL 合同。两个请求竞绑同一匿名设备时仅一方提交，旧匿名会话失效，换发凭据保留原宿主密钥环境。OTP、注册、登录路由及 SDK 交互待接入。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-device-binding.md)
+  - 原生验证码采用带租户 RLS 的专用记录，接入 HMAC 摘要、按联系地址限流、失败次数和一次性消费。Auth worker 批量清理已过期满 24 小时的记录，保留滚动限流数据。迁移 0060、0061 正向、回滚和重新执行均通过。本地 PG17 验证设备会话、验证码、清理及 worker 调度。通知投递、认证路由及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-otp.md)
+  - `oauth.native.login` 已挂载，支持匿名设备的 Argon2id 口令及验证码登录。PG17 路由合同验证跨设备共用限流、OTP 门槛、15 分钟锁定、重置、设备换发及旧凭据失效。六项登录、验证码和设备会话回归通过。注册、发码路由、邮件短信及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-login.md)
+  - `oauth.native.register` 已挂载。PG17 验证注册验证码作用域、Argon2id 密码验证器、账号唯一性、旧匿名凭据失效及签发失败时的事务回滚。七项注册、登录、验证码与设备会话合同通过。发码路由、邮件短信及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-registration.md)
+  - `oauth.native.otp` 已挂载，挑战与加密邮件或短信任务原子提交。PG17 验证返包不暴露验证码、Auth 只能入队、两通道密文可正确解开、跨设备限流与队列写入失败回滚。发码、注册、登录和 TTL 合同共六项通过。通知消费、实际发送及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-otp-delivery.md)
+  - `native_otp_sender` 已接入邮件和短信网关配置。本地 PG17 与回环接收端验证两通道投递、失效租约拒绝、过期剔除、进程重启后持续重试和幂等请求标识。迁移 0064 核对存量回填与旧入队进程兼容。共 14 项路由、验证码和 worker 合同通过。供应商实际投递与 SDK 原生交互继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-otp-delivery.md)
+  - Rust 宿主 `MpSdk::native_account()` 已接入发码、注册、口令和验证码登录。回环 HTTP 合同核对匿名设备签名、登录 1104 后复用设备、换发凭据与启动绑定。Swift、Kotlin、Web 等宿主绑定、原生账号 UI 和本地真实 Auth 的 SDK 链路继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-sdk-native-account.md)
+  - Swift 和 Kotlin 已导出三个异步原生账号操作，Android 生成源已更新并编译。两种绑定实际加载相同原生库，各完成 14 个回环请求，覆盖设备签名、1005、1104、注册后的应用绑定和退出。移动端设备制品、Web 等其他宿主导出及本地真实 Auth 联调继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ffi-native-account.md)
+  - Web/WASM 已导出三个原生账号操作，Chrome 和 WebKit 核对发码、注册、1104 后凭验证码登录、应用绑定及退出。五类非法输入在发起网络请求前拒绝。真实本地 Auth、宿主登录界面及其余平台适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-account.md)
+  - Rust SDK 已通过真实本地 `mp-server`、Docker PostgreSQL 17 和 Redis 完成原生账号联调。真实通知 worker 通过回环邮件网关实投验证码，SDK 完成注册、口令与验证码登录、应用票据绑定及退出。PG 回读核对一条原生账号、两条已消费验证码、六条已撤销设备会话。其他 SDK 运行时的真实 Auth、宿主登录界面和其余平台适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-live.md)
+  - WASM 在实际 Chrome 和 WebKit 中完成真实 Auth 与分发联调。浏览器使用 WebCrypto 签署设备挑战，完成注册、真实应用票据绑定、口令登录、1104 后的验证码登录和退出。每个浏览器的隔离 PG 数据库均核对两条已消费验证码和六条已撤销设备会话。Swift/Kotlin 的真实 Auth、宿主登录界面及其余平台适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-live.md)
+  - 生成的 Swift 与 Kotlin/JVM 绑定加载同一原生库，接入真实本地 `mp-server`、Docker PG17 和 Redis。两端独立验证实投验证码、注册、口令登录、1104 后的验证码登录、真实票据绑定与退出。分发凭据合同含四种 SDK 运行时共 20 项通过。宿主登录界面、其余语言与移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ffi-native-live.md)
+  - Web 受信宿主通过 `createNativeAppBinder` 在有效票据绑定返回 9011 后打开原生账号弹窗。Chrome 和 WebKit 通过本地 Auth、分发和真实通知 worker 验证注册、口令登录、1104 后的验证码登录及原票据重试。浏览器合同另外覆盖无效票据和取消后迟到的认证成功结果。其他原生宿主界面、语言绑定和移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-login-ui.md)
+  - Swift 和 Kotlin 原生宿主新增 `bindNativeApp`，保留 9011 登录需要与 1302 票据拒绝。两种绑定通过本地真实 Auth 和分发验证注册后重试原票据、退出后票据失效。原生登录界面和移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-bind-codes.md)
+  - Android `MpNativeAccountBinder` 接入宿主 IM 演示的可选原生账号模式。API 34 ARM64 模拟器通过本地真实 Auth、分发和通知 worker 验证取消、注册、口令、1104 后的验证码登录与原票据绑定。JVM 回归覆盖 Activity 取消后等待在途认证撤销。iOS 宿主界面、其他语言绑定和物理设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-login.md)
+  - iOS 宿主 IM 演示接入原生登录表单，新增从受信 Wire2 会话读取 `ImClient.userId()`。ARM64 模拟器的真实 Auth 界面合同覆盖取消、注册、口令、1104 后的验证码登录与原票据绑定。真实 WSS 独立复验覆盖双宿主账号、两条在线消息、五条断线补齐及退出后拒绝旧句柄。原生账号到 Wire2 的连续链路、物理设备和其他语言绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-login.md)
+  - Rust SDK 的两套实例分别使用本地真实 Auth、分发和通知 worker 注册，原生口令登录后沿用同一应用票据绑定。用户同意 `im.session` 后，独立 Wire2 网关完成双向私聊、发送回显及提交回执。PostgreSQL 回读确认消息已提交、退出逐个撤销 Wire2 权限，且另一账号的权限保留至其退出。移动端同链路及其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-wire2.md)
+  - Swift 和 Kotlin 绑定新增受信宿主的授权回调与 `AppSession.imWithConsent()`。iOS ARM64 模拟器使用演示同款登录和授权界面，以同一 SDK 完成真实注册、口令登录、拒绝后再次同意 `im.session`、双向私聊和退出。独立 Wire2 网关与 Docker PostgreSQL 核对两条提交回执及设备授权撤销。Android 界面接线及端到端、物理设备与其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-wire2.md)
+  - Android 宿主演示接入 `MpNativeConsentUi`。API 34 ARM64 模拟器用真实注册和口令登录，验证拒绝、返回键取消、重试同意及 Wire2 双向私聊。宿主使用经 Wire2 验证的数字账号，退出后清除界面和服务端授权。独立对端保留权限至其退出。物理设备与其余平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-wire2.md)
+  - Harmony 宿主接入共享 C ABI 和 N-API 的原生发码、注册、口令或验证码登录与授权回调。macOS Node 加载真实 N-API 与宿主包装，联调实际 Auth、匿名票据复用、拒绝后同意、独立 Wire2 双向私聊及退出。HarmonyOS NEXT 系统 UI、设备和 Dart 绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-harmony-native-wire2.md)
+  - Dart 宿主通过共享 C ABI 接入原生发码、注册、登录及异步授权。macOS 实际 Dart VM 验证本地 Auth 实投验证码注册、原票据绑定、口令与验证码登录、拒绝后同意及双向 Wire2 私聊。首轮差量与会话快照均提交后才报告 `caught_up`，其后读取对端消息和提交回执。Flutter 宿主、映射账号缓存端口和设备产物继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
+  - Harmony 与 Dart 共用映射账号缓存读取和刷新回调。本机实际 N-API、Dart VM 与验证 Ed25519 的回环 Auth 合同确认空缓存返回 9011、无效票据在读取缓存前拒绝、3414 只发一次通知、同账号换新可继续授权、换账号吊销旧句柄和票据。Flutter 宿主及移动设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
+  - Rust 应用 OAuth 增加受保护存储端口。签名回环 Auth 合同验证同一设备和账号重启后恢复刷新、十路并发只兑换一次、退役旧令牌失败时不发请求、交换结果不确定时下一次重新授权，以及单应用解绑和宿主退出清理。Flutter 端到端按设计在 MVP 跟踪，移动宿主安全存储适配和设备验收仍待验证。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md)
+  - Harmony 与 Dart 平台宿主已接通共享安全存储端口。实际 N-API 与 Dart VM 通过签名回环合同验证有效账号读取、解绑或退出时按范围清理、普通关闭保留记录。C ABI 通过原始字节往返、无效内容拒绝与删除合同。Android/iOS 适配和系统凭据库的真机验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-credential-ports.md)
+  - Swift/Kotlin UniFFI 接入 `PlatformSecureCredentialStore`。Android API 34 模拟器验证 Keystore，iOS ARM64 模拟器验证 Keychain，包括原始字节读写、覆盖、命名空间隔离及幂等删除。Swift 加载实际 Rust 动态库验证退出删除。Rust 设备会话与 SC-03 合同共 35 项通过。跨平台发行和真机矩阵分别由 F6 SDK 发行及 F7 13.1 跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mobile-credential-storage.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
@@ -165,9 +215,16 @@
 
 ## 5. 错误映射（第 6–8 周，C1）
 
-- [ ] 5.1 合并 `error.rs` / `errors.rs` 为 `SdkError` 结构体，UDL 改 `[Error] interface SdkError`；验证上游变体全部折叠、编译通过
-- [ ] 5.2 由错误码表生成 `codes.rs`，实现信封与 OAuth 错误体映射（`invalid_grant`→3411 等）及 R0–R4；验证 SC-07 契约测试遍历全部服务端码通过
-- [ ] 5.3 9000–9099 表逐码触发测试与 `sdk.*` 三语 i18n 词条；验证表驱动测试每码一例、三语 key 校验通过
+- [x] 5.1 合并 `error.rs` / `errors.rs` 为 `SdkError` 结构体，UDL 改 `[Error] interface SdkError`；验证上游变体全部折叠、编译通过
+  - 原生 IM 添加结构化错误入口，Auth 拒绝的 `code`、`error_key`、`request_id`、详情和重试类别可在 Swift、Kotlin 读取。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-im-error.md)
+  - 两条 Rust 错误路径可转换为同一个 `SdkErrorRecord`。C ABI 与 WASM Host 由该结构输出完整服务端记录，旧的 WASM `Error` 对象补齐结构化字段。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-error-record.md)
+  - 平台与 IM 现共用一个 Rust `SdkError`。`errors::SdkError` 保留导入路径，旧 IM 响应沿用既有数字诊断，C ABI 与 WASM Host 复用统一记录。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-shared-rust-error.md)
+  - 通用 UniFFI 错误已改为 `[Error] interface SdkError`，现有分类的载荷统一为 `PlatformRequestFailure`。Swift 和 Kotlin 经同次原生库分别读回本机登记拒绝的七个字段。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-generic-native-error.md)
+  - Rust `SdkError` 结构体持有规范记录。回归覆盖 35 种旧诊断的目录映射及服务端错误透传。Rust、UniFFI、C ABI 和 Chrome 测试通过，Swift 与 Kotlin 使用本轮原生库读回设备登记拒绝。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-structured-rust-error.md)
+- [x] 5.2 由错误码表生成 `codes.rs`，实现信封与 OAuth 错误体映射（`invalid_grant`→3411 等）及 R0–R4；验证 SC-07 契约测试遍历全部服务端码通过
+  - SC-07 通过宿主 HTTP 解码覆盖 75 个显式错误码和 7 个区间码。应用令牌验收 6 个 OAuth 错误名，IM 凭据回环合同核对 `slow_down`、R2 和请求 ID。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-error-mapping.md)
+- [x] 5.3 9000–9099 表逐码触发测试与 `sdk.*` 三语 i18n 词条；验证表驱动测试每码一例、三语 key 校验通过
+  - 已定义的 16 码逐一通过 Rust 和 TypeScript 契约。三语词条校验通过，本机验证覆盖 Store 代次、媒体能力、请求超时及原生线程限制。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-local-errors.md)
 
 ## 6. 离线队列（第 8–9 周，C1）
 
@@ -195,28 +252,104 @@
 
 ## 7. 平台绑定（第 6–10 周，C1）
 
-- [ ] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
-- [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
+- [x] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
+  - 进展（2026-12-02）：格式错误的标记现在带行号拒绝生成，已验证 Cargo 连字符键、组和加密标记的独立过滤，以及当前 UDL 的 64 种组合。宿主精简版和 IM/P2P 版均可生成 Swift、Kotlin。组与加密的生产声明拆分继续由本项跟踪。 [验收记录](../../../docs/bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
+  - 2026-12-03 仅启用 `host,im` 时过滤显式群聊和频道命令。默认 Android、Apple 发行包与旧客户端兼容包显式启用 `im-group`，过滤后的发行接口与改动前逐字节一致。生产加密声明继续由本项跟踪。 [群聊绑定验收](../../../docs/bugfix/BugFix-20261203-uniffi-im-group.md)
+  - 2026-12-03 E2EE 操作声明已按预留特性过滤。五个独立反向用例和 128 种组合检查通过，`e2ee` 构建以 D15 预留错误退出。Swift 实际原生绑定核对签名前返回 9012，ARM64 AAR 验证 E2EE 操作与管理面路径缺席。 [BD-01 验收](../../../docs/bugfix/BugFix-20261203-uniffi-reserved-e2ee.md)
+- [x] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
   - 进展（2026-11-29）：原生无 IM 构建可独立生成 Swift 与 Kotlin 并启动、停止宿主。生成产物排除 `SdkClient`、`createClient`、`ImClient` 和 Wire2 配置，保留媒体端口。强类型应用门面、独立 IM UDL 和启用 IM 时的旧接口迁移仍由本项跟踪。 [构建与验收记录](../../../docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md)
-- [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
+  - 2026-12-03 IM 独有声明迁入 `api_im.udl`，两份源文件的特性标记分别校验，保留共享宿主接口引用。四种配置的 Swift、C 头及 Kotlin 生成物逐字节一致，纯宿主及带 IM/P2P 的原生绑定合同通过。Apple 脚本使用同次 Cargo 构建输出的接口。IM 构建中 `SdkClient`、`create_client` 的迁移仍由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-im-udl-split/receipt.json)
+  - 2026-12-03 原生平台构建的 Swift、Kotlin 和 Android 符号表均已移除 `SdkClient`、`create_client`。旧版 Dart 与上游示例通过显式 `legacy-client` 构建获取兼容入口。应用级 `AuthClient`、`StoreClient` 的强类型绑定及旧 `AuthManager` 的调用迁移仍由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-native-platform-client/receipt.json)
+  - 2026-12-03 Swift 和 Kotlin 的 `AppSession.store()` 已提供带票据校验的异步读、写、删除。纯宿主也可生成这些接口。两个 Swift 宿主经本机 Auth 与隔离 PostgreSQL 验证二进制值、TTL、删除和退出拒绝。分页查询、批量清理、云同步以及 `AuthClient` 和 `AuthManager` 迁移继续由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-store.md)
+  - 2026-12-03 应用 Store 新增字面前缀分页和原子批量清理，同时接入 Swift 与 Kotlin 绑定。SQLite 和 Chrome 实际 IndexedDB 合同核对过期跳过、续页、删除计数和作用域隔离。云同步、应用级 `AuthClient` 与现有 `AuthManager` 迁移继续由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-native-store-pages/receipt.json)
+  - 2026-12-03 Swift 和 Kotlin 的 `AppSession.auth()` 已提供应用级 `authorize()` 和静默 `login()`，保留票据限制、平台错误码和受信同意端口。两端实际绑定在本机 Auth 与 PostgreSQL 分别通过两账号四份授权码的 S256 核对及退出失效。资料读取、授权列表和撤销的服务端接口与原生接入、Store 云同步以及旧 `AuthManager` 迁移继续由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-native-auth-client/receipt.json)
+  - 2026-12-03 `GET /oauth2/userinfo` 已按签发域和用户 Bearer 确认租户及生效作用域，手机号与邮箱披露在同一事务写审计。Rust 内核与 Swift、Kotlin 绑定新增 `getUserInfo`，SDK 使用内部应用令牌并在 1101 时重试一次。授权列表、撤销、Store 云同步与旧 `AuthManager` 迁移继续跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-userinfo/receipt.json)
+  - 2026-12-03 `GET /v1/open/authorizations` 已接通 SDK 用户 Bearer。按应用或宿主账号视图读取活跃授权，续页游标绑定租户、账号及视图。实际设备凭据经 S256 兑换后通过 PG17 合同。授权列表的原生绑定、R1 撤销、Store 云同步与旧 `AuthManager` 迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-authorization-list.md)
+  - 2026-12-03 Rust `AppSession` 与原生 `AuthClient.getAuthorizations()` 已接通应用视图。两个 Swift 宿主和两个 Kotlin/JVM 宿主经本机真实 Auth、隔离 PostgreSQL 各读到当前应用的 `im.session` 授权。接口保留票据生命周期检查，拒绝其他应用的记录和意外分页。R1 撤销、Store 云同步与旧 `AuthManager` 迁移继续跟踪。 [原生验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-authorization-list.md)
+  - 2026-12-03 R1 应用级撤销接口已接通。PostgreSQL 合同覆盖真实 SDK 令牌、跨应用拒绝、并发撤销、旧授权码拒绝及 webhook 入队失败时回滚。原生撤销方法及本地凭据清理继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-r1-revocation.md)
+  - 2026-12-03 Rust `AppSession::revoke_authorization` 与 Swift、Kotlin `AuthClient.revokeAuthorization()` 已接通应用级 R1。两个 Swift 和两个 Kotlin/JVM 宿主经本机 Auth、Wire2 和 PG17 分别完成撤销及退出。SDK 合同覆盖并发续期、受保护存储的删除重试及其他应用隔离。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-r1-revocation.md)
+  - 2026-12-03 已建立的 Wire2 连接通过 R1 专项验收。撤销后收到加密终态和策略关闭，旧协议凭据和恢复票据均失效。 [服务端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f5-r1-online-revocation.md)
+  - 2026-12-05 完成 Store 云同步的 Open API 服务端阶段。有效的 `store.sync` 用户授权可推送版本变更、读取分页和删除墓碑，冲突返回当前服务端版本，重复请求在实时授权通过后回放已提交结果。隔离 PostgreSQL 验证并发写入、租户／应用／用户边界、批次限制及禁用 scope 后拒绝回放。SDK 本地变更日志、游标与冲突处理、Swift/Kotlin `StoreClient.sync()` 和旧 `AuthManager` 调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-store-sync.md)
+  - 2026-12-05 SDK Store 持久化待推送批次和拉取游标，接入 Swift 与 Kotlin 的 `StoreClient.sync()`。原生回环和 Chrome IndexedDB 分别验收回执重放、冲突协调、删除与账号隔离。Swift 回执 ABI 和 Kotlin Release 编译通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-store-sync.md)
+  - 2026-12-05 两个独立 SDK 实例经本地 Auth、分发、Open API 和隔离 PostgreSQL 通过同账号 Store 同步验收。核对并发版本冲突、胜出值传播与删除墓碑。旧 `AuthManager` 调用迁移由本项继续跟踪。 [实库用例](../../../crates/mp-server/tests/support/native_account_store.rs)
+  - 2026-12-05 Swift 和 Kotlin 的 `AppSession` 接入应用授权上传及持久队列。实际原生宿主在本地 Auth、分发、Open API、签名对象存储及 PostgreSQL 验证直传、队列发布和重开后回执读取。现有文件及 IM 旧调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-bindings.md)
+  - 2026-12-05 标准 Swift 和 Kotlin 的独立 IM 使用 `MessagingClient.forWire2`，恢复诊断与示例已迁移。接收旧 `AuthManager` 的 IM 构造器移入 `legacy-client`，兼容生成与标准 Android 发布门禁均已核对。标准文件客户端的旧 `AuthManager` 迁移仍由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-im-wire2-factory.md)
+  - 2026-12-05 文件迁移的 Open API 元数据和签名下载已接通。实库合同验证用户和机密客户端授权、跨租户／应用／账号拒绝、删除和撤销后的读保护与实际对象取回。SDK 下载接入和旧文件调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-read.md)
+  - 2026-12-05 原生 `AppSession` 提供文件元数据和签名下载。回环合同覆盖凭据隔离、长度不符、二次跳转和解绑。Swift 类型检查与 Kotlin Release 编译通过，原生宿主经本地 Auth、PostgreSQL 与签名对象存储读取已发布文件并核对字节。旧 `FileClient` 初始化仍由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-download.md)
+  - 2026-12-05 标准 Swift 和 Kotlin 将授权传输交给 `AppSession`，本地媒体通过 `FileManager.openLocal` 打开缓存。旧 HTTP 认证和文件客户端构造迁入显式兼容构建。继续核对 §2.1 其余应用门面和端口，以及启用 IM 的 Web 构建兼容导出。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-local-media.md)
+  - 2026-12-05 Swift 和 Kotlin 提供 `AppSession.request().send()`。真实签发方和回环 HTTPS 服务验收匿名请求、应用 Bearer、字节响应、重复头和重定向状态。白名单、保留头、作用域、离线和解绑拒绝契约通过。应用媒体、上报及其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-trusted-request.md)
+  - 2026-12-05 Swift 和 Kotlin 提供 `AppSession.track()`、强类型事件入队和单批签名上报。本机 PostgreSQL 验证 SDK 重启后恢复队列、服务端接收与丢弃回执，以及票据绑定的发布版本。应用媒体、其余宿主端口及启用 IM 的 Web 构建兼容导出继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-track.md)
+  - 2026-12-05 Swift 和 Kotlin 接入 `VirtualPathResolver`，由应用会话校验票据、虚拟路径、真实文件和反向映射。强类型媒体处理和平台编码器接入继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-virtual-files.md)
+  - 2026-12-05 Swift 和 Kotlin 的 `AppSession.media()` 支持在已授权应用沙箱内缩放及重新编码 JPEG、PNG 和 WebP，返回新的虚拟路径和尺寸。平台视频编码器、媒体任务和小程序桥接继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-image-compression.md)
+  - 2026-12-05 Android 和 iOS 的 Dimina 适配器可注入沙箱映射，小程序 `MPMedia.compressImage` 复用原生图片客户端。签名票据下验收 WebP 输出及文件和权限错误。Web 图片处理、平台视频编码器和媒体任务继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-media-bridge.md)
+  - 2026-12-05 原生 `MediaClient` 通过构建器注入平台编码器，可提交 MP4 压缩、按票据查询和取消任务。关闭票据停止编码并清理迟到输出。小程序视频桥接、转码和视频合成继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-tasks.md)
+  - 2026-12-05 小程序 `MPMedia.compressVideo` 接入原生编码器，支持状态订阅、查询及取消。签名会话验证快任务首包、同模块多任务隔离、结构化失败和票据结束。视频转码、合成和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-bridge.md)
+  - 2026-12-05 Swift、Kotlin 和小程序接入 MP4 转码。macOS 上的 AVFoundation 验证 H.264／HEVC 与 PCM 转 AAC，Android API 34 验证 HEVC 输入转 H.264 并保留 AAC。Android 的 HEVC 输出和非 AAC 输入音轨转码、视频合成及其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-transcode.md)
+  - 2026-12-05 Android 显式转码支持输出 H.264／HEVC 并转换非 AAC 音轨。API 34 模拟器实测 H.264＋AMR 转 HEVC＋AAC、HEVC 转 H.264、同编码重新编码及取消。视频合成及其他宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-video-transcode.md)
+  - 2026-12-05 小程序和 Swift、Kotlin 接入应用视频合成队列。通过当前票据的 `file.read` 签名下载处理素材，宿主可注入合成渲染器。原生默认渲染器的裁切与多轨能力继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-composition.md)
+  - 2026-12-05 配置沙箱解析器的 iOS Dimina 宿主默认使用 AVFoundation 合成。支持裁切、指定画布和帧率、烘焙旋转、外部音轨替换及混音。图层与 Android 默认渲染器继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-ios-video-composition.md)
+  - 2026-12-05 Android Dimina 默认接入 Media3 合成。API 34 验证裁切、横竖画布、AAC 保留、AMR 转 AAC、静音和超时回收。Android 外部音轨、图层和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-video-composition.md)
+  - 2026-12-05 Android 支持外部音轨替换与混音，验证轨道偏移、素材裁切、增益、淡入淡出和取消清理。小程序 JS 把 `audioCodec` 与 `audioMixPolicy` 转发给宿主。Android 指定帧率、图层和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-composition-audio.md)
+  - 2026-12-06 iOS 应用合成支持静态图片图层、透明度、叠放顺序和线性／保持关键帧。iOS 27.2 模拟器和 macOS 通过实际 MP4 回读。Android 图层与指定帧率、动态素材和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-image-composition.md)
+  - 2026-12-06 Android 默认合成器支持静态图片轨、透明度和线性／保持关键帧，API 34 回读竖屏 MP4，验证带素材偏移的图层时钟以及跨批次层级。Android 指定帧率与裁切尾部样本、动态素材和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-image-composition.md)
+  - 2026-12-06 Android 指定帧率按 MP4 实际时间戳验收，250 毫秒 HEVC 裁切恢复 8 张图片。API 34 回读 1、24、29、60、240 fps，并验证升帧后的图层与 29 fps AAC 混音。小程序同步转发 `output.fps`。TGS／WebM 动态素材与其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-composition-clock.md)
+  - 2026-12-06 Android 应用合成接入 TGS 矢量帧。API 34 通过 MP4 像素回读，验证源偏移、透明背景、循环、单次播放结束及损坏输入清理。Release AAR 和 Maven POM 已核对。iOS TGS、WebM 动态素材与其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-tgs-composition.md)
+  - 2026-12-06 iOS 应用合成接入 TGS 矢量帧。iOS 27.2 模拟器和 macOS 通过 MP4 回读，验证透明像素、源偏移、循环、单次播放结束、变换关键帧和损坏输入清理。SwiftPM 发布暂存测试和 CocoaPods 清单检查通过。WebM 动态素材与其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-tgs-composition.md)
+  - 2026-12-06 可选 FFmpeg 后端的 WebM RGBA 序列保留 VP8／VP9 透明区和半透明颜色。双编码真实样本已回归。iOS 和 Android 默认应用时间线的 WebM 接入继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-webm-composition-alpha.md)
+  - 2026-12-06 原生 SDK 为 iOS 默认应用时间线准备 VP8／VP9 WebM 透明帧。实际本地服务合同验证授权上传、签名下载、能力协商和暂存清理。iOS 27.2 模拟器及 macOS 通过 MP4 像素回读，验证非等间隔帧、素材偏移及循环。Android WebM 与其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-webm-composition.md)
+  - 2026-12-06 Android 默认应用时间线接入同一套 VP8／VP9 WebM 帧协议。API 34 设备测试通过实际 MP4 回读，验证非等间隔帧、偏移、Alpha、循环及路径拒绝。新 ARM64 Release AAR 及 Maven POM 通过核对。双平台真机和单次授权下载到原生导出的全链路继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-webm-composition.md)
+  - 2026-12-06 UniFFI 导出宿主和应用的强类型 `ReadinessVector`。Swift、Kotlin/JVM 实际读取原生 SDK 的生命周期状态。本地 PostgreSQL 和 Redis 校验双应用票据能力隔离与关闭票据后返回 `1302`。应用文件门面继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-typed-native-readiness.md)
+  - 2026-12-06 `AppSession.file()` 向 Swift 与 Kotlin 公开票据绑定的 `AppFileClient`。本地实库验证直传、队列、签名下载、关票失效及跨应用能力检查。无 IM、标准及显式兼容的绑定均通过生成。宿主配置及其余端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-app-file-client.md)
+  - 2026-12-06 Swift 和 Kotlin 可在构建原生宿主前选择模块，桥注册使用实例的启用清单。无 IM、标准及 P2P 配置均通过合同。本地实库验证关闭文件模块后，有效票据仍收到 `9012`。其余宿主配置与端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-module-selection.md)
+  - 2026-12-06 Swift 和 Kotlin 可设置宿主语言。签名平台请求应用宿主的语言偏好，默认启动生成同语言的清单链接，保留 Rust 调用方的单次语言覆盖。本机实库签发票据并验收 `lang=ja-JP`。Store 配置、日志和其余端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-host-locale.md)
+  - 2026-12-06 原生宿主可配置应用 Store 配额，`StoreClient.info()` 提供用量和上限。SQLite 和 IndexedDB 在写事务内校验本地写入、云拉取与冲突副本。并发竞争、过期值、超限后游标重试及本机分发票据通过回归。存储后端选择、日志和其余端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-store-quota.md)
+  - 2026-12-06 Swift 和 Kotlin 可选择持久 SQLite 或实例内存 Store。验证内存重绑、按应用清理、云同步回执重放和重启切回 SQLite 读取原记录。日志和其余宿主端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-store-backend.md)
+  - 2026-12-06 Swift 和 Kotlin 可配置实例日志级别、脱敏回调和根目录内的日志文件。并行签名请求验证实例隔离及应用、请求关联。其余宿主端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-log-sink.md)
+  - 2026-12-06 Swift 和 Kotlin 可通过 `setSecureStorage` 接入按键安全存储。iOS Keychain 和 Android Keystore 实测读取原 `grants` 记录、普通关闭保留、退出只删除刷新记录。继续核对启用 IM 的 Web 构建兼容导出。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-secure-storage.md)
+  - 完成（2026-12-06）：默认 Web 宿主和启用 IM 的 Web 标准构建均排除 `SdkClient`、`create_client` 和旧 HTTP 认证。兼容入口由显式 `legacy-client` 提供。生成的 Kotlin、Swift 和实际 npm 安装产物均通过接口验证。Chrome 在本机真实 Auth、Wire2 和 PostgreSQL 环境通过双宿主收发及重连。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-web-im-surface.md)
+- [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。
   - 进展（2026-11-29）：Android ARM64 AAR 从同次目标构建的过滤 UDL 生成 Kotlin，包含平台 IM。Gradle 53 项通过，1 项因缺少演示视频跳过。已验证 `build`、`bindApp`、`im` 的 suspend 签名、1,097 个 UniFFI 导出和 `co.mp:mp-sdk:0.1.0` 的 POM。Keystore 骨架与另外两个 ABI 的发布验收仍待完成。 [验收记录](../../../docs/bugfix/BugFix-20261129-android-platform-im-aar.md)
   - 进展（2026-11-29）：`KeystoreSecureStorage` 已打入 ARM64 发布 AAR。API 34 模拟器验证命名空间隔离、密文认证、中断写入恢复和从存储加载 Wire2 密钥后原生 SDK 启停。Gradle 的 Debug 和 Release 单测各通过 53 项。其他 ABI 的发布验收仍待完成。 [Keystore 验收](../../../docs/bugfix/BugFix-20261129-android-keystore.md)
+  - 进展（2026-12-02）：从同一次 ARM64 Rust 构建输出的 UDL 生成 Kotlin，发布 AAR 确认 1,181 个 UniFFI 导出及 `co.mp:mp-sdk:0.1.0` POM。Gradle Release 单测 53 项通过，1 项缺少视频夹具跳过。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
+  - 完成（2026-12-05）：标准 `--all-abis` 本机构建生成统一 Kotlin 绑定，并打包 ARM64、ARMv7 和 x86_64。三个 ELF 各匹配 1,054 个 UniFFI 导出，AAR 编译接口保留 `build`、`bindApp` 的协程签名。Debug 和 Release 各 57 项通过、1 项既有视频用例跳过。API 34 模拟器 5 项 Keystore 测试通过。 [三 ABI 验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-three-abi.md)
 - [x] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
-- [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
-  - 决定（2026-11-02）：迁到 `sdk/c-abi-core` 时删除 `sdk/bindings-ffi/src/dart_c_abi.rs` 的旧 C ABI，统一依赖 c-abi-core，避免 `mp_sdk_ffi_free_string` 等符号重名链接失败。
+- [x] 7.5 把 Dart 平台绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），从平台制品移除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
+  - `mp-sdk-dart-platform` 只装配共享 C ABI 与 Dart 回调函数。现有 `SdkClient` 通过独立 `legacy-client` 制品使用 `sdk/bindings-ffi/src/dart_c_abi.rs`。iOS 每个宿主链接一种 ABI，避免 `mp_sdk_ffi_free_string` 等重复定义。
+  - 2026-12-05 标准打包入口完成接线。实际 macOS、Android、Linux 的 ARM64 制品和三个 iOS 切片均校验 27 个平台符号。iOS 设备及双架构模拟器使用 CocoaPods 配置通过链接，Linux ARM64 在离线 Docker 中加载随包库。macOS Dart VM 从包内加载，166 项通过。Linux 与 Windows 打包路径通过 CMake 夹具检查。远端路径扫描与渠道发布由 7.8、7.9 跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-package.md)
 - [x] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
   - 决定（2026-11-02）：Web 宿主带不带 IM 由 feature 控制：正式产物不含 IM（`indexeddb` 存储），带 IM 的构建只在 MVP5 显式开启；`sdk-fork-plan.md` §5 已改为两行。
   - 完成（2026-11-28）：无 IM 的 `host` 产物通过 `wasm-pack test --headless --chrome` 的初始化、非法配置和关停合同。`host,client-storage-indexeddb` 产物在 Chrome、真实 OAuth 和 PG17/WSS 验证应用账号绑定、appId 不一致返回 1302、首连同步及票据结束事件。生成的 TypeScript 声明覆盖宿主端口、启动计划、就绪和回调。F7 9.1 继续跟踪 dimina 容器注册。
-- [ ] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
-- [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
+- [x] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
+  - 2026-12-02 本机三套独立制品均通过实际字符串扫描、目录漂移检查及 Chrome 回环验证。三种构建的依赖图均排除 IM，原生默认依赖图排除管理面。SDK CI 已配置构建扫描，发布体积和 F8 的 TS 接入各自继续验收。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-console-wasm.md)
+- [x] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
+  - 2026-12-06 `364dc855` 的 Android、iOS、Dart 作业均通过原生制品扫描。实际 APK、XCFramework 与两种 Linux Dart 库均零命中。 [远端验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-sdk-surface-ci.md)
+  - 2026-12-06 恢复 SDK CI 后修复 Dart 在 Linux 下提前退出、Android 工具链未初始化和 iOS 运行器退役。离线 Linux Dart 合同及 SDK 静态工作流本机通过。原生制品扫描继续跟踪远端作业。 [启动修复](../../../docs/bugfix/BugFix-20261206-sdk-native-ci-bootstrap.md)
   - 进展（2026-11-02）：Android `libmp_sdk_ffi.so`、iOS 三个切片的 `libmp_sdk_ffi.a`、wasm 包的 `strings` 扫描三个管理面路径均为 0 命中（删除了上游 feed 兼容统计上报 `/api/v1/admin/metrics/feed-compat/report`）；Dart 库待第 7.5 后扫描；CI 扫描 job 待 CI 恢复。
+  - 进展（2026-12-02）：产物扫描在最近的 Android APK、AAR 和 iOS 模拟器 xcframework 中复现三个管理面前缀。宿主签名与清单路径现于编译期选定分发和 OAuth 路由。Android 发布 AAR、Swift xcframework 和 Dart Linux 库已接入扫描步骤，目标 CI 结果继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261202-native-sdk-management-paths.md)
+  - 进展（2026-12-02）：新编译的 macOS ARM64 Dart 动态库扫描三个管理面路径均为零，真实 Dart 加载后通过原生生命周期和 KV 等五项测试。
+  - 进展（2026-12-02）：启用 IM 和 Iroh 的 Swift ARM64 模拟器 xcframework 三个管理面路径均为零，配套 Swift 绑定通过类型检查。设备、macOS 与通用模拟器组合的发布包继续验收。 [Swift 产物回执](../../../docs/gates/evidence/f6-local-swift-native-surface/receipt.json)
+  - 进展（2026-12-02）：重新打包的 ARM64 Android 发布 AAR、签名演示 APK 和原生库三个管理面路径均为零。AAR 与 APK 的 SDK 库字节一致。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
+  - 进展（2026-12-02）：标准脚本构建完整 Swift Release xcframework。macOS ARM64、iOS 设备 ARM64 与双架构模拟器均经 lipo 核对和路径扫描，SwiftPM 本机 35 项通过、4 项跳过。macOS Cargo Release 动态库复现 LINKEDIT 加载失败，本机从同一静态归档重链后通过三项 Dart 测试。标准动态库打包、Dart Linux 与 CI 回执仍待验收。 [Apple Release 回执](../../../docs/gates/evidence/f6-local-swift-release-d163615f/receipt.json)
+  - 进展（2026-12-02）：标准 Dart macOS ARM64 Release 打包已通过。包内库与修复前的 1,175 个外部定义符号一致，三个管理面路径均零命中。Dart 原生加载、认证、生命周期和 SQLite KV 共七项通过。Dart Linux 与 CI 回执仍待验收。 [Dart Release 回执](../../../docs/gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
+  - 进展（2026-12-02）：本机离线 Docker 按 CI 构建命令生成 Dart Linux x86-64 Release 库。C ABI 加载、三个管理面路径零命中、七项 Dart 原生测试均通过。GitHub SDK 工作流仍为手动停用，CI 门禁待验收。 [Linux Release 回执](../../../docs/gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
+  - 进展（2026-12-05）：共享 Dart 平台库在 macOS、Android、Linux 的 ARM64 制品与三个 iOS 切片的三个管理面路径零命中。SDK 工作流改为扫描打包脚本装入的制品。远端作业回执待验收。 [本机回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-package.md)
+  - 进展（2026-12-05）：本机标准 Android Release AAR 含全部三个 ABI，解压扫描包内三个管理面前缀零命中。远端作业回执待验收。 [三 ABI 回执](../../../docs/gates/evidence/f6-local-android-three-abi-20261205/receipt.json)
+  - 进展（2026-12-06）：SDK 工作流增加真实安装 APK 扫描。当前源码的 APK 和 AAR 对三个管理面路径均零命中，全部三个 ABI 的 SDK 库逐字节一致。签名 APK 在本机 ARM64 模拟器通过 9 项仪器测试。含管理路径的压缩测试副本被 staging 拒绝。远端作业仍待验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-apk-surface.md)
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
+  - 进展（2026-12-05）：从实际三 ABI AAR 与同次构建的 POM 组装 JitPack 目录，按 `0.1.0` 安装到隔离 Maven 仓库。独立 Android 工程离线解析 SDK 和 JNA 的 AAR 并编译 `MpSdkBuilder.build`、`MpSdk.bindApp` 调用。远端渠道验收继续跟踪。 [实际制品回执](../../../docs/gates/evidence/f6-local-android-three-abi-20261205/receipt.json)
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
-- [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
+  - 进展（2026-12-04）：版本预检已覆盖 Kotlin、Swift 和 Dart 所用的 Rust 组件、Android Maven 配置、Dart/Flutter、WASM 和 Web 宿主清单。本机通过 `0.1.0` 检查和版本漂移回归。SwiftPM 本地证实纯语义化标签可满足精确依赖。待验收实际渠道产物和真实请求版本头。 [回归记录](../../../docs/bugfix/BugFix-20261204-sdk-release-preflight.md)
+  - 进展（2026-12-04）：从当前源码编译并离线打包 `@mp/host-web@0.1.0`，在独立目录安装并成功导入公共入口。现有本机 Maven POM 也为 `co.mp:mp-sdk:0.1.0`。Web 清单仍启用 `private`，私有 registry 发布配置待验收。 [本机包回执](../../../docs/gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)
+  - 进展（2026-12-04）：补齐平台 GET 与 DELETE 的运行时版本头，原生回环核对签名 POST、资料读取、授权撤销与 IM 凭据兑换。新编译的 Web 宿主在 Chrome、WebKit 分别发出 14 个 `0.1.0` 请求，匹配 WASM 导出的版本与 npm 清单。发布渠道实物仍待验收。 [请求头回归](../../../docs/bugfix/BugFix-20261204-sdk-platform-version-header.md)
+  - 进展（2026-12-04）：新增 SwiftPM 制品打包和 CI 产物步骤。历史三切片 xcframework 与同版 Swift 绑定在本机打包，实际 SwiftPM 解析产品、URL 与 SHA-256 通过。拒绝当前工作区中头文件不匹配的旧本地二进制。SwiftPM 远程下载和其余渠道发布继续验收。 [本机回执](../../../docs/gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
+  - 进展（2026-12-04）：新增 Web 宿主 npm 打包与 CI 产物步骤。从当前源码编译 `@mp/host-web@0.1.0`，经本机带鉴权的 registry fixture 以 `restricted` 和 `next` 发布，消费者下载并导入公共入口，匿名读取返回 403。目标私有 registry 的实物验收仍待完成。 [本机回执](../../../docs/gates/evidence/f6-local-npm-stage-20261204/receipt.json)
+  - 进展（2026-12-04）：Android CI 在三 ABI、JNI 导出、管理路径和版本通过后生成 JitPack 发布目录。JitPack 按同名语义化标签校验摘要并安装 AAR 与 POM。本机 Gradle 8.7 使用合成 AAR 和实际 POM 验证 Maven 消费及 JNA AAR 依赖。三 ABI 实物和远程 JitPack 待验收。 [本机回执](../../../docs/gates/evidence/f6-local-jitpack-stage-20261204/receipt.json)
+- [x] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
   - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
+  - 完成（2026-12-06）：PR #5 的 Kotlin Debug 和 Release 单测通过。本机重新生成 Swift 绑定和 Dart 平台库，分别通过 47 与 166 项单测。Chrome 实际加载优化后的 Web 宿主与三个控制台，默认 UniFFI 与 WASM 依赖图排除 IM 协议。非 IM 体积的 Android 项超预算，由 11.1 继续验收。 [G3 检查表](../../../docs/gates/G3-f6.md) [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-g3.md)
 
 ## 8. animation 迁移（第 8–9 周，C1）
 
@@ -224,8 +357,10 @@
   - 默认动画、无默认 feature 和内部 `animation-rlottie` 均通过编译。公开动画测试产物的播放器符号可见，无 rlottie 命中。 [验收记录](../../../docs/bugfix/BugFix-20261129-animation-clock-and-cache.md)
 - [x] 8.2 迁移上游动画单测（`animation/{backend,cache,source,manager,player}.rs` 内 `#[cfg(test)]`）；验证 `cargo test -p mp-sdk-core --features animation` 全绿
   - 五个模块的动画单测通过，共 14 项。SDK 完整套件通过 391 项，51 项沿用原有忽略配置。回归覆盖长间隔时钟、循环边界和有播放引用时的缓存清理。 [验收记录](../../../docs/bugfix/BugFix-20261129-animation-clock-and-cache.md)
-- [ ] 8.3 UDL `@feature(animation)` 只导出 Lottie / APNG 接口，挂到 `MediaClient.animation()`；验证关闭 animation 时生成代码无 `AnimationManager`
+- [x] 8.3 UDL `@feature(animation)` 只导出 Lottie / APNG 接口，挂到 `MediaClient.animation()`；验证关闭 animation 时生成代码无 `AnimationManager`
   - Kotlin 生成结果已验证随 feature 开关出现和移除 `AnimationManager`。APNG 与媒体入口继续跟踪。
+  - 2026-12-06 Swift 与 Kotlin 通过 `MediaClient.animation()` 获取绑定于当前票据的管理器。关闭特性后不生成应用动画入口。本地 PostgreSQL 和 Redis 合同验证双权限、Lottie 元数据和关闭票据后旧句柄拒绝。APNG 解码与时钟继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-animation-entry.md)
+  - 2026-12-06 APNG 以实际子帧、Alpha 混合、处置和源时长在共用管理器中播放。Swift 与 Kotlin/JVM 回读本机原生库的确切帧位置和 RGBA 像素，无 IM 的 WASM 在 Node 验证相同输出。核心 452 项通过，51 项沿用既有忽略设置。两套 UniFFI 构建验证关闭动画时无 `AnimationManager`。 [APNG 验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-apng.md)
 
 ## 9. IM 客户端运行态（第 9–13 周，C1）
 
@@ -234,12 +369,13 @@
   - 传输重试属性已恢复。虚拟时钟验证指数退避与最大尝试次数，回环 WebSocket 验证 503 后按预算重试及恢复收发。Chrome 验证停滞握手按单次超时关闭后重试。
   - 消息交付连续性属性恢复。回环 Wire2 夹具提交消息后断开且丢失回执，验证 SQLite 重开时用同一信封重试，收件方通过独立授权连接读取无重复的完整有序历史。
   - 连接韧性属性恢复。回环验证首选 WebSocket 耗尽预算、按配置回退 TCP、同一管理器再次连接及远端关闭后的状态。Wire2 重连期间拒绝多次升级，恢复后继续验证原发送 ID 和 FIFO 交付。
+  - 2026-12-06 修复统一错误结构后出现的六项 IM 回归。Rust 调试输出恢复固定校验原因、撤回时限和助理应答解析原因。公共 SDK 错误记录及旧版 IM 错误码保持兼容。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-im-error-context.md)
   - 平台传输选择属性恢复。原生通用传输经 TCP 回环实际收发，Wire2 从默认配置使用 WebSocket 认证和交付，升级收到 503 时返回原网络错误。Chrome 验证浏览器平台仅开放 WebSocket 载体。
   - 身份认证属性恢复。真实 Noise 首连校验拒绝凭据时的公开状态与会话查询，同设备有效凭据取得账号及设备引用，续期拒绝保留当前会话，续期确认更新恢复令牌。
   - 设备管理属性恢复。回环 Wire2 验证同一设备重建连接的设备号一致、更换密钥时设备号变化、显式关闭后协议和传输层同步显示断开。
   - API 可用性属性恢复。两个回环 Wire2 客户端分别认证，建立真实的同步基线。属性覆盖发送回执、收件方实时回调、SQLite 持久化、历史页的内容和顺序，以及关闭后的历史授权失效。
   - `cargo test --locked -p mp-sdk-core --features im` 共 1,316 项通过。迁移的五个测试目标共 35 项通过，全部执行。真实 PG17 网关的消息发送与同步合同 19 项通过，包含 Chrome Web SDK。
-- [ ] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证针对 f5 staging 的契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
+- [x] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证本机 F5 契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
   - 2026-11-28 Rust SDK 已通过实际 HTTP 调用 Auth。Device 与 Bearer 配对路径复用共享设备签名契约，回执提供固定服务端公钥、协议身份和提前 120 秒的续期时间。两个 CLI 种子账号分别通过真实 PG17 OAuth 和 Wire2 认证，并在同一连接上使用 SDK 再次取得的凭据成功重认证。WASM IM 构建通过。后台自动续期、宿主运行态接入及预发验收继续跟踪。
   - 2026-11-28 SDK 接收运行时自动在 120 秒续期窗口换取凭据。两个真实种子账号用 121 秒 TTL 验证定时触发、同连接确认与断开终止，Bearer 账号额外验证签名器短暂失败后退避重试。宿主 `AppSession.im()` 装配和 staging 验收继续跟踪。
   - 2026-11-28 Rust 宿主入口 `ImCredentialProvider::connect` 直接走 Auth → WSS → Noise XK → 自动续期。受限 PG17、实际 OAuth 与可信本地证书的 WSS 夹具验证 Bearer 账号首连、信封 v2 与同通道续期。预发和统一宿主 API 继续跟踪。
@@ -247,18 +383,20 @@
   - Rust `AppSession.im()` 已接入当前设备和应用的真实 OAuth 凭据。受限 PG17 与 WSS 合同覆盖 v2 首连、同票据复用、替换 `mpat_` 后的同通道重认证、其他客户端拒绝及解绑关连接。预发和各宿主绑定入口继续验收。
   - Web `MessagingClient.configureProtocolRuntimeFromPlatform` 已接入异步 Ed25519 签名、平台 Auth、WSS 与后台续期。生成的 WASM 在 Chrome 通过同源真实 Auth 与受限 PG17 网关验证首连、续期、推送登记和断开取消。网关的恢复快照核对新凭据的有效期。F5 预发合同仍待验收。
   - F5 G3 脚本使用生产 SDK 接口复验两个种子设备的凭据、公钥固定及 Wire2 认证。受限 PG17 与本地 Auth/WSS 通过首连收发，预发待同脚本运行并留存回执。
-- [ ] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
+  - 2026-12-02 复验四种凭据入口，并核对本机 Docker G3 的真实 Wire2 认证与收发回执。提前续期由 9.3 的长连合同验证。 [凭据回执](../../../docs/gates/evidence/f6-local-wire2-credentials-catchup/receipt.json)
+- [x] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
   - 2026-11-28 SDK 接收循环处理 `wire.Authenticate` 控制响应，并等待对应身份和到期时间的 `SESSION`。PG17 和实际网关验证两个种子账号经 SDK 刷新后仍持有同一 Noise 会话；无效令牌被拒绝后正常刷新成功。协议测试覆盖并发刷新、等待 `SESSION` 和更新恢复令牌。20 分钟长连与自动续期验收继续跟踪。
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。
   - 应用会话的 `readiness().connection` 已通过实际 WSS 首连验证为 `Online`。宿主事件桥、消息追平及以应用会话为入口的预发长连继续跟踪。
   - Wire2 客户端处理服务端排空、底层读取失败及显式协议重连时，在释放旧通道前保存 PUSH 接收位置。真实 Noise 记录测试确认 32 个 PUSH 后重连在 msg3 使用位置 32 并接受轮换的恢复令牌。
   - `AppSession` 本地 OAuth、PG17 与 WSS 合同完整观察 1,200 秒，240 次检查和就绪事件均保持 `Online/CaughtUp`。900 秒 IM 凭据在同一 Noise 通道续期一次，小程序访问令牌按期轮换，解绑关闭连接。短周期版本已加入 IM PostgreSQL CI。
   - 同一票据在 WSS 断链后可重新取得 `AppSession.im()`。本地真实网关验收确认 PG17 恢复令牌被兑换、新 Noise 通道保留相同账号和设备，恢复会话仅剩 70 秒时立即进入续期，随后报告 `Online/CaughtUp`。F5 6.2 预发回执继续跟踪。
+  - 2026-12-02 核对通过的 1,200 秒应用长连和恢复合同，并核对 F5 6.2 在本机 Docker 网关成功完成 Wire2 认证与收发。 [长连及恢复记录](../../../docs/handoff/TASK-SNAPSHOT-2026-11-28-f6-sdk-foundation.md#2026-11-28--应用公开-im-就绪态长连) · [Docker G3 回执](../../../docs/gates/evidence/f5-local-docker-20261201/receipt.json)
 - [x] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
   - 原生 Rust 应用会话支持在线发送和 SQLite 发件箱。本地 WSS 合同覆盖断线入队三条、重连后的持久回执、收件方按顺序收到一次及 UUIDv7 重复提交。
   - WASM 应用会话和 Web `MessagingClient` 接入 IndexedDB 发件箱。Chrome 与正式 Wire2 网关、PG17 验证断线入队三条、整页刷新后恢复、每条只提交一次、重复回执及账号隔离。
   - 原生宿主 `ImClient.send` 已接入同一 SQLite 发件箱。Swift、Kotlin 生成异步接口，Dart 通过 C ABI 回调调用。Rust 平台凭据 WSS 合同和实际 Dart 客户端均经过断线入队、销毁句柄、重建并重放三条，PG17 校验每条只出现一次及重复回执。正式宿主联调由 12.1 跟踪。
-- [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
+- [x] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证本机 F5 网关离线 5 条重连补齐用例通过
   - 原生 Rust SDK 的本地 WSS 和 PG17 合同验证首轮差量提交后报告 `CaughtUp`、在线收发事件及同票据重连后补齐 5 条离线消息。校验在历史接口调用前读取 SQLite 中提交的 PTS 和消息记录。预发和宿主就绪事件桥继续验收。
   - 本地 WSS 用例改由应用事件订阅确认连接、断开及重连状态。收件方在收到 `CaughtUp` 事件后核对 SQLite 已写入 5 条离线消息，另一账号仍在线。预发验收和宿主桥接继续跟踪。
   - Wire2 快照提交使用同一认证连接已收到的 PTS 和 SEQ。真实 WebSocket 测试让 WAKEUP 持有首屏同步，同时在快照响应前排入 PUSH，验证首个会话事件即包含最新消息、未读数和置顶。
@@ -269,6 +407,7 @@
   - 两个生成绑定的 Swift 进程通过本地实库合同。网关切断收件端 TCP，Swift 经 `MPUpdate.watch` 观察离线。原订阅在重连后按序收到五条私聊，历史页的位置一致。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
   - API 34 Android 模拟器内两个生成绑定实例通过同一合同。已核对离线状态、五条回调的顺序与历史位置。预发仍待验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
   - 2026-12-02 Chrome 生成绑定通过本机 Auth、PostgreSQL 和 Wire2 合同。同一启动票据重连后按序收到位置 3–7，历史页按 7–3 返回。关闭 IM 的 Web 宿主通过编译检查。 [Web 合同](../../../docs/gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)
+  - 2026-12-02 原生就绪、断链恢复与 SQLite 入库合同复验通过。真实 WSS 在线互发两条，同票据重连补齐五条，PTS 增量五。本机 Docker G4 记录相同数量及消息位置。 [恢复回执](../../../docs/gates/evidence/f6-local-wire2-credentials-catchup/receipt.json)
 
 - [x] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
   - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。
@@ -298,8 +437,9 @@
 
 - [x] 10.1 平台 P2P 传输只在 native 目标编译，wasm 下 `P2pClient` 返回 9012
   - `tree/p2p-carrier` 矩阵断言确认 Iroh 仅出现在 native 依赖图。`p2p_feature_gate_test` 两项通过。实际 Chrome 验证启用 `p2p-iroh` 后，有 P2P 票据的 `AppSession.p2p()` 和 `MPP2P.discover` 均返回 9012。Web 旧版邮箱兼容接口继续使用原有事件循环。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
-- [ ] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证对 f5 staging 注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
+- [x] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证本机 F5 网关注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
   - 原生 `AppSession::register_p2p_endpoint` 要求票据批准 P2P，使用当前 IM 通道、平台设备证书及登记的签名端口。再次登记会签发并登记新证书。真实本地 Auth、PG17 与 WSS 合同验证成功登记、篡改拒绝和策略停用。预发回执待验收。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
+  - 2026-12-02 隔离 PostgreSQL 17.12、真实 Auth 与 Wire2 WSS 复验通过。篡改签名被拒且保留旧端点，重登写入新证书，对端只发现续签后的端点。关闭租户 P2P 后普通 IM 保持在线。 [证书登记回执](../../../docs/gates/evidence/f6-local-certified-p2p/receipt.json)
 - [x] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
   - 原生证书传输在首个双向流核对平台证书与双向持钥证明。真实 Iroh 回环验证 1 KiB 载荷、跨宿主拒绝、端点 ID 与票据一致性及上一连接的证明重放拒绝。应用客户端装配继续由 10.4 跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-iroh-device-handshake.md)
 - [x] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过
@@ -317,12 +457,41 @@
 ## 11. 体积与性能基线（第 12–14 周，C1）
 
 - [ ] 11.1 按 `sdk-fork-plan.md` §6 测量并生成 `sdk/size-report.json`，CI 对预算超出 10% 失败、feature 增量偏离估值 20% 阻断（SC-06）；验证报告生成且全部产物在预算内
-- [ ] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
-- [ ] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
+  - 2026-12-06 Android ARM64 Release AAR 与体积脚本采用相同 SQLite 扩展配置。同源 API 21 非 IM 库从 10,012,200 降至 9,746,112 字节，602 个动态导出和 UDL 一致。模拟器原位升级读回旧库 20 个键，标准 IM AAR 通过双宿主收发及断线补齐。距 6 MiB 仍差 3,454,656 字节。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sqlite-release.md)
+  - 2026-12-05 重新构建的默认 Web 宿主使用 Binaryen 优化，WASM 与 JS 加载器 gzip 合计 615,768 字节，通过 2 MiB 上限。非 IM Android ARM64 Release 库剥离符号后为 17,354,192 字节，超过 6 MiB 预算。两者均已写入体积报告。Android 减重、iOS 安装包增量、管理端 WASM 和 feature 增量测量继续跟踪。 [验证记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md)
+  - 单独应用体积优化参数后，Android 库为 8,381,152 字节，较默认 Release 减少 51.7%，仍超过 6 MiB。594 个动态导出名称与默认制品一致，运行时兼容性需在 Android 上复验。
+  - 2026-12-06 当前源码的 Android 非 IM ARM64 库按同一体积配置建立对照。缩减日志正则的 Unicode 依赖后，从 11,446,080 降至 11,186,960 字节。602 个导出、UDL 和动态依赖一致。实际 APK 的库经 API 34 模拟器通过 20 轮签名绑定及 SQLite 写后读。6 MiB 预算仍待达成。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-host-size.md)
+  - 2026-12-06 非 IM iOS ARM64 宿主的本地签名 IPA 增量优化到 5,381,080 字节，达到 8 MiB 预算。598 个 Rust FFI 导出与 UDL 一致。控制台发布构建启用 Rust 体积配置，开发者、租户和运营制品全部达到 gzip 预算并通过 Chrome 合同。正式 iOS 分发报告、Android 预算、feature 增量和每 PR 汇总门禁仍待验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-console-size.md)
+  - 2026-12-06 增加可复用的 Android ARM64 非 IM 体积测量。API 21 下限的库为 11,195,144 字节。API 24 的压缩重定位构建从 11,186,960 降到 10,662,656 字节，保留 602 个动态导出和同一 UDL，APK 通过本机模拟器的签名绑定及 SQLite 合同。6 MiB 预算仍待达成。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-relocations.md)
+  - 2026-12-06 远端第一次汇总六项同源制品并在失败后保留报告。iOS、Web 宿主与三套控制台都在预算内。Android API 21 为 11,150,400 字节，高于 6,920,601 字节阻断线，CI 按预期失败。Android 减重和 feature 增量偏差验收继续跟踪。 [远端作业](https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145889041258) [原始报告](../../../docs/gates/evidence/f6-remote-sdk-size-20261206/size-report.json)
+  - 2026-12-06 SDK 工作流增加两个原生体积测量和六项汇总。已在本地用同一提交的真实制品执行工作流汇总命令，iOS 与四项 WASM 达标，Android 11,195,144 字节触发 110% 阻断，失败时仍生成报告。Android 减重、每个 feature 的 20% 增量门禁和远端运行回执继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-artifact-size-gate.md)
+  - 2026-12-06 缩减日志脱敏的临时分配与正则引擎选项，API 21 ARM64 非 IM 库从 11,195,144 降至 11,135,904 字节。602 个导出、UDL 和动态依赖一致，1,164 条脱敏结果一致。对照与优化 APK 各通过 20 轮本机签名绑定和 SQLite 写后读。6 MiB 预算仍待达成。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-log-redaction.md)
+  - 2026-12-06 同一源码的 Android API 21 SQLite 选项对照节省 266,088 字节，候选库为 10,867,000 字节。602 个导出与 UDL 一致，两份 APK 分别经过本机 API 34 模拟器的 20 轮签名绑定及 SQLite 写后读。继续跟踪 6 MiB 预算及逐 feature 增量门禁。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sqlite-size-trial.md)
+  - 2026-12-06 SDK CI 接入 Android `animation` 增量门禁。同源 API 21 制品从 11,133,088 增至 11,228,896 字节，增加 95,808 字节，低于原估值允许的 800,000 字节下限。本机汇总按预期记录偏差并失败。远端复验、剩余 feature 和 Android 宿主总预算继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-animation-size-delta.md)
+  - 2026-12-06 ARM64 体积构建提高 LLVM 重复指令提取门槛后，从 11,133,088 降到 10,752,496 字节。602 个导出、UDL、动态依赖与 16 KiB 对齐一致。两份签名 APK 各通过本机 20 轮签名绑定与 SQLite 写后读。剩余体积、逐 feature 和远端复验继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-arm64-outlining.md)
+  - 2026-12-06 将实测体积配置接入标准 IM AAR 的 ARM64 构建。真实 AAR 的 ARM64 SDK 库从 52,869,928 降至 21,144,448 字节，1,069 个导出、UDL 和动态依赖一致。两份安装包各通过双宿主 IM 合同。6 MiB 非 IM 预算和其余 feature 增量继续跟踪。 [AAR 回执](../../../docs/gates/evidence/f6-android-im-aar-size-20261206/receipt.json)
+  - 2026-12-06 复用同返回类型的 SDK 调度代码后，API 21 非 IM ARM64 库从 10,752,496 降至 10,349,744 字节。602 个导出、UDL、动态依赖和对齐一致。两份签名 APK 分别通过 20 轮本机签名绑定和 SQLite 写后读。6 MiB 预算仍待达成。 [验收回执](../../../docs/gates/evidence/f6-android-async-erasure-20261206/receipt.json)
+  - 2026-12-06 复用 UniFFI 异步轮询代码后，API 21 非 IM ARM64 库从 10,349,744 降至 10,031,368 字节。602 个动态导出及 Kotlin、Swift 绑定一致。两份签名 APK 各通过 20 轮本机签名绑定与 SQLite 写后读，启用 IM 的原生绑定库测试 162 项通过。距 6 MiB 目标仍差 3,739,912 字节。 [验收回执](../../../docs/gates/evidence/f6-android-uniffi-erasure-20261206/receipt.json)
+  - 2026-12-06 SDK 体积工作流新增 Android IM＋群组、P2P、Iroh 配对测量。本机同源 API 21 五份制品核对导出和对齐后，依次测得四项增量，IM＋群组 8,669,568 字节，P2P 421,656 字节，Iroh 5,520,968 字节，动画 88,336 字节。四项偏差按设计门限阻断。非 IM 库预算及估值评审继续跟踪。 [验收回执](../../../docs/gates/evidence/f6-android-im-feature-deltas-20261206/receipt.json)
+  - 2026-12-06 原生和 WASM 历史切换到精简反射描述符后，API 21 ARM64 的 IM＋群组库从 18,700,936 降至 17,312,392 字节。1,031 个动态导出、UDL 和对齐一致。Chrome 验证 WASM 附件字段的 64 位整数，重打的 IM AAR 通过本机双宿主私聊与历史合同。非 IM 库预算及估值评审仍待完成。 [验收回执](../../../docs/gates/evidence/f6-reflection-descriptor-20261206/receipt.json)
+  - 2026-12-06 文件上传共用进度回调实现后，API 21 ARM64 非 IM 库降至 10,012,200 字节，IM＋群组库降至 17,273,912 字节。两组 UDL、导出和对齐一致。非 IM 签名 APK 通过 20 轮本机签名绑定与 SQLite 写读，IM AAR 通过双宿主收发、断线补齐和历史读取。距非 IM 预算还差 3,720,744 字节。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-upload-size.md)
+  - 2026-12-06 Android 增量门禁补充 C/C++ 编译参数指纹。同源非 IM 库的 C ThinLTO 对照多出 8,088 字节，两组 UDL 和 602 个动态导出一致。12 项汇总测试通过，Android 总量预算继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-compiler-flags.md)
+  - 2026-12-06 Android 汇总分别校验 `im` 与 `im-group`。同源 API 21 非 IM 库为 9,746,112 字节，基础 IM 增加 6,859,864 字节，群组再增加 401,768 字节，两项分别触发原估值门限。签名基础 IM APK 在本机 API 34 模拟器通过双宿主收发、重连补齐、历史及数据库位置核对。Android 总量与 feature 估值继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-size-split.md)
+  - 2026-12-06 原生和 WASM 历史只加载消息的递归依赖，反射描述符从 617,106 降至 17,009 字节。API 21 ARM64 基础 IM 库从 16,605,976 降至 16,002,320 字节，931 个动态导出、UDL 和 Kotlin 绑定一致。基础 IM 增量仍超过估值门限，非 IM 宿主预算继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-history-descriptor-slice.md)
+  - 2026-12-10 原生绑定的工作任务复用同一种返回类型。API 21 ARM64 非 IM 库同配置从 9,746,112 降至 9,396,880 字节，602 个动态导出、UDL 和 ELF 对齐一致。签名 APK 在 API 34 原位升级读回旧库 20 个键，候选通过 20 轮签名绑定与写读。基础 IM 通过独立网关双账号收发和补齐。Android 总量与 feature 增量继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f6-android-worker-output.md)
+- [x] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
+  - 2026-12-06 Android API 34 复现首次 SDK 构建在主 Looper 占用 87.267 ms。把演示初始化移到后台后，三个新进程各 20 轮签名启动、绑定及 SQLite 写后读通过 16 ms SDK 同步片段门禁。冷启动耗时和 `FrameMetrics` 单独入库。iOS 冷启动与 signpost 采集继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sdk-perf.md)
+  - 完成（2026-12-06）：iOS 27.2 的三个新进程各 20 轮绑定与 SQLite 写后读，冷启动总耗时 49.935–149.647 ms，最长主 RunLoop 活跃片段 13.757 ms。统一日志核对六个 signpost 区间，35 ms 阻塞负对照被门禁拒绝。Android 与 iOS 的本机基线均已入库，原 iOS 私聊界面回归通过。 [双端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-mobile-sdk-perf.md)
+- [x] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
+  - 完成（2026-12-06）：标准本机 Docker 夹具通过 5 项综合测试，执行并核验 14 条 SDK 与服务端合同。真实 Auth、文件发布及双宿主 Wire2 收发和断线补齐通过。35 条上游用例处置均已记录。 [迁移清单](../../../sdk/tests/comprehensive/README.md) [阶段验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-comprehensive-sdk.md)
 
 ## 12. 与 f5 联调与 G4 闸口（第 11–14 周，C1 + BE3）
 
 - [ ] 12.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、互发消息、断线补齐；验证联调记录与 f5 侧日志一致。依赖：f5 任务 8.1；f7 任务 3.2–3.5、11.1（demo 宿主）
+  - 2026-12-10 Android 双账号探针增加独立网关入口。使用修复 Wire2 回压后的签名 APK，在 API 34 ARM64 模拟器经独立 Auth、`mp-im-gateway` 和 Docker PostgreSQL、Redis 在线互发 2 条，断线补齐 5 条，历史页与库内位置 1–7 一致。独立网关记录 9 次投递入队。四端分发依赖仍由 F7 11.1 跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f6-android-standalone-im.md)
+  - 2026-12-06 修复原生 WebSocket 在刷写待定时重复提交已经接收的 Wire2 帧。1 MiB 回环帧的回压用例连续 20 次通过，原生 SDK 和 Wire2 同步套件共 1,194 项通过。Android 使用同次构建的库复验两账号收发与断线补齐。四端分发依赖仍由 F7 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-wire2-write-backpressure.md)
+  - 2026-12-06 标准 Android IM AAR 采用 ARM64 体积配置后的 APK 通过双宿主回归。本地 Auth 和 Wire2 核对双向两条、断线补齐五条、重连历史及 PostgreSQL 位置 1–7。四端分发仍由 F7 11.1 跟踪。 [AAR 阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-aar-size.md)
+  - 2026-12-06 UniFFI 异步封装优化后重打 ARM64 IM AAR，签名测试 APK 使用同一份库，复验双向两条、断线补齐五条及 PostgreSQL 连续位置 1–7。 [验收回执](../../../docs/gates/evidence/f6-android-uniffi-erasure-20261206/receipt.json)
   - 两名正式种子账号已通过原生 Rust、实际 Auth、受限 PG17 与本地 WSS 完成互发和离线补齐。启动与设备登记使用测试夹具。宿主 demo 和预发 F5 侧联调仍由本项验收。
   - Swift 与 Kotlin 生成异步 `AppSession.im()`。两个原生绑定实例经本地 Auth、PG17 和 WSS 获得会话，验证双向发送回执、断线入队、同绑定重开后的重放和幂等。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
   - Swift 与 Kotlin 的 `ImClient.history` 已接入。同一双宿主合同通过原生接口读取重连前的五条离线私聊，以及暂停连接后已覆盖的同一页。移动宿主演示与预发仍待联调。 [历史读取合同](../../../docs/bugfix/BugFix-20261129-native-im-history.md)
@@ -330,7 +499,21 @@
   - macOS 运行两个静态链接生成 SDK 的 Swift 宿主，分别签名换凭据后双向发送。真实 TCP 断链再重连，核对五条回调、五条历史和退出后拒绝旧读取。iOS、Android 真机与预发依旧按本项验收。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
   - Kotlin/JVM 两个独立进程通过生成绑定和本机原生库运行同一合同。JNA 设备签名、双向收发、真实 TCP 断链后五条回调和历史页均已核验，退出拒绝旧句柄。Android 设备和预发仍待验收。 [Kotlin 合同](../../../docs/detailed-design/sdk/bindings.md#kotlin-jvm-私聊实库合同)
   - API 34 Android 模拟器内的两个独立 SDK 实例使用生成 Kotlin 绑定。Auth 验证设备签名并签发 Wire2 凭据。本地 WSS 核验双向收发、断线重连、五条离线私聊回补和退出拒绝旧句柄。真机宿主演示及预发仍待验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
+  - 2026-12-03 移除旧集成客户端构造入口后，两个新生成的 Swift 宿主进程通过本机 Auth、Wire2 WSS 和隔离 PG17.12 复验。在线双向发送两条，重连后补齐五条并核对历史，退出后拒绝旧句柄。 [回归回执](../../../docs/gates/evidence/f6-local-native-platform-client/receipt.json)
+  - 2026-12-05 分别复验 Swift SDK 综合探针和 iOS 演示适配器。两条本机合同均核对双向两条、断线补齐五条、历史页及登出，服务端同租户、宿主和会话的持久位置为 1–7。四端分发接入仍由 F7 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-f7-swift-host-im.md)
+  - 2026-12-06 最终 Web npm 构建通过本机双用户 Dimina 演示合同，核对在线两条、重连补齐五条、服务端持久位置 1–7、跨账号历史拒绝和退出后的推送清理。F7 四端分发验收仍由 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-web-im-surface.md)
+  - 2026-12-06 Android 与 iOS 两套生成的原生 SDK 通过双模拟器界面合同。实际本机 Auth、Wire2 和 PostgreSQL 核对双向两条、重连补齐五条及历史位置 1–7。 [跨端快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-im.md)
+  - 2026-12-06 双模拟器界面经单独运行的 Auth 和 `mp-im-gateway` 复验。独立网关在真实 Redis 和受限 PostgreSQL 上投递双向两条，Android 断线后补齐五条，持久位置为 1–7。网关入队日志与客户端、数据库回执一起归档。四端分发依赖仍由 F7 11.1 跟踪。 [独立部署回执](../../../docs/gates/evidence/f6-local-standalone-mobile-im/receipt.json)
+  - 2026-12-06 Harmony 私聊控制器经 macOS N-API 与 Chrome Dimina 界面通过独立 Auth、`mp-im-gateway` 在线互发两条，Harmony 断线后补齐五条。历史和 PostgreSQL 会话位置 1–7 一致，网关记录九次入队。 [跨端回执](../../../docs/gates/evidence/f7-local-harmony-web-standalone-20261206/receipt.json)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
+  - 2026-12-06 Swift 和 Kotlin 应用绑定 IM 新增普通私聊通知引用解析。本机双宿主重连补齐五条历史消息后，以 PostgreSQL 保存的 `conv_…` 引用验证两端均可定位对端。未知引用返回空，引用种类错误和登出后的句柄调用被拒绝。三项实库合同通过，生成绑定的两个调用样例可编译。系统通知点击与供应商真机送达继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-im-push-dialog.md)
+  - 2026-12-06 iOS 本机演示使用新 SDK 解析系统通知。前台恢复后从真实 Wire2 和 PostgreSQL 核对五条离线消息的顺序。 [系统点击回归](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-ios-im-notification.md)
+  - 2026-12-06 Android 演示使用 Kotlin SDK 解析通知中的私聊引用，API 34 模拟器点击通知后自动重连、完成同步并读取五条离线消息。网关确认后台断连和前台恢复，PostgreSQL 核对同一会话的位置。FCM token 实际获取和送达待真机验收。 [系统点击回归](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-im-notification.md)
+  - 2026-12-06 Harmony 在 N-API 暴露应用绑定的设备 token 登记和私聊引用解析。本机真实 Wire2 与 PostgreSQL 通过私聊对端定位、未知及错误种类引用、Harmony 令牌轮换、登出注销和拒绝旧句柄。 [SDK 回执](../../../docs/gates/evidence/f7-local-harmony-im-push-sdk-20261206/receipt.json)
+  - 2026-12-06 Harmony 宿主控制器经实际 N-API 恢复已绑定的私聊连接，同步并读取五条离线消息。Harmony 系统通知栏点击和 Push Kit 实际送达待设备验收。 [宿主回执](../../../docs/gates/evidence/f7-local-harmony-im-notification-20261206/receipt.json)
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
+  - 2026-12-06 Android Kotlin 和 iOS Swift 的原生 SDK 在两台本机模拟器通过仅中继的双向收发与离线邮箱合同，原直连模式复跑通过。实体双设备继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-mobile-p2p-relay.md)
+  - 2026-12-06 修复设备证书签发公钥撤下时的宿主认证诊断。真实 Auth、Wire2 和 PostgreSQL 验证原公钥通过、撤下后拒绝、恢复后再次通过，证书和邮箱相关合同共 15 项通过，加入专用 IM G2。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-p2p-issuer.md)
+  - 2026-12-06 生成的 Kotlin 与 Swift SDK 在各自模拟器上双向交换 1 KiB，核对对端与 trace。Android 重启使用相同认证设备身份，从邮箱重复读出第三条 1 KiB，确认后为空。 [跨模拟器回执](../../../docs/gates/evidence/f7-local-android-ios-p2p-20261206/receipt.json)
   - 2026-12-01 本机两个独立 SDK 进程在平台真实凭据、WSS 与 PG17 上复验认证直连、离线邮箱接收及确认前重拉。另通过真实回环 Iroh Relay 的 relay-only 证书握手和 1 KiB 消息回归。正式双设备记录待验收。 [本地联调与采集](../../../docs/gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)
 - [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3

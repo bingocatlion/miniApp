@@ -62,6 +62,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+#[path = "mp-im-gateway/metrics.rs"]
+mod metrics;
 #[path = "mp-im-gateway/rpc_policy.rs"]
 mod rpc_policy;
 
@@ -525,14 +527,18 @@ async fn serve(
     });
     let app_health = health.clone();
     let app_gateway = web::Data::from(gateway.clone());
+    let push_metrics = web::Data::new(metrics::PushCredentialMetrics::default());
+    let app_push_metrics = push_metrics.clone();
     let browser_delivery = web_push.as_ref().map(|state| state.delivery());
     let shutdown = shutdown_signal(gateway.clone())?;
     let server = HttpServer::new(move || {
         let app = App::new()
             .app_data(app_gateway.clone())
             .app_data(app_health.clone())
+            .app_data(app_push_metrics.clone())
             .route("/api/v1/health/live", web::get().to(live))
             .route("/api/v1/health/ready", web::get().to(ready))
+            .route("/metrics", web::get().to(metrics::scrape))
             .configure(Gateway::configure)
             .configure(web_push::http::configure);
         if let Some(state) = &web_push {
@@ -714,7 +720,10 @@ async fn serve(
                 presence,
                 cluster.registry.clone(),
             )
-            .with_browser_push(browser_delivery),
+            .with_browser_push(browser_delivery)
+            .with_credential_rejection_observer(move |provider| {
+                push_metrics.record_rejection(provider);
+            }),
         );
         let retry_settings = ExternalPushRetryRuntimeConfig::from_env();
         if retry_settings.enabled {

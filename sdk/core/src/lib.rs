@@ -68,11 +68,17 @@ pub mod auth;
 pub mod bridge;
 pub mod cache;
 pub mod callbacks;
+mod codes;
 pub mod config;
+#[cfg(feature = "updates")]
+pub mod credential_store;
 pub mod crypto;
 pub mod data_models;
+#[cfg(feature = "updates")]
+pub mod developer_auth;
 pub mod device_session;
 pub mod error;
+mod error_record;
 pub mod errors;
 pub mod facade;
 pub mod file;
@@ -84,11 +90,14 @@ pub mod file_models;
 pub mod file_protocol_client;
 pub mod file_resource_task;
 pub mod file_transfer;
+mod foundation_modules;
 /// IM client, application sessions, Wire2 transport and incremental synchronization.
 #[cfg(feature = "im")]
 pub mod im;
 #[cfg(feature = "im")]
 pub mod integrated_sdk;
+mod local_error;
+mod local_error_codes;
 pub mod lock;
 /// Console management surfaces (wasm32 only; one `management-*` feature per artifact).
 #[cfg(any(
@@ -101,11 +110,16 @@ pub mod media;
 /// Mini-program distribution updates (events, manifest, launch); not the IM update stream.
 #[cfg(feature = "updates")]
 pub mod mini_updates;
+#[cfg(feature = "updates")]
+pub mod native_account;
+#[cfg(feature = "file")]
+pub mod open_files;
 /// SDK peer-to-peer messaging (kept, disabled by default). Enable with the `p2p` cargo feature;
 /// with it off nothing P2P is compiled or exported (user decision 2026-10-27).
 #[cfg(feature = "p2p")]
 pub mod p2p;
 pub mod platform_adapter;
+mod platform_error;
 mod platform_http;
 pub mod readiness;
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,6 +161,9 @@ pub use im_protocol::protocol::FeedContentKindValue;
 pub use tracing;
 pub use tracing_subscriber;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logging;
+
 // Re-export main types for convenience
 #[cfg(feature = "animation")]
 pub use animation::{
@@ -173,7 +190,8 @@ pub use conversations::{
 };
 #[cfg(feature = "im")]
 pub use dialog_id::{DialogId, PeerType as DialogPeerType};
-pub use error::{SdkError, SdkResult};
+pub use error::{SdkError, SdkErrorKind, SdkResult};
+pub use error_record::SdkErrorRecord;
 #[cfg(feature = "updates")]
 pub use facade::HostIdentity;
 pub use facade::{MpConfig, MpSdk, MpSdkBuilder};
@@ -194,6 +212,7 @@ pub use file_transfer::{
     SdkStorageFileMultipartTransferStateStore, SdkStorageFileTransferTaskStore,
     TransferExecutionContext,
 };
+pub use foundation_modules::{ModuleSet, SdkModule};
 #[cfg(feature = "im")]
 pub use group_channel_session::{
     AccountSession, AllStickerSummary, ArchivedStickerSummary, AssistantCommandOptions,
@@ -216,12 +235,14 @@ pub use group_channel_session::{ChannelSession, GroupSession, PeerSession};
 pub use im_protocol_adapter::{
     FileProtocolRpcTransport, FileProtocolRuntime, FileRuntimeDiagnostic,
 };
+pub use local_error::LocalErrorInfo;
 pub use media::{MediaTask, MediaTaskInput, MediaTaskRequest, MediaTaskStatus};
 #[cfg(feature = "im")]
 pub use messaging_client::{ClientDeviceInfo, Message as MessagingMessage};
 #[cfg(feature = "p2p")]
 pub use p2p::{P2pConfig, P2pServerState, P2pService};
 pub use platform_adapter::{get_current_platform, PlatformType, TransportType};
+pub use platform_error::{PlatformError, RetryClass};
 #[cfg(feature = "im")]
 pub use sdk_api::{PushTokenProvider, SdkApi, SdkDialogPage, SdkDialogSummary};
 pub use storage::{

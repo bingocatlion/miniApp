@@ -4,6 +4,11 @@
 //! and incremental migration for app upgrades.
 
 use super::traits::{SdkStorage, SdkStorageStats};
+#[cfg(all(feature = "store", feature = "updates"))]
+use crate::app_store::{
+    quota::{StoreCheckpoint, StoreQuota, StoreWrite, UsageScan, STORE_VALUE_PREFIX},
+    StoreInfo,
+};
 use crate::errors::{Result, SdkError};
 #[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
@@ -114,6 +119,206 @@ pub struct IndexedDbSdkStorage {
 }
 
 impl IndexedDbSdkStorage {
+    /// Checks quota and commits values and their checkpoint in one IndexedDB transaction.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn update_store_rows(
+        &self,
+        checkpoint: Option<StoreCheckpoint>,
+        writes: Vec<StoreWrite>,
+        quota: Option<StoreQuota>,
+    ) -> Result<bool> {
+        self.ensure_schema().await?;
+        let db = self.open_db().await?;
+        let error = |error| SdkError::StorageError(format!("Store transaction: {error}"));
+        let tx = db
+            .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadWrite)
+            .map_err(error)?;
+        let result = async {
+            let store = tx.store(STORE_SESSION_DATA).map_err(error)?;
+            if let Some(checkpoint) = checkpoint {
+                let id = JsValue::from_str(&Self::session_record_id(self.app_id, &checkpoint.key));
+                let current = store.get(id).await.map_err(error)?;
+                let current = current
+                    .map(serde_wasm_bindgen::from_value::<SessionDataRecord>)
+                    .transpose()
+                    .map_err(|e| SdkError::Serialization(e.to_string()))?
+                    .map(|record| record.value);
+                if current != checkpoint.expected {
+                    return Ok(false);
+                }
+            }
+            if let Some(quota) = quota {
+                let mut scan = quota.scan(&writes);
+                if scan.requires_check() {
+                    self.scan_store_usage(&store, &mut scan).await?;
+                    scan.check()?;
+                }
+            }
+            for (key, value) in writes {
+                let id = Self::session_record_id(self.app_id, &key);
+                if let Some(value) = value {
+                    let value = serde_wasm_bindgen::to_value(&SessionDataRecord {
+                        id,
+                        app_id: self.app_id,
+                        key,
+                        value,
+                    })
+                    .map_err(|error| SdkError::Serialization(error.to_string()))?;
+                    store.put(&value, None).await.map_err(error)?;
+                } else {
+                    store.delete(JsValue::from_str(&id)).await.map_err(error)?;
+                }
+            }
+            Ok(true)
+        }
+        .await;
+        match result {
+            Ok(changed) => {
+                tx.done().await.map_err(error)?;
+                Ok(changed)
+            }
+            Err(error) => {
+                let _ = tx.abort().await;
+                Err(error)
+            }
+        }
+    }
+
+    /// Reports usage from a single IndexedDB read snapshot.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn store_info(&self, quota: StoreQuota) -> Result<StoreInfo> {
+        self.ensure_schema().await?;
+        let db = self.open_db().await?;
+        let error = |error| SdkError::StorageError(format!("read Store usage: {error}"));
+        let tx = db
+            .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadOnly)
+            .map_err(error)?;
+        let store = tx.store(STORE_SESSION_DATA).map_err(error)?;
+        let mut scan = quota.scan(&[]);
+        self.scan_store_usage(&store, &mut scan).await?;
+        tx.done().await.map_err(error)?;
+        Ok(scan.info())
+    }
+
+    /// Reads bounded batches from the caller's transaction without loading the whole database.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    async fn scan_store_usage(&self, store: &rexie::Store, scan: &mut UsageScan<'_>) -> Result<()> {
+        const BATCH_SIZE: u32 = 64;
+        let mut after: Option<String> = None;
+        loop {
+            let range = self.store_key_range(STORE_VALUE_PREFIX, after.as_deref())?;
+            let batch = store
+                .get_all(Some(range), Some(BATCH_SIZE))
+                .await
+                .map_err(|error| SdkError::storage(format!("read Store usage: {error}")))?;
+            let finished = batch.len() < BATCH_SIZE as usize;
+            for value in batch {
+                let record: SessionDataRecord = serde_wasm_bindgen::from_value(value)
+                    .map_err(|error| SdkError::storage(format!("decode Store row: {error}")))?;
+                if record.app_id != self.app_id
+                    || !record.key.starts_with(STORE_VALUE_PREFIX)
+                    || record.id != Self::session_record_id(self.app_id, &record.key)
+                {
+                    return Err(SdkError::storage("Store row does not match its key range"));
+                }
+                scan.observe(&record.key, &record.value)?;
+                after = Some(record.key);
+            }
+            if finished {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Counts and deletes only the application Store namespace in one transaction.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn clear_store_rows(&self, prefix: &str) -> Result<u64> {
+        let range = self.store_key_range(prefix, None)?;
+        self.ensure_schema().await?;
+        let db = self.open_db().await?;
+        let tx = db
+            .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadWrite)
+            .map_err(|e| SdkError::StorageError(format!("start Store clear: {e}")))?;
+        let store = tx
+            .store(STORE_SESSION_DATA)
+            .map_err(|e| SdkError::StorageError(format!("open Store clear: {e}")))?;
+        let count = store
+            .count(Some(range.clone()))
+            .await
+            .map_err(|e| SdkError::StorageError(format!("count Store rows: {e}")))?;
+        store
+            .delete(range.into())
+            .await
+            .map_err(|e| SdkError::StorageError(format!("clear Store rows: {e}")))?;
+        tx.done()
+            .await
+            .map_err(|e| SdkError::StorageError(format!("commit Store clear: {e}")))?;
+        Ok(u64::from(count))
+    }
+
+    /// Reads one ordered batch using the bounded IndexedDB session-data key range.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn scan_store_rows(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
+        let range = self.store_key_range(prefix, after)?;
+        self.ensure_schema().await?;
+        let db = self.open_db().await?;
+        let tx = db
+            .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadOnly)
+            .map_err(|e| SdkError::StorageError(format!("start Store query: {e}")))?;
+        let store = tx
+            .store(STORE_SESSION_DATA)
+            .map_err(|e| SdkError::StorageError(format!("open Store query: {e}")))?;
+        let records = store
+            .get_all(Some(range), Some(limit))
+            .await
+            .map_err(|e| SdkError::StorageError(format!("read Store page: {e}")))?;
+        tx.done()
+            .await
+            .map_err(|e| SdkError::StorageError(format!("finish Store query: {e}")))?;
+        records
+            .into_iter()
+            .map(|value| {
+                let record: SessionDataRecord = serde_wasm_bindgen::from_value(value)
+                    .map_err(|e| SdkError::StorageError(format!("decode Store row: {e}")))?;
+                if record.app_id != self.app_id || !record.key.starts_with(prefix) {
+                    return Err(SdkError::StorageError(
+                        "Store row does not match its key range".into(),
+                    ));
+                }
+                Ok((record.key, record.value))
+            })
+            .collect()
+    }
+
+    /// Builds a literal prefix bound in JavaScript's UTF-16 key order.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    fn store_key_range(&self, prefix: &str, after: Option<&str>) -> Result<rexie::KeyRange> {
+        let start = Self::session_record_id(self.app_id, after.unwrap_or(prefix));
+        let mut end: Vec<u16> = Self::session_record_id(self.app_id, prefix)
+            .encode_utf16()
+            .collect();
+        while end.last() == Some(&u16::MAX) {
+            end.pop();
+        }
+        let last = end
+            .last_mut()
+            .ok_or_else(|| SdkError::StorageError("missing Store namespace prefix".into()))?;
+        *last += 1;
+        let end = js_sys::JsString::from_char_code(&end);
+        rexie::KeyRange::bound(
+            &JsValue::from_str(&start),
+            &end,
+            Some(after.is_some()),
+            Some(true),
+        )
+        .map_err(|e| SdkError::StorageError(format!("invalid Store key range: {e}")))
+    }
+
     pub async fn new(database_name: &str) -> Result<Self> {
         Self::new_with_app_id(database_name, 0).await
     }

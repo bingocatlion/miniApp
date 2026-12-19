@@ -15,6 +15,7 @@ use uuid::Uuid;
 #[cfg(feature = "miniapp-distribution")]
 mod publication;
 
+mod console;
 #[cfg(feature = "im")]
 mod web_im;
 
@@ -133,6 +134,9 @@ pub(super) async fn execute(
     if matches!(command, SeedCommands::StandaloneWebIm) {
         return web_im::execute(cli_mode).await;
     }
+    if matches!(command, SeedCommands::ConsoleDemo) {
+        return console::execute(cli_mode).await;
+    }
     #[allow(irrefutable_let_patterns)]
     let SeedCommands::SampleApp {
         #[cfg(feature = "miniapp-distribution")]
@@ -141,7 +145,7 @@ pub(super) async fn execute(
         with_im,
     } = command
     else {
-        unreachable!("standalone Web IM was dispatched above")
+        unreachable!("non-sample seed command was dispatched above")
     };
     let mode = seed_mode(cli_mode, std::env::var_os("RUN_MODE").as_deref())?;
     #[cfg(feature = "miniapp-distribution")]

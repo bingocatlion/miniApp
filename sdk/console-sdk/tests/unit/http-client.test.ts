@@ -121,6 +121,25 @@ describe('headers', () => {
     expect(server.requests.map((r) => r.headers['authorization'])).toEqual(['Bearer tok-1', 'Bearer tok-2']);
   });
 
+  it('should keep an in-progress retry in the tenant where the call started', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = { id: 'admin.apps.list', method: 'GET', path: '/apps', idempotent: false } as const;
+      const { client, server } = setup([{ respond: fail(1005, 429), times: 1 }, { respond: ok([]) }], {
+        surface: 'ops', tenantId: 'mp_tnt_a',
+      });
+      const previous = client.request(target, [], undefined, undefined);
+      client.setTenant('mp_tnt_b');
+      await vi.runAllTimersAsync();
+      await previous;
+      await client.request(target, [], undefined, undefined);
+
+      expect(server.requests.map(request => request.headers['x-tenant-id'])).toEqual(['mp_tnt_a', 'mp_tnt_a', 'mp_tnt_b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should_send_x_tenant_id_only_on_ops_with_a_tenant', async () => {
     const ops = setup([{ respond: ok() }], { surface: 'ops', tenantId: 'tnt_1' });
     await ops.client.request({ id: 'admin.apps.list', method: 'GET', path: '/api/v1/admin/apps', idempotent: false }, [], undefined, undefined);
@@ -238,6 +257,18 @@ describe('envelope parsing', () => {
       items: [{ id: 'x' }],
       pagination,
     });
+  });
+
+  it('sends the typed search query and returns items, fallback and pagination together', async () => {
+    const pagination = { page: 2, page_size: 20, total: 21, total_pages: 2 };
+    const items = [{ kind: 'org', org_id: 'mp_org_01K4K37TAQFPTC7Z4H18K12EZV', name: '天気', highlight: [] }];
+    const { server, client } = setup([{ respond: ok({ items, fallback: true }, { pagination }) }], { surface: 'tenant' });
+    const api = createTenant(client.call);
+
+    await expect(api.search({ q: '天気 + 地図', type: 'orgs', page: 2 })).resolves.toEqual({ items, fallback: true, pagination });
+    const request = server.requests[0];
+    expect(request?.url.pathname).toBe('/api/v1/tenant/search');
+    expect(Object.fromEntries(request?.url.searchParams ?? [])).toEqual({ q: '天気 + 地図', type: 'orgs', page: '2' });
   });
 
   it('should_throw_console_sdk_error_with_envelope_fields', async () => {

@@ -5,6 +5,7 @@
 use actix_web::{delete, get, post, put, web, HttpRequest, HttpResponse};
 use casbin::Enforcer;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -12,14 +13,24 @@ use uuid::Uuid;
 
 use crate::errors::{ErrorCode, ErrorResponse, PagedResponse, SuccessResponse};
 use crate::i18n::I18n;
+use crate::middleware::casbin::uses_tenant_uuid;
 use crate::middleware::i18n::get_locale;
 use crate::middleware::{AuthenticatedUser, Permission, TenantContext};
 use crate::models::{NewRouter, RouterQuery, UpdateRouter};
-use crate::repository::{CasbinFilter, DelegatingCasbinRepository};
+use crate::repository::{casbin_catalog, CasbinFilter, DelegatingCasbinRepository};
 use crate::services::casbin::{AddPolicyRequest, CasbinService, RemovePolicyRequest};
 use crate::services::{MenuService, TenantService};
 
 mod seeds;
+
+/// Uses the same domain as the permission extractor for legacy menu filtering.
+fn menu_policy_domain<'a>(req: &HttpRequest, tenant: &'a TenantContext) -> Cow<'a, str> {
+    if uses_tenant_uuid(req) {
+        Cow::Owned(tenant.tenant_id.to_string())
+    } else {
+        Cow::Borrowed(&tenant.tenant_domain)
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct SyncMenuPoliciesBody {
@@ -77,13 +88,13 @@ pub async fn get_menu_tree(
 
     match menu_service
         .get_user_menu_tree(
-            user.user_id,
+            casbin_catalog::account_subject(user.user_id, uses_tenant_uuid(&req)),
             if tenant_ctx.is_system_admin {
                 None
             } else {
                 Some(tenant_ctx.tenant_id)
             },
-            &tenant_ctx.tenant_domain,
+            &menu_policy_domain(&req, &tenant_ctx),
             &enforcer_guard,
         )
         .await
@@ -117,13 +128,13 @@ pub async fn get_all_menus(
 
     match menu_service
         .get_user_menu_tree(
-            user.user_id,
+            casbin_catalog::account_subject(user.user_id, uses_tenant_uuid(&req)),
             if tenant_ctx.is_system_admin {
                 None
             } else {
                 Some(tenant_ctx.tenant_id)
             },
-            &tenant_ctx.tenant_domain,
+            &menu_policy_domain(&req, &tenant_ctx),
             &enforcer_guard,
         )
         .await
@@ -339,7 +350,21 @@ pub async fn sync_menu_policies(
     let status = body.status.unwrap_or(1);
     let remove_stale = body.remove_stale.unwrap_or(false);
 
-    let domain = {
+    let domain = if uses_tenant_uuid(&req) {
+        let domain = target_tenant_id.to_string();
+        if body.domain.as_deref().map(str::trim).is_some_and(|value| {
+            !value.is_empty() && value != domain && (value != "*" || !tenant_ctx.is_system_admin)
+        }) {
+            let code = ErrorCode::InvalidParams;
+            let msg = i18n.error(&locale, code.i18n_key());
+            return ErrorResponse::new(code, msg).to_response(code.http_status());
+        }
+        if body.domain.as_deref().map(str::trim) == Some("*") {
+            "*".into()
+        } else {
+            domain
+        }
+    } else {
         let from_body = body.domain.as_deref().unwrap_or("").trim().to_string();
         if !from_body.is_empty() {
             from_body

@@ -126,12 +126,26 @@ fn slot(version_code: i64, ratio: i32) -> ReleaseSlot {
     ReleaseSlot {
         version_code,
         version_name: format!("1.0.{version_code}"),
+        entry_path: "pages/index".into(),
         storage_key: format!("{version_code}.zip"),
         sha256: "00".repeat(32),
         size: 1,
         ratio,
         min_dimina: None,
     }
+}
+
+/// A cache written before the entry field was added must be loaded again from PostgreSQL.
+#[test]
+fn should_reject_a_cached_slot_without_release_entry_metadata() {
+    let current = slot(1, 100);
+    let mut cached = serde_json::to_value(&current).unwrap();
+    assert_eq!(
+        serde_json::from_value::<ReleaseSlot>(cached.clone()).unwrap(),
+        current
+    );
+    cached.as_object_mut().unwrap().remove("entry_path");
+    assert!(serde_json::from_value::<ReleaseSlot>(cached).is_err());
 }
 
 /// Exercise threshold equality, both extremes and each combination of active slots.

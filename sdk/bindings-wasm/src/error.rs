@@ -41,12 +41,14 @@ impl SdkError {
 /// Convert core SDK error to a JavaScript-friendly error object.
 ///
 /// The returned value is a `js_sys::Error` with additional structured fields:
-/// `type`, `name`, `message`, `code`, and optional `apiCode`.
+/// `type`, `name`, `message`, `code`, and optional `apiCode`. Platform responses also retain the
+/// full SDK error record.
+#[cfg(feature = "im")]
 pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
     use js_sys::{Error as JsError, Object, Reflect};
 
     let error_type = error.error_type().to_string();
-    let error_code = error.error_code();
+    let error_code = error.legacy_im_error_code();
     let error_message = error.error_message();
 
     let js_error = JsError::new(&error_message);
@@ -74,18 +76,41 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
         &JsValue::from_f64(error_code as f64),
     );
 
-    if let mp_sdk_core::errors::SdkError::Api { code, .. } = error {
+    let api_code = match &error {
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Api { code, .. },
+            ..
+        } => Some(*code),
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+            record: error,
+            ..
+        } => Some(error.code),
+        _ => None,
+    };
+    if let Some(code) = api_code {
         let _ = Reflect::set(
             &js_object,
             &JsValue::from_str("apiCode"),
             &JsValue::from_f64(code as f64),
         );
     }
+    if let mp_sdk_core::SdkError {
+        diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+        record,
+        ..
+    } = &error
+    {
+        if let Ok(data) = js_sys::JSON::parse(&record.to_json()) {
+            Object::assign(&js_object, &Object::from(data));
+        }
+    }
 
     js_value
 }
 
 /// Convert a result to a JS Promise result
+#[cfg(feature = "im")]
 pub fn to_js_result<T, E>(result: Result<T, E>) -> Result<T, JsValue>
 where
     T: Into<JsValue>,

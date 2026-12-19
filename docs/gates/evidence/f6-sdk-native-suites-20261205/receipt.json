@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "task": "F6 1.5 local native SDK workflow commands",
+  "source_revision": "ff27fdafb359cef4234ed361940e3087e59bc208",
+  "started_at": "2026-12-05 12:10:15 CST",
+  "finished_at": "2026-12-05 12:16:30 CST",
+  "host": "aarch64-apple-darwin",
+  "rustc": "1.96.0",
+  "exit_code": 0,
+  "cache_recovery": {
+    "command": "cargo clean -p mp-contract --profile dev",
+    "removed": "869 files, 426.8MiB",
+    "log_sha256": "703af7aeecc34eb4828db6e84ad0bd425ce81c63e65668a2fa2d28bbcb4fcf03"
+  },
+  "tests": {
+    "default": {
+      "command": "cargo test -p mp-sdk-core --locked",
+      "test_binaries_and_doctest_suites": 67,
+      "passed": 396,
+      "failed": 0,
+      "ignored": 51,
+      "log_sha256": "d16ff4c7f03bb9672a171c0f5dfc8099232676b277d904ce26ed8124332edd0e"
+    },
+    "animation": {
+      "command": "cargo test --locked -p mp-sdk-core --features animation",
+      "test_binaries_and_doctest_suites": 67,
+      "passed": 410,
+      "failed": 0,
+      "ignored": 51,
+      "log_sha256": "ccb52f325412f7ed265514152807c676c56215a8961822fcf062a9dd9bd5535b"
+    }
+  }
+}

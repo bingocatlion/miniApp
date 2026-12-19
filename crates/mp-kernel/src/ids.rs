@@ -19,6 +19,12 @@ pub enum PublicIdKind {
     DeviceKey,
     /// The public identifier of a mini-app.
     MiniApp,
+    /// The public identifier of a mini-app version.
+    Version,
+    /// The public identifier of a mini-app release.
+    Release,
+    /// The public identifier of a platform file.
+    File,
     ImConversation,
 }
 
@@ -32,6 +38,9 @@ impl PublicIdKind {
             Self::Host => "mp_host_",
             Self::DeviceKey => "mp_dk_",
             Self::MiniApp => "mp_app_",
+            Self::Version => "mp_ver_",
+            Self::Release => "mp_rel_",
+            Self::File => "mp_file_",
             Self::ImConversation => "conv_",
         }
     }
@@ -192,12 +201,24 @@ mod tests {
                 (PublicIdKind::EndUser, "mp_usr_"),
                 (PublicIdKind::Host, "mp_host_"),
                 (PublicIdKind::DeviceKey, "mp_dk_"),
+                (PublicIdKind::Release, "mp_rel_"),
+                (PublicIdKind::File, "mp_file_"),
             ] {
                 let reference = kind.encode(uuid);
                 assert_eq!(reference, format!("{prefix}{encoded}"));
                 assert_eq!(kind.decode(&reference), Some(uuid));
             }
         }
+    }
+
+    /// Release references do not resolve as versions, even for the same UUID.
+    #[test]
+    fn should_distinguish_release_references_from_version_references() {
+        let release = PublicIdKind::Release.encode(u128::MAX);
+        let version = PublicIdKind::Version.encode(u128::MAX);
+        assert_eq!(PublicIdKind::Version.decode(&release), None);
+        assert_eq!(PublicIdKind::Release.decode(&version), None);
+        assert_eq!(PublicIdKind::Release.decode(&release.to_lowercase()), None);
     }
 
     /// Each public reference has a single spelling and stays within the given entity family.

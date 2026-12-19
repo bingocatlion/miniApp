@@ -227,7 +227,7 @@ impl Wire2WebSocketHost for PlatformWebSocketHost {
         if self.protocol_server.requires_platform_wire2_credentials() {
             self.protocol_server.track_platform_socket(
                 link.connection_id.clone(),
-                PlatformSocket::new(link, outbound),
+                PlatformSocket::new(link, &self.protocol_server.wire2_session_auth(), outbound),
             );
         }
     }

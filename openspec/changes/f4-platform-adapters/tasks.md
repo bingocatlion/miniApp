@@ -55,17 +55,17 @@
 - [x] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
   - 真实 Redis 断连时，冷读返回 PostgreSQL 的最新值并记录一次 `op="get"`。Redis 在已确认未命中、PostgreSQL 查询仍进行时断开，也能返回数据库快照并记录一次 `op="set"`。
 - [x] 5.5 三模式契约测试 `tests/contract/cache.rs`（依赖：f2 任务 4.3）（GET / SET EX / SET NX EX / DEL / EXPIRE / INCR / PUBLISH-SUBSCRIBE / 无永久键巡检）；验证：`test-env.sh run -- cargo test --features redis-cache --test cache_contract_test` 三模式全绿
-  - `test-env.sh run` 的原生 Redis 7.4、8.12 两轮各通过三拓扑契约，覆盖全部 cluster 主节点和跨节点发布订阅。容器执行已接入 CI，当前 Docker daemon 无响应且远端 Rust 工作流处于手动禁用状态，容器执行仍待实跑。
+  - `test-env.sh run` 的原生 Redis 7.4、8.12 两轮各通过三拓扑契约，覆盖全部 cluster 主节点和跨节点发布订阅。2026-12-05 使用本机 Docker Redis 7.4.12 复验，standalone、sentinel、cluster 各一项通过，无忽略或筛除。 [容器回执](../../../docs/gates/evidence/f4-cache-redis-docker-20261205/receipt.json)
 
 ## 6. 消息总线（第 12 周，BE2）
 - [x] 6.1 `MQ_BACKEND` 选择与 `mq-nats` 校验接入 `adapters::validate`，NATS 不可达就绪 degraded；验证：L2 未编译 `mq-nats` 配置 nats 启动失败
   - 真实 API 在未编译 `mq-nats` 时以 2 退出并指明缺失特性，默认 Basu 报告 `ok`。启用 NATS 后，同一 API 进程在离线、恢复、断连和重连时通过 `checks.mq` 报告对应状态，HTTP 始终为 200。
-- [ ] 6.2 依赖 f2 任务 4.3，把上游 `mq/tests.rs`、`mq_integration_test` 改写为工厂化 `tests/contract/mq.rs`（主题、单发 / 批量、订阅顺序、消费组单消费者、ack / nack、健康检查、basu 跨进程不可见）；验证：`--features mq-nats` 下 basu 与 nats 容器全绿
-  - 工厂化契约覆盖主题管理、健康、标识、单条与批量顺序、消费组、确认及拒绝。原生 NATS 2.10 上通过 10 项，含 JetStream 两种订阅的拒绝重投递和 Basu 双进程隔离。容器作业已接入 Rust CI，Docker Desktop 报告无法启动，远端工作流处于手动禁用状态，容器验收待实跑。
+- [x] 6.2 依赖 f2 任务 4.3，把上游 `mq/tests.rs`、`mq_integration_test` 改写为工厂化 `tests/contract/mq.rs`（主题、单发 / 批量、订阅顺序、消费组单消费者、ack / nack、健康检查、basu 跨进程不可见）；验证：`--features mq-nats` 下 basu 与 nats 容器全绿
+  - 2026-12-05 本机 Docker NATS 2.15.3 启用 JetStream 后，Basu、Core NATS 和 JetStream 的共用契约 10 项通过，含两种 JetStream 订阅的拒绝重投递和 Basu 双进程隔离。无跳过。 [本机验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f4-nats-docker.md)
 - [x] 6.3 发送重试按配置指数退避并计数 `mp_mq_send_failures_total{backend}`；验证：L1 NATS 停机、`max_retries=3` 共尝试 4 次并计数 1
-  - 实际 NATS 连接断开后验证三次附加尝试、15/30/40 ms 配置间隔和一次最终失败计数。批量发送独立计数一次，同一客户端重连成功后计数保持不变。
-- [ ] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过
-  - 架构文档已记录持久队列边界、平台当前无已注册主题，以及 IM 的 `updates.events` 路由。发布创建目前只有契约目录定义，`mp-server` 尚无业务处理器，发布崩溃后的真实 L2 投影验收待接通该入口。
+  - 实际 NATS 连接断开后验证三次附加尝试、15/30/40 ms 配置间隔和一次最终失败计数。批量发送独立计数一次，同一客户端重连成功后计数保持不变。此用例已随 6.2 的本机 Docker 容器复验通过。
+- [x] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过
+  - 完成（2026-12-06）。真实发布 API 提交后被强制终止，独立 worker 从 PostgreSQL 恢复原待处理行并投影。Typesense 和 Meilisearch 各通过崩溃恢复及发布下架合同，架构文档已核对持久队列边界、平台主题和 IM 的 `updates.events` 路由，相关链接检查通过。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f4-search-after-api-crash.md)
 
 ## 7. 审计（第 12–13 周，BE2）
 - [x] 7.1 为 db / file / quickwit 三实现补全 `AuditLogger::health_check` 并接入 `checks.audit`；依赖：f2 任务 13.1（审计不可用启动失败）；验证：L2 撤销审计写权限后启动非零退出、运行中审计库不可写时 `/ready` 503
@@ -97,8 +97,9 @@
   - 迁移 0023 已实现按租户和文档键读取三类投影。PG17 以 `mp_search_worker` 验证 500 键上限、租户隔离及源表读取权限。后续接入持租约的批处理和投递。
   - 两种原生引擎已支持幂等文档批写与删除。Typesense 检查逐项导入回执，Meilisearch 等待任务落地。读取失败区分连接断开和文档缺失。
   - worker 已注册到服务的后台角色。PG17、Redis 7.4、Typesense 27.1、Meilisearch 1.12.8 端到端验证同批只删一次、旧代不覆盖、24 小时墓碑防回灌、100 条断线积压 attempts 保持 0 并恢复、死信指标及成功水位。
-- [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
+- [x] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
   - profile、默认和自定义端口、持久卷及开发命令已落地，Typesense 27.1 原生单引擎 6 项契约通过。Docker Desktop 返回 `unable to start`，容器启动验收待补。
+  - 2026-12-05 已用 `search` profile 启动 ARM64 Typesense 27.1。实际 Rust 适配器通过回环端口运行配置与就绪契约，1 项通过。 [容器回执](../../../docs/gates/evidence/f4-search-compose-20261205/receipt.json)
 
 ## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）
 - [x] 9.1 实现 `search_rebuild` worker 与 CLI `mp-server index rebuild --tenant --index`（递增 `rebuild_generation`、水位 W、全量扫描、墓碑跳过、追平、原子切别名、二次追平、旧索引 24h、失败回滚、Redis 不可用拒绝重建）；验证：SA-04 与 L2 重建中持续写入（新增 50、删除 10）用例通过
@@ -112,8 +113,9 @@
   - 两个原生引擎验证省略语言时“天気”只命中 `name_ja` 的文档，显式中文使用 `name_zh`，纯数字使用租户默认字段。与投影 schema 共享 locale 后缀。
 - [x] 9.4 实现 `pg_trgm` 兜底查询（租户内 ILIKE + similarity、转义 `%` `_` `\`、`limit ≤ 20`、`fallback=true`），分发面调用返回 3500 / 3501 不回落；依赖：f2 任务 6.4；验证：SA-03 与通配符转义用例通过
   - 默认构建与双引擎构建的 SA-03 在 PG17 受限角色下通过。控制台保留已绑定的租户和过滤条件，分发查询在关闭、断线时分别返回 3500、3501；两个原生引擎验证健康分发查询通过租户别名翻页。
-- [ ] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
+- [x] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
   - `tests/contract/search_engine.rs` 由两种真实适配器工厂共用。原生 Typesense 27.1 和 Meilisearch 1.12.8 通过 12 项合同，含建索引、别名、写删、租户过滤、多语言、健康，以及经过 PG17 outbox、Redis 和 worker 的旧代保护。两引擎容器夹具和 Rust CI 已接线，Docker Desktop 无法启动且远端 Rust 工作流手动禁用，容器验收待执行。
+  - 2026-12-05 在同一轮本地 Docker 运行中连接 Typesense 27.1、Meilisearch 1.12.8、PostgreSQL 17 和 Redis 7。共享与引擎专属契约共 12 项通过，无失败、无忽略。 [双引擎回执](../../../docs/gates/evidence/f4-search-compose-20261205/receipt.json)
 
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录
@@ -142,18 +144,22 @@
   - DuckDB 实库验证 7 天界线、逐租户日频、跨重启周频检查点与过期重放。SA-05 对照 ClickHouse 实际 TTL 合并后的查询；定期调用接入 10.5。
 
 ## 12. 分析：ClickHouse 实现（第 12–13 周，BE1）
-- [ ] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
+- [x] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
   - 2026-11-24 两模板渲染通过，本机隔离 ClickHouse 26.12.1.363 两次建表成功，实测 TTL 定义和两张物化视图。单节点容器验收待补。
+  - 2026-12-05 直接复用仓库的 DDL 渲染函数，两项模板用例通过。ARM64 ClickHouse 24.10.2.80 通过本机 Compose 鉴权连接和两轮建表，实查四个对象、分区、排序键、TTL 和初次写入的视图结果。 [容器回执](../../../docs/gates/evidence/f4-clickhouse-compose-schema-20261205/receipt.json)
 - [x] 12.2 实现 `write_batch_idempotent`（`insert_deduplication_token`、`mp_flush_log` 区间跳过）；验证：L2 同一区间写两次结果不变
   - 单节点实库验证同批重放、迟到 ID、水位写失败后重开并重放不同范围；明细和两类物化视图计数均符合预期。
 - [x] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
   - 本机 ClickHouse 26.12.1.363 与 DuckDB 2.0.0 六项逐项相等，验证同设备跨日期和租户、当前视图与历史明细合并，以及历史过期事件不可见。
-- [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
+- [x] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
   - profile、端口绑定、挂载和健康检查通过 `docker compose config` 检查。相同账号配置在本机独立 ClickHouse 启用鉴权并通过 5 项契约。Docker Engine 请求超时，待 24 容器连接验证。
+  - 2026-12-05 实际启动 `analytics` profile 的 ClickHouse 24 容器，回环鉴权与建表通过。Rust 客户端的完整 HTTP 契约仍需在此容器上执行。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-11-24-f4-analytics.md#2026-12-05-clickhouse-24-容器)
+  - 2026-12-05 使用该 profile 启动独立的 ARM64 ClickHouse 24.10.2.80。Rust 客户端通过鉴权 HTTP 连接，建表和批次重放两项契约均通过，无忽略。重开后水位为 30，启动视图为 7 次，活跃设备视图为 1 台。 [Rust 容器回执](../../../docs/gates/evidence/f4-clickhouse-compose-rust-20261205/receipt.json)
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
   - `analytics-parity` 已接入 Rust workflow，使用 `analytics` compose profile 和一次性 PG17 执行 20 项严格契约。本机原生实库测试通过，远端 Rust workflow 当前被禁用，容器与 CI 运行仍待验收。
+  - 2026-12-05 在本机 Docker 复跑同一作业的六个测试目标，修复受限探针登录缺少 Casbin 启动角色的问题后，22 项均通过。双后端六项查询逐项相等，PG17 出箱去重通过。远端 CI 回执仍待验收。 [本机双后端回执](../../../docs/gates/evidence/f4-analytics-parity-compose-20261205/receipt.json)
 - [x] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
   - 跨事务重复投递只保留两条 outbox 事件。PG17 实测原始哨兵进入 outbox，lease worker 确认两条，DuckDB 2.0.0 和 ClickHouse 26.12.1.363 实库读回两条及预期哈希，逐表全列扫描无哨兵。
 - [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿
@@ -166,3 +172,5 @@
   - 2026-11-25 在 Rust 1.96 上按 `test-features` 参数执行 `cargo check --locked -p mp-server --all-targets`。六组本机编译通过，既有搜索与组合适配器测试仍有告警。远端 Rust workflow 处于手动禁用状态，CI 矩阵回执待补。
 - [ ] 14.3 降级演练：依次停 Redis、搜索引擎、ClickHouse、Quickwit，核对 `nfr/slo-capacity-limits.md` §5 对应行为与 `/ready` 输出；验证：演练记录附在 PR，含各依赖停机时的指标截图与响应样例
   - 1.3 已验证 Redis、双搜索引擎和 ClickHouse 的真实进程就绪响应。Quickwit 0.8.1 真实传输故障下 PostgreSQL 审计提交成功，失败计数增加 1，持久化任务按退避重试。恢复后 Quickwit 查到同一条审计记录且队列清空。分析查询的历史快照降级与 PR 中的截图和响应样例仍待验收。
+  - 2026-12-05 使用 Compose ClickHouse 24 复验同一 API 进程的离线启动、恢复、已建立连接断线及重连，就绪 HTTP 状态均为 200。独立 flusher 合同验证分析积压指标从 3,601 秒恢复至 0 秒。 [分析积压回执](../../../docs/gates/evidence/f2-analytics-flush-lag-20261205/receipt.json)
+  - 2026-12-06 同一正式 API 进程对 Docker Redis 的连接切断后，清单和已验签的 `launch.check` 分别首次读取故障后新增的 PostgreSQL 发布，继续返回 200 并签发启动票据。就绪状态 `ready → degraded → ready`，三阶段 HTTP 均为 200。验签请求的 Redis 重放检查跳过计数为 `0 → 1 → 1`。分发合同 8 项通过。 [分发断连回执](../../../docs/gates/evidence/f4-local-distribution-redis-outage-20261206/receipt.json)

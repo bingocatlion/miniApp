@@ -79,6 +79,26 @@ describe('ConsoleSdkError', () => {
 
 describe('localError', () => {
   it.each([
+    [9011, 'sdk.account_not_bound', 'R0'],
+    [9013, 'sdk.bridge_event_unknown', 'R0'],
+    [9014, 'sdk.bridge_too_old', 'R0'],
+    [9015, 'sdk.event_overflow', 'R0'],
+    [9016, 'sdk.media_unsupported', 'R0'],
+    [9017, 'sdk.offline_queue_full', 'R0'],
+    [9018, 'sdk.launch_refused', 'R0'],
+    [9020, 'sdk.storage_error', 'R0'],
+    [9021, 'sdk.store_lease_conflict', 'R2'],
+    [9022, 'sdk.store_epoch_fenced', 'R0'],
+    [9030, 'sdk.binding_thread', 'R0'],
+  ] as const)('should_classify_host_local_code_%i', (code, key, retryClass) => {
+    const error = localError(code);
+    expect(error.code).toBe(code);
+    expect(error.errorKey).toBe(key);
+    expect(error.retryClass).toBe(retryClass);
+    expect(error.retryable).toBe(retryClass === 'R2');
+  });
+
+  it.each([
     [LOCAL_ERROR_CODES.NetworkUnreachable, 9001, 'sdk.network_unreachable', true],
     [LOCAL_ERROR_CODES.Timeout, 9002, 'sdk.timeout', true],
     [LOCAL_ERROR_CODES.Cancelled, 9003, 'sdk.cancelled', false],

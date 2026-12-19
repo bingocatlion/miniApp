@@ -42,6 +42,11 @@ pub enum AuditDetails {
     State { before: Value, after: Value },
     /// Key lifecycle operation. The writer supplies the mask.
     Secret { key_id: String },
+    /// A disclosure with field names and an optional request identifier, without field values.
+    Disclosure {
+        request_id: Option<Uuid>,
+        fields: Vec<&'static str>,
+    },
 }
 
 /// Validated optional columns for the selected audit class.
@@ -102,6 +107,18 @@ impl AuditDetails {
                 require_text("key_id", &key_id)?;
                 Ok(AuditColumns {
                     after: Some(json!({"key_id": key_id, "mask": REDACTED})),
+                    ..Default::default()
+                })
+            }
+            Self::Disclosure { request_id, fields } => {
+                if fields.is_empty() {
+                    return Err(RepositoryError::Validation(
+                        "disclosure audit requires field names".into(),
+                    ));
+                }
+                Ok(AuditColumns {
+                    request_id,
+                    after: Some(json!({"fields": fields})),
                     ..Default::default()
                 })
             }

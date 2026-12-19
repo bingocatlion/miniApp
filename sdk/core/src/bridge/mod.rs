@@ -3,11 +3,16 @@
 mod auth;
 mod envelope;
 mod events;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod media;
 mod subscription;
+mod update_events;
 pub(crate) mod virtual_path;
 
 pub use auth::AuthBridgeEvent;
 pub use events::BRIDGE_EVENTS;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use media::MediaTaskEvent;
 #[cfg(feature = "im")]
 pub use subscription::ImConnectionEvent;
 pub use subscription::{BridgeEvent, BridgeSubscription};
@@ -25,7 +30,7 @@ use uuid::Uuid;
 use crate::{
     mini_updates::launch::{ticket_mismatch, LaunchPolicy},
     readiness::AccountState,
-    AppNamespace, MpSdk, SdkError,
+    AppNamespace, ModuleSet, MpSdk, SdkError, SdkModule,
 };
 
 /// Protocol version returned by a successful handshake.
@@ -83,6 +88,9 @@ fn event_spec(module: &str, event: Option<&str>) -> Option<&'static BridgeEventS
 fn subscription_stream(module: &str) -> Result<BridgeStream, Rejection> {
     match module {
         "MPAuth" => Ok(BridgeStream::Auth),
+        "MPFile" => Ok(BridgeStream::File),
+        "MPMedia" => Ok(BridgeStream::Media),
+        "MPP2P" => Ok(BridgeStream::P2p),
         "MPUpdate" => Ok(BridgeStream::Update),
         #[cfg(feature = "im")]
         "MPIM" => Ok(BridgeStream::Im),
@@ -93,16 +101,9 @@ fn subscription_stream(module: &str) -> Result<BridgeStream, Rejection> {
 /// Determines whether the event's Cargo feature is included in this artifact.
 fn feature_compiled(feature: &str) -> bool {
     match feature {
-        "file" => cfg!(feature = "file"),
-        "media" => cfg!(feature = "media"),
         "animation" => cfg!(feature = "animation"),
-        "store" => cfg!(feature = "store"),
-        "request" => cfg!(feature = "request"),
-        "updates" => cfg!(feature = "updates"),
-        "im" => cfg!(feature = "im"),
         "im-group" => cfg!(feature = "im-group"),
-        "p2p" => cfg!(feature = "p2p"),
-        _ => false,
+        name => SdkModule::named(name).is_some_and(SdkModule::is_compiled),
     }
 }
 
@@ -112,6 +113,13 @@ impl BridgeEventSpec {
         !(self.native_only && cfg!(target_arch = "wasm32"))
             && self.module_feature.is_none_or(feature_compiled)
             && self.event_feature.is_none_or(feature_compiled)
+    }
+
+    /// Checks the trusted host's immutable selection independently of ticket grants.
+    fn enabled(self, modules: ModuleSet) -> bool {
+        self.module_feature
+            .and_then(SdkModule::named)
+            .is_none_or(|module| modules.contains(module))
     }
 
     /// Identifies the module-level handshake entry.
@@ -129,9 +137,14 @@ impl BridgeEventSpec {
 
 /// Lists the extension modules supported by this host build.
 pub fn compiled_bridge_modules() -> Vec<&'static str> {
+    bridge_modules(ModuleSet::compiled())
+}
+
+/// Lists the configured extension modules for this SDK instance.
+fn bridge_modules(modules: ModuleSet) -> Vec<&'static str> {
     BRIDGE_EVENTS
         .iter()
-        .filter(|entry| entry.handshake() && entry.compiled())
+        .filter(|entry| entry.handshake() && entry.compiled() && entry.enabled(modules))
         .map(|entry| entry.module)
         .collect()
 }
@@ -140,6 +153,7 @@ pub fn compiled_bridge_modules() -> Vec<&'static str> {
 fn authorize_event(
     module: &str,
     event: Option<&str>,
+    modules: ModuleSet,
     policy: &LaunchPolicy,
     request_id: Option<Uuid>,
 ) -> Result<&'static BridgeEventSpec, BridgeError> {
@@ -147,6 +161,9 @@ fn authorize_event(
     let entry = event_spec(module, event).ok_or_else(|| rejected(Rejection::UnknownEvent))?;
     if !entry.compiled() {
         return Err(rejected(Rejection::SurfaceDisabled("not_compiled")));
+    }
+    if !entry.enabled(modules) {
+        return Err(rejected(Rejection::SurfaceDisabled("disabled_by_host")));
     }
     if let Some(&capability) = entry.capabilities.iter().find(|required| {
         !policy
@@ -172,12 +189,25 @@ enum Rejection {
     NotInitialized,
     CapabilityNotDeclared(&'static str),
     InvalidVirtualPath,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    FileNotFound,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaLimitExceeded,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaUnsupported,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaTaskNotFound,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    VideoTaskLimitExceeded,
     SurfaceDisabled(&'static str),
     UnknownEvent,
     RequestDomain,
     RequestNetwork,
     RequestTimeout,
     RequestCancelled,
+    ConsentCancelled,
+    AuthInvalidScope,
+    AuthConsentRequired,
     Unavailable,
 }
 
@@ -205,7 +235,12 @@ impl BridgeError {
 
     /// Preserves local authority errors without returning internal SDK messages.
     fn from_sdk(error: SdkError, request_id: Option<Uuid>) -> Self {
-        let rejection = match error.error_code() {
+        Self::from_sdk_code(error.error_code(), request_id)
+    }
+
+    /// Maps known SDK codes without publishing their original diagnostics.
+    fn from_sdk_code(code: i32, request_id: Option<Uuid>) -> Self {
+        let rejection = match code {
             1302 => Rejection::TicketMismatch,
             3416 => Rejection::RequestDomain,
             9001 => Rejection::RequestNetwork,
@@ -228,6 +263,14 @@ impl BridgeError {
             Rejection::TicketMismatch => 1302,
             Rejection::CapabilityNotDeclared(_) => 3004,
             Rejection::InvalidVirtualPath => 1103,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::FileNotFound => 1600,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaLimitExceeded | Rejection::VideoTaskLimitExceeded => 1304,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaUnsupported => 9016,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaTaskNotFound => 1002,
             Rejection::BridgeTooOld => 9014,
             Rejection::AccountNotBound => 9011,
             Rejection::NotInitialized => 9010,
@@ -236,7 +279,9 @@ impl BridgeError {
             Rejection::RequestDomain => 3416,
             Rejection::RequestNetwork => 9001,
             Rejection::RequestTimeout => 9002,
-            Rejection::RequestCancelled => 9003,
+            Rejection::RequestCancelled | Rejection::ConsentCancelled => 9003,
+            Rejection::AuthInvalidScope => 3412,
+            Rejection::AuthConsentRequired => 3413,
             Rejection::Unavailable => 1000,
         }
     }
@@ -286,6 +331,32 @@ impl BridgeError {
                 "invalid virtual path",
                 json!({"reason":"invalid_virtual_path"}),
             ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::FileNotFound => ("error.file.not_found", "file not found", Value::Null),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaLimitExceeded => (
+                "error.tenant.quota_exceeded",
+                "image exceeds processing limits",
+                Value::Null,
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaUnsupported => (
+                "sdk.media_unsupported",
+                "media format unsupported",
+                Value::Null,
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaTaskNotFound => (
+                "error.resource.not_found",
+                "video task not found",
+                Value::Null,
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::VideoTaskLimitExceeded => (
+                "error.tenant.quota_exceeded",
+                "video task limit reached",
+                Value::Null,
+            ),
             Rejection::SurfaceDisabled(reason) => (
                 "sdk.surface_disabled",
                 "surface disabled",
@@ -304,6 +375,15 @@ impl BridgeError {
             ),
             Rejection::RequestTimeout => ("sdk.timeout", "request timed out", Value::Null),
             Rejection::RequestCancelled => ("sdk.cancelled", "request cancelled", Value::Null),
+            Rejection::ConsentCancelled => ("sdk.cancelled", "cancel", Value::Null),
+            Rejection::AuthInvalidScope => {
+                ("error.oauth.invalid_scope", "invalid scope", Value::Null)
+            }
+            Rejection::AuthConsentRequired => (
+                "error.oauth.consent_required",
+                "consent required",
+                Value::Null,
+            ),
             Rejection::Unavailable => ("error.general", "bridge unavailable", Value::Null),
         };
         let err_msg = match self.rejection {
@@ -338,6 +418,11 @@ pub struct AuthorizedBridgeCall {
 }
 
 impl MpSdk {
+    /// Lists the bridge modules enabled by this foundation's configuration.
+    pub fn enabled_bridge_modules(&self) -> Vec<&'static str> {
+        bridge_modules(self.modules())
+    }
+
     /// Runs a bridge operation that may need asynchronous SDK I/O.
     pub async fn bridge_invoke_async(
         self: &Arc<Self>,
@@ -346,6 +431,45 @@ impl MpSdk {
         data_json: &str,
         platform_app_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
+        let operation = self.dispatch_bridge_async(module, event, data_json, platform_app_id);
+        #[cfg(not(target_arch = "wasm32"))]
+        let operation = self.trace_app(platform_app_id.unwrap_or_default(), operation);
+        operation.await
+    }
+
+    /// Routes the asynchronous operation with the same admission policy as the synchronous bridge.
+    async fn dispatch_bridge_async(
+        self: &Arc<Self>,
+        module: &str,
+        event: &str,
+        data_json: &str,
+        platform_app_id: Option<&str>,
+    ) -> Result<Value, BridgeError> {
+        match event {
+            "MPAuth.authorize" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return auth::authorize(self, call).await;
+            }
+            "MPUpdate.track" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return update_events::track(self, call).await;
+            }
+            "MPUpdate.flush" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return update_events::flush(self, call).await;
+            }
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            "MPMedia.compressImage" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return media::compress_image(self, call).await;
+            }
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            "MPMedia.compressVideo" | "MPMedia.transcode" | "MPMedia.compose" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return media::submit_video(self, call, event).await;
+            }
+            _ => {}
+        }
         #[cfg(feature = "request")]
         if event == "MPRequest.request" {
             let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
@@ -364,7 +488,13 @@ impl MpSdk {
     ) -> Result<(AuthorizedBridgeCall, &'static BridgeEventSpec), BridgeError> {
         let call = self.authorize_bridge_call(data_json, platform_app_id)?;
         let request_id = Some(call.request_id);
-        let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        let entry = authorize_event(
+            module,
+            Some(event),
+            self.modules(),
+            &call.policy,
+            request_id,
+        )?;
         self.check_bridge_account(entry, request_id)?;
         self.virtual_file_prefix
             .check(entry.name, &call.parameters, &call.policy.namespace)
@@ -408,7 +538,7 @@ impl MpSdk {
                 "min_bridge_version": MIN_BRIDGE_VERSION,
                 "sdk_version": env!("CARGO_PKG_VERSION"),
                 "contract_release_id": mp_contract::CONTRACT_RELEASE_ID,
-                "modules": compiled_bridge_modules(),
+                "modules": self.enabled_bridge_modules(),
                 "capabilities": call.policy.capabilities,
                 "platform": device.metadata().platform,
                 "errMsg": format!("{}:ok", entry.name),
@@ -417,6 +547,10 @@ impl MpSdk {
         match entry.name {
             #[cfg(feature = "request")]
             "MPRequest.abort" => request::abort(self, call),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            "MPMedia.getTask" | "MPMedia.cancelTask" => {
+                media::video_task(self, call, entry.name == "MPMedia.cancelTask")
+            }
             "MPAuth.watch" => {
                 let watches = self
                     .tickets
@@ -447,7 +581,36 @@ impl MpSdk {
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
                 Ok(json!({"sub": watches.watch(subscription::BridgeSnapshot::Readiness(initial))}))
             }
-            "MPAuth.unwatch" | "MPUpdate.unwatch" | "MPIM.unwatch" => {
+            "MPFile.watch" | "MPMedia.watch" | "MPP2P.watch" => {
+                let stream = subscription_stream(entry.module).map_err(error)?;
+                if matches!(stream, BridgeStream::File | BridgeStream::Media)
+                    && call
+                        .parameters
+                        .get("task_id")
+                        .and_then(Value::as_str)
+                        .is_none_or(|task_id| task_id.trim().is_empty())
+                {
+                    return Err(error(Rejection::InvalidField("task_id")));
+                }
+                let (_session, watches) = self
+                    .bound_bridge_container(&call.policy.namespace, call.ticket, stream)
+                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+                let initial = subscription::BridgeSnapshot::Waiting;
+                #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+                let initial = if let (BridgeStream::Media, Some(task_id)) =
+                    (stream, media::task_id(&call.parameters))
+                {
+                    self.video_tasks(&_session)
+                        .and_then(|tasks| tasks.find(task_id))
+                        .map_err(|cause| BridgeError::from_sdk(cause, request_id))?
+                        .map_or(initial, subscription::BridgeSnapshot::MediaTask)
+                } else {
+                    initial
+                };
+                Ok(json!({"sub": watches.watch(initial)}))
+            }
+            "MPAuth.unwatch" | "MPFile.unwatch" | "MPMedia.unwatch" | "MPP2P.unwatch"
+            | "MPUpdate.unwatch" | "MPIM.unwatch" => {
                 let stream = subscription_stream(entry.module).map_err(error)?;
                 let sub = call
                     .parameters
@@ -484,7 +647,7 @@ impl MpSdk {
             .policy_for_digest(&ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         verify_container(&policy.namespace, platform_app_id, None)?;
-        let entry = authorize_event(module, None, &policy, None)?;
+        let entry = authorize_event(module, None, self.modules(), &policy, None)?;
         self.check_bridge_account(entry, None)?;
         entry.require_handler(None)?;
         let stream =
@@ -505,11 +668,24 @@ impl MpSdk {
             let (session, watches) = self
                 .bound_bridge_container(&policy.namespace, ticket, stream)
                 .map_err(failure)?;
-            let source = session.subscribe_readiness().map_err(failure)?;
-            (
-                watches,
-                subscription::BridgeSource::Readiness(Box::new(source)),
-            )
+            let source = match stream {
+                #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+                BridgeStream::Media => subscription::BridgeSource::Media {
+                    lifetime: session.lifetime(self).map_err(failure)?,
+                    changes: self.video_tasks(&session).map_err(failure)?.subscribe(),
+                },
+                #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
+                BridgeStream::Media => {
+                    subscription::BridgeSource::Lifetime(session.lifetime(self).map_err(failure)?)
+                }
+                BridgeStream::File | BridgeStream::P2p => {
+                    subscription::BridgeSource::Lifetime(session.lifetime(self).map_err(failure)?)
+                }
+                _ => subscription::BridgeSource::Readiness(Box::new(
+                    session.subscribe_readiness().map_err(failure)?,
+                )),
+            };
+            (watches, source)
         };
         let initial = source
             .current()

@@ -110,9 +110,6 @@ pub fn mount(
                 disabled::<AdminSearchIndexesList>(cfg, scope_prefix, c);
                 disabled::<AdminSearchIndexesRebuild>(cfg, scope_prefix, c);
             }
-            Surface::Dev => disabled::<DevSearch>(cfg, scope_prefix, c),
-            Surface::Dist => disabled::<DistSearch>(cfg, scope_prefix, c),
-            Surface::Tenant => disabled::<TenantSearch>(cfg, scope_prefix, c),
             _ => {}
         }
     }
@@ -132,6 +129,26 @@ pub fn mount(
             }
             _ => {}
         }
+    }
+}
+
+/// Registers disabled search routes after any available business handlers.
+pub(super) fn mount_search_fallback(
+    surface: Surface,
+    scope_prefix: &str,
+    cfg: &mut web::ServiceConfig,
+    switches: &FeatureSwitches,
+) {
+    use mp_contract::{DevSearch, DistSearch, TenantSearch};
+    if switches.search {
+        return;
+    }
+    let code = ErrorCode::SearchDisabled;
+    match surface {
+        Surface::Dev => disabled::<DevSearch>(cfg, scope_prefix, code),
+        Surface::Dist => disabled::<DistSearch>(cfg, scope_prefix, code),
+        Surface::Tenant => disabled::<TenantSearch>(cfg, scope_prefix, code),
+        _ => {}
     }
 }
 

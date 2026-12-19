@@ -70,15 +70,9 @@ async fn login() -> Result<String> {
         result
             .data
             .map(|d| d.access_token)
-            .ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "登录响应数据为空".to_string(),
-            })
+            .ok_or_else(|| SdkError::api_failure(-1, "登录响应数据为空".to_string()))
     } else {
-        Err(SdkError::Api {
-            code: result.code,
-            message: result.message,
-        })
+        Err(SdkError::api_failure(result.code, result.message))
     }
 }
 

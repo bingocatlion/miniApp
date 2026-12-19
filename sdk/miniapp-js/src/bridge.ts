@@ -4,12 +4,13 @@ import { MpError, MpErrorCode, surfaceDisabled } from './errors.js'
 import { ModuleSubscriptions, type BridgeStreamEvent } from './subscriptions.js'
 
 const BRIDGE_VERSION = 1
+const IOS_STREAM_SCOPE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 declare const crypto: { getRandomValues?(bytes: Uint8Array): Uint8Array } | undefined
 
 /** The Dimina APIs needed for a bridge tied to one mini-program launch. */
 export interface WxBridge {
-  getLaunchOptionsSync?(): { query?: { __mpt?: unknown; __mpa?: unknown } }
+  getLaunchOptionsSync?(): { query?: { __mpt?: unknown; __mpa?: unknown; __mpTransport?: unknown; __mpStream?: unknown } }
   getAccountInfoSync?(): { miniProgram?: { appId?: unknown } }
   extBridge?(options: {
     module: string
@@ -18,7 +19,7 @@ export interface WxBridge {
     success(value: unknown): void
     fail(cause: unknown): void
   }): unknown
-  extOnBridge?(options: { module: string; event: 'onEvent'; callBack(packet: unknown): void }): unknown
+  extOnBridge?(options: { module: string; event: 'onEvent' | `onEvent_${string}`; callBack(packet: unknown): void }): unknown
 }
 
 export type { BridgeStreamEvent } from './subscriptions.js'
@@ -26,6 +27,7 @@ export type { BridgeStreamEvent } from './subscriptions.js'
 interface Launch {
   appId: string
   ticket: string
+  namedRequest: boolean
 }
 
 interface NegotiatedBridge {
@@ -63,10 +65,18 @@ export class MiniProgramBridge {
     if (!extOnBridge) throw surfaceDisabled(`${module}.watch`)
     let stream = this.subscriptions.get(module)
     if (!stream) {
+      let event: 'onEvent' | `onEvent_${string}` = 'onEvent'
+      const query = this.wx.getLaunchOptionsSync?.()?.query
+      if (query?.__mpTransport === 'dimina-ios') {
+        const scope = query.__mpStream
+        // DiminaKit passes the event name but no launch metadata to extOnBridge.
+        if (typeof scope !== 'string' || !IOS_STREAM_SCOPE.test(scope)) throw surfaceDisabled(`${module}.watch`)
+        event = `onEvent_${scope}`
+      }
       stream = new ModuleSubscriptions(
         module,
-        (event, args) => this.invoke(module, event, args),
-        callBack => extOnBridge.call(this.wx, { module, event: 'onEvent', callBack }),
+        (operation, args) => this.invoke(module, operation, args),
+        callBack => extOnBridge.call(this.wx, { module, event, callBack }),
       )
       this.subscriptions.set(module, stream)
     }
@@ -87,7 +97,7 @@ export class MiniProgramBridge {
     // Dimina Web does not provide this synchronous account API. Its launcher supplies __mpa.
     const appId = query?.__mpa ?? this.wx.getAccountInfoSync?.()?.miniProgram?.appId
     if (typeof appId !== 'string' || !appId) throw surfaceDisabled('MPAuth.__hello')
-    const launch = { appId, ticket }
+    const launch = { appId, ticket, namedRequest: query?.__mpTransport === 'dimina-ios' }
     const hello = await this.send(launch, this.shellVersion, 'MPAuth', '__hello', {})
     const { bridgeVersion, minBridgeVersion } = hello
     if (typeof bridgeVersion !== 'number' || !Number.isSafeInteger(bridgeVersion)
@@ -109,10 +119,11 @@ export class MiniProgramBridge {
     const qualified = `${module}.${event}`
     const endpoint = this.wx.extBridge
     if (!endpoint) throw surfaceDisabled(qualified)
-    const data = {
+    const request = {
       ...toWire(qualified, fields),
       __mp: { v: version, appId: launch.appId, ticket: launch.ticket, rid: requestId() },
     }
+    const data = launch.namedRequest ? { request } : request
     // Dimina reads this flag locally. Keep it out of both JSON and structured-clone payloads.
     Object.defineProperty(data, 'isSustain', { value: false })
     const reply = record(await new Promise<unknown>((success, fail) => endpoint.call(this.wx, {

@@ -122,6 +122,10 @@ pub fn is_duplicate_clipboard_payload(
 }
 
 /// Convert a validated clipboard payload into a sync-space item.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Preserves the public clipboard conversion signature"
+)]
 pub fn clipboard_payload_to_sync_item(
     app_id: i64,
     account_id: i64,

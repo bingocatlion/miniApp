@@ -10,7 +10,6 @@ mod enabled {
     use std::time::Duration;
 
     use chrono::{Duration as ChronoDuration, Utc};
-    use diesel::connection::SimpleConnection;
     use diesel::r2d2::{ConnectionManager, Pool};
     use im_protocol::server::InMemoryServerStorage;
     use mp_server::db::DbConnection;
@@ -29,6 +28,7 @@ mod enabled {
         env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
     }
 
+    /// Connects each phase to the already migrated database as the service login.
     fn repository() -> Arc<DieselAuthRefreshSessionRepository> {
         let pool = Pool::builder()
             .max_size(1)
@@ -36,15 +36,6 @@ mod enabled {
                 "DATABASE_URL",
             )))
             .expect("open isolated PostgreSQL database");
-        let mut connection = pool.get().expect("get PostgreSQL migration connection");
-        for migration in [
-            include_str!("../../migrations/2026-05-05-000025_create_auth_refresh_sessions/up.sql"),
-            include_str!("../../migrations/2026-07-14-000026_create_auth_session_outbox/up.sql"),
-        ] {
-            connection
-                .batch_execute(migration)
-                .expect("apply isolated auth-session migration");
-        }
         Arc::new(DieselAuthRefreshSessionRepository::new(pool))
     }
 

@@ -1,0 +1,90 @@
+{
+  "date": "2026-12-04",
+  "scope": "F3 14.3 local security checks, F3 3.6 seed and F8 1.7 menu key review evidence",
+  "runtimeSourceRevision": "5089c50a4cfc0d5caedfc280cb4bbaa8343e59e7",
+  "testedTestSourceBlobs": {
+    "crates/mp-server/tests/console_runtime_postgres_contract_test.rs": "c1ae6161f2e21191cbab4f6545dabb3962a4a90d",
+    "crates/mp-server/tests/console_refresh_postgres_contract_test.rs": "c283bf096c3370531c9d77b4e10a477f91fd6203"
+  },
+  "environment": "Local Docker PostgreSQL 17, Redis, MinIO; actual loopback API for console audience checks",
+  "rust": {
+    "totals": {
+      "passed": 65,
+      "failed": 0,
+      "ignored": 5
+    },
+    "groups": {
+      "console_chain_order_test": {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "console_refresh_postgres_contract_test": {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "device_session_repository_postgres_contract_test": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      "host_app_service_postgres_contract_test": {
+        "passed": 21,
+        "failed": 0,
+        "ignored": 0
+      },
+      "host_session_repository_postgres_contract_test": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "launch_ticket_repository_postgres_contract_test": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "manifest_token_repository_postgres_contract_test": {
+        "passed": 17,
+        "failed": 0,
+        "ignored": 5
+      },
+      "sensitive_logging_contract_test": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      "console_runtime_postgres_contract_test": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "unittests src/lib": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "config_load_test": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    }
+  },
+  "consoleAccessAudience": {
+    "ownSurfaceSuccesses": 3,
+    "crossSurfaceRejections": 6,
+    "crossSurfaceHttpStatus": 401,
+    "code": 1102
+  },
+  "logFieldsGeneratorTestsPassed": 6,
+  "consoleMenuKeysByApp": {
+    "developer": 19,
+    "tenant": 25,
+    "operations": 31
+  },
+  "consoleMenuKeyTestsPassed": 9,
+  "consoleMenuSeedParity": true,
+  "nativeDeviceCredentialCasesIgnored": 5,
+  "previousBrowserEvidence": "docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-login.md"
+}

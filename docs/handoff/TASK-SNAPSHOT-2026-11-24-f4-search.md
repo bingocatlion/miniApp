@@ -55,3 +55,7 @@ RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读
 2026-11-25 完成 9.5 的双引擎 CI 接线阶段。RED 在启用 Meilisearch 后仍读到缺失端点，随后复现清理按名字选择容器。GREEN 的脚本命令契约验证 Meilisearch v1.12.8 与 Typesense 以随机 loopback 端口启动并导出，选项关闭时跳过 Meilisearch，按标签和容器 ID 清理，保持子命令退出码 23。Compose 静态配置、工作流 YAML、Bash 语法和 OpenSpec 校验通过。本机 Docker socket 仍报告 Desktop 无法启动，9.5 实际容器验收继续跟踪。 [BF-20261125-27](../bugfix/BugFix-20261125-search-fixture-cleanup.md)
 
 2026-11-25 完成 9.5 的共享契约实现与原生验证。精简构建的 RED 在就绪校验收到 `MissingFeature { key: "STORAGE_BACKEND", feature: "s3-storage" }`。测试显式选择本地存储后，GREEN 在 Typesense 27.1、Meilisearch 1.12.8、PG17 与 Redis 上通过 12 项搜索引擎契约、11 项索引 worker 契约、两项过滤及两项启动契约，服务库 445 项通过。两引擎走同一个工厂测试体，验证建索引、别名切换、写删、租户过滤、语言、健康和旧代保护。仅启用 Typesense 且未提供 Meilisearch 环境变量时，独立入口六项通过。严格 Clippy、格式和 OpenSpec 校验通过。Docker Desktop 无法启动且远端 Rust 工作流手动禁用，8.6 和 9.5 的容器验收仍待实跑。F4 已验收 48/63。 [BF-20261125-28](../bugfix/BugFix-20261125-search-contract-readiness.md)
+
+## 2026-12-05 搜索容器验收
+
+F4 8.6 与 9.5 已通过。Typesense 27.1 使用本机 Compose 的 `search` profile 启动，Rust 配置与就绪合同验证回环连接。随后加入容器化的 Meilisearch 1.12.8、PostgreSQL 17 和 Redis 7，在同一 Rust 测试程序下完成 12 项双引擎契约，零失败、零忽略。范围包括建索引、别名、文档写删、租户过滤、多语言、旧代保护和探针。测试后清理了本轮的独立容器和卷。 [容器回执](../gates/evidence/f4-search-compose-20261205/receipt.json)

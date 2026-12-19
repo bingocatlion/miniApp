@@ -30,6 +30,47 @@ fn get_error_code(error: &JsValue, property: &str) -> Option<i32> {
         .map(|f| f as i32)
 }
 
+/// The legacy JS Error wrapper carries the canonical record for a real platform rejection.
+#[wasm_bindgen_test]
+fn test_platform_rejection_keeps_details_on_a_js_error() {
+    use wasm_bindgen::JsCast;
+
+    let error = SdkError::from(Box::new(mp_sdk_core::PlatformError {
+        code: 3902,
+        error_key: "fixture.approval_pending".into(),
+        message: "Approval has been submitted".into(),
+        request_id: Some("fixture-legacy-js-request".into()),
+        details: Some(serde_json::json!({"approval_id":"fixture-approval"})),
+        retryable: false,
+        retry_class: mp_sdk_core::RetryClass::R4,
+    }));
+    let value = sdk_error_to_js_value(error);
+    assert!(value.is_instance_of::<js_sys::Error>());
+    assert_eq!(get_error_code(&value, "code"), Some(3902));
+    assert_eq!(get_error_code(&value, "apiCode"), Some(3902));
+    assert_eq!(
+        get_error_property(&value, "error_key").as_deref(),
+        Some("fixture.approval_pending")
+    );
+    assert_eq!(
+        get_error_property(&value, "request_id").as_deref(),
+        Some("fixture-legacy-js-request")
+    );
+    assert_eq!(
+        get_error_property(&value, "retry_class").as_deref(),
+        Some("R4")
+    );
+    assert_eq!(
+        get_error_property(&value, "message").as_deref(),
+        Some("Approval has been submitted")
+    );
+    let details = js_sys::Reflect::get(&value, &"details".into()).unwrap();
+    assert_eq!(
+        get_error_property(&details, "approval_id").as_deref(),
+        Some("fixture-approval")
+    );
+}
+
 #[wasm_bindgen_test]
 fn test_network_error_conversion() {
     // Test that Network errors are correctly converted

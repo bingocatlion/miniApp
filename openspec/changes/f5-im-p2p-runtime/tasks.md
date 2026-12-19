@@ -81,6 +81,7 @@
   - 2026-11-30 兼容设备 QTS 写入和在线通知构造迁至 `mp-im::updates::write::qts_writer`。异步消费在写入本机队列后推进该设备的可读位置，让接收节点从补差入口返回更新。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-legacy-qts-watermark.md)
   - 2026-11-30 小程序分发规则迁入独立 `mp-miniapp` 库。清单可见性、灰度选版和启动许可由业务库持有，`mp-server` 当前继续装配分发与身份接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
   - 2026-11-30 `mp-server` 的 `miniapp-distribution` 负责挂载清单和启动检查。PostgreSQL IM 宿主可省略该 feature 并继续提供凭据和设备注册。依赖边界与路由目录加入 Rust 矩阵。 [构建合同](../../../scripts/test/im-host-dependency-boundary.sh)
+  - 2026-12-04 复验便携 IM 依赖边界及 `miniapp-sdk-oauth` 路由条件。CI 源码断言覆盖登录授权、令牌、用户信息、原生账号和 Open 面授权管理。两个隔离负例失败，便携 Rust 路由用例连续 12 次并行复验通过。 [门禁回归](../../../docs/bugfix/BugFix-20261204-portable-im-oauth-ci.md)
   - 2026-12-01 增加 PostgreSQL IM 源码导出和隔离构建验收。源码包包括 `mp-server`、`mp-im`、公共依赖和迁移工具。导出清单排除分发库、SDK 和测试专用依赖。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
   - 2026-12-01 `initConnection` 的完整 RPC 执行迁入 `mp-im`。共享处理器编排嵌套调用、资料保存和响应编码。兼容宿主保留注册表及设备资料仓储适配。共享套件 683 项及兼容入口、PostgreSQL 仓储和 RPC 清单合同共 40 项通过。独立进程的 RPC 注册和仓储接入继续跟踪。 [接入说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-12-01 独立网关注册 `initConnection` 和 `messages.getDhConfig`，两种宿主复用 PostgreSQL 资料仓储。使用真实设备会话及 Bearer 凭据验证嵌套 DH、设备资料落库和跨节点会话恢复。剩余兼容服务装配继续迁移。 [回归记录](../../../docs/bugfix/BugFix-20261201-standalone-im-init-connection.md)
@@ -244,6 +245,7 @@
   - 2026-11-30 提交 `92724669` 通过生产 Dockerfile 的 Linux ARM64 完整构建。同一镜像 ID 的非 root 网关与独立 Auth、PG17.12 和 Redis 通过 WSS 就绪、跨节点实时送达 1 条、换节点补齐 5 条及 P2P 吊销。已导出 ELF 和镜像归档，验证 SHA-256 并在独立存储重新导入，镜像 ID 与 UID 10001 一致。AMD64 CI 运行步骤为 0，预发和远端门禁继续跟踪。 [产物回执](../../../docs/bugfix/BugFix-20261130-im-image-rls-context.md)
   - 2026-12-01 提交 `563920f2` 通过 AMD64 生产镜像构建。双镜像联调发现 PostgreSQL 回读精度与仓储返回值不一致。登记和重新加密统一为微秒，完整端点比较继续纳入验收。 [修复与远端日志](../../../docs/bugfix/BugFix-20261201-im-endpoint-timestamp-precision.md)
   - 2026-12-01 提交 `1a5b259d` 的 AMD64 镜像通过四项实进程验收。双容器完成实时送达、重连补齐、P2P 吊销及端点隔离，并验证就绪权限复查和停机排空。已下载同批归档，核对 SHA-256、镜像 ID、Linux AMD64 和运行身份 `10001:10001`。 [AMD64 验收](https://github.com/bingocatlion/miniApp/actions/runs/46550477619)
+  - 2026-12-06 可搬移源码包包含网关 Dockerfile 与构建上下文规则。搬移后用生产构建命令在断网容器编译 Linux ARM64 网关，macOS Docker Desktop 通过本机独立 Auth、PostgreSQL 和 Redis 联调。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-source-docker.md)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 
@@ -441,19 +443,38 @@
   - 2026-12-02 `541c1194` 的搬移源码包与同提交的 SDK 测试程序再次通过八项本机合同。独立和 ScyllaDB 兼容网关的双 SDK 均验证在线位置 1–2、重连位置 3–7、PTS 增量 5。 [源码包回执](../../../docs/gates/evidence/f5-local-source-541c1194/receipt.json)
   - 2026-12-02 `d8798f8b` 的搬移源码包与同提交的 SDK 测试程序复验八项合同。独立和 ScyllaDB 兼容网关均验证在线 2 条、断线补齐 5 条，PTS 增量 5。 [最新源码包回执](../../../docs/gates/evidence/f5-local-source-d8798f8b/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
+  - 2026-12-10 独立网关以当前租约保存端点版本的结算记录。真实 WSS 和 Docker PostgreSQL 注入首次 Harmony 结果写回故障，续跑时 FCM 只写回一次，Harmony 尝试两次。停机排空与 300 条积压接管复验通过。三通道真机送达继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f5-offline-endpoint-settlement.md)
+  - 2026-12-10 宿主推送凭据查询在数据库超时或查询故障时进入现有退避流程。使用本机 Docker PostgreSQL 复现 `ab_im_app` 连接池耗尽，恢复后重新核对当前凭据版本。真机送达和时延继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f5-push-credential-outage.md)
+  - 2026-12-06 独立网关最多并发派发同一消息的 4 个离线端点，首发进程上限为 16。慢端点不再阻塞同批其他端点，暂时失败仍按端点版本入队。PostgreSQL 按失败记录键串行写入，32 客户端的 12,800 次写入无冲突。真机送达和时延继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-push-endpoint-concurrency.md)
+  - 2026-12-06 独立网关把首次派发意图与私聊消息同事务写入 PostgreSQL。两种端点结算配置复验停机排空，并用独立进程接管强制退出后留下的 300 条任务。原请求重放未增加意图，租户隔离通过。三通道真机送达和时延继续验收。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-durable-offline-dispatch.md)
   - 2026-12-02 F6 9.7 的 SDK 令牌登记、换绑和登出清理通过 PostgreSQL 与 ScyllaDB 本机合同。三端供应商通知及送达时延待真机验收。 [SDK 前置回执](../../../docs/gates/evidence/f6-local-push-6185a3a8/receipt.json)
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5
+  - 2026-12-06 Android 与 iOS 模拟器仅登记本机 Iroh Relay，双向各送达 1 KiB。Android 重启后重拉并确认离线邮箱，PostgreSQL 对应记录归零。两条有数据的采集流共 91 个二进制帧，未检出合成载荷或应用 trace 标记。实体设备继续验收。 [运行与抓包回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-mobile-p2p-relay.md)
+  - 2026-12-06 本机 Android 与 iOS 两台模拟器经真实宿主授权、设备证书与 Iroh QUIC 双向收发。Android 离线后重启，重复取回并确认同一邮箱项，PostgreSQL 核对清理。实体设备继续跟踪。 [跨模拟器回执](../../../docs/gates/evidence/f7-local-android-ios-p2p-20261206/receipt.json)
   - 2026-12-01 复验本机两台 SDK 进程，取得真实 Auth、PG17 与 WSS 下的证书直连、1 KiB 送达、离线邮箱接收及未确认重拉回执。独立回环 relay-only 回归采用 Iroh Relay 0.98.0，记录 42 个未掩码二进制帧，消息与应用 trace 标记均不可见。原始字节流及指纹已入库，正式双设备联调待验收。 [本机中继证据](../../../docs/gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)
 - [ ] 8.4 性能基线：单 `im` 实例 1 万长连接、消息端到端 p95 延迟、推送入队延迟，用 k6 / 协议压测客户端记录到 `perf/baseline/im.json`；验证文件生成并在 PR 中评审
   - 2026-11-29 本地真实 OAuth、PG17.12 与单 WSS 网关保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项归零。50 个消息样本的送达 p95 为 37.72 ms，100 个成功 WebSocket 入队样本的 p95 为 0.54 ms。基线已入库，PR 评审待完成。 [实测基线](../../../perf/baseline/im.json)
   - 2026-11-30 单台独立网关与独立 Auth、PG17.12、Redis 8.12.0 在本机保持 10,000 条真实 WSS 认证连接 30.005 秒，设备登记峰值 10,000，断开后归零。50 条私聊送达 p95 为 15.35 ms，100 个本机 WebSocket 入队样本 p95 为 0.188 ms。独立运行记录已写入基线，PR 评审待完成。 [独立进程回执](../../../perf/baseline/im.json)
   - 2026-12-01 使用 `785a3e94` 源码包构建的迁移工具、Auth 和独立网关复测。10,000 条认证连接保持 30.006 秒，送达和本机 WebSocket 入队 p95 分别为 16.223 ms 和 0.213 ms。数据与源码包指纹已入库，PR 评审待完成。 [源码包回执](../../../perf/baseline/im.json)
   - 2026-12-01 三组基线与原始运行回执核对一致，归档 SHA-256 和包内 `SOURCE_REVISION` 一致。基线评审 PR #2 的唯一改动是 `perf/baseline/im.json`，GitHub 文件指纹与功能分支一致。草稿已建立，评审结果待登记。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
+  - 2026-12-06 从 `ce9a30b4` 复测独立网关。单实例维持 10,000 条认证连接 30.007 秒，50 条私聊送达 p95 为 31.350 ms，100 次本机 WebSocket 入队 p95 为 0.275 ms，全部断开后设备登记归零。使用本机 Docker 的 PostgreSQL 17.12 与 Redis 7.4.12。基线评审仍待完成。 [复测快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-load.md)
+  - 2026-12-06 将上述复测加入性能基线评审 PR #2。远端确认最新提交 `e3e4d463`，评审范围为 `perf/baseline/im.json`，草稿等待评审。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
+  - 2026-12-06 补测独立网关离线派发队列与 PostgreSQL 持久重试。10,000 条认证连接保持 30.006 秒，50 条私聊送达 p95 为 23.972 ms，离线派发入队 p95 为 0.0405 ms。另测 100 条持久重试的提交 p95 为 1.8145 ms，独立 worker 逐条读回。基线评审继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-enqueue.md)
+  - 2026-12-06 首次派发持久化后复测单网关 10,000 条已认证连接，持续 30.004 秒。50 条私聊送达 p95 为 29.611 ms，同事务首次派发意图插入 p95 为 1.344 ms。新旧计量口径分别记录，基线评审继续跟踪。 [本机回执](../../../docs/gates/evidence/f5-durable-offline-dispatch-20261206/receipt.json)
+  - 2026-12-06 使用开启 `fsync` 与 `synchronous_commit` 的 PostgreSQL Docker 卷复验，单网关维持 10,000 条认证连接 30.011 秒。50 条私聊送达 p95 为 108.029 ms，推送意图 INSERT 与消息事务提交 p95 分别为 4.199 和 93.190 ms。断开后设备登记归零，匿名卷已回收。基线评审继续跟踪。 [结构化基线](../../../perf/baseline/im.json) [本机回执](../../../docs/gates/evidence/f5-offline-dispatch-commit-20261206/receipt.json)
 - [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
+  - 2026-12-06 专用 IM CI 增加 Wire2 v2 收件箱和同步实库门禁，使用 PostgreSQL 与 Redis 执行两套完整用例。服务端信封测试和独立 Wire2 测试目录的变更会触发门禁。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-envelope-gate.md)
   - 2026-12-01 恢复后的远端 G2 在提交 `c2d5fd1f` 上 7 个作业全部通过，包含两种运行态组合和共享 IM 门禁。预发、真机推送和双设备联调继续跟踪。 [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573106)
   - 2026-12-01 双宿主 IM、离线补齐、P2P 吊销和回环加密中继已有本地验证。供应商真机送达及物理双设备仍按 8.2、8.3 跟踪。 [本地 G4 验收](../../../docs/gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
+  - 2026-12-02 兼容运行态作业的两项 RPC 清单断言已迁至共享回退目录与宿主装配处。完整 RPC 清单在本机 `im` 构建下通过 17 项，无跳过。 [修复记录](../../../docs/bugfix/BugFix-20261202-im-rpc-fallback-inventory.md)
+  - 2026-12-03 应用授权 R1 接入在线 Wire2 撤销。用真实 OAuth 令牌建立两端连接后，验证 Redis 通知和 PostgreSQL 定时复查均关闭目标连接。原协议凭据与恢复票据被拒绝，另一端的 Updates RPC 继续可用。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f5-r1-online-revocation.md)
+  - 2026-12-04 在本机独立 Auth 和双 WSS 网关复跑双用户 G4。两端实际换取的 P2P 证书均为 `valid`，设备换钥和宿主会话吊销后均约 2 ms 查到 `revoked`。端点失效、旧证明拒绝及在线收发与补齐回归通过。真机推送与物理双设备仍按 8.2、8.3 跟踪。 [F3 证书验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-g4-certificate-status.md)
+  - 2026-12-06 修复 Open 面选择阻断便携构建的编译回归。本机便携路由 4 项与兼容宿主认证 29 项通过，迁移依赖边界复验通过。三端实际推送送达与双设备联调仍按原验收项跟踪。 [故障与回执](../../../docs/bugfix/BugFix-20261206-im-portable-open-bootstrap.md)
+  - 2026-12-06 IM G2 的推送路径增加 `mp-server/src/main.rs`，启动装配改动也会触发专用门禁。路径回归先失败后通过，19 项工作流合同全部通过。 [工作流](../../../.github/workflows/im-g2.yml)
+  - 2026-12-06 `1e73941f` 自动触发 IM G2，七个远端作业全部通过。便携路由通过 4 项，兼容宿主通过 402 项。迁移及兼容实库目标分别通过 25/25、13/13。 [远端回执](../../../docs/gates/evidence/f5-remote-im-g2-portable-20261206/receipt.json)
+  - 2026-12-06 独立网关暴露 `GET /metrics`。首次投递和重试共用的供应商调用点记录凭据拒绝，采集只按 APNs、FCM、Harmony 区分。旧进程返回 404，新进程返回 200 与三条指标；进程合同进入镜像和源码包验收。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-standalone-push-metrics.md)
 - [x] 8.6 为种子工具增加 `seed sample-app --with-im`：在种子租户上调用 `im enable-host` 并创建两个演示宿主用户；验证重复执行幂等、两个用户可直接用于任务 8.1–8.3。依赖：f3 任务 13.1、13.2（种子工具，第 10 周）；本任务 3.2
   - 2026-11-28 实际 CLI 复用 production 宿主开通和用户映射。PG17 验证复跑后仍为一条映射、两个用户、零条预签发宿主会话。两名种子用户分别完成宿主会话、设备绑定、带设备签名的 OAuth 换凭据及真实 Wire2 认证。原生和真机的完整联调由 8.1–8.3 继续跟踪。
 ## 9. 消息信封 v2 补充设计接入

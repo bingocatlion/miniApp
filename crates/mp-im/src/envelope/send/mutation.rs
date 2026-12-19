@@ -186,7 +186,7 @@ pub(super) fn finish(
     .bind::<BigInt, _>(next_seq)
     .execute(tx)?;
     let mut updates = Vec::new();
-    let pts = append_account_updates(tx, scope, recipients, project, &mut updates)?;
+    let pts = append_account_updates(tx, scope, recipients, project, &mut updates, false)?;
     let prepared = &batch.messages[0];
     let operation = MessageKey {
         conv_seq: operation_seq,

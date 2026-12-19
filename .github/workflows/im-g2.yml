@@ -7,15 +7,20 @@ on:
       - '.github/workflows/im-g2.yml'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'rust-toolchain.toml'
       - 'crates/mp-im/**'
       - 'crates/mp-im-protocol/**'
+      - 'crates/mp-kernel/src/device_certificate.rs'
       - 'crates/mp-miniapp/Cargo.toml'
       - 'crates/mp-miniapp/src/sdk_oauth/**'
       - 'crates/mp-server/Cargo.toml'
       - 'crates/mp-server/scylla/migrations/**'
       - 'crates/mp-server/src/im_bootstrap.rs'
       - 'crates/mp-server/src/im_bootstrap/**'
+      - 'crates/mp-server/src/main.rs'
       - 'crates/mp-server/src/messaging/**'
       - 'crates/mp-server/src/p2p/**'
       - 'crates/mp-server/src/updates/**'
@@ -32,6 +37,9 @@ on:
       - 'crates/mp-server/tests/device_token_*_contract_test.rs'
       - 'crates/mp-server/tests/im_*.rs'
       - 'crates/mp-server/tests/im_*/**'
+      - 'crates/mp-server/tests/message_envelope_*.rs'
+      - 'crates/mp-server/tests/message_envelope_sync_postgres_test/**'
+      - 'crates/mp-server/tests/p2p_peer_certificate_postgres_contract_test.rs'
       - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
       - 'crates/mp-server/tests/rpc_stub_inventory_contract_test.rs'
       - 'crates/mp-server/tests/sdk_authorize_postgres_contract_test.rs'
@@ -41,6 +49,7 @@ on:
       - 'crates/mp-server/tests/support/scylla_migrations.rs'
       - 'db/migrations/im/**'
       - 'deploy/local/docker-compose.yml'
+      - 'docs/contracts/fixtures/device-certificate-vectors.json'
       - 'scripts/ci/rust-ci-fixtures.test.mjs'
       - 'scripts/ci/scylla-compose.test.mjs'
       - 'scripts/migrate/scylla-migrations.sh'
@@ -49,6 +58,18 @@ on:
       - 'scripts/test/im-host-dependency-boundary.sh'
       - 'scripts/test/run-im-contracts*.mjs'
       - 'scripts/test/run-cargo-test-strict.sh'
+      - 'sdk/bindings-wasm/**'
+      - 'sdk/core/src/bridge/**'
+      - 'sdk/core/src/developer_auth.rs'
+      - 'sdk/core/src/error.rs'
+      - 'sdk/core/src/im/session.rs'
+      - 'sdk/core/src/p2p/certificate_identity.rs'
+      - 'sdk/core/src/platform_http.rs'
+      - 'sdk/miniapp-js/**'
+      - 'sdk/platforms/web/**'
+      - 'sdk/scripts/prepare-web-auth-test.sh'
+      - 'sdk/scripts/setup-wasm-toolchain.sh'
+      - 'sdk/tests/bridge-fixtures/**'
   workflow_dispatch:
 
 permissions:
@@ -113,6 +134,63 @@ jobs:
             --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
             --test feature_disabled_codes_test --test updates_write_storage_contract_test \
             -- --include-ignored --nocapture --test-threads=1
+      - name: Run the canonical IM envelope contracts
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
+            --label im-envelope-postgres --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --features im,redis-cache \
+            --test message_envelope_inbox_postgres_test --test message_envelope_sync_postgres_test \
+            -- --include-ignored --nocapture --test-threads=1
+      - name: Run the SDK P2P issuer contract
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
+            --label im-p2p-issuer --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --features im,redis-cache \
+            --test im_platform_device_id_postgres_test -- --exact should_register_a_certified_p2p_endpoint_from_the_bound_sdk \
+            --nocapture --test-threads=1
+      - uses: pnpm/action-setup@v4
+        if: matrix.name == 'im'
+      - uses: actions/setup-node@v4
+        if: matrix.name == 'im'
+        with:
+          node-version: 22.22.3
+      - name: Prepare Chromium, WASM and Dimina for the OAuth contract
+        if: matrix.name == 'im'
+        run: |
+          pnpm --filter @mp/host-web... --filter @mp/miniapp-sdk... install --frozen-lockfile
+          pnpm --filter @mp/host-web exec playwright-core install --with-deps --only-shell chromium
+          rustup target add wasm32-unknown-unknown
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+          cargo install --locked wasm-bindgen-cli --version "=$version"
+          artifacts="$RUNNER_TEMP/web-auth"
+          bash sdk/scripts/prepare-web-auth-test.sh "$artifacts"
+          container="$artifacts/dimina/fe/packages/container-sdk"
+          {
+            echo "MP_TEST_WASM_HOST_PKG=$artifacts/wasm"
+            echo "MP_TEST_DIMINA_DIST=$container/dist"
+            echo "MP_TEST_DIMINA_MITT=$container/node_modules/mitt/dist/mitt.mjs"
+            echo "MP_TEST_DIMINA_APP=$artifacts/miniapp"
+            echo "MP_TEST_BROWSER=chromium"
+          } >> "$GITHUB_ENV"
+      - name: Measure the Web bridge with Chromium
+        id: web_bridge_perf
+        if: matrix.name == 'im'
+        env:
+          MP_TEST_BRIDGE_PERF: '1'
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap --test-name-pattern='^routes the generated bridge catalog through' \
+            sdk/platforms/web/browser/launch-contract.mjs 2>&1 | tee "$RUNNER_TEMP/im-web-bridge-br06.log"
+          grep -Fq '# BR-06 {' "$RUNNER_TEMP/im-web-bridge-br06.log"
+      - name: Save the Web bridge latency report
+        if: ${{ !cancelled() && (steps.web_bridge_perf.outcome == 'success' || steps.web_bridge_perf.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: im-web-bridge-br06-${{ github.sha }}
+          path: ${{ runner.temp }}/im-web-bridge-br06.log
+          if-no-files-found: error
       - name: Run P2P and SDK OAuth contracts with PostgreSQL
         if: matrix.name == 'im'
         run: |
@@ -176,6 +254,8 @@ jobs:
         run: bash scripts/test/im-host-dependency-boundary.sh
       - name: Run the Wire2 server protocol unit tests
         run: cargo test --locked -p mp-im-protocol --no-default-features --features server --lib
+      - name: Verify the Wire2 envelope and reflection descriptors
+        run: cargo test --locked -p mp-im-protocol --no-default-features --features descriptor-set --test message_envelope_contract_test
       - name: Run shared IM and gateway process tests
         env:
           MP_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/

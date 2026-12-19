@@ -2,9 +2,9 @@
  * Mutation preparation: idempotency key and revision precheck (console-sdk.md §4 steps 2–3,
  * api-conventions.md §4). Pure functions; the pipeline calls them before any network I/O.
  */
-import { localError } from '../errors';
-import { uuidv7 } from '../ids';
-import { isMutation, type MethodDescriptor } from './descriptor';
+import { localError } from '../errors.js';
+import { uuidv7 } from '../ids.js';
+import { isMutation, type MethodDescriptor } from './descriptor.js';
 
 /** Body ready to send plus the request id of the call (undefined for GET). */
 export interface PreparedBody {

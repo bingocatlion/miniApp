@@ -1,0 +1,56 @@
+{
+  "checkoutBaseRevision": "cd35cca543423a595cc7cb29f144920ce6b8cb37",
+  "checkedDate": "2026-12-02",
+  "scope": "Android Dimina launch credential log and packaged QuickJS dispatch",
+  "dependency": {
+    "diminaVersion": "1.8.0",
+    "quickJsAarSha256": "58ffb52f47e9cce274f88419f18db262960786fb485143b4c9b41bd77831391e",
+    "androidGradlePlugin": "9.4.0",
+    "targetMethod": "com.didi.dimina.engine.qjs.QuickJSEngine.publishFromJS(Ljava/lang/String;Lorg/json/JSONObject;)V"
+  },
+  "device": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a",
+    "wifiEnabled": false,
+    "mobileDataEnabled": false
+  },
+  "runtime": {
+    "test": "HostLaunchTest.shouldLaunchWithWorkerTicketAndHonorBothRefusals",
+    "workerBridge": "MPAuth.__hello",
+    "before": {
+      "instrumentationTestsPassed": 1,
+      "admittedLaunches": 2,
+      "quickJsDebugLines": 26,
+      "plaintextCredentialLines": 2,
+      "logAuditPassed": false
+    },
+    "after": {
+      "instrumentationTestsPassed": 1,
+      "durationSeconds": 9.484,
+      "admittedLaunches": 2,
+      "quickJsDebugLines": 20,
+      "plaintextCredentialLines": 0,
+      "logAuditPassed": true
+    },
+    "demoConnectedTestsPassed": 2
+  },
+  "packagedDex": {
+    "inspection": "Android SDK apkanalyzer dex code",
+    "debug": {
+      "targetDebugCalls": 0,
+      "originalPayloadFormattingPresent": false,
+      "otherQuickJsDebugCalls": 8,
+      "handlerPostPresent": true,
+      "apkSha256": "2a55e6c1ebd4bbc0af52b5e1d33b4915b8d4758a6fdeffa4bb9b299f9b1f1ffd"
+    },
+    "release": {
+      "targetDebugCalls": 0,
+      "originalPayloadFormattingPresent": false,
+      "otherQuickJsDebugCalls": 8,
+      "handlerPostPresent": true,
+      "apkSha256": "4de577291e6af0dff052c93a5314ae76d8c6de03d12ef96c47793cf4cfa6d65b",
+      "packaging": ":app:assembleRelease -x :app:lintVitalRelease --offline",
+      "releaseLint": "Not run because the local cache lacks AGP 9.4 lint tool dependencies"
+    }
+  }
+}

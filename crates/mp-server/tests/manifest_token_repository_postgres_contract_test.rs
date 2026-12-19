@@ -23,11 +23,19 @@ use mp_server::repository::{
 };
 use uuid::Uuid;
 
-struct Device {
-    tenant: Uuid,
-    host: Uuid,
-    id: Uuid,
-}
+#[path = "support/manifest_fixture.rs"]
+mod manifest_fixture;
+#[cfg(feature = "miniapp-distribution")]
+use manifest_fixture::seed_manifest_release;
+use manifest_fixture::Device;
+
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "miniapp-sdk-oauth",
+    feature = "redis-cache"
+))]
+#[path = "support/native_account_live.rs"]
+mod native_account_live;
 
 /// The served distribution scope claims the manifest route and rejects requests without a token.
 #[cfg(feature = "miniapp-distribution")]
@@ -54,64 +62,6 @@ async fn should_require_manifest_token_on_the_served_distribution_route() {
     assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
     let body: serde_json::Value = test::read_body_json(response).await;
     assert_eq!(body["code"], 3404);
-}
-
-/// Seed a real miniapp and canonical artifact for the production manifest route.
-#[cfg(feature = "miniapp-distribution")]
-fn seed_manifest_release(
-    admin: &mut PgConnection,
-    device: &Device,
-    app: Uuid,
-    slot: &str,
-    code: i64,
-    minimum: &str,
-) -> mp_server::storage::ObjectKey {
-    use mp_server::storage::ObjectKey;
-
-    let org = Uuid::new_v4();
-    let owner = 100_000 + code;
-    let artifact = Uuid::new_v4();
-    let version = Uuid::new_v4();
-    let tenant = device.tenant;
-    let host = device.host;
-    let key = ObjectKey::package(tenant, app, version);
-    if slot == "stable" {
-        admin
-            .batch_execute(&format!(
-                "INSERT INTO public.users(id, tenant_id, username, email, password_hash)
-                 VALUES ({owner}, '{tenant}', '{app}', '{app}@example.test', 'fixture');
-                 INSERT INTO mp_developer.developer_org(id, tenant_id, org_ref, name, owner_user_id)
-                 SELECT '{org}', '{tenant}', 'org-{app}', 'Org {code}', id FROM public.users
-                   WHERE tenant_id = '{tenant}' AND username = '{app}';
-                 INSERT INTO mp_miniapp.miniapp
-                   (id, tenant_id, org_id, app_id, app_alias, name, state, listing, capabilities, approved_scopes)
-                 VALUES ('{app}', '{tenant}', '{org}', 'mp_app_{code}', 'alias_{code}',
-                         'Default name {code}', 'active', 'listed', '[\"file\"]', ARRAY['openid']);
-                 INSERT INTO mp_miniapp.miniapp_i18n(miniapp_id, locale, name)
-                 VALUES ('{app}', 'en-US', 'English name'), ('{app}', 'zh-CN', '中文名称');
-                 INSERT INTO mp_release.miniapp_host_binding(tenant_id, miniapp_id, host_app_id, state)
-                 VALUES ('{tenant}', '{app}', '{host}', 'approved');"
-            ))
-            .unwrap();
-    }
-    admin
-        .batch_execute(&format!(
-            "INSERT INTO mp_miniapp.package_artifact
-               (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes, main_size_bytes,
-                file_count, app_config, pages, uploaded_by)
-             VALUES ('{artifact}', '{tenant}', '{app}', '{}', decode(repeat('a',64),'hex'),
-                     8, 8, 1, '{{\"app\":{{\"ext\":{{\"minDiminaVersion\":\"{minimum}\"}}}}}}',
-                     ARRAY['pages/index'], 1);
-             INSERT INTO mp_miniapp.miniapp_version
-               (id, tenant_id, miniapp_id, version_name, package_id, state, submitted_by)
-             VALUES ('{version}', '{tenant}', '{app}', 'v{code}', '{artifact}', 'online', 1);
-             INSERT INTO mp_release.release
-               (tenant_id, miniapp_id, version_id, version_code, slot, state, ratio, created_by)
-             VALUES ('{tenant}', '{app}', '{version}', {code}, '{slot}', 'active', 100, 1);",
-            key.as_str()
-        ))
-        .unwrap();
-    key
 }
 
 /// Build the runtime used by the serving binary, with a restricted PostgreSQL login.
@@ -185,7 +135,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
     let tenant_id = tenant.tenant;
     admin.batch_execute(&format!(
         "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT mp_dist_app, mp_identity_app TO {role};
          GRANT SELECT ON public.__diesel_schema_migrations TO {role};
          UPDATE mp_miniapp.miniapp SET app_id = '{public_id}' WHERE id = '{app_id}';
          INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id, allowed_domains)
@@ -284,6 +234,8 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         ("CDN_SIGN_KEY_REF", cdn_key_ref),
         ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
         ("MONITORING_ENABLED", "true"),
+        ("LAUNCH_TICKET_TTL_HOURS", "6"),
+        ("DIST_LAUNCH_CHECK_RPM_PER_DEVICE", "22"),
     ];
     #[cfg(feature = "redis-cache")]
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -382,7 +334,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         expiry.timestamp_millis(),
         binding.expires_at.timestamp_millis()
     );
-    assert!((86_390..=86_400).contains(&(expiry.to_utc() - Utc::now()).num_seconds()));
+    assert!((21_590..=21_600).contains(&(expiry.to_utc() - Utc::now()).num_seconds()));
     #[cfg(feature = "redis-cache")]
     {
         let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
@@ -448,7 +400,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
             assert_eq!(body["details"]["reason"], reason);
         }
     }
-    for index in 0..30 {
+    for index in 0..22 {
         let response = send("missing_alias", quota_device, "1.8.0", 0)
             .await
             .unwrap();
@@ -461,7 +413,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         .await
         .unwrap();
     assert_eq!(limited.status().as_u16(), 429);
-    assert_eq!(limited.headers()["ratelimit-limit"], "30");
+    assert_eq!(limited.headers()["ratelimit-limit"], "22");
     let retry_after: u64 = limited.headers()["retry-after"]
         .to_str()
         .unwrap()
@@ -501,7 +453,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         .unwrap();
     for (allowed, reason, count) in [
         (true, "allowed", 2),
-        (false, "delisted", 36),
+        (false, "delisted", 28),
         (false, "suspended", 2),
         (false, "host_not_bound", 2),
         (false, "dimina_too_old", 1),
@@ -532,8 +484,10 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let other = seed_device(&mut admin, "manifest-foreign");
     let miniapp = Uuid::new_v4();
     let key = seed_manifest_release(&mut admin, &device, miniapp, "stable", 2100, "1.8.0");
-    let cold_key =
-        seed_manifest_release(&mut admin, &device, Uuid::new_v4(), "stable", 2200, "1.8.0");
+    let cold_app = Uuid::new_v4();
+    let cold_key = seed_manifest_release(&mut admin, &device, cold_app, "stable", 2200, "1.8.0");
+    let candidate_key =
+        seed_manifest_release(&mut admin, &device, cold_app, "candidate", 2201, "1.8.0");
     seed_manifest_release(&mut admin, &other, Uuid::new_v4(), "stable", 2300, "1.8.0");
     let suspended = Uuid::new_v4();
     let unbound = Uuid::new_v4();
@@ -555,21 +509,42 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
          UPDATE mp_miniapp.miniapp SET listing = 'unlisted' WHERE id = '{unlisted}';
          UPDATE mp_miniapp.miniapp SET listing = 'platform_offline' WHERE id = '{delisted}';
          DELETE FROM mp_release.miniapp_host_binding WHERE miniapp_id IN ('{unbound}', '{unlisted}');
-         UPDATE public.tenants SET default_locale = 'en-US' WHERE id = '{}';",
-        device.tenant
+         UPDATE public.tenants SET default_locale = 'en-US' WHERE id = '{}';
+         UPDATE mp_miniapp.package_artifact
+           SET app_config = jsonb_set(app_config, '{{app,entryPagePath}}', to_jsonb('pages/candidate'::text)),
+               pages = ARRAY['pages/index', 'pages/candidate']
+           WHERE storage_key = '{}';",
+        device.tenant,
+        candidate_key.as_str(),
     )).unwrap();
+    let android = seed_peer(&mut admin, &device);
+    let harmony = Uuid::new_v4();
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app SET platforms = ARRAY['ios', 'android', 'harmony'] WHERE id = '{}';
+         UPDATE mp_auth.device_key SET platform = 'android' WHERE id = '{android}';
+         INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, device_hash, public_key, platform)
+         VALUES ('{harmony}', '{}', '{}', decode(repeat('e',64),'hex'), decode(repeat('f',64),'hex'), 'harmony');",
+            device.host, device.tenant, device.host,
+        ))
+        .unwrap();
     let pool = DbPool::builder()
         .max_size(4)
         .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
         .unwrap();
-    let issued = ManifestTokenRepository::issue(
-        &mut pool.get().unwrap(),
-        device.tenant,
-        device.host,
-        device.id,
-        Utc::now(),
-    )
-    .unwrap();
+    let issue = |id| {
+        ManifestTokenRepository::issue(
+            &mut pool.get().unwrap(),
+            device.tenant,
+            device.host,
+            id,
+            Utc::now(),
+        )
+        .unwrap()
+    };
+    let issued = issue(device.id);
+    let android_token = issue(android);
+    let harmony_token = issue(harmony);
     let scratch = tempfile::tempdir().unwrap();
     let settings = AppConfig::load_from(
         scratch.path(),
@@ -593,7 +568,7 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let storage = FileStorage::new(&filesystem, &settings.storage_transfer).unwrap();
     let backend = storage.backend();
     backend.init().await.unwrap();
-    for key in [key, cold_key] {
+    for key in [key, cold_key, candidate_key] {
         backend
             .upload(
                 &settings.dist.package_bucket,
@@ -639,7 +614,7 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
         assert_eq!(data["schema_version"], 1);
         assert_eq!(data["appId"], id);
         assert_eq!(data["name"], expected_name);
-        assert_eq!(data["path"], "");
+        assert_eq!(data["path"], "pages/index");
         assert_eq!(data["versionCode"], 2100);
         assert_eq!(data["versionName"], "v2100");
         assert_eq!(data["minDimina"], "1.8.0");
@@ -667,6 +642,22 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     assert!(std::str::from_utf8(&metrics)
         .unwrap()
         .contains("mp_dimina_version_missing_total 2\n"));
+
+    for (platform, token, path) in [
+        ("android", android_token, ""),
+        ("harmony", harmony_token, "pages/index"),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!(
+                "/v1/dist/apps/alias_2100/manifest?mt={}",
+                token.token.expose()
+            ))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 200, "{platform}");
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["data"]["path"], path, "{platform} cold-start entry");
+    }
 
     for (id, code, reason) in [
         ("alias_2300", 3000, None),
@@ -720,7 +711,8 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let status = resumed.status().as_u16();
     let body: serde_json::Value = test::read_body_json(resumed).await;
     assert_eq!(status, 200, "resumed manifest response: {body}");
-    assert_eq!(body["data"]["versionCode"], 2200);
+    assert_eq!(body["data"]["versionCode"], 2201);
+    assert_eq!(body["data"]["path"], "pages/candidate");
 }
 
 /// MF-10 through MF-12 exercise Web paths and trusted Redis versions through the served route.
@@ -910,7 +902,7 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
     admin
         .batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT mp_dist_app, mp_identity_app TO {role};
          GRANT SELECT ON public.__diesel_schema_migrations TO {role};"
         ))
         .unwrap();
@@ -952,6 +944,8 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
     let settings = {
         let mut settings = settings;
         settings.extend([
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
             ("HTTP_RATE_LIMIT_BACKEND", "redis"),
             ("HTTP_RATE_LIMIT_REDIS_URL", redis_url.as_str()),
             ("REDIS_KEY_PREFIX", namespace.as_str()),
@@ -1015,6 +1009,34 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
         .path()
         .ends_with(key.as_str()));
 
+    #[cfg(feature = "redis-cache")]
+    {
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let address = format!("{namespace}mt:{}", hex::encode(issued.token.hash()));
+        let cached = redis
+            .get_bytes(&address)
+            .unwrap()
+            .expect("a successful manifest request must populate the deployment's token cache");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&cached).unwrap(),
+            serde_json::json!({
+                "tenant_id": device.tenant, "host_app_id": device.host,
+                "device_key_id": device.id,
+                "expires_at": token_times(&mut admin, issued.token.hash()).expires_at,
+            })
+        );
+        assert!((55..=60).contains(&redis.ttl(&address).unwrap()));
+        admin
+            .batch_execute(
+                "REVOKE EXECUTE ON FUNCTION mp_dist.lookup_manifest_context(bytea, timestamptz)
+              FROM mp_dist_app",
+            )
+            .unwrap();
+    }
+
     for request_index in 1..60 {
         let response = client
             .get(&nodes[request_index % node_count].1)
@@ -1051,6 +1073,68 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
     assert_eq!(error["code"], 1005);
     assert_eq!(error["error_key"], "error.rate_limited");
     assert!(mp_server::errors::ErrorCode::RateLimited.retryable());
+    #[cfg(feature = "redis-cache")]
+    {
+        admin
+            .batch_execute(
+                "GRANT EXECUTE ON FUNCTION mp_dist.lookup_manifest_context(bytea, timestamptz)
+              TO mp_dist_app",
+            )
+            .unwrap();
+        let peer = ManifestTokenRepository::issue(
+            &mut serving,
+            device.tenant,
+            device.host,
+            device.id,
+            Utc::now() - chrono::Duration::days(30) + chrono::Duration::seconds(35),
+        )
+        .unwrap();
+        let fetch = |node: usize| {
+            client
+                .get(&nodes[node].1)
+                .query(&[("mt", peer.token.expose())])
+        };
+        assert_eq!(fetch(0).send().await.unwrap().status().as_u16(), 200);
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let address = format!("{namespace}mt:{}", hex::encode(peer.token.hash()));
+        assert!((1..=35).contains(&redis.ttl(&address).unwrap()));
+        admin
+            .batch_execute(&format!(
+                "UPDATE public.tenants SET state='suspended' WHERE id='{}'",
+                device.tenant,
+            ))
+            .unwrap();
+        let suspended = fetch(1).send().await.unwrap();
+        assert_eq!(
+            suspended.json::<serde_json::Value>().await.unwrap()["code"],
+            3301
+        );
+        admin
+            .batch_execute(&format!(
+                "UPDATE public.tenants SET state='active' WHERE id='{}'",
+                device.tenant,
+            ))
+            .unwrap();
+        assert_eq!(fetch(1).send().await.unwrap().status().as_u16(), 200);
+
+        ManifestTokenRepository::revoke_for_device(
+            &mut serving,
+            device.tenant,
+            device.host,
+            device.id,
+            Utc::now(),
+        )
+        .unwrap();
+        let revoked = fetch(1).send().await.unwrap();
+        assert_eq!(revoked.status().as_u16(), 401);
+        let error: serde_json::Value = revoked.json().await.unwrap();
+        assert_eq!(error["code"], 3404);
+        assert_eq!(error["details"]["reason"], "revoked");
+        assert_eq!(redis.get_bytes(&address).unwrap(), None);
+    }
     for (mut server, _) in nodes {
         server.kill().await.unwrap();
     }

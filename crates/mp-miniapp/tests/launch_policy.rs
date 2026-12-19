@@ -10,6 +10,7 @@ use uuid::Uuid;
 fn should_allow_launch_when_eligible_stable_supports_the_device() {
     let host = Uuid::from_u128(9);
     let slot = |version_code| ReleaseSlot {
+        entry_path: "pages/index".into(),
         version_code,
         version_name: version_code.to_string(),
         storage_key: format!("{version_code}.zip"),

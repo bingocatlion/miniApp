@@ -92,7 +92,8 @@ impl P2pClient {
             )
             .await;
         self.session.require_capability("p2p")?;
-        let response = P2pPeerGetEndpointResponse::decode(result?.as_slice())
+        let response = result.map_err(SdkError::into_host_error)?;
+        let response = P2pPeerGetEndpointResponse::decode(response.as_slice())
             .map_err(|_| SdkError::SerializationError("invalid application P2P endpoint".into()))?;
         let endpoint = response
             .endpoint
@@ -131,8 +132,9 @@ impl P2pClient {
         self.session.require_capability("p2p")?;
         listener.check_running()?;
         let link = result
-            .map_err(|_| SdkError::OperationCancelled)?
-            .map_err(|_| SdkError::Timeout)??;
+            .map_err(|_| crate::SdkError::operation_cancelled())?
+            .map_err(|_| crate::SdkError::timeout())?
+            .map_err(SdkError::into_host_error)?;
         Ok(P2pConnection {
             session: self.session.clone(),
             listener,
@@ -206,7 +208,7 @@ impl P2pConnection {
             tokio::time::timeout(DIRECT_SEND_TIMEOUT, link.send(direct)).await
         }))
         .await
-        .map_err(|_| SdkError::OperationCancelled)?;
+        .map_err(|_| crate::SdkError::operation_cancelled())?;
         self.session.require_capability("p2p")?;
         self.listener.check_running()?;
         match result {
@@ -214,10 +216,12 @@ impl P2pConnection {
                 trace_id: receipt.trace_id,
                 delivery: P2pDelivery::Sent,
             }),
-            Ok(Err(crate::errors::SdkError::ConnectionError(_))) | Err(_) => {
-                self.enqueue_mailbox(envelope).await
-            }
-            Ok(Err(error)) => Err(error.into()),
+            Ok(Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::ConnectionError(_),
+                ..
+            }))
+            | Err(_) => self.enqueue_mailbox(envelope).await,
+            Ok(Err(error)) => Err(error.into_host_error()),
         }
     }
 
@@ -267,8 +271,9 @@ impl P2pConnection {
             .await;
         self.session.require_capability("p2p")?;
         let invalid = || SdkError::SerializationError("invalid P2P mailbox receipt".into());
+        let reply = reply.map_err(SdkError::into_host_error)?;
         let receipt =
-            P2pMailboxPutBatchResponse::decode(reply?.as_slice()).map_err(|_| invalid())?;
+            P2pMailboxPutBatchResponse::decode(reply.as_slice()).map_err(|_| invalid())?;
         if !receipt.success
             || receipt.accepted_item_ids.as_slice() != std::slice::from_ref(&trace_id)
             || !receipt.rejected_item_ids.is_empty()

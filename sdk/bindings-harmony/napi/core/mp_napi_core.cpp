@@ -1,6 +1,7 @@
 // NAPI-independent dispatcher and session (see mp_napi_core.h).
 #include "mp_napi_core.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -85,6 +86,29 @@ PortContext* Dispatcher::NewPortContext(void* handler_ref) {
   return port_contexts_.back().get();
 }
 
+void Dispatcher::PortCall::Complete(PortReply reply) {
+  if (!finished.exchange(true)) answer.set_value(std::move(reply));
+}
+
+void Dispatcher::ClosePortContext(PortContext* ctx) {
+  void* ref = std::exchange(ctx->handler_ref, nullptr);
+  if (ref == nullptr) return;
+  {
+    std::lock_guard<std::mutex> lock(queue_mu_);
+    for (auto& item : queue_) {
+      if (item.kind == Item::kPort && item.port->ctx == ctx) {
+        item.port->Complete({kNotInitialized, std::nullopt});
+      }
+    }
+  }
+  for (const auto& weak : active_ports_) {
+    if (auto call = weak.lock(); call && call->ctx == ctx) {
+      call->Complete({kNotInitialized, std::nullopt});
+    }
+  }
+  ReleaseRef(ref);
+}
+
 void Dispatcher::ReleaseRef(void* ref) {
   if (ref != nullptr) {
     host_->ReleaseCallback(ref);
@@ -92,14 +116,20 @@ void Dispatcher::ReleaseRef(void* ref) {
 }
 
 void Dispatcher::Enqueue(Item item, bool blocking) {
+  auto port = item.port;
   {
     std::lock_guard<std::mutex> lock(queue_mu_);
+    if (closed_.load()) {
+      if (port) port->Complete({kNotInitialized, std::nullopt});
+      return;
+    }
     queue_.push_back(std::move(item));
   }
   // Coalesce wakes: one pending wake drains everything queued before Drain swaps the queue.
   if (blocking || !wake_pending_.exchange(true)) {
     if (!waker_->Wake(blocking)) {
       MP_NAPI_ERROR("wake failed (js thread unreachable)");
+      if (port) port->Complete({kNotInitialized, std::nullopt});
     }
   }
 }
@@ -157,15 +187,18 @@ size_t Dispatcher::Drain() {
       }
       case Item::kPort: {
         PortCall& call = *item.port;
+        if (call.finished.load()) break;
         if (call.ctx->handler_ref == nullptr) {
-          call.answer.set_value({kNotInitialized, std::nullopt});
+          call.Complete({kNotInitialized, std::nullopt});
           break;
         }
-        std::string resp;
-        bool has_resp = false;
-        int32_t code = host_->CallPort(call.ctx->handler_ref, call.port, call.req, &resp, &has_resp);
-        call.answer.set_value(
-            {code, has_resp ? std::optional<std::string>(std::move(resp)) : std::nullopt});
+        active_ports_.erase(std::remove_if(active_ports_.begin(), active_ports_.end(),
+          [](const auto& active) { return active.expired(); }), active_ports_.end());
+        active_ports_.emplace_back(item.port);
+        host_->CallPort(call.ctx->handler_ref, call.port, call.req,
+          [weak = std::weak_ptr<PortCall>(item.port)](PortReply reply) {
+            if (auto pending = weak.lock()) pending->Complete(std::move(reply));
+          });
         break;
       }
     }
@@ -184,9 +217,13 @@ void Dispatcher::Close() {
   }
   for (Item& item : items) {
     if (item.kind == Item::kPort) {
-      item.port->answer.set_value({kNotInitialized, std::nullopt});
+      item.port->Complete({kNotInitialized, std::nullopt});
     }
   }
+  for (const auto& weak : active_ports_) {
+    if (auto call = weak.lock()) call->Complete({kNotInitialized, std::nullopt});
+  }
+  active_ports_.clear();
   std::vector<void*> refs;
   {
     std::lock_guard<std::mutex> lock(table_mu_);
@@ -245,6 +282,7 @@ int32_t Dispatcher::PortOnSdkThread(PortContext* ctx, const char* port, const ch
   Item item{Item::kPort, 0, 0, std::string(), call};
   Enqueue(std::move(item), true);
   if (answer.wait_for(port_timeout_) != std::future_status::ready) {
+    call->Complete({kTimeout, std::nullopt});
     MP_NAPI_ERROR("port call timed out");
     return kTimeout;
   }
@@ -326,7 +364,81 @@ void SdkSession::PrepareLaunch(void* deferred, const std::string& app_id) {
   abi_.prepare_launch(handle_, req_id, app_id.c_str(), &Dispatcher::OnResult, dispatcher_);
 }
 
+void SdkSession::BindApp(void* deferred, const std::string& app_id, const std::string& options_json) {
+  uint64_t req_id = dispatcher_->BeginRequest(deferred);
+  abi_.bind_app(handle_, req_id, app_id.c_str(), options_json.c_str(), &Dispatcher::OnResult,
+                dispatcher_);
+}
+
+std::pair<int32_t, std::string> SdkSession::AppSessionJson(const std::string& session_id) {
+  char* json = nullptr;
+  int32_t code = abi_.app_session_json(handle_, session_id.c_str(), &json);
+  return {code, TakeString(json).value_or("{}")};
+}
+
+void SdkSession::UnbindApp(void* deferred, const std::string& app_id, bool keep_data) {
+  uint64_t req_id = dispatcher_->BeginRequest(deferred);
+  abi_.unbind_app(handle_, req_id, app_id.c_str(), keep_data, &Dispatcher::OnResult, dispatcher_);
+}
+
+void SdkSession::OnHostLogout(void* deferred) {
+  uint64_t req_id = dispatcher_->BeginRequest(deferred);
+  abi_.on_host_logout(handle_, req_id, &Dispatcher::OnResult, dispatcher_);
+}
+
+void SdkSession::NativeAccountInvoke(void* deferred, const std::string& request_json) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.native_account_invoke(handle_, id, request_json.c_str(), &Dispatcher::OnResult, dispatcher_);
+}
+
+void SdkSession::UpdateHostUserToken(void* deferred, const std::string& token) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.update_host_user_token(handle_, id, token.c_str(), &Dispatcher::OnResult, dispatcher_);
+}
+
+void SdkSession::AppImInvoke(void* deferred, const std::string& session_id,
+                             const std::string& request_json) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.app_im_invoke(handle_, id, session_id.c_str(), request_json.c_str(), &Dispatcher::OnResult,
+                     dispatcher_);
+}
+
+std::pair<int32_t, uint64_t> SdkSession::AppImSubscribe(const std::string& session_id,
+                                                      void* callback_ref) {
+  uint64_t id = 0;
+  int32_t code = abi_.app_im_subscribe(handle_, session_id.c_str(), &Dispatcher::OnEvent,
+                                       dispatcher_, &id);
+  if (code == kOk && id != 0) {
+    dispatcher_->AddSubscription(id, callback_ref);
+    my_subs_[id] = true;
+  }
+  return {code, id};
+}
+
+void SdkSession::AppP2pInvoke(void* deferred, const std::string& session_id,
+                             const std::string& request_json) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.app_p2p_invoke(handle_, id, session_id.c_str(), request_json.c_str(), &Dispatcher::OnResult,
+                     dispatcher_);
+}
+
+std::pair<int32_t, uint64_t> SdkSession::AppP2pSubscribe(const std::string& session_id,
+                                                      void* callback_ref) {
+  uint64_t id = 0;
+  int32_t code = abi_.app_p2p_subscribe(handle_, session_id.c_str(), &Dispatcher::OnEvent,
+                                       dispatcher_, &id);
+  if (code == kOk && id != 0) {
+    dispatcher_->AddSubscription(id, callback_ref);
+    my_subs_[id] = true;
+  }
+  return {code, id};
+}
+
 void SdkSession::Shutdown(void* deferred) {
+  if (port_ctx_ != nullptr) {
+    dispatcher_->ClosePortContext(port_ctx_);
+    port_ctx_ = nullptr;
+  }
   uint64_t req_id = dispatcher_->BeginRequest(deferred);
   abi_.shutdown(handle_, &OnFixedResult, new FixedRequest{dispatcher_, req_id});
 }
@@ -355,6 +467,10 @@ int32_t SdkSession::VerifyLaunchTicket(const std::string& ticket, const std::str
   return abi_.verify_launch_ticket(handle_, ticket.c_str(), app_id.c_str());
 }
 
+int32_t SdkSession::CloseLaunchTicket(const std::string& ticket, const std::string& app_id) {
+  return abi_.close_launch_ticket(handle_, ticket.c_str(), app_id.c_str());
+}
+
 std::optional<std::string> SdkSession::TicketOf(const std::string& app_id) {
   return TakeString(abi_.ticket_of(handle_, app_id.c_str()));
 }
@@ -373,9 +489,7 @@ void SdkSession::Destroy() {
     MP_NAPI_INFO("sdk freed");
   }
   if (port_ctx_ != nullptr) {
-    void* ref = port_ctx_->handler_ref;
-    port_ctx_->handler_ref = nullptr;  // late Port calls now answer 9010
-    dispatcher_->ReleaseRef(ref);
+    dispatcher_->ClosePortContext(port_ctx_);
     port_ctx_ = nullptr;
   }
 }

@@ -90,6 +90,46 @@ describe('R1 single-flight refresh in the pipeline', () => {
     expect(client.authState()).toBe('authenticated');
   });
 
+  it('replays a late response for a rotated bearer without rotating the new credential again', async () => {
+    const server = createFakeServer(expiredTokenRules(ok({ access_token: 'new' })));
+    const credential = createTestCredential(server.fetch, `${BASE}${REFRESH_PATH}`, 'old');
+    const late = Promise.withResolvers<void>();
+    const client = new HttpClient({
+      surface: 'tenant', baseUrl: BASE, credential,
+      fetch: async (input, init) => {
+        const response = await server.fetch(input, init);
+        if (String(input).includes('?late=true') && response.status === 401) await late.promise;
+        return response;
+      },
+    });
+    const first = client.request(LIST, [], undefined, { query: { late: true } });
+    await client.request(LIST, [], undefined, undefined);
+    late.resolve();
+    await expect(first).resolves.toEqual({ path: LIST.path });
+    expect(server.count(REFRESH_PATH)).toBe(1);
+  });
+
+  it('does not refresh or replay a late response from a session that was replaced', async () => {
+    const server = createFakeServer(expiredTokenRules(ok({ access_token: 'new' })));
+    const credential = createTestCredential(server.fetch, `${BASE}${REFRESH_PATH}`, 'old');
+    const late = Promise.withResolvers<void>();
+    const client = new HttpClient({
+      surface: 'tenant', baseUrl: BASE, credential,
+      fetch: async (input, init) => {
+        const response = await server.fetch(input, init);
+        await late.promise;
+        return response;
+      },
+    });
+    const original = client.request(LIST, [], undefined, undefined);
+    credential.token = 'replacement';
+    late.resolve();
+    await expect(original).rejects.toMatchObject({ code: 1101 });
+    expect(server.requests).toHaveLength(1);
+    expect(credential.refreshCalls).toBe(0);
+    expect(credential.token).toBe('replacement');
+  });
+
   it('should_call_onUnauthorized_once_and_enter_reauth_required_when_refresh_returns_1101', async () => {
     const { server, client, onUnauthorized, onEvent } = setup(expiredTokenRules(fail(1101, 401)));
     const settled = await Promise.allSettled(Array.from({ length: 20 }, () => client.request(LIST, [], undefined, undefined)));

@@ -33,6 +33,8 @@ pub mod manifest;
 pub mod manifest_rotation;
 #[cfg(feature = "miniapp-distribution")]
 pub mod manifest_token;
+#[cfg(feature = "miniapp-sdk-oauth")]
+mod native_account;
 #[cfg(feature = "diesel-backend")]
 mod native_login;
 pub mod oauth;
@@ -44,6 +46,8 @@ pub mod push_credentials;
 mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]
 mod sdk_token;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub use sdk_token::IdTokenRuntime;
 pub mod state;
 pub mod tenancy;
 #[cfg(feature = "diesel-backend")]

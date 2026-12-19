@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-02",
+  "gate": "F7 13.2 iOS BR-06",
+  "host": {
+    "hardware": "Apple M4 Pro arm64",
+    "macos": "27.2.1",
+    "xcode": "27.2 (27B48)"
+  },
+  "runtime": {
+    "device": "iPhone 17e Simulator",
+    "os": "iOS 27.2",
+    "dimina": "1.8.0",
+    "configuration": "Release"
+  },
+  "local_distribution": "loopback MockDist launch fixture",
+  "request": "MPAuth.__hello",
+  "worker_successful_callbacks": 1032,
+  "warmup": 32,
+  "clock": "DispatchTime uptime nanoseconds",
+  "percentile": "nearest-rank",
+  "budget_ns": 1000000,
+  "actual_handler": {
+    "thread": "Dimina JavaScriptCore service thread",
+    "samples": 1000,
+    "main": 0,
+    "p50_ns": 6167,
+    "p95_ns": 8792,
+    "p99_ns": 15792,
+    "max_ns": 41792
+  },
+  "actual_reply": {
+    "thread": "iOS MainActor",
+    "samples": 1000,
+    "main": 1000,
+    "p50_ns": 9875,
+    "p95_ns": 14125,
+    "p99_ns": 23958,
+    "max_ns": 54750
+  },
+  "xctest": {
+    "red": {
+      "failed": 1,
+      "cause": "missing native BR-06 handler report",
+      "seconds": 25.589
+    },
+    "green": {
+      "passed": 1,
+      "seconds": 15.69
+    },
+    "original_bridge_launch_and_refusal": {
+      "passed": 1,
+      "seconds": 16.532
+    }
+  },
+  "artifacts": {
+    "native_sdk_source": "32160e72",
+    "native_sdk_sha256": "104048542c3cab6669b4657e063f48ef787039843d3855ff7f21f1c3b4af7fad",
+    "dimina_source_archive_sha256": "57f5d28f3e10117f821a7efecc0ca432fa31168770ade657671d813685d56ffa",
+    "worker_package_sha256": "0a9b5c8693f2878c8938e194d8c8d542ecc16b0746555d5d8cc6bc83ba832b16",
+    "release_host_executable_sha256": "70633d5ea198d2ab52981bc4d413487b08f9bb5241d9c60bb7f7e39f44e3486d"
+  },
+  "static_binding_scan": "no block_on",
+  "pending": [
+    "physical iOS",
+    "iOS full bridge fixture matrix",
+    "non-iOS platform gates"
+  ]
+}

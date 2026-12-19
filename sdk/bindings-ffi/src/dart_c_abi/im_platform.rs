@@ -37,12 +37,15 @@ impl PlatformImDeviceSigner for DartPlatformImSigner {
     fn sign_im_device_proof(&self, input: Vec<u8>) -> FfiResult<Vec<u8>> {
         let (sender, receiver) = mpsc::sync_channel(1);
         let id = {
-            let mut state = self.0.lock().map_err(|_| SdkError::Internal)?;
-            let notify = state.notify.ok_or(SdkError::OperationCancelled)?;
+            let mut state = self.0.lock().map_err(|_| SdkError::internal())?;
+            let notify = state.notify.ok_or_else(SdkError::operation_cancelled)?;
             if state.proof.is_some() {
-                return Err(SdkError::AlreadyExists);
+                return Err(SdkError::already_exists());
             }
-            let id = state.next_id.checked_add(1).ok_or(SdkError::Internal)?;
+            let id = state
+                .next_id
+                .checked_add(1)
+                .ok_or_else(SdkError::internal)?;
             state.next_id = id;
             let size = input.len();
             state.proof = Some(Proof {
@@ -56,14 +59,14 @@ impl PlatformImDeviceSigner for DartPlatformImSigner {
         };
         match receiver.recv_timeout(Duration::from_secs(10)) {
             Ok(Some(signature)) => Ok(signature.to_vec()),
-            Ok(None) => Err(SdkError::AuthenticationError),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(SdkError::OperationCancelled),
+            Ok(None) => Err(SdkError::authentication_error()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(SdkError::operation_cancelled()),
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                let mut state = self.0.lock().map_err(|_| SdkError::Internal)?;
+                let mut state = self.0.lock().map_err(|_| SdkError::internal())?;
                 if state.proof.as_ref().is_some_and(|proof| proof.id == id) {
                     state.proof.take();
                 }
-                Err(SdkError::Timeout)
+                Err(SdkError::timeout())
             }
         }
     }
@@ -322,7 +325,7 @@ mod tests {
         }
         assert!(matches!(
             worker.join().unwrap(),
-            Err(SdkError::AuthenticationError)
+            Err(SdkError::AuthenticationError { .. })
         ));
 
         let next = Arc::clone(&signer);
@@ -331,11 +334,11 @@ mod tests {
         unsafe { mp_sdk_ffi_im_platform_signer_close(raw) };
         assert!(matches!(
             worker.join().unwrap(),
-            Err(SdkError::OperationCancelled)
+            Err(SdkError::OperationCancelled { .. })
         ));
         assert!(matches!(
             signer.sign_im_device_proof(vec![9]),
-            Err(SdkError::OperationCancelled)
+            Err(SdkError::OperationCancelled { .. })
         ));
     }
 }

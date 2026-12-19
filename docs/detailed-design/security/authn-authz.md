@@ -7,7 +7,7 @@
 
 | 主体 | 入口 / aud | 凭据 | 生命周期（默认值） | 存储 | 撤销 |
 |---|---|---|---|---|---|
-| 开发者（`users.account_kind=developer`） | `/api/v1/dev`，aud `mp-dev` | 邮箱 + 口令（argon2id）→ JWT access + 不透明 refresh `mpcr_`；`Claims` 字段见 `services/mp-identity.md` §3（`iss, jti, sub, uid, tenant_id, aud, kind, sid, mfa, token_type, iat, exp`） | access 1h；refresh 7d；无空闲限制 | 前端内存 + `localStorage`（D18 首版）；服务端 `auth_refresh_sessions` [搬] | `auth.logout` 删会话；改密全吊销；refresh 轮换 |
+| 开发者（`users.account_kind=developer`） | `/api/v1/dev`，aud `mp-dev` | 邮箱 + 口令（argon2id）→ JWT access + 不透明 refresh `mpcr_`；`Claims` 字段见 `services/mp-identity.md` §3（`iss, jti, sub, uid, tenant_id, aud, kind, sid, mfa, token_type, iat, exp`） | access 1h；refresh 7d；无空闲限制 | 前端内存 + `localStorage`（D18 首版）；服务端 `mp_identity.console_session` 与 `mp_identity.console_refresh_token` | `auth.logout` 吊销当前会话；改密吊销其他会话；refresh 轮换 |
 | 租户人员（`tenant_staff`） | `/api/v1/tenant`，aud `mp-tenant`；租户自定义域名登录 | 同上；Owner / Admin 强制 TOTP | access 1h；refresh 空闲 2h、绝对 12h | 同上 | 同上 + TenantOwner 可踢出成员 |
 | 平台运营（`operator`） | `/api/v1/admin`，aud `mp-ops`；企业网入口 | 同上；全员强制 TOTP；高危动作 step-up | access 30 分钟；空闲 30 分钟；绝对 8h | 同上 | PlatformAdmin 禁用账号；`UserDisabled`（1200） |
 | 终端用户（`mp_auth.mp_user`） | `/oauth2/*`，`/v1/open/*` | 设备会话（`device_key` Ed25519，私钥在系统安全存储）+ 宿主映射 `host_user_token` 或原生账号（手机 / 邮箱 + 口令 / OTP）；每小程序一族 `mpat_` / `mprt_` | 设备会话 `mpdv_` 24h（到期由设备私钥静默重建）；`mpat_` 15 分钟；`mprt_` 30 天滑动 / 90 天上限（仅 `offline_access`）；`host_user_token` 默认 7 天（`ttl` ≤ 30d） | 端侧安全存储；服务端只存 SHA-256 | consent 撤销 / 设备吊销 / 宿主 `host_sessions.revoke` / 用户删除 → 族吊销 ≤ 5s |
@@ -25,8 +25,8 @@
 
 | token | 格式 | 服务端存储 | 校验 |
 |---|---|---|---|
-| 控制台 access | JWT HS256（首版），claims 见 `services/mp-identity.md` §3（`sub` = `mp_usr_` ref，`sid` = `auth_refresh_sessions.id`） | 无（无状态）+ `auth_refresh_sessions` 存在性检查（吊销可见） | 签名 + aud + exp + 会话存在 |
-| 控制台 refresh | 32 字节 CSPRNG base64url，前缀 `mpcr_` | `auth_refresh_sessions.token_hash` [搬] | 单飞刷新；重用 → 该会话吊销 |
+| 控制台 access | JWT HS256，claims 见 `services/mp-identity.md` §3（`sub` = `mp_usr_` ref，`sid` = `mp_identity.console_session.id`） | JWT 签发后通过持久会话检查吊销状态 | 签名 + aud + exp + 会话有效 |
+| 控制台 refresh | 32 字节 CSPRNG base64url，前缀 `mpcr_` | `mp_identity.console_refresh_token.token_hash` | 单飞刷新；重用 → 该会话吊销 |
 | `mpat_` | 32 字节 CSPRNG，前缀 `mpat_` | `mp_auth.access_token(token_hash PK, kind, scopes, refresh_family_id, generation)` | hash 查表；`revoked_at IS NULL`；`expires_at` |
 | `mprt_` | 同上，前缀 `mprt_` | `mp_auth.refresh_token(token_hash, family_id, generation, used_at)` | `used_at IS NULL` 否则整族 `revoked(reason=reuse)` |
 | `id_token` | JWT RS256，`kid` 来自 `signing_key`，`iss` = 租户 issuer（`auth_issuer` 自定义域名或 `https://auth.{tenant_ref}.{PLATFORM_AUTH_BASE_DOMAIN}`），claims 见 `services/mp-auth.md` §9，`exp` 15 分钟 | 不存 | 开发者用 JWKS 本地验签 |

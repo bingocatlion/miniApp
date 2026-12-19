@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use actix_web::{
     http::header::CACHE_CONTROL,
     middleware::{from_fn, DefaultHeaders},
-    web, HttpRequest,
+    web, HttpMessage, HttpRequest,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -21,8 +21,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    device_registration::verified_device_scope, host_signature::verify_configured,
-    issuer_host::request_host, Envelope,
+    device_registration::verified_device_scope,
+    host_signature::{verify_configured, HostContext},
+    issuer_host::request_host,
+    Envelope,
 };
 use crate::{
     db::DbPool,
@@ -63,6 +65,12 @@ impl DeviceChallengeRuntime {
             platform_base_domain,
             clock,
         }
+    }
+
+    /// Uses the same deployment-isolated Redis cache for expiring OAuth proofs.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) fn cache(&self) -> &CacheClient {
+        &self.cache
     }
 }
 
@@ -169,6 +177,11 @@ impl Handle<OauthDeviceSession> for IssueSession {
         body: OauthDeviceSessionRequest,
     ) -> Result<OauthDeviceSessionResponse, Self::Error> {
         let scope = verified_device_scope(&request)?;
+        let host_key_environment = request
+            .extensions()
+            .get::<HostContext>()
+            .map(|host| host.environment.clone())
+            .ok_or_else(|| JsonApiError::new(ErrorCode::HostKeyInvalid))?;
         let device_key_id = PublicIdKind::DeviceKey
             .decode(&body.device_key_ref)
             .map(Uuid::from_u128)
@@ -215,8 +228,12 @@ impl Handle<OauthDeviceSession> for IssueSession {
         let address = format!("mp:devch:{}", body.challenge);
         let expected = device_key_id.to_string();
         let mut cache = cache_timeout("challenge connection", runtime.cache.connect()).await?;
-        let bound: Option<String> = cache_timeout("challenge read", cache.get(&address)).await?;
-        if bound.as_deref() != Some(expected.as_str()) {
+        let Some((bound, expires_at)) =
+            cache_timeout("challenge read", cache.get_expiring::<String>(&address)).await?
+        else {
+            return Err(invalid_proof("challenge_invalid"));
+        };
+        if bound != expected || expires_at <= runtime.clock.now().timestamp_millis() {
             return Err(invalid_proof("challenge_invalid"));
         }
         let verifier = VerifyingKey::from_bytes(&public_key)
@@ -227,12 +244,15 @@ impl Handle<OauthDeviceSession> for IssueSession {
             .verify_strict(&message, &Signature::from_bytes(&signature))
             .map_err(|_| invalid_proof("signature_invalid"))?;
 
-        let consumed: Option<String> =
-            cache_timeout("challenge consume", cache.get_delete(&address)).await?;
-        if consumed.as_deref() != Some(expected.as_str()) {
+        let consumed = cache_timeout(
+            "challenge consume",
+            cache.delete_if_value(&address, expected.as_bytes()),
+        )
+        .await?;
+        let now = runtime.clock.now();
+        if !consumed || expires_at <= now.timestamp_millis() {
             return Err(invalid_proof("challenge_invalid"));
         }
-        let now = runtime.clock.now();
         let pool = runtime.pool.clone();
         let issued = web::block(move || {
             let mut connection = pool.get().map_err(RepositoryError::from)?;
@@ -242,6 +262,7 @@ impl Handle<OauthDeviceSession> for IssueSession {
                 device_key_id,
                 &public_key,
                 host_token_hash.as_ref(),
+                &host_key_environment,
                 now,
             )
         })

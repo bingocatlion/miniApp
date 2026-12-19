@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-04",
+  "checkoutRevision": "735e5ee12ed10af2bf1653fd7f03a1ebb45d4480",
+  "environment": "Local Docker PostgreSQL 17, Redis, and MinIO test fixture; local signed package storage",
+  "scope": "Direct HTTP with signed host requests and per-platform device registration; no host UI run in this check",
+  "coreMigrationsApplied": 94,
+  "restrictedDatabaseReadiness": "ready",
+  "webManifestCondition": "Sample native ZIP seeded without compiled Web assets or a CDN prefix",
+  "sample": {
+    "app_alias": "wx92269e3b2f304afc",
+    "version_name": "1.0.66",
+    "version_code": 1000,
+    "sha256": "2c2d9ad1ec4de8176f5e1db43ea7d5560845f8a5bcf002d262ea38a1291f56b3"
+  },
+  "firstSeedIncludedHostSecret": true,
+  "repeatSeedOmittedHostSecret": true,
+  "otherReceiptFieldsIdentical": true,
+  "hostSessionIssue": 200,
+  "platforms": {
+    "android": {
+      "registration": 200,
+      "launch": 200,
+      "ticketPrefix": "mplt_",
+      "manifest": 200,
+      "packageDownload": 200,
+      "packageDigestMatches": true
+    },
+    "ios": {
+      "registration": 200,
+      "launch": 200,
+      "ticketPrefix": "mplt_",
+      "manifest": 200,
+      "packageDownload": 200,
+      "packageDigestMatches": true
+    },
+    "harmony": {
+      "registration": 200,
+      "launch": 200,
+      "ticketPrefix": "mplt_",
+      "manifest": 200,
+      "packageDownload": 200,
+      "packageDigestMatches": true
+    },
+    "web": {
+      "registration": 200,
+      "launch": 200,
+      "ticketPrefix": "mplt_",
+      "manifest": 503
+    }
+  }
+}

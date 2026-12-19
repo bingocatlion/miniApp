@@ -7,18 +7,20 @@
  * `credentials` (Bearer first, D18), no `success:false` legacy envelope. Error shaping follows
  * `createSdkRequestError` (services.impl.ts:3307-3337) but yields {@link ConsoleSdkError}.
  */
-import type { CredentialProvider } from '../credential';
-import { ConsoleSdkError, localError, LOCAL_ERROR_CODES, type PendingApproval } from '../errors';
-import { EventHub, type SdkEvent, type SdkEventListener } from '../events';
-import type { Call, CallOptions } from '../generated/dev';
-import { newTraceId, traceparent } from '../ids';
-import { noopLogger, redactHeaders, type SdkLogger } from '../logger';
-import { SDK_VERSION } from '../version';
-import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor';
-import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit';
-import { RefreshGate } from './refresh-gate';
-import { RETRY_POLICY, backoffDelayMs, isAutoRetryable, isReadTransportRetryable, sleep } from './retry';
-import { assertRevision, isFormData, isPlainObject, prepareBody, type PreparedBody } from './mutation';
+import type { CredentialProvider } from '../credential.js';
+import { ConsoleSdkError, localError, LOCAL_ERROR_CODES, type PendingApproval } from '../errors.js';
+import { EventHub, type SdkEvent, type SdkEventListener } from '../events.js';
+import type { Call, CallOptions } from '../generated/dev.js';
+import { newTraceId, traceparent } from '../ids.js';
+import { noopLogger, redactHeaders, type SdkLogger } from '../logger.js';
+import { SDK_VERSION } from '../version.js';
+import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor.js';
+import { unwrapResponseData } from './envelope.js';
+import type { Envelope as GeneratedEnvelope } from './management.js';
+import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit.js';
+import { RefreshGate } from './refresh-gate.js';
+import { RETRY_POLICY, backoffDelayMs, isAutoRetryable, isReadTransportRetryable, serverRetryDelayMs, sleep } from './retry.js';
+import { assertRevision, isFormData, isPlainObject, prepareBody, type PreparedBody } from './mutation.js';
 
 /** Default request timeout (pipeline step 5). */
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -35,6 +37,15 @@ export interface ConsoleCallOptions extends CallOptions {
   timeoutMs?: number;
 }
 
+/** A generated native exchange that preserves the browser request and response semantics. */
+export type NativeExchange = (url: URL, init: RequestInit) => Promise<Response>;
+
+/** Outcome retained for requests that were already in flight during a refresh. */
+interface RefreshOutcome {
+  rejected: string | null;
+  rotated: string | null;
+}
+
 /** Options of one pipeline (one per SDK instance). */
 export interface HttpClientOptions {
   surface: Surface;
@@ -46,6 +57,8 @@ export interface HttpClientOptions {
   tenantId?: string | null;
   /** fetch implementation (tests inject a fake) */
   fetch?: typeof fetch;
+  /** Resolves an optional native browser transport for one generated method. */
+  resolveTransport?: (method: MethodDescriptor, args: readonly string[]) => NativeExchange | Promise<NativeExchange | undefined> | undefined;
   logger?: SdkLogger;
   /** called once per failed refresh (ReauthRequired) */
   onUnauthorized?: () => void;
@@ -57,22 +70,15 @@ export interface HttpClientOptions {
   uploadTimeoutMs?: number;
 }
 
-/** Response envelope (api-conventions.md §2). */
-interface Envelope {
-  code?: unknown;
-  message?: unknown;
-  error_key?: unknown;
-  request_id?: unknown;
-  details?: unknown;
-  data?: unknown;
-  pagination?: unknown;
-}
+/** Unvalidated response fields from the generated envelope and pagination convention. */
+type Envelope = Partial<Record<keyof GeneratedEnvelope<unknown> | 'pagination', unknown>>;
 
 /** Management readiness of an instance (console-sdk.md §2 `ReadinessSnapshot.management`). */
 export type AuthState = 'authenticated' | 'reauth_required' | 'anonymous';
 
 /** Method id of the refresh endpoint: a 1101 on it is never refreshed (no recursion). */
 const REFRESH_METHOD_ID = 'auth.refresh';
+const LOGOUT_METHOD_ID = 'auth.logout';
 
 /** Outcome of one HTTP exchange. */
 type Attempt = { ok: true; value: unknown } | { ok: false; error: ConsoleSdkError; headers?: Headers };
@@ -107,6 +113,9 @@ export class HttpClient {
   private readonly limits: RateLimitMonitor;
   private readonly onUnauthorized: (() => void) | undefined;
   private readonly instanceKey: string | undefined;
+  private readonly resolveTransport: HttpClientOptions['resolveTransport'];
+  private lastRefresh: RefreshOutcome | undefined;
+  private refreshingBearer: string | null = null;
 
   /**
    * @param o pipeline options
@@ -119,6 +128,7 @@ export class HttpClient {
     this.events = new EventHub((err, e) => this.logger.warn('console_sdk.event_listener_failed', { event: e.name, error: String(err) }));
     if (o.onEvent) this.events.on(o.onEvent);
     this.doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
+    this.resolveTransport = o.resolveTransport;
     this.locale = o.locale;
     this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.uploadTimeoutMs = o.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS;
@@ -169,19 +179,41 @@ export class HttpClient {
     assertRevision(d, body);
     const prepared = prepareBody(d, body, opts?.requestId);
     const traceId = newTraceId();
+    const tenant = this.surface === 'ops' ? this.tenant : null;
     this.logger.debug('console_sdk.call', { method_id: d.id, method: d.method, path: url.pathname, request_id: prepared.requestId });
     let refreshed = false;
     let retries = 0;
     let transportRetries = 0;
     let r: Attempt;
+    let logoutToken = d.id === LOGOUT_METHOD_ID ? this.credential.getAccessToken() : undefined;
+    let replayBearer: string | undefined;
     for (;;) {
-      r = await this.send(d, url, prepared, opts, traceId);
+      const selected = this.resolveTransport?.(d, pathArgs);
+      const tokenAtLoad = this.credential.getAccessToken();
+      const transport = typeof selected === 'function' || selected === undefined ? selected : await selected;
+      if (this.lifetime.signal.aborted) throw localError(LOCAL_ERROR_CODES.NotInitialized, { method_id: d.id });
+      const bearer = this.credential.getAccessToken();
+      if (logoutToken !== undefined && logoutToken !== bearer) {
+        throw localError(1102, { reason: 'logout_session_changed' });
+      }
+      if (selected && typeof selected !== 'function' && tokenAtLoad !== bearer) {
+        throw localError(LOCAL_ERROR_CODES.Cancelled, { reason: 'console_session_changed_during_wasm_load' });
+      }
+      if (replayBearer !== undefined && replayBearer !== bearer) {
+        throw localError(LOCAL_ERROR_CODES.Cancelled, { reason: 'console_session_changed_during_retry' });
+      }
+      const refreshBeforeSend = this.lastRefresh;
+      r = await this.send(d, url, prepared, opts, traceId, tenant, bearer, transport);
       if (r.ok) break;
+      if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) break;
       const err = r.error;
       if (err.retryClass === 'R1' && !refreshed && d.id !== REFRESH_METHOD_ID) {
         refreshed = true;
-        if (await this.refreshToken()) continue;
-        break;
+        const rotated = await this.refreshToken(bearer, refreshBeforeSend);
+        if (!rotated) break;
+        replayBearer = rotated;
+        if (logoutToken !== undefined) logoutToken = rotated;
+        continue;
       }
       const pending = this.pendingApprovalOf(err);
       if (pending) {
@@ -240,21 +272,41 @@ export class HttpClient {
   /**
    * R1: joins the instance's single-flight refresh. On failure the instance enters `reauth_required`,
    * `onUnauthorized` runs once per failed flight and a `console.sdk.reauth_required` event is emitted.
-   * @returns true when a new token is available
+   * @param rejected bearer used on the rejected request
+   * @param beforeSend latest completed refresh when that request was sent
+   * @returns the rotated access token, or null when refresh fails
    */
-  private async refreshToken(): Promise<boolean> {
+  private async refreshToken(rejected: string | null, beforeSend: RefreshOutcome | undefined): Promise<string | null> {
+    const current = this.credential.getAccessToken();
+    const completed = this.lastRefresh;
+    if (completed && completed !== beforeSend && completed.rejected === rejected) {
+      return completed.rotated === current ? current : null;
+    }
+    if (current !== rejected || (this.gate.inflight && this.refreshingBearer !== rejected)) return null;
     this.logger.info('console_sdk.refresh_join', { surface: this.surface, inflight: this.gate.inflight });
     const token = await this.gate.run(
-      () => this.credential.refresh(),
+      async () => {
+        this.refreshingBearer = rejected;
+        let rotated: string | null = null;
+        try {
+          rotated = (await this.credential.refresh())?.trim() || null;
+          return rotated;
+        } finally {
+          this.lastRefresh = { rejected, rotated };
+        }
+      },
       () => {
+        const session = this.credential.getAccessToken();
+        if (session !== null && session !== rejected) return;
         this.reauthRequired = true;
         this.logger.warn('console_sdk.reauth_required', { surface: this.surface });
         this.emit('console.sdk.reauth_required', { surface: this.surface }, this.instanceKey);
         this.onUnauthorized?.();
       },
     );
-    if (token) this.reauthRequired = false;
-    return token !== null;
+    if (!token || token !== this.credential.getAccessToken()) return null;
+    this.reauthRequired = false;
+    return token;
   }
 
   /**
@@ -263,17 +315,18 @@ export class HttpClient {
    * @param traceId trace id of the call
    * @param jsonBody true when a JSON body is sent
    * @param requestId mutation request id (`X-Request-Id`)
+   * @param tenant tenant snapshot for the logical call
+   * @param token bearer used for this exchange
    */
-  protected headersFor(d: MethodDescriptor, traceId: string, jsonBody: boolean, requestId: string | undefined): Record<string, string> {
+  protected headersFor(d: MethodDescriptor, traceId: string, jsonBody: boolean, requestId: string | undefined, tenant: string | null, token: string | null): Record<string, string> {
     const h: Record<string, string> = {
       Accept: 'application/json',
       'Accept-Language': this.locale ?? globalThis.navigator?.language ?? DEFAULT_LOCALE,
       'X-SDK-Version': SDK_VERSION,
       traceparent: traceparent(traceId),
     };
-    const token = this.credential.getAccessToken();
     if (token) h.Authorization = `Bearer ${token}`;
-    if (this.surface === 'ops' && this.tenant) h['X-Tenant-Id'] = this.tenant;
+    if (tenant) h['X-Tenant-Id'] = tenant;
     if (jsonBody) h['Content-Type'] = 'application/json';
     if (requestId !== undefined && isMutation(d)) h['X-Request-Id'] = requestId;
     return h;
@@ -286,13 +339,16 @@ export class HttpClient {
    * @param prepared prepared body and request id
    * @param opts call options
    * @param traceId trace id
+   * @param tenant tenant snapshot for the logical call
+   * @param bearer token snapshot for the exchange
+   * @param transport optional catalog-bound native exchange
    */
-  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string): Promise<Attempt> {
+  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string, tenant: string | null, bearer: string | null, transport?: NativeExchange): Promise<Attempt> {
     const { body, requestId } = prepared;
     const isForm = isFormData(body);
     const sendBody = isMutation(d) && body !== undefined;
     const jsonBody = sendBody && !isForm;
-    const headers = this.headersFor(d, traceId, jsonBody, requestId);
+    const headers = this.headersFor(d, traceId, jsonBody, requestId, tenant, bearer);
     const timeout = opts?.timeoutMs ?? (d.upload || isForm ? this.uploadTimeoutMs : this.timeoutMs);
     const timeoutCtl = new AbortController();
     const timer = setTimeout(() => timeoutCtl.abort(new DOMException('timeout', 'TimeoutError')), timeout);
@@ -300,9 +356,10 @@ export class HttpClient {
     this.logger.debug('console_sdk.http_request', { method_id: d.id, url: url.pathname, headers: redactHeaders(headers) });
     let res: Response;
     try {
-      res = await this.doFetch(url, {
+      res = await (transport ?? this.doFetch)(url, {
         method: d.method,
         headers,
+        credentials: 'omit',
         body: !sendBody ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
         signal: AbortSignal.any(signals),
       });
@@ -347,25 +404,28 @@ export class HttpClient {
       env = null; // non-JSON body (gateway page): mapped from the HTTP status below
     }
     const headerRequestId = res.headers.get('X-Request-Id') ?? undefined;
+    const delay = serverRetryDelayMs(res.headers, Date.now());
+    const retryAfterMs = delay !== undefined && Number.isFinite(delay) ? delay : undefined;
     if (!env || typeof env.code !== 'number') {
       if (res.ok) return { ok: true, value: env ?? undefined };
       const error = new ConsoleSdkError({
         code: codeOfBareStatus(res.status),
         message: `HTTP ${res.status}`,
         httpStatus: res.status,
+        retryAfterMs,
         ...(headerRequestId === undefined ? {} : { requestId: headerRequestId }),
       });
       return { ok: false, error, headers: res.headers };
     }
     if (env.code === 0) {
-      const value = env.pagination !== undefined ? { items: env.data, pagination: env.pagination } : env.data;
-      return { ok: true, value };
+      return { ok: true, value: unwrapResponseData(env.data, env.pagination) };
     }
     const requestId = typeof env.request_id === 'string' ? env.request_id : headerRequestId;
     const error = new ConsoleSdkError({
       code: env.code,
       message: typeof env.message === 'string' ? env.message : '',
       httpStatus: res.status,
+      retryAfterMs,
       ...(typeof env.error_key === 'string' ? { errorKey: env.error_key } : {}),
       ...(requestId === undefined ? {} : { requestId }),
       ...(isPlainObject(env.details) ? { details: env.details } : {}),

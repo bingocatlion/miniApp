@@ -1,0 +1,140 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 13.2 Web extension stream setup",
+  "sourceBaseRevision": "76bf384a0bbe3b426f0d997cc810e40d86834979",
+  "diminaRevision": "b61ace74ae15555e981c31b910d899d0b281ddeb",
+  "scope": "Loopback Dimina browser contracts and macOS Harmony N-API reference",
+  "synchronousHandlerBudgetMsExclusive": 1,
+  "control": {
+    "webkitAuthStreamP99Ms": 1.14,
+    "webkitRepeatAuthStreamP99Ms": 0.58,
+    "unitFailure": "WASM stream registration started once before dispatch returned"
+  },
+  "web": {
+    "hostBridgeSha256": "59cf5c4b2977bd6d01304ac44a7d352ac1e1be21db2ab9a1e2b1822920a3cb6b",
+    "wasmArtifacts": [
+      {
+        "features": "host,js,single-threaded",
+        "sha256": "c939051e293ba30fcd2a72a1b9e33f88bda85c3287b9b04e38dd0a30132f3ee0"
+      },
+      {
+        "features": "host,js,single-threaded,im",
+        "sha256": "492b9d0760a8e544ab7acdb0dab41f798d50af2775d71303622cd1da095437e4"
+      }
+    ],
+    "results": [
+      {
+        "browser": "Chrome",
+        "version": "158.0.8127.108",
+        "measurements": {
+          "hello": {
+            "samples": 1000,
+            "p50Ms": 0.015,
+            "p95Ms": 0.03,
+            "p99Ms": 0.065
+          },
+          "launchInfo": {
+            "samples": 1000,
+            "p50Ms": 0.015,
+            "p95Ms": 0.03,
+            "p99Ms": 0.055
+          },
+          "ticketMismatch": {
+            "samples": 1000,
+            "p50Ms": 0.005,
+            "p95Ms": 0.015,
+            "p99Ms": 0.025
+          },
+          "authStream": {
+            "samples": 1000,
+            "p50Ms": 0,
+            "p95Ms": 0.005,
+            "p99Ms": 0.01
+          }
+        },
+        "testsPassed": 8
+      },
+      {
+        "browser": "WebKit",
+        "version": "27.2",
+        "measurements": {
+          "hello": {
+            "samples": 1000,
+            "p50Ms": 0,
+            "p95Ms": 0.02,
+            "p99Ms": 0.04
+          },
+          "launchInfo": {
+            "samples": 1000,
+            "p50Ms": 0,
+            "p95Ms": 0.02,
+            "p99Ms": 0.04
+          },
+          "ticketMismatch": {
+            "samples": 1000,
+            "p50Ms": 0,
+            "p95Ms": 0.02,
+            "p99Ms": 0.02
+          },
+          "authStream": {
+            "samples": 1000,
+            "p50Ms": 0,
+            "p95Ms": 0.02,
+            "p99Ms": 0.02
+          }
+        },
+        "testsPassed": 8
+      }
+    ],
+    "unitTestsPassed": 16,
+    "bridgeCatalogEntriesPerBrowser": 81,
+    "typescriptBuildPassed": true
+  },
+  "harmonyReference": {
+    "runtime": "macOS Node N-API",
+    "nativeArchiveSha256": "ec46124d4f3282ec07d411f629923c01d5dbc8f90f3c4957bbaf0a1337a52e80",
+    "warmupPerCase": 32,
+    "cases": [
+      {
+        "outcome": "authorized",
+        "handler": {
+          "samples": 1000,
+          "p50Ms": 0.00925,
+          "p95Ms": 0.0215,
+          "p99Ms": 0.035041,
+          "maxMs": 0.106708
+        },
+        "callback": {
+          "samples": 1000,
+          "p50Ms": 0.000625,
+          "p95Ms": 0.001417,
+          "p99Ms": 0.005291,
+          "maxMs": 0.024958
+        }
+      },
+      {
+        "outcome": "ticket_mismatch",
+        "handler": {
+          "samples": 1000,
+          "p50Ms": 0.009,
+          "p95Ms": 0.013792,
+          "p99Ms": 0.029208,
+          "maxMs": 0.126417
+        },
+        "callback": {
+          "samples": 1000,
+          "p50Ms": 0.000459,
+          "p95Ms": 0.001042,
+          "p99Ms": 0.002042,
+          "maxMs": 0.02
+        }
+      }
+    ]
+  },
+  "bindingBlockOnMatches": 0,
+  "pending": [
+    "Safari app run",
+    "Harmony NEXT ArkTS thread measurement",
+    "F7 device matrix"
+  ]
+}

@@ -7,6 +7,9 @@ mod pg_test_db;
 #[cfg(feature = "analytics-clickhouse")]
 #[path = "support/analytics_clickhouse.rs"]
 mod analytics_clickhouse;
+#[cfg(feature = "analytics-clickhouse")]
+#[path = "support/fixture_proxy.rs"]
+mod fixture_proxy;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -585,15 +588,23 @@ async fn configured_clickhouse_flushes_through_one_shared_runtime() {
     use mp_server::analytics::{AnalyticsBackend, AnalyticsRuntime};
     use mp_server::config::{AnalyticsConfig, ClickHouseConfig};
     use mp_server::health::{evaluate, HealthProbes};
+    use mp_server::monitoring::SystemMetrics;
 
     let ctx = fixture("analytics_runtime_clickhouse");
     let (admin, client, database) = analytics_clickhouse::fixture().await;
+    let mut endpoint =
+        reqwest::Url::parse(&std::env::var("MP_TEST_CLICKHOUSE_URL").unwrap()).unwrap();
+    assert_eq!(endpoint.host_str(), Some("127.0.0.1"));
+    let upstream = endpoint.socket_addrs(|| None).unwrap()[0];
+    let proxy = fixture_proxy::FixtureProxy::start(upstream).await;
+    let address = proxy.address;
+    endpoint.set_port(Some(address.port())).unwrap();
     let runtime = Arc::new(
         AnalyticsRuntime::new(
             AnalyticsBackend::ClickHouse,
             &AnalyticsConfig {
                 clickhouse: ClickHouseConfig {
-                    url: std::env::var("MP_TEST_CLICKHOUSE_URL").unwrap(),
+                    url: endpoint.to_string(),
                     database: database.clone(),
                     user: std::env::var("MP_TEST_CLICKHOUSE_USER")
                         .unwrap_or_else(|_| "default".into()),
@@ -616,20 +627,63 @@ async fn configured_clickhouse_flushes_through_one_shared_runtime() {
         json!({"aud":"mp-ops","uid_hash":"ab".repeat(32)}),
         now,
     );
+    #[derive(QueryableByName)]
+    struct OutboxCreatedAt {
+        #[diesel(sql_type = Timestamptz)]
+        created_at: DateTime<Utc>,
+    }
+    let created = sql_query("SELECT created_at FROM mp_analytics.analytics_outbox WHERE id = $1")
+        .bind::<BigInt, _>(id)
+        .get_result::<OutboxCreatedAt>(&mut conn)
+        .unwrap()
+        .created_at;
+    let outage = created + TimeDelta::seconds(3601);
+    let probes = HealthProbes(vec![runtime.readiness_probe()]);
+    assert_eq!(
+        evaluate(&probes).await.body["checks"]["analytics"]["status"],
+        "ok"
+    );
+    proxy.stop().await;
+    let readiness = evaluate(&probes).await;
+    assert!(readiness.ready);
+    assert_eq!(readiness.body["checks"]["analytics"]["status"], "degraded");
     assert_eq!(
         AnalyticsFlusher::configured(runtime.clone())
-            .with_clock(move || now)
+            .with_clock(move || outage)
             .tick(&ctx)
             .await
             .unwrap(),
         1
     );
+    let source = PostgresOutboxSource::analytics();
+    assert_eq!(source.pending_count(&mut conn).unwrap(), 1);
+    let metrics = SystemMetrics::default();
+    let sample = |expected: &'static str| {
+        let metrics = &metrics;
+        async move {
+            let body = actix_web::body::to_bytes(metrics.metrics_endpoint().await.into_body())
+                .await
+                .unwrap();
+            let body = std::str::from_utf8(&body).unwrap();
+            assert!(
+                body.lines().any(|line| line == expected),
+                "missing {expected}"
+            );
+        }
+    };
+    sample(r#"mp_analytics_flush_lag_seconds{backend="clickhouse"} 3601"#).await;
+    let _proxy = fixture_proxy::FixtureProxy::start_at(address, upstream).await;
+    let resumed = outage + TimeDelta::seconds(1);
     assert_eq!(
-        PostgresOutboxSource::analytics()
-            .pending_count(&mut conn)
+        AnalyticsFlusher::configured(runtime.clone())
+            .with_clock(move || resumed)
+            .tick(&ctx)
+            .await
             .unwrap(),
-        0
+        1
     );
+    assert_eq!(source.pending_count(&mut conn).unwrap(), 0);
+    sample(r#"mp_analytics_flush_lag_seconds{backend="clickhouse"} 0"#).await;
     let flushed = client
         .query("SELECT outbox_id FROM mp_events")
         .fetch_one::<u64>()
@@ -638,6 +692,14 @@ async fn configured_clickhouse_flushes_through_one_shared_runtime() {
     assert_eq!(flushed, id as u64);
     let readiness = evaluate(&HealthProbes(vec![runtime.readiness_probe()])).await;
     assert_eq!(readiness.body["checks"]["analytics"]["status"], "ok");
+    mp_server::worker::metrics::set_lease_held(ctx.name, false);
+    let body = actix_web::body::to_bytes(metrics.metrics_endpoint().await.into_body())
+        .await
+        .unwrap();
+    assert!(!std::str::from_utf8(&body)
+        .unwrap()
+        .lines()
+        .any(|line| line.starts_with("mp_analytics_flush_lag_seconds{")));
     analytics_clickhouse::cleanup(admin, &database).await;
 }
 

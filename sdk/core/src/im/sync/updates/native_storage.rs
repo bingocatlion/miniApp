@@ -182,21 +182,23 @@ impl RusqliteUpdatesStorage {
         let worker = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             if cancellation.is_cancelled() {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
             let transaction = BatchTransaction::begin(&connection)?;
-            ready.send(()).map_err(|_| SdkError::OperationCancelled)?;
+            ready
+                .send(())
+                .map_err(|_| crate::SdkError::operation_cancelled())?;
             while let Some(query) = queries.blocking_recv() {
                 if cancellation.is_cancelled() {
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
                 query(&transaction.storage);
             }
             applied
                 .blocking_recv()
-                .map_err(|_| SdkError::OperationCancelled)??;
+                .map_err(|_| crate::SdkError::operation_cancelled())??;
             if cancellation.is_cancelled() {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
             transaction.commit()?;
             tracing::debug!(
@@ -227,11 +229,11 @@ impl RusqliteUpdatesStorage {
         cancellation: &CancellationToken,
     ) -> Result<bool> {
         if cancellation.is_cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         let transaction = BatchTransaction::begin(self)?;
         if cancellation.is_cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         // SQLite operations complete synchronously on the transaction view. A pending
         // future depends on something external, so drop it and roll back the transaction.
@@ -244,7 +246,7 @@ impl RusqliteUpdatesStorage {
                 )
             })??;
         if cancellation.is_cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         transaction.commit()?;
         tracing::debug!(app_id = self.app_id, "committed SQLite updates batch");
@@ -1323,8 +1325,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                 return Ok(Vec::new());
             }
 
-            let placeholders = std::iter::repeat("?")
-                .take(message_ids.len())
+            let placeholders = std::iter::repeat_n("?", message_ids.len())
                 .collect::<Vec<_>>()
                 .join(", ");
             let sql = format!(

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -96,7 +97,106 @@ async function openConversation(page, userId) {
 async function send(page, text) {
   await page.getByLabel('消息', { exact: true }).fill(text)
   await page.getByRole('button', { name: '发送', exact: true }).click()
-  await page.locator('#im-messages li[data-outgoing="true"]').filter({ hasText: text }).waitFor()
+  return committedMessage(page, text, true)
+}
+
+/** Finds the visible SDK event for the specified direction and exact fixture text. */
+async function committedMessage(page, text, outgoing) {
+  const row = page.getByRole('listitem').and(page.locator(`#im-messages li[data-outgoing="${outgoing}"]`))
+    .and(page.getByText(text, { exact: true }))
+  await row.waitFor()
+  return row
+}
+
+/** Closes the Dimina launch and checks that the Web IM session is gone. */
+async function closeLaunch(page) {
+  await page.getByRole('button', { name: '关闭小程序' }).click()
+  await page.locator('#status').filter({ hasText: /^小程序已关闭$/ }).waitFor()
+  assert.equal(await page.locator('#im-messages li').count(), 0)
+  assert.equal(await page.getByRole('button', { name: '连接 IM', exact: true }).isDisabled(), true)
+}
+
+/** Drives one Chrome demo while the independent test fixture drives the native peer. */
+export async function driveHostImDemo(fixture, commands, report) {
+  const url = new URL(fixture.origin)
+  assert.equal(url.origin, fixture.origin)
+  assert.equal(url.protocol + '//' + url.hostname, 'http://127.0.0.1')
+  const certificate = new X509Certificate(await readFile(process.env.SSL_CERT_FILE))
+  const der = certificate.publicKey.export({ type: 'spki', format: 'der' })
+  const certificatePin = createHash('sha256').update(der).digest('base64')
+  const account = {
+    appId: fixture.app_id,
+    hostKey: fixture.host_key,
+    hostSecret: fixture.host_secret,
+    hostUserToken: fixture.host_user_token,
+    signingPrivateKey: Buffer.from(fixture.signer_seed).toString('hex'),
+    signingPublicKey: Buffer.from(fixture.signer_public_key).toString('hex'),
+  }
+  const dist = await startDistribution(account, url.origin)
+  let demo
+  let browser
+  let page
+  let step = 'start browser host'
+  try {
+    demo = await startWebDemo({
+      wasmPkg: process.env.MP_TEST_WASM_HOST_PKG,
+      diminaDist: process.env.MP_TEST_DIMINA_DIST,
+      mittPath: process.env.MP_TEST_DIMINA_MITT,
+      dist: { origin: dist.origin, appId: account.appId, hostKey: account.hostKey, hostSecret: account.hostSecret },
+      im: { authOrigin: url.origin, wireAppRef: fixture.wire_app_ref },
+    })
+    browser = await chromium.launch({
+      executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      args: [`--ignore-certificate-errors-spki-list=${certificatePin}`],
+    })
+    page = await browser.newPage()
+    step = 'launch and bind Web account'
+    const user = await connect(page, demo.origin, account)
+    assert.match(user, /^[1-9]\d*$/)
+    report('READY')
+    let conversation
+    for await (const line of commands) {
+      const action = JSON.parse(line)
+      if (action.action === 'open') {
+        step = 'open Web private conversation'
+        const [kind, first, second] = action.conversation.split(':')
+        assert.equal(kind, 'dm')
+        const peer = user === first ? second : first
+        assert.notEqual(peer, user)
+        assert.ok([first, second].includes(user))
+        await openConversation(page, peer)
+        conversation = action.conversation
+        report('OPENED')
+      } else if (action.action === 'send' || action.action === 'expect-message') {
+        assert.ok(conversation)
+        const outgoing = action.action === 'send'
+        if (outgoing) assert.equal(action.conversation, conversation)
+        step = outgoing ? 'send from Web demo' : 'receive in Web demo'
+        const row = outgoing ? await send(page, action.text) : await committedMessage(page, action.text, false)
+        step = 'read committed Web conversation sequence'
+        const seqText = await row.getAttribute('data-conv-seq')
+        const seq = Number(seqText)
+        assert.ok(Number.isSafeInteger(seq) && seq > 0 && String(seq) === seqText)
+        if (outgoing) report('SENT', String(seq))
+        else report('MESSAGE', JSON.stringify({ conversation, seq, text: await row.textContent() }))
+      } else if (action.action === 'unbind') {
+        step = 'close Web launch'
+        await closeLaunch(page)
+        return
+      } else {
+        throw new Error('unexpected Web host command')
+      }
+    }
+    throw new Error('missing Web host unbind')
+  } catch {
+    // Playwright errors can include credentials passed to form fields.
+    const statuses = await page?.locator('#status, #im-status, #im-result').allTextContents().catch(() => [])
+    throw new Error(`Web host peer failed at ${step}: ${JSON.stringify(statuses ?? [])}`)
+  } finally {
+    await browser?.close()
+    await demo?.close()
+    await dist.close()
+  }
 }
 
 /** Exercises real Dimina screens, generated WASM and the local Auth/PostgreSQL/Wire2 fixture. */
@@ -154,12 +254,7 @@ export async function verifyHostImDemo({ fixture, authOrigin, certificatePin, wa
     const received = () => left.locator('#im-messages li').allTextContents()
     assert.deepEqual((await received()).slice(-5), offline)
     step = 'close launch'
-    await Promise.all([left, right].map(async page => {
-      await page.getByRole('button', { name: '关闭小程序' }).click()
-      await page.locator('#status').filter({ hasText: /^小程序已关闭$/ }).waitFor()
-      assert.equal(await page.locator('#im-messages li').count(), 0)
-      assert.equal(await page.getByRole('button', { name: '连接 IM', exact: true }).isDisabled(), true)
-    }))
+    await Promise.all([left, right].map(closeLaunch))
     return { onlineMessages: 2, recoveredMessages: 5, diminaViews: 2, closedLaunches: 2 }
   } catch {
     // Browser automation errors can contain filled form values.

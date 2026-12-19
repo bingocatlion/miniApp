@@ -90,6 +90,8 @@ RUN_MODE=development PACKAGE_BUCKET=private mp-server seed sample-app \
 
 回执增加 `release.app_id`、`release.app_alias`、`release.version_name`、`release.version_code` 与 `release.sha256`。宿主用 `release.app_alias` 发起 `launch:check`，随后用返回的规范小程序 ID 和设备清单令牌查询清单。相同包可重复执行。别名已对应其他发布或同版本改包时，命令拒绝写入并保留原发布。
 
+本地播种和四端演示配置见 [示例小程序播种与宿主接入](../../server/sample-app-host-guide.md)。
+
 ## 4. `MP_ROLE` 与启动项
 
 [新]。取值见 `ids-time-config.md` §3（`all | api | worker | im | auth`，多值用逗号，如 `api,auth`）。
@@ -165,14 +167,20 @@ pub struct AppState {
 ```rust
 impl TenantTx {
     pub fn run<T>(conn: &mut PgConnection, tenant_id: Uuid, f: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>) -> Result<T, RepositoryError>;
-    /// 系统租户：set ab.tenant_id = 0000…；SET LOCAL ROLE mp_ops_readonly | mp_<d>_worker（由 Scope 决定）
+    /// 系统租户：set ab.tenant_id = 0000…，SET LOCAL ROLE 由 SystemScope 决定。
     pub fn run_system<T>(conn: &mut PgConnection, scope: SystemScope, f: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>) -> Result<T, RepositoryError>;
 }
-pub enum SystemScope { OpsReadonly, Worker(&'static str /* domain */) }
+pub enum SystemScope { OpsReadonly, IdentityLookup, Worker(&'static str /* domain */) }
 ```
 
 - 每个 handler 恰好一个 `TenantTx::run`；跨域写入（如发布同时写 `release`、`search_outbox`、`analytics_outbox`、`audit_log`）允许在**同一事务**内，因为本平台单库多 schema 且 `mp_<d>_app` 角色被授予 outbox 表的 INSERT（与 agent-base ADR-0006 "不跨 schema 写"不同，这是有意简化：outbox 表是基础设施表，`db/schema.md` §12 已定义 worker 角色）。
 - `run_system` 的写白名单：`tenants`、`tenant_plan`、`approval`、`audit_log`（`db/schema.md` §12）；其余写入在 `Instrumentation` 断言中失败。
+
+旧账号仓储按全局 ID 解析归属时，`IdentityLookup` 使用 `mp_identity_app` 执行只读事务，调用精确查找函数获取租户和账号 ID。账号记录读取和写入进入已解析租户的事务，并在 SQL 中带 `tenant_id`。旧全局用户名登录只接受唯一归属，重名账号仍可走各自的租户登录。无租户过滤的列表使用 `mp_ops_readonly`，应用登录应仅获显式 `SET ROLE` 权限。已提供租户的列表、查找和存在性检查直接使用 `TenantTx::run`。
+
+旧授权会话的撤销和两条 outbox 投递意图同属一个租户事务。兼容读取和租约回执以 `app_id` 与精确会话或事件 UUID 获取唯一租户，再执行带租户谓词的查询或更新。平台派发器以 `mp_platform_worker` 调用迁移 `0079` 的跨租户认领函数。函数按批次锁定已到期的任务，跳过其他派发实例已锁定的行，并为每次认领生成新令牌。完成及重试必须匹配应用、事件、持有方和令牌。
+
+兼容刷新会话使用相同的只读流程解析精确哈希或唯一前缀。按账号撤销优先使用核心账号的租户，没有对应账号的历史会话仅在归属唯一时可撤销。写入冲突时，已有哈希所属租户保持原值。按完整会话域或设备域访问时直接使用可信的租户标识。全局分页使用运营只读角色。
 
 ### 7.1 同事务写入 outbox
 
@@ -253,7 +261,10 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | `audit_mirror` | 消费已提交的审计镜像任务，按后端投递与重试 | 本文 §14.4 |
 | `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月确保 `audit_log` 当月及未来 3 个月分区，滚动创建 `analytics_outbox` / `webhook_delivery` / `release_event` 分区；前三者按 NFR 保留期删除（`audit_log` 先导出归档），`release_event` 永久保留 | 本文 |
 | `ttl_cleaner` | 有界批次清理；当前已接入 `mp_platform.idempotency_key`（每批 1000、每小时）；其他 TTL 表由属主模块注册并使用其领域 worker 权限 | 本文 §8.3、各域文档 |
+| `approval_expiry` | 每分钟在 Audit worker 租约下扫描过期的待审批记录。每批最多 1,000 条，跳过锁定记录 | 本文 §14.6 |
 | `dist_credential_cleanup` | 每小时清理过期已满 24 小时的清单令牌和启动票据，两个表共用每批 1,000 条 | [分发服务](mp-dist.md) |
+| `native_otp_cleanup` | 每小时清理过期已满 24 小时的原生账号验证码，每批最多 1,000 条 | [认证服务](mp-auth.md) |
+| `native_otp_sender` | 网关配置齐全时投递邮件和短信验证码，持久化退避，清除过期任务 | [通知服务](mp-notify.md#5-邮件) |
 | `p2p_call_state_cleanup` | 启用 PostgreSQL IM 且使用默认 app 范围时，清理超过保留期限的通话状态 | [IM 服务](mp-im.md) |
 | `im_push` | IM 推送（feature `im`，`im` 角色） | `mp-im.md` |
 
@@ -273,6 +284,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | IM updates 的 MQ 适配器 | `updates.events`，配置 `EVENT_BUS_NATS_SUBJECT_PREFIX` 后为 `<prefix>.updates.events` | `UPDATES_EVENT_BUS_BACKEND=nats` 选择 IM 传输。IM 的进程内路径使用独立的 Basu 事件总线。 |
 
 IM updates 的配置和消费约定见 [IM 服务](mp-im.md)。
+
+发布接口先提交发布状态和 `search_outbox`，再返回成功。发布进程退出后，独立 worker 从 PostgreSQL 读取原代号，投影到租户索引并确认同一行。两种搜索引擎均通过发布进程被强制终止后启动 worker 的本机合同。两个进程各自使用进程内 Basu。 [崩溃恢复合同](../../../crates/mp-server/tests/contract/dev_release_sa01.rs) [双引擎回执](../../gates/evidence/f4-local-search-after-api-crash/receipt.json)
 
 `MqClient::subscribe_with_group(topic, Some(group))` 为同组成员共享每条消息。独立消费组各自收到完整副本。传入 `None` 或调用 `subscribe(topic)` 建立普通订阅。Basu 的主题、消息和游标都属于当前进程。Core NATS 按 subject 路由在线订阅，JetStream 的持久主题由流配置管理。
 
@@ -388,6 +401,7 @@ cargo build --locked -p mp-server --no-default-features \
 | `WORKER_LEASE_TTL_SECS` | 30 | §8 |
 | `WORKER_BATCH_LIMIT` | 1000 | 有界批上限 |
 | `SHUTDOWN_DRAIN_SECS` / `SHUTDOWN_TIMEOUT_SECS` | 5 / 15 | §10 |
+| `APP__SERVER__WORKER_MAX_BLOCKING_THREADS` | Actix 默认设置 | 对应 `[server].worker_max_blocking_threads`。接受正整数，限制每个 HTTP worker 的阻塞任务线程数。HTTP 和 HTTPS 共用该配置。 |
 | `CASBIN_MODEL_PATH` | `casbin/model.conf` | [搬] |
 | `CORS_ALLOWED_ORIGINS` 等 5 项 | [搬: main.rs:689-703] | 控制台域名白名单 |
 | `APP_TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` | false | [搬] |
@@ -443,7 +457,21 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 | `open.files.get / download / delete / list` | user token：只能访问 `owner_user_id = 本用户` 的文件；client token：本小程序全部文件。`download` 302 签名 URL 600s；`delete` 删对象 + 删行 + 两个配额 `release`；`list?owner=openid` 游标分页 |
 | `dev.files.list / delete`（组织 Admin+） | 仅元数据（`filename`、`size`、`content_type`、`owner_openid`、`created_at`），不提供内容下载；`delete` 同上并审计 `file.delete` |
 
+预签名由 `OpenFileUploadService::presign(issuer_host, bearer_digest, request)` 完成。它按当前签发方解析租户，检查用户或机密客户端令牌的有效 `file.write`，并读取 `mp_file.open_upload_policy` 给出的文件大小上限、MIME 白名单和应用剩余配额。读取使用租户事务，已配置套餐优先于默认套餐。操作者须配置 `platform_settings.file_content_types` 为 MIME 字符串数组。用户对象键使用稳定 OpenID，取得密钥后会复验用户授权。机密客户端对象键使用 `_app`。
+
+用相同的文件名、字节数、MIME 类型和可选 SHA-256 再次调用 `open.files.presign`，并传入首次返回的 `upload_session_ref`，即可续签。服务复验当前 `file.write`，用租户、应用、用途及用户权限锁定原会话，并核对文件声明。`uploaded_parts[{n, etag}]` 列出存储侧已收到且大小匹配的分片，`parts[{n, url}]` 只为缺失或大小不匹配的分片签发 PUT 地址。新地址最长有效 1 小时且受原会话截止时间限制。响应沿用原 `upload_session_ref` 与 `complete_url`。分片未齐或链接过期时用新的 `X-Request-Id` 请求当前计划，同一次 HTTP 续签的网络重试使用原请求 ID。
+
+两个上传方法挂载在 Open HTTP 面，原始回执和重放回执都使用 `Cache-Control: no-store`。`X-Request-Id` 配合 scope 中间件计算请求指纹，记录按签发租户、应用及用户或机密客户端划分。服务在回放前检查当前 OAuth 授权。同键同请求返回首个回执，并发预签名只保留一个会话，取消落败的对象上传。原业务写入和幂等回执同时提交，同键异请求返回 3900。配置本地存储或代理 S3 时，Open 角色会提供签名传输入口，并使用文件配置中的私有存储桶。
+
 小程序文件完成使用 `UploadSessionService::complete_file(scope, session_id, etags, limit_bytes, publish)`。通过已有业务回调写文件行和事件。`FileQuota::reserve` 按核验后的对象大小计量，3700 会回滚回调写入、清理合并对象并将会话设为 `aborted`。删除事务用实际删除行的 `file_size` 调用 `FileQuota::release(conn, tenant_id, miniapp_id, size_bytes)`，并传播错误以同时回滚删除。并发或重复删除只有首次成功改变文件状态的事务释放配额。
+
+Open 完成路径使用 `UploadSessionService::complete_file_by_ref(scope, file_ref, etags, limit_bytes, publish)`。该入口解码 `mp_file_` 中的文件 UUID，在租户事务内按租户、应用、文件和 `user_file` 用途定位会话并锁行。终端用户还须与会话所有者匹配。服务对无法唯一定位的会话返回 1002，重复完成已发布的会话返回原回执。旧上传流程继续使用上传会话 UUID。
+
+`OpenFileUploadService::complete` 复验签发方和文件写入授权，在合并对象通过核验后再次检查授权与套餐。在同一个发布事务中预留应用与租户存储配额、写入 `public.files` 和订阅客户端的 `file.uploaded`，并保存完成回执。租户累计计量使用 `storage_bytes` 台账做原子累加，首次写入时以应用文件和包用量初始化。配额拒绝会回滚文件、两级计量与通知，清理未发布对象并终止会话。
+
+应用文件使用 `scope='miniapp_user'` 和 `owner_user_id`，机密客户端拥有的文件将用户列留空。该作用域允许省略旧上传账号和 MD5，旧文件仓储按作用域隔离读写。迁移 `0099` 的回滚在存在缺少旧字段的应用文件时由 PostgreSQL 阻止，以保护已发布记录。
+
+`GET /v1/open/files/{file}` 返回 `file_ref`、`filename`、`size`、`content_type` 和 `created_at`。`GET /v1/open/files/{file}:download` 返回 302，`Location` 携带最长有效 600 秒的签名 GET 地址。调用方从该地址获取内容时使用独立请求。两条路由均要求当前有效的 `file.read`。查询在签发租户的事务中限定应用、文件用途和完成状态。用户令牌进一步限定文件所有者，机密客户端令牌可读取其应用内的文件。已删除、未完成或越权的文件统一返回 1002。不返回存储桶和对象路径。下载重定向使用 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。
 
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
@@ -459,7 +487,11 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 ### 14.2 KV 同步 `store`（`open.store.sync.push/pull`，可选能力，P5）
 
-表 `mp_file.store_kv`（`db/schema.md` §11）。算法：`push{items[{key, value|null, base_version}]}`：逐键 `UPDATE … SET value, version = nextval, deleted = (value IS NULL) WHERE key AND version = base_version`，不匹配的键放入 `conflicts[{key, server_value, server_version}]` 不写入（客户端以服务端值合并后重推）；单次 ≤ 100 键、单值 ≤ 64 KiB。`pull?since=<version>` 返回 `version > since` 的键（含 `deleted`），按 `version` 升序游标分页。
+`mp_file.store_kv` 在租户事务内按 OAuth 授权的应用和账号定位。先校验实时 `store.sync` 授权，再读取已提交的重放记录。写入批次与重放回执一起提交。每个账号的应用 Store 用事务级锁串行分配版本，确保一次读取推进游标后，同一 Store 中版本更早的写入已经提交。
+
+`push{items[{key,value,base_version}]}` 逐键比较当前版本。版本 `0` 表示未创建，`value: null` 写墓碑。请求返回 `applied[{key,version}]` 和 `conflicts[{key,server_value,server_version}]`。冲突键保持当前版本，由客户端使用返回的版本合并后重推。每批最多 100 个不同的键，每个 JSON 值最多 64 KiB。
+
+`pull?since=<version>` 按 `version` 升序返回最多 100 条当前记录，保留墓碑。客户端使用 `next_since` 继续拉取，并依据 `has_more` 判断当页后是否还有记录。 [请求与响应](../api/catalog.md#15-open-store-增量同步)
 
 ### 14.3 贴纸 `open.stickers.packs.list`
 
@@ -524,8 +556,22 @@ pub trait ApprovalExecutor: Send + Sync {
 
 1. 发起：高危动作的 handler 调 `ApprovalService::request(action, resource_ref, payload)` → `approval(state=pending, tenant_id = 目标租户或 system tenant, expires_at = now + 24h)`；notify `approval.requested`；接口返回 HTTP 202 + `SecondApprovalRequired`（3902，`details.approval_id`）。
 2. `admin.approvals.approve`：同一事务内锁 approval 行；`state=pending` 且未过期；`approver ≠ requested_by`（DB `ck_two_person` 兜底，否则 `PermissionDenied`）；approver 角色 ∈ `allowed_approver_roles`（= 发起该动作所需角色或 `platform_admin`）；需 5 分钟内 MFA step-up；→ `approved` → 调 `execute`（以审批人身份、幂等）→ `executed, executed_at`。`execute` 失败 → 整个事务回滚，审批仍为 `pending`，返回该错误码。
-3. `admin.approvals.reject` → `rejected`；`ttl_cleaner` 把过期 `pending` 置 `expired`（不执行）。
+3. `admin.approvals.reject` → `rejected`。`approval_expiry` 将到期的 `pending` 行置为 `expired`，并在同一事务写入每笔 `approval.expired` 审计。审批列表显示存储的状态。
 4. 审计：申请、批准、拒绝、执行各一条（APPROVAL 类）。`mp_audit.approval` 行不随 `audit_log` 分区删除，永久保留（随租户删除）。
+5. PlatformAdmin、PlatformSecurity 或 PlatformAuditor 可通过 `GET /api/v1/admin/approvals?page=1&page_size=20` 读取审批列表。提供 `X-Tenant-Id` 时使用中间件核验的租户选择，否则读取全平台审批。默认按 `created_at DESC, id DESC` 分页。每项包含 `approval_id`、`action`、`resource_ref`、`requested_by`、`state`、`reason`、`created_at`、`expires_at`、`executed_at`。理由仅投影执行载荷中的字符串字段，其他载荷内容保留在服务端。
+6. `idempotency::tx::run_http` 将业务提交和原始 HTTP 状态及完整信封保存到同一事务。审批相关写入在处理器确认当前权限和资源范围后，才可读取或重放业务回执。待审批记录重放 HTTP 202、3902 和同一审批标识。
+7. `POST /api/v1/admin/tenants/{tnt}:suspend` 与 `:unsuspend` 接收 `reason` 和可选的 `expected_revision`。申请包含近期 TOTP 证明，锁定并保存实际目标修订号及申请人最高适用角色。请求 ID 按目标租户和签名运营主体绑定，显式 `X-Tenant-Id` 须与路径一致。解封申请允许选择处于封禁状态的目标。待审批提交一并保存审计、合格审批人的通知及幂等回执，租户维持申请前的状态。
+8. 裁决端点接受 `{}` 或带 `reason` 的 JSON。成功信封的 `data` 包含 `approval_id` 和 `state`，批准返回 `executed`，驳回返回 `rejected`。HTTP 409 的 3900 表示审批已过期或状态已变化，3901 提供当前目标修订。客户端可复用同一请求 ID 重试相同裁决，并继续通过审批列表读取状态。
+9. 裁决按租户、审批的顺序加锁。封禁同时撤销控制台会话并登记 R7。控制台签发在租户事务中持共享锁并复核状态，使封禁涵盖并发签发的会话。审批提交后逐一清除目标租户的发布快照，并通过 Redis 通知其他进程清除本地条目。分发每次验证凭据时读取实时租户状态。
+
+```http
+POST /api/v1/admin/approvals/018f0000-0000-7000-8000-000000000001:approve
+Authorization: Bearer <ops-access-token>
+X-Request-Id: 018f0000-0000-7000-8000-000000000002
+Content-Type: application/json
+
+{"reason":"确认封禁范围和恢复条件"}
+```
 
 ### 14.7 平台设置与系统（`admin.system.*`、`admin.i18n.messages.*`、`public.locales.get`、`public.announcements.list`）
 
@@ -533,6 +579,7 @@ pub trait ApprovalExecutor: Send + Sync {
 - 各实例每 `PLATFORM_SETTINGS_REFRESH_SECS`（30s）读一次 `SELECT key, revision`，revision 变化的键重载；写入时另发 Redis `PUBLISH mp:settings:inval`，Redis 可用时 ≤ 1s 生效。
 - `admin.i18n.messages.*`：后端词条热更新存 `platform_settings['i18n.messages'] = {locale:{key:text}}`，只允许覆盖已存在于 `locales/*.toml` 的 key；重载同上。
 - `public.locales.get` → `{supported = platform_settings.locales, default = 'zh-CN'}`；`public.announcements.list` 读 `platform_settings.announcements`（数组 ≤ 50 条 `{id, title_i18n, body_i18n, published_at, expires_at}`，只返回未过期），按 `published_at DESC` 分页，Redis 缓存 60s。
+- 两个公开目录通过只允许 `locales` 和 `announcements` 的数据库函数读取设置。公告在读缓存后按当前时间过滤尚未发布和已过期的条目。HTTP 响应保持 `Cache-Control: no-store`。
 - `admin.system.health`：本实例 `/ready` 结果 + `worker_lease` 全表（持有者、到期）+ 各 outbox 积压数；`admin.system.metrics`：本实例指标注册表中 `mp_outbox_*`、`mp_worker_*`、`mp_http_*` 的当前值快照（JSON）。
 
 #### 控制台退役菜单

@@ -10,28 +10,8 @@ wasm_compiler_supports_target() {
         return 1
     fi
 
-    local tmp_src
-    local tmp_obj
-    tmp_src=$(mktemp "${TMPDIR:-/tmp}/mp-wasm-clang-test-XXXXXX.c" 2>/dev/null || true)
-    tmp_obj=$(mktemp "${TMPDIR:-/tmp}/mp-wasm-clang-test-XXXXXX.o" 2>/dev/null || true)
-
-    if [ -z "$tmp_src" ] || [ -z "$tmp_obj" ]; then
-        [ -n "$tmp_src" ] && rm -f "$tmp_src"
-        [ -n "$tmp_obj" ] && rm -f "$tmp_obj"
-        return 1
-    fi
-
-    cat > "$tmp_src" <<'EOF'
-int mp_wasm_clang_probe = 0;
-EOF
-
-    if "$compiler" --target=wasm32-unknown-unknown -c "$tmp_src" -o "$tmp_obj" >/dev/null 2>&1; then
-        rm -f "$tmp_src" "$tmp_obj"
-        return 0
-    fi
-
-    rm -f "$tmp_src" "$tmp_obj"
-    return 1
+    printf '%s\n' 'int mp_wasm_clang_probe = 0;' |
+        "$compiler" --target=wasm32-unknown-unknown -x c -c - -o /dev/null >/dev/null 2>&1
 }
 
 setup_wasm_toolchain() {

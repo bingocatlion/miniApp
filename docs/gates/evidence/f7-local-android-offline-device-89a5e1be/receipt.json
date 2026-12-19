@@ -1,0 +1,61 @@
+{
+  "checkoutBaseRevision": "89a5e1be75109ceb669ed7d5fd228415cbc27b11",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 Android offline launch with no cached decision",
+  "device": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a",
+    "diminaVersion": "1.8.0",
+    "wifiEnabled": false,
+    "mobileDataEnabled": false
+  },
+  "fixture": {
+    "distribution": "ADB-forwarded loopback server in offline mode",
+    "offlineBehavior": "closes distribution connections",
+    "freshAppIdAndSdkStorage": true
+  },
+  "instrumentation": {
+    "test": "HostLaunchTest.shouldRejectOfflineLaunchWithoutCachedDecision",
+    "oldBuild": {
+      "expectedCode": 9001,
+      "actualCode": 1000,
+      "testsFailed": 1,
+      "sdkAarSha256": "5ed92510d48339853cd275bfca700fda4123fae81d8fe477fd6a46b2621e5d34",
+      "adapterAarSha256": "6ee5e246c864daf765fb58e92a60f0344d81e6c24bcd5aebe10d3a9bc42f6bf7"
+    },
+    "currentBuild": {
+      "testsPassed": 1,
+      "durationSeconds": 2.849,
+      "callbackCode": 9001,
+      "callbackReason": "launch_offline_no_cache",
+      "callbackOnMainLooper": true,
+      "launchPlan": null,
+      "action": null,
+      "packageRemoved": null,
+      "diminaActivityMonitorHits": 0,
+      "localPackageInstalled": false
+    }
+  },
+  "regressions": {
+    "br08Bd02InstrumentationTestsPassed": 1,
+    "br08Bd02DurationSeconds": 10.559,
+    "bd03InstrumentationTestsPassed": 1,
+    "bd03DurationSeconds": 6.634,
+    "demoConnectedTestsPassed": 2,
+    "adapterDebugUnitTestsPassed": 17,
+    "adapterReleaseUnitTestsPassed": 17
+  },
+  "artifacts": {
+    "nativeFeatures": ["android", "host", "im", "animation"],
+    "ndkVersion": "27.1.12297006",
+    "nativeBuildProfile": "dev without debuginfo",
+    "checkedInKotlinMatchesFilteredNativeUdl": true,
+    "arm64LibraryAndPackagedJniSha256": "a088aeb560bd3cfb4bba81fa6a2e522232a8f14304e5904119afab38b980178c",
+    "sdkAarSha256": "65ff177b62bb86a0b3a38d0c051708614385c8ddc58ad4fac61f738938224e7c",
+    "adapterAarSha256": "eda8c2e638cd5fb8de528ee0e4acc95468a1f6d26c1dc03bf755cad2faea93b4",
+    "probeAppApkSha256": "51286ed851c4ce86daad31086da3f147cc663810d7aeddc0ca570d525e4dd930",
+    "probeTestApkSha256": "c1cf406e5507a4584950caca3a5f43d365a8220687b63eb57eee2b22569d2b61",
+    "apkDebugSignaturesVerified": true,
+    "apkDebugSignerCertificateSha256": "7f8718d9bc473a8199cfe51f7238370af9b78e026a8bb123cd38b9e4bf7a5d71"
+  }
+}

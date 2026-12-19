@@ -1,0 +1,82 @@
+{
+  "sdk.network_unreachable": {
+    "zh-CN": "网络连接不可用，请检查网络。",
+    "en-US": "The network is unreachable. Check your connection.",
+    "ja-JP": "ネットワークに接続できません。接続状況を確認してください。"
+  },
+  "sdk.timeout": {
+    "zh-CN": "请求超时。",
+    "en-US": "The request timed out.",
+    "ja-JP": "リクエストがタイムアウトしました。"
+  },
+  "sdk.cancelled": {
+    "zh-CN": "操作已取消。",
+    "en-US": "The operation was cancelled.",
+    "ja-JP": "操作をキャンセルしました。"
+  },
+  "sdk.not_initialized": {
+    "zh-CN": "客户端尚未就绪。",
+    "en-US": "The client is not ready.",
+    "ja-JP": "クライアントの準備ができていません。"
+  },
+  "sdk.account_not_bound": {
+    "zh-CN": "当前设备尚未绑定账号。",
+    "en-US": "This device is not linked to an account.",
+    "ja-JP": "このデバイスはアカウントに紐付けられていません。"
+  },
+  "sdk.surface_disabled": {
+    "zh-CN": "当前客户端未启用所需功能。",
+    "en-US": "The required feature is disabled in this client.",
+    "ja-JP": "このクライアントで必要な機能が有効になっていません。"
+  },
+  "sdk.bridge_event_unknown": {
+    "zh-CN": "当前宿主不支持此事件。",
+    "en-US": "This host does not support the event.",
+    "ja-JP": "現在のホストはこのイベントに対応していません。"
+  },
+  "sdk.bridge_too_old": {
+    "zh-CN": "宿主版本过旧，请更新后重试。",
+    "en-US": "Update the host app and try again.",
+    "ja-JP": "ホストアプリを更新してから再試行してください。"
+  },
+  "sdk.event_overflow": {
+    "zh-CN": "事件队列已满。请刷新以重新同步。",
+    "en-US": "The event queue is full. Refresh to synchronize again.",
+    "ja-JP": "イベントキューがいっぱいです。再読み込みして同期し直してください。"
+  },
+  "sdk.media_unsupported": {
+    "zh-CN": "当前设备不支持此媒体处理方式。",
+    "en-US": "This device does not support the media operation.",
+    "ja-JP": "このデバイスはこのメディア操作に対応していません。"
+  },
+  "sdk.offline_queue_full": {
+    "zh-CN": "离线上传队列已满，请等待已有文件上传。",
+    "en-US": "The offline upload queue is full. Wait for queued uploads to finish.",
+    "ja-JP": "オフラインアップロードの待ち行列がいっぱいです。登録済みのアップロードが完了するまでお待ちください。"
+  },
+  "sdk.launch_refused": {
+    "zh-CN": "此小程序暂时无法启动。",
+    "en-US": "This mini app cannot be opened right now.",
+    "ja-JP": "現在このミニアプリを開けません。"
+  },
+  "sdk.storage_error": {
+    "zh-CN": "无法访问本地存储。",
+    "en-US": "Local storage could not be accessed.",
+    "ja-JP": "ローカルストレージにアクセスできませんでした。"
+  },
+  "sdk.store_lease_conflict": {
+    "zh-CN": "本地存储正由另一实例使用。",
+    "en-US": "Another instance is using local storage.",
+    "ja-JP": "別のインスタンスがローカルストレージを使用しています。"
+  },
+  "sdk.store_epoch_fenced": {
+    "zh-CN": "此实例已失去本地存储写入权限。",
+    "en-US": "This instance no longer has write access to local storage.",
+    "ja-JP": "このインスタンスはローカルストレージに書き込めなくなりました。"
+  },
+  "sdk.binding_thread": {
+    "zh-CN": "当前线程无法执行此操作。",
+    "en-US": "This operation cannot run on the current thread.",
+    "ja-JP": "現在のスレッドではこの操作を実行できません。"
+  }
+}

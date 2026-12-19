@@ -47,19 +47,16 @@ impl FileManager {
         Ok(())
     }
 
-    /// Upload file in chunks
-    pub(super) async fn upload_chunked_with_options<P>(
+    /// Uploads a file in chunks and advances the caller's progress after each part.
+    pub(super) async fn upload_chunked_with_options(
         &self,
         file_data: Bytes,
         filename: &str,
         encrypt_type: Option<i32>,
         encryption_key: Option<String>,
         media: Option<FileProtocolUploadMetadata>,
-        progress_listener: Option<P>,
-    ) -> SdkResult<String>
-    where
-        P: ProgressCallback + 'static,
-    {
+        progress_listener: Option<Box<dyn ProgressCallback>>,
+    ) -> SdkResult<String> {
         tracing::info!("Starting chunked upload for: {}", filename);
 
         #[cfg(feature = "im")]
@@ -434,8 +431,9 @@ impl FileManager {
             let _ = (&media, &encrypt_type, &encryption_key);
         }
 
+        let transport = self.file_client.legacy_transport()?;
         let total_size = file_data.len() as u64;
-        let num_chunks = (total_size as usize + self.chunk_size - 1) / self.chunk_size;
+        let num_chunks = (total_size as usize).div_ceil(self.chunk_size);
 
         // Initialize upload session
         let session_id = uuid::Uuid::new_v4().to_string();
@@ -469,12 +467,11 @@ impl FileManager {
             .await?;
 
         // Check authentication
-        if !self.file_client.auth_manager.is_authenticated().await {
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
-        let token = self
-            .file_client
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -483,7 +480,7 @@ impl FileManager {
         // Initialize chunked upload on server
         let init_url = format!(
             "{}/api/v1/files/upload/chunked/init",
-            self.file_client.api_endpoint
+            transport.api_endpoint
         );
         let init_response = self
             .file_client
@@ -525,7 +522,7 @@ impl FileManager {
             // Upload this chunk
             let chunk_url = format!(
                 "{}/api/v1/files/upload/chunked/{}/chunk/{}",
-                self.file_client.api_endpoint, session_id, chunk_index
+                transport.api_endpoint, session_id, chunk_index
             );
 
             multipart_session.mark_part_uploading(part_number)?;
@@ -599,7 +596,7 @@ impl FileManager {
         // Finalize the upload
         let finalize_url = format!(
             "{}/api/v1/files/upload/chunked/{}/finalize",
-            self.file_client.api_endpoint, session_id
+            transport.api_endpoint, session_id
         );
 
         let finalize_response = self

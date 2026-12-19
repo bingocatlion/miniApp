@@ -65,7 +65,7 @@ describe('dimina Web host bridge', () => {
     await vi.waitFor(() => expect(success).toHaveBeenCalledWith({ sub: 'w_1' }))
   })
 
-  it('does not deliver or accept watches from a second container with the same appId', () => {
+  it('does not deliver or accept watches from a second container with the same appId', async () => {
     const { registration, app, invoke, subscribe, callbacks, cancel, free } = fixture()
     const first = app('same-app', 'first-ticket')
     const second = app('same-app', 'second-ticket')
@@ -76,6 +76,7 @@ describe('dimina Web host bridge', () => {
 
     registration.apis.MPUpdate_onEvent!.call(first.context, { success: 1, evtId: 'first' })
     registration.apis.MPUpdate_onEvent!.call(second.context, { success: 2, evtId: 'second' })
+    await Promise.resolve()
     expect(subscribe.mock.calls.map(([, ticket]) => ticket)).toEqual(['first-ticket', 'second-ticket'])
     callbacks.get('first-ticket')!('{"type":"event"}')
     expect(first.success).toHaveBeenCalledWith({ type: 'event' })
@@ -96,6 +97,55 @@ describe('dimina Web host bridge', () => {
     expect(invoke).not.toHaveBeenCalled()
     expect(subscribe).not.toHaveBeenCalled()
     expect(fail).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns before WASM stream registration and cancels a pending registration on teardown', async () => {
+    const { registration, app, subscribe, cancel, free } = fixture()
+    const { context, success, fail } = app('actual-app', 'first-ticket')
+    registration.apis.MPUpdate_onEvent!.call(context, { success: 1, evtId: 'stream' })
+    expect(subscribe).not.toHaveBeenCalled()
+
+    registration.apis.MPUpdate_onEvent!.call(context, { evtId: 'stream' })
+    await Promise.resolve()
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(cancel).not.toHaveBeenCalled()
+    expect(free).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+    expect(fail).not.toHaveBeenCalled()
+  })
+
+  it('forwards a failed deferred stream registration without allocating a handle', async () => {
+    const { registration, app, subscribe, cancel, free } = fixture()
+    const { context, fail, success } = app('actual-app', 'first-ticket')
+    const error = { errMsg: 'MPUpdate.onEvent:fail ticket mismatch', code: 1302, details: { reason: 'ticket_mismatch' } }
+    subscribe.mockImplementationOnce(() => { throw error })
+    registration.apis.MPUpdate_onEvent!.call(context, { success: 1, evtId: 'stream' })
+    expect(fail).not.toHaveBeenCalled()
+
+    await Promise.resolve()
+    expect(fail).toHaveBeenCalledExactlyOnceWith(error)
+    expect(success).not.toHaveBeenCalled()
+    registration.apis.MPUpdate_onEvent!.call(context, { evtId: 'stream' })
+    expect(cancel).not.toHaveBeenCalled()
+    expect(free).not.toHaveBeenCalled()
+  })
+
+  it('releases the stream if its first callback closes the container during registration', async () => {
+    const { registration, app, subscribe, cancel, free } = fixture()
+    const { context, success } = app('actual-app', 'first-ticket')
+    const close = () => registration.apis.MPUpdate_onEvent!.call(context, { evtId: 'stream' })
+    subscribe.mockImplementationOnce((_module, _ticket, callback) => {
+      callback('{"type":"event"}')
+      return { cancel, free }
+    })
+    success.mockImplementation(close)
+    registration.apis.MPUpdate_onEvent!.call(context, { success: 1, evtId: 'stream' })
+
+    await Promise.resolve()
+    close()
+    expect(success).toHaveBeenCalledExactlyOnceWith({ type: 'event' })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(free).toHaveBeenCalledOnce()
   })
 
   it('returns the core bridge error to dimina intact', async () => {

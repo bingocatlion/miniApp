@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use diesel::{Connection, PgConnection};
+use mp_kernel::ids::PublicIdKind;
+use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -13,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     db::DbPool,
     errors::{AppError, ErrorCode, JsonApiError},
+    idempotency::{store, IdempotencyCtx, TxOutcome},
     repository::{
         diesel_impl::upload_session::{
             NewUploadSession, UploadPurpose, UploadSession, UploadSessionRepository,
@@ -54,12 +57,14 @@ pub struct CreateUploadSession {
 }
 
 /// A signed PUT capability for one numbered part.
+#[derive(Serialize)]
 pub struct UploadPartUrl {
     pub part_number: i32,
     pub transfer: PresignedUrl,
 }
 
 /// The persisted session and its short-lived part URLs.
+#[derive(Serialize)]
 pub struct CreatedUploadSession {
     pub id: Uuid,
     pub expires_at: DateTime<Utc>,
@@ -74,6 +79,25 @@ pub struct UploadSessionScope {
     pub purpose: UploadPurpose,
     /// When set, only the file's owning user can operate on the session.
     pub user_id: Option<Uuid>,
+}
+
+/// The immutable metadata a caller must repeat when renewing its part URLs.
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(super) struct RenewUploadSession {
+    pub id: Uuid,
+    pub filename: String,
+    pub content_type: String,
+    pub total_size: u64,
+    pub sha256: Option<[u8; 32]>,
+}
+
+/// The existing upload identity, fresh PUT capabilities and verified storage receipts.
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(super) struct RenewedUploadSession {
+    pub id: Uuid,
+    pub file_id: Uuid,
+    pub parts: Vec<UploadPartUrl>,
+    pub uploaded_parts: Vec<PartInfo>,
 }
 
 /// The verified object passed to the caller's transactional completion hook.
@@ -91,10 +115,75 @@ pub struct UploadSessionService {
     storage: Arc<dyn StorageBackend>,
 }
 
+/// The identifier used to lock a session before each phase of a storage operation.
+#[derive(Clone, Copy)]
+enum SessionLocator {
+    Session(Uuid),
+    File(Uuid),
+}
+
+impl SessionLocator {
+    /// Parses the public address without accepting a session reference in its place.
+    fn from_file_ref(reference: &str) -> Result<Self, JsonApiError> {
+        PublicIdKind::File
+            .decode(reference)
+            .map(Uuid::from_u128)
+            .map(Self::File)
+            .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))
+    }
+}
+
 impl UploadSessionService {
     /// Uses a shared storage backend and a database pool.
     pub fn new(pool: DbPool, storage: Arc<dyn StorageBackend>) -> Self {
         Self { pool, storage }
+    }
+
+    /// Completes an upload using the file reference returned to the Open API caller.
+    pub async fn complete_file_by_ref<F>(
+        &self,
+        scope: UploadSessionScope,
+        file_ref: &str,
+        etags: Vec<String>,
+        limit_bytes: u64,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        let locator = SessionLocator::from_file_ref(file_ref)?;
+        self.complete_metered_file(scope, locator, etags, limit_bytes, publish)
+            .await
+    }
+
+    /// Lets the Open service enforce both live quotas inside its publication savepoint.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) async fn publish_file_by_ref<F>(
+        &self,
+        scope: UploadSessionScope,
+        file_ref: &str,
+        etags: Vec<String>,
+        context: Option<IdempotencyCtx>,
+        publish: F,
+    ) -> Result<TxOutcome<Value>, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        let locator = SessionLocator::from_file_ref(file_ref)?;
+        self.complete_with_reply(scope, locator, etags, context, publish)
+            .await
     }
 
     /// Completes a user file and meters the verified size against the caller's plan limit.
@@ -115,10 +204,38 @@ impl UploadSessionService {
             + Send
             + 'static,
     {
+        self.complete_metered_file(
+            scope,
+            SessionLocator::Session(id),
+            etags,
+            limit_bytes,
+            publish,
+        )
+        .await
+    }
+
+    /// Applies the same file quota reservation to both completion entry points.
+    async fn complete_metered_file<F>(
+        &self,
+        scope: UploadSessionScope,
+        locator: SessionLocator,
+        etags: Vec<String>,
+        limit_bytes: u64,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
         if scope.purpose != UploadPurpose::UserFile {
             return Err(JsonApiError::new(ErrorCode::InvalidParams));
         }
-        self.complete(scope, id, etags, move |conn, session, object| {
+        self.complete_scoped(scope, locator, etags, move |conn, session, object| {
             FileQuota::reserve(
                 conn,
                 scope.tenant_id,
@@ -148,24 +265,199 @@ impl UploadSessionService {
             + Send
             + 'static,
     {
-        let preparation_tags = etags.clone();
-        if let Some(reply) = self
-            .with_locked_session(scope, id, move |service, rt, conn, session| {
-                service.prepare_completion(rt, conn, session, &preparation_tags)
-            })
+        self.complete_scoped(scope, SessionLocator::Session(id), etags, publish)
+            .await
+    }
+
+    /// Looks up the same scoped session when preparing and finalizing the backend merge.
+    async fn complete_scoped<F>(
+        &self,
+        scope: UploadSessionScope,
+        locator: SessionLocator,
+        etags: Vec<String>,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        match self
+            .complete_with_reply(scope, locator, etags, None, publish)
             .await?
         {
-            return Ok(reply);
+            TxOutcome::Done(data) => Ok(data),
+            _ => Err(operation_unavailable("unexpected_completion_replay")),
         }
-        self.with_locked_session(scope, id, move |service, rt, conn, session| {
-            service.finish_completion(rt, conn, session, &etags, publish)
+    }
+
+    /// Finalizes the provider merge under both the upload lock and the optional HTTP request lock.
+    async fn complete_with_reply<F>(
+        &self,
+        scope: UploadSessionScope,
+        locator: SessionLocator,
+        etags: Vec<String>,
+        context: Option<IdempotencyCtx>,
+        publish: F,
+    ) -> Result<TxOutcome<Value>, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        let preparation_tags = etags.clone();
+        let prepared = self
+            .with_locked_session(scope, locator, move |service, rt, conn, session| {
+                service.prepare_completion(rt, conn, session, &preparation_tags)
+            })
+            .await?;
+        if let Some(reply) = prepared.filter(|_| context.is_none()) {
+            return Ok(TxOutcome::Done(reply));
+        }
+        self.with_locked_session(scope, locator, move |service, rt, conn, session| {
+            if let Some(outcome) = lock_replay(conn, context.as_ref())? {
+                return Ok(Ok(outcome));
+            }
+            match service.finish_completion(rt, conn, session, &etags, publish)? {
+                Ok(reply) => {
+                    save_reply(conn, context.as_ref(), &reply)?;
+                    Ok(Ok(TxOutcome::Done(reply)))
+                }
+                Err(error) => Ok(Err(error)),
+            }
         })
         .await?
     }
 
+    /// Reads the current part receipts and renews the missing PUTs under the session lock.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) async fn renew_with_reply<T, F>(
+        &self,
+        scope: UploadSessionScope,
+        request: RenewUploadSession,
+        context: Option<IdempotencyCtx>,
+        reply: F,
+    ) -> Result<TxOutcome<T>, JsonApiError>
+    where
+        T: Serialize + Send + 'static,
+        F: FnOnce(RenewedUploadSession) -> T + Send + 'static,
+    {
+        self.with_locked_session(
+            scope,
+            SessionLocator::Session(request.id),
+            move |service, rt, conn, session| {
+                if let Some(outcome) = lock_replay(conn, context.as_ref())? {
+                    return Ok(outcome);
+                }
+                let response = reply(rt.block_on(service.renew_parts(&session, &request))?);
+                save_reply(conn, context.as_ref(), &response)?;
+                Ok(TxOutcome::Done(response))
+            },
+        )
+        .await
+    }
+
+    /// Reuses the original storage upload and accepts only receipts for full planned parts.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    async fn renew_parts(
+        &self,
+        session: &UploadSession,
+        request: &RenewUploadSession,
+    ) -> Result<RenewedUploadSession, JsonApiError> {
+        require_open(session)?;
+        let data = &session.data;
+        if u64::try_from(data.total_size).ok() != Some(request.total_size)
+            || data.sha256 != request.sha256
+            || data.meta["filename"].as_str() != Some(request.filename.as_str())
+            || data.meta["content_type"].as_str() != Some(request.content_type.as_str())
+        {
+            return Err(JsonApiError::invalid_fields(&[(
+                "upload_session_ref",
+                "metadata_mismatch",
+            )]));
+        }
+        let file_id = data
+            .file_id
+            .ok_or_else(|| operation_unavailable("file_id"))?;
+        let part_size = u64::try_from(data.part_size)
+            .ok()
+            .filter(|size| *size > 0)
+            .ok_or_else(|| operation_unavailable("part_size"))?;
+        let part_count = request.total_size.div_ceil(part_size);
+        if !(1..=MAX_MULTIPART_PARTS as u64).contains(&part_count) {
+            return Err(operation_unavailable("part_count"));
+        }
+        let target = UploadTarget::from_session(session)?;
+        let mut receipts = std::collections::HashMap::new();
+        for part in self
+            .storage
+            .list_parts(target.bucket, target.key, target.upload_id)
+            .await
+            .map_err(completion_storage_error)?
+        {
+            if !(1..=part_count as i32).contains(&part.part_number)
+                || receipts.insert(part.part_number, part).is_some()
+            {
+                return Err(operation_unavailable("invalid_part_list"));
+            }
+        }
+
+        let mut renewed = RenewedUploadSession {
+            id: session.id,
+            file_id,
+            parts: Vec::new(),
+            uploaded_parts: Vec::new(),
+        };
+        for index in 0..part_count {
+            let number = index as i32 + 1;
+            let expected_size = (request.total_size - index * part_size).min(part_size);
+            if let Some(part) = receipts.remove(&number).filter(|part| {
+                part.size == expected_size && !part.etag.trim_matches('"').is_empty()
+            }) {
+                renewed.uploaded_parts.push(part);
+                continue;
+            }
+            let ttl = (data.expires_at - Utc::now()).num_seconds();
+            if ttl <= 0 {
+                return Err(session_not_open());
+            }
+            let transfer = self
+                .storage
+                .generate_presigned_part_url(
+                    target.bucket,
+                    target.key,
+                    target.upload_id,
+                    number,
+                    (ttl as u64).min(PART_URL_TTL_SECONDS),
+                )
+                .await
+                .map_err(|_| operation_unavailable("refresh_part"))?;
+            if transfer.expires_at > data.expires_at.timestamp() {
+                return Err(operation_unavailable("part_expiry"));
+            }
+            renewed.parts.push(UploadPartUrl {
+                part_number: number,
+                transfer,
+            });
+        }
+        require_open(session)?;
+        tracing::debug!(target: "storage.upload_session", session_id = %session.id,
+            pending_parts = renewed.parts.len(), present_parts = renewed.uploaded_parts.len(),
+            "renewed multipart plan");
+        Ok(renewed)
+    }
+
     /// Cancels the backend upload and records the aborted state.
     pub async fn abort(&self, scope: UploadSessionScope, id: Uuid) -> Result<(), JsonApiError> {
-        self.with_locked_session(scope, id, |service, runtime, conn, mut session| {
+        self.with_locked_session(scope, SessionLocator::Session(id), |service, runtime, conn, mut session| {
             match session.state {
                 UploadSessionState::Aborted => return Ok(()),
                 UploadSessionState::Open => {}
@@ -185,7 +477,7 @@ impl UploadSessionService {
     async fn with_locked_session<T, F>(
         &self,
         scope: UploadSessionScope,
-        id: Uuid,
+        locator: SessionLocator,
         operate: F,
     ) -> Result<T, JsonApiError>
     where
@@ -207,7 +499,17 @@ impl UploadSessionService {
                 .get()
                 .map_err(|_| UploadOperationError::Database)?;
             TenantTx::run_with(&mut conn, scope.tenant_id, |conn| {
-                let row = UploadSessionRepository::find_locked(conn, scope.tenant_id, id)?;
+                let row = match locator {
+                    SessionLocator::Session(id) => {
+                        UploadSessionRepository::find_locked(conn, scope.tenant_id, id)?
+                    }
+                    SessionLocator::File(id) => UploadSessionRepository::find_file_locked(
+                        conn,
+                        scope.tenant_id,
+                        scope.miniapp_id,
+                        id,
+                    )?,
+                };
                 operate(&service, &runtime, conn, scope.authorize(row)?)
             })
         })
@@ -311,7 +613,10 @@ impl UploadSessionService {
         let reply = match publication {
             Ok(reply) => reply,
             Err(UploadOperationError::Client(error))
-                if error.code == ErrorCode::FileQuotaExceeded =>
+                if matches!(
+                    error.code,
+                    ErrorCode::FileQuotaExceeded | ErrorCode::TenantQuotaExceeded
+                ) =>
             {
                 runtime.block_on(discard_object(self.storage.as_ref(), &target))?;
                 clear_completion_intent(&mut session);
@@ -407,8 +712,29 @@ impl UploadSessionService {
     pub async fn create(
         &self,
         tenant_id: Uuid,
-        mut request: CreateUploadSession,
+        request: CreateUploadSession,
     ) -> Result<CreatedUploadSession, AppError> {
+        match self
+            .create_with_reply(tenant_id, request, None, |session| session)
+            .await?
+        {
+            TxOutcome::Done(session) => Ok(session),
+            _ => Err(unavailable("unexpected_create_replay")),
+        }
+    }
+
+    /// Commits a presign receipt with its session, and cancels any losing multipart allocation.
+    pub(super) async fn create_with_reply<T, F>(
+        &self,
+        tenant_id: Uuid,
+        mut request: CreateUploadSession,
+        context: Option<IdempotencyCtx>,
+        reply: F,
+    ) -> Result<TxOutcome<T>, AppError>
+    where
+        T: Serialize + Send + 'static,
+        F: FnOnce(CreatedUploadSession) -> T + Send + 'static,
+    {
         let part_size = request.part_size.unwrap_or(DEFAULT_PART_SIZE);
         if !(MIN_PART_SIZE..=MAX_PART_SIZE).contains(&part_size) {
             return Err(AppError::with_message(
@@ -455,12 +781,13 @@ impl UploadSessionService {
                 .sign_and_persist(
                     tenant_id,
                     &mut request,
-                    part_size as i32,
                     part_count as i32,
                     &upload_id,
+                    context,
+                    reply,
                 )
                 .await;
-            if created.is_err()
+            if !matches!(&created, Ok(TxOutcome::Done(_)))
                 && service.storage.abort_multipart(&request.bucket, request.key.as_str(), &upload_id)
                     .await.is_err()
             {
@@ -473,14 +800,19 @@ impl UploadSessionService {
     }
 
     /// Signs every numbered part before publishing its database record.
-    async fn sign_and_persist(
+    async fn sign_and_persist<T, F>(
         &self,
         tenant_id: Uuid,
         request: &mut CreateUploadSession,
-        part_size: i32,
         part_count: i32,
         upload_id: &str,
-    ) -> Result<CreatedUploadSession, AppError> {
+        context: Option<IdempotencyCtx>,
+        reply: F,
+    ) -> Result<TxOutcome<T>, AppError>
+    where
+        T: Serialize + Send + 'static,
+        F: FnOnce(CreatedUploadSession) -> T + Send + 'static,
+    {
         let mut parts = Vec::with_capacity(part_count as usize);
         for part_number in 1..=part_count {
             let transfer = self
@@ -511,27 +843,56 @@ impl UploadSessionService {
             purpose: request.purpose,
             meta: Value::Object(meta),
             storage_upload_id: Some(upload_id.to_owned()),
-            part_size,
+            part_size: request.part_size.unwrap_or(DEFAULT_PART_SIZE) as i32,
             total_size: request.total_size as i64,
             sha256: request.sha256,
             expires_at: Utc::now() + SESSION_TTL,
         };
         let pool = self.pool.clone();
-        let session = tokio::task::spawn_blocking(move || {
-            let mut conn = pool.get()?;
-            UploadSessionRepository::create(&mut conn, tenant_id, &draft)
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepositoryError::from)?;
+            TenantTx::run_with(&mut conn, tenant_id, |conn| {
+                if let Some(outcome) = lock_replay(conn, context.as_ref())? {
+                    return Ok(outcome);
+                }
+                let session = UploadSessionRepository::create(conn, tenant_id, &draft)?;
+                tracing::debug!(target: "storage.upload_session", session_id = %session.id, part_count,
+                    "created multipart session");
+                let data = reply(CreatedUploadSession { id: session.id, expires_at: session.data.expires_at, parts });
+                save_reply(conn, context.as_ref(), &data)?;
+                Ok(TxOutcome::Done(data))
+            })
         })
         .await
         .map_err(|_| unavailable("persist_task"))?
-        .map_err(|_: RepositoryError| unavailable("persist"))?;
-        tracing::debug!(target: "storage.upload_session", session_id = %session.id, part_count,
-            "created multipart session");
-        Ok(CreatedUploadSession {
-            id: session.id,
-            expires_at: session.data.expires_at,
-            parts,
-        })
+        .map_err(|error: UploadOperationError| AppError::new(error.into_api().code))
     }
+}
+
+/// Locks the HTTP key only for upload callers that carry a request fingerprint.
+fn lock_replay<T>(
+    conn: &mut PgConnection,
+    context: Option<&IdempotencyCtx>,
+) -> Result<Option<TxOutcome<T>>, UploadOperationError> {
+    let Some(context) = context else {
+        return Ok(None);
+    };
+    Ok(store::lock_request(conn, context)?)
+}
+
+/// Saves the receipt before the tenant transaction commits its upload side effects.
+fn save_reply<T: Serialize>(
+    conn: &mut PgConnection,
+    context: Option<&IdempotencyCtx>,
+    value: &T,
+) -> Result<(), UploadOperationError> {
+    let Some(context) = context else {
+        return Ok(());
+    };
+    if store::save_success(conn, context, value)? == store::InsertOutcome::Conflict {
+        return Err(JsonApiError::new(ErrorCode::RequestConflict).into());
+    }
+    Ok(())
 }
 
 /// Separates API errors from database failures while the tenant transaction rolls back.

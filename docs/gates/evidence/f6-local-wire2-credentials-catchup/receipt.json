@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-02",
+  "tasks": ["F6 9.2", "F6 9.5"],
+  "runtime": "real Auth and Wire2 WSS with disposable PostgreSQL 17.12 on loopback",
+  "fixtureExecutableSha256": "645bb441d51adaa642c5b66910072c3a3e80836dec057636625e666e08118c55",
+  "credentials": {
+    "test": "should_issue_im_credentials_when_device_session_bound",
+    "variantsPassed": 4,
+    "verified": ["im_user_id", "server_static_key", "signed device proof", "Wire2 authentication"]
+  },
+  "catchUp": {
+    "testsPassed": ["should_reconnect_bound_native_im_over_wss", "should_resume_bound_app_im_after_bearer_loss"],
+    "onlineMessages": 2,
+    "offlineMessages": 5,
+    "ptsDelta": 5,
+    "verified": ["native app readiness", "same-ticket transport recovery", "ordered catch-up in SQLite"]
+  },
+  "dockerGateEvidence": "../f5-local-docker-20261201/receipt.json"
+}

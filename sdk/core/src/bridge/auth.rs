@@ -5,12 +5,48 @@ use std::{
     time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tokio::sync::watch;
 
-use crate::{
-    app_session::AppLifetime, readiness::AccountState, AppNamespace, MpSdk, SdkError, SdkResult,
-};
+use crate::{app_session::AppLifetime, readiness::AccountState, AppNamespace, MpSdk, SdkResult};
+
+use super::{AuthorizedBridgeCall, BridgeError, Rejection};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthorizeArgs {
+    scopes: Vec<String>,
+    #[serde(default)]
+    prompt: crate::developer_auth::Prompt,
+}
+
+/// Runs developer OAuth using the bound application rather than any identity supplied by JS.
+pub(super) async fn authorize(
+    sdk: &Arc<MpSdk>,
+    call: AuthorizedBridgeCall,
+) -> Result<Value, BridgeError> {
+    let request_id = Some(call.request_id);
+    let args: AuthorizeArgs = serde_json::from_value(Value::Object(call.parameters))
+        .map_err(|_| BridgeError::new(Rejection::InvalidField("scopes"), request_id))?;
+    let app = sdk
+        .bound_bridge_session(&call.policy.namespace, call.ticket)
+        .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+    let scopes: Vec<&str> = args.scopes.iter().map(String::as_str).collect();
+    let grant = app.authorize(&scopes, args.prompt).await.map_err(|cause| {
+        let rejection = match cause.error_code() {
+            9003 => Rejection::ConsentCancelled,
+            3412 => Rejection::AuthInvalidScope,
+            3413 => Rejection::AuthConsentRequired,
+            _ => return BridgeError::from_sdk(cause, request_id),
+        };
+        BridgeError::new(rejection, request_id)
+    })?;
+    Ok(
+        json!({"code":grant.code(), "code_verifier":grant.code_verifier(),
+              "granted_scopes":grant.granted_scopes,"expires_in":grant.expires_in}),
+    )
+}
 
 /// One authorization event for the current mini-program container.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
@@ -73,7 +109,10 @@ impl AuthSource {
     pub(super) fn current(&mut self) -> SdkResult<AuthSnapshot> {
         self.changes.borrow_and_update();
         self.lifetime.check()?;
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         let (snapshot, expiry) = snapshot(&sdk, &self.namespace, &self.ticket)?;
         self.scope_expiry = expiry;
         Ok(snapshot)
@@ -83,7 +122,7 @@ impl AuthSource {
     pub(super) async fn changed(&mut self) -> SdkResult<()> {
         tokio::select! {
             () = self.lifetime.ended() => self.lifetime.check(),
-            result = self.changes.changed() => result.map_err(|_| SdkError::NotInitialized),
+            result = self.changes.changed() => result.map_err(|_| crate::SdkError::not_initialized()),
             () = wait_for_scope_expiry(self.scope_expiry) => Ok(()),
         }
     }

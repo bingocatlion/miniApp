@@ -19,16 +19,20 @@ name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
 [features]
-# f6 task 2.x: the upstream binding always exported messaging and animation; that surface now
-# needs the matching core features, so `default` names them explicitly. The final default set
-# (MpSdk facade without IM) is decided in f6 group 7.
-default = ["native-tls", "im", "animation"]
+# The default is the platform host. IM and older integrated-client builds are opt-in.
+default = ["native-tls", "host", "animation"]
 
 # Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
-# Legacy MessagingClient includes group and channel operations.
+# The legacy client still relies on the full core RPC implementation for generic calls.
 im = ["mp-sdk-core/im-group", "dep:im-protocol", "im-protocol/descriptor-set", "dep:prost-reflect"]
-# Platform application admission and its host device port.
-host = ["mp-sdk-core/updates", "mp-sdk-core/request"]
+# Exports group and channel commands in generated native bindings.
+im-group = ["im"]
+# Reserved with the core feature. The core rejects enabling it until D15 is implemented.
+e2ee = ["im", "mp-sdk-core/e2ee"]
+# Compatibility artifact for the upstream examples and older Dart bindings.
+legacy-client = ["im-group"]
+# Platform application admission, files, media, local Store, and the host device port.
+host = ["mp-sdk-core/media", "mp-sdk-core/updates", "mp-sdk-core/request", "mp-sdk-core/store"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.
 animation = ["mp-sdk-core/animation"]
 
@@ -47,7 +51,7 @@ client-storage-indexeddb = ["im", "mp-sdk-core/client-storage-indexeddb"]
 client-storage-sqlite = ["im", "mp-sdk-core/client-storage-sqlite"]
 ffmpeg-linked = ["mp-sdk-core/ffmpeg-linked"]
 # Removed in migration together with the matching mp-sdk-core features: animation-rlottie (Q15),
-# e2ee / e2ee-store-redb / plugin-package-crypto (uk-sdk-crypto denied, UX-60). Gated code removed by cfg-strip.
+# e2ee-store-redb / plugin-package-crypto (uk-sdk-crypto denied, UX-60). Gated code removed by cfg-strip.
 android = ["bundled-sqlite", "rustls-tls"]
 
 [dependencies]

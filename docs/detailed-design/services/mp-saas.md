@@ -92,7 +92,7 @@ F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套�
 - `auth_policy{disabled_scopes[], force_mfa_roles[], user_source}`：`disabled_scopes` 只能含 `scope_catalog.tenant_disableable=true` 的 scope；改动后 `mp-auth` 执行撤销链 R6（租户禁用 scope → 含该 scope 的 consent 撤销）；`user_source` 为**租户默认值**，宿主 App 级 `host_app.user_source` 优先（D12）。
 - `notify_channels{email:{from_name}, webhook_default_events[]}`。
 
-公开读 `public.tenant_branding.get?domain=`：按 `tenant_domain.kind=console AND state=active` 反查租户 → `{tenant_ref, name, logo_url(签名 URL 1h), primary_color, locales, auth_issuer}`；Redis 缓存 5 分钟；未知域名 → `TenantNotFound`。
+`public.tenant_branding.get?domain=` 只匹配已激活的控制台域名和租户。返回 `{tenant_ref, name, logo_url, primary_color, locales, auth_issuer}`，其中语言列表首项是租户默认语言。允许品牌功能的套餐可使用自定义名称、主色和同租户已完成上传的平台图片，Logo 链接签名有效期为 1 小时。活动的企业认证域名用于返回 `auth_issuer`。Redis 缓存成功结果 5 分钟，读取前核对当前域名及其品牌版本。未知或未激活的域名返回 `1300 TenantNotFound`。
 
 ## 6. 自定义域名
 
@@ -113,7 +113,7 @@ F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套�
 
 ## 8. i18n 覆盖
 
-`tenant_i18n_override(tenant_id, locale, key, value)`：`key` 必须在平台词条清单（前端 `web/shared/locales` 导出的 key 集合，随构建写入 `platform_settings.i18n_keys`）内；每租户每语言 ≤ 2000 条。读取：`GET /api/v1/public/tenant-branding` 不含；控制台启动时 `auth.user_info` 返回 `i18n_override_etag`，前端按 etag 拉 `tenant.i18n_overrides.list`（catalog §4）。后端消息词条（`error.*`）与邮件模板不允许租户经此覆盖（邮件模板见 `mp-notify.md` §5）。
+`tenant_i18n_override(tenant_id, locale, key, value)` 的 `key` 必须在平台词条清单内，每租户每语言最多 2000 条。平台词条清单由 `@mp/web-locales` 提供，发布时写入 `platform_settings.i18n_keys`。控制台启动时 `auth.user_info` 返回 `i18n_override_etag`。`tenant.i18n_overrides.list?locale=en-US` 在当前租户的 `TenantTx` 内读取 `{locale, etag, messages}`，其中 `messages` 是从词条键到文本的映射，仅含 `page.*` 和 `labels.*`。ETag 与同一条语句返回的词条共享 PostgreSQL 快照。公开品牌接口只提供品牌资料，邮件模板由独立的通知模块管理。 [邮件模板](mp-notify.md#5-邮件模板)
 
 ## 8a. 推荐位与 auth_policy 接口
 
@@ -129,7 +129,7 @@ F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套�
 | `admin.tenants.create` | PlatformAdmin；`tenant_ref` 唯一 | 同 §7 approve |
 | Owner 接受邀请 | `pending` | → `active`；审计 |
 | `admin.tenants.suspend` | PlatformSecurity 或 PlatformAdmin 发起，一律第二审批（`approval`，`mp-server.md` §14.6；state-machines §5、§8） | → `suspended`；吊销租户所有控制台刷新会话；`mp-auth` 撤销链 R7（全部 mp_user token 族）；清单返回 `MiniAppDelisted`、`dist.launch.check` 返回 `allowed=false, reason='suspended', action='keep'`；对该租户全部发布快照执行缓存失效（`mp-release.md` §11）；Webhook `app.listing_changed{reason=tenant_suspended}` 对每个 oauth_client |
-| `admin.tenants.unsuspend` | PlatformAdmin | → `active`；不自动恢复被撤销的终端用户 token（需重新授权） |
+| `admin.tenants.unsuspend` | PlatformSecurity 或 PlatformAdmin 发起，一律第二审批（ADR-0006） | 执行后 → `active`。已撤销的终端用户令牌需要重新授权。 |
 | `admin.tenants.tombstone` | Owner 申请 + 双人审批 | → `tombstoned`；可选导出包任务；`tenant_retention` worker 90 天后：按域顺序删除 `mp_*` 所有带 tenant_id 的行、对象存储前缀 `packages/{tenant}/`、搜索索引、分析分区；审计保留 |
 
 ## 10. outbox 事件

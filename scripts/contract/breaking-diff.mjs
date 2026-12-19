@@ -7,11 +7,18 @@ import { readFileSync, existsSync } from 'node:fs';
 
 export const BASELINE = 'docs/contracts/baseline/catalog.json';
 
+/** Compares nullable and union types by their members across parsed documents. */
+function sameSchemaType(base, head) {
+  if (base === head) return true;
+  return Array.isArray(base) && Array.isArray(head)
+    && base.length === head.length && base.every((type) => head.includes(type));
+}
+
 function diffSchema(path, base, head, side, out) {
   if (!base) return;
   if (!head) { out.push(`${path}: ${side} 被删除`); return; }
   if (base['x-loose'] || head['x-loose']) return; // loose schemas carry no field contract yet
-  if (base.type !== head.type) { out.push(`${path}: 类型 ${base.type} → ${head.type}`); return; }
+  if (!sameSchemaType(base.type, head.type)) { out.push(`${path}: 类型 ${base.type} → ${head.type}`); return; }
   if (base.enum) {
     for (const v of base.enum) if (!(head.enum ?? []).includes(v)) out.push(`${path}: 删除枚举值 ${v}`);
   }

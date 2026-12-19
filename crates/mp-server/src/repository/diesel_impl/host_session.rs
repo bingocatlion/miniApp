@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     device_key::{lock_active_host, DeviceScope},
     host_app::RedactedBind,
-    revocation::{RevocationCause, RevocationChain},
+    revocation::{RevocationCause, RevocationChain, RevokedCredentialDigests},
     TenantTx,
 };
 use crate::{
@@ -196,6 +196,16 @@ impl HostSessionRepository {
         host_user_id: &str,
         now: DateTime<Utc>,
     ) -> Result<bool, HostSessionError> {
+        Self::revoke_with_effects(conn, scope, host_user_id, now).map(|(changed, _)| changed)
+    }
+
+    /// Returns the exact affected credential keys to the caller after its transaction succeeds.
+    pub(crate) fn revoke_with_effects(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        host_user_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(bool, RevokedCredentialDigests), HostSessionError> {
         validate_host_user(host_user_id)?;
         let result = TenantTx::run_with(conn, scope.tenant_id, |conn| {
             require_mapped_host(conn, scope)?;
@@ -210,9 +220,9 @@ impl HostSessionRepository {
             .get_result::<UserId>(conn)
             .optional()?;
             let Some(user) = user else {
-                return Ok(false);
+                return Ok((false, RevokedCredentialDigests::default()));
             };
-            Ok(RevocationChain::execute(
+            let outcome = RevocationChain::execute_with_effects(
                 conn,
                 scope.tenant_id,
                 RevocationCause::HostSessionRevoked {
@@ -220,10 +230,11 @@ impl HostSessionRepository {
                     user_id: user.id,
                 },
                 now,
-            )?)
+            )?;
+            Ok((outcome.changed, outcome.digests))
         });
         tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
-            revoked = matches!(result, Ok(true)), "host user session revocation resolved");
+            revoked = matches!(result, Ok((true, _))), "host user session revocation resolved");
         result
     }
 }

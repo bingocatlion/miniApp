@@ -26,7 +26,6 @@ mod property_tests {
 
     use im_protocol::client::ClientConfig;
     use mp_sdk_core::{
-        errors::SdkError,
         im::{
             adapter::ProtocolClientRuntime,
             transport::manager::{TransportConfig, TransportManager},
@@ -126,13 +125,19 @@ mod property_tests {
             .err()
             .expect("failed WebSocket upgrade connected through TCP");
         assert!(
-            matches!(&err, SdkError::Network(reason) if reason.contains("503")),
+            matches!(&err, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Network(reason), .. } if reason.contains("503")),
             "{err}"
         );
 
         config.preferred_transport = Some(TransportType::Tcp);
         let result = ProtocolClientRuntime::connect_with_client_config(config, client_config).await;
-        assert!(matches!(result, Err(SdkError::Config(_))));
+        assert!(matches!(
+            result,
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+                ..
+            })
+        ));
     }
 
     /// Strategy for generating valid user IDs

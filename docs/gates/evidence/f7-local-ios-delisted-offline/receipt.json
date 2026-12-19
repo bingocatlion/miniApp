@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 11.3 E-HOST-02 iOS",
+  "test": "examples/host-demo/ios/BridgeUITests/run_rotation.py --scenario delisted",
+  "platform": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "configuration": "Release",
+    "runtime": "DiminaKit 1.8.0 with generated Swift UniFFI host,im library"
+  },
+  "backend": {
+    "mp_server": "real loopback process",
+    "server_binary_sha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+    "database": "disposable PostgreSQL 17.12",
+    "seeded_version_code": 1000,
+    "original_listing_restored": true
+  },
+  "contract": {
+    "initial_launch_status": 200,
+    "initial_package_and_ticket_rendered": true,
+    "online_delisted_status": 200,
+    "online_denial_has_launch_ticket": false,
+    "reason": "delisted",
+    "action": "keep",
+    "online_host_refusal_code": 9018,
+    "offline_host_refusal_code": 9018,
+    "disconnected_sdk_launch_attempts": 1,
+    "manifest_requests_total": 1,
+    "manifest_requests_after_denial": 0,
+    "denied_views": 0,
+    "installed_package_retained": true
+  },
+  "xctest": {
+    "name": "DelistedTests/testDelistedReleaseStaysRefusedOffline",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 34.252
+  },
+  "shared_relay_regression": {
+    "contract": "BR-11",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 17.387,
+    "old_exact_url_after_rotation": 200,
+    "new_exact_url_after_rotation": 200
+  }
+}

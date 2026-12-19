@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 8.2",
+  "platform": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "dimina_kit": "1.8.0",
+    "sdk": "generated Swift UniFFI with ARM64 ios-sim host,im library"
+  },
+  "scope": {
+    "distribution": "local HTTP MockDist with a compiled native ZIP and the iOS entry path",
+    "selector": "publication alias resolved to its canonical app ID",
+    "initial_state": "test host removes the sample and verifies it is absent before launch"
+  },
+  "xctest": {
+    "name": "BridgeTests/testPublishedLaunchAndRefusalFromDiminaContainer",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 25.632,
+    "BR-08": {
+      "ticket_in_launch_options": true,
+      "one_shot_host_bridge": true,
+      "ticket_revoked_after_capsule_close": true
+    },
+    "BD-02": {
+      "keep": {"code": 9018, "reason": "delisted", "view_opened": false, "package_installed": true},
+      "uninstall": {"code": 9018, "reason": "delisted", "view_opened": false, "package_installed": false}
+    }
+  },
+  "red_green": {
+    "baseline_xctest": "The same test launched the bundled sample and failed ticket cleanup, keep and uninstall assertions",
+    "fixture_red": "The iOS path assertion failed while MockDist emitted an empty path",
+    "fixture_green": "Node distribution contract passed with the iOS release entry and existing Web response assertions"
+  },
+  "pending": [
+    "F7 8.3 complete bridge fixture and latency threshold",
+    "F7 11.4 server-issued package token rotation on iOS",
+    "F7 13.1 physical device matrix"
+  ]
+}

@@ -10,7 +10,14 @@ use mp_kernel::clock::Clock;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use super::postgres::{current_sdk_application, RedactedDigest, SdkApplicationPolicy};
+use super::postgres::{
+    current_sdk_application, lock_grant_account, RedactedDigest, SdkApplicationPolicy,
+};
+
+mod developer;
+pub use developer::{
+    apply_developer_grant, DeveloperGrant, DeveloperGrantOutcome, DeveloperProof, IdentityContext,
+};
 
 const ACCESS_TTL: TimeDelta = TimeDelta::minutes(15);
 const REFRESH_TTL: TimeDelta = TimeDelta::days(30);
@@ -30,6 +37,17 @@ pub struct SdkGrant<'a> {
 }
 
 impl SdkGrant<'_> {
+    /// Projects the validated device and token digests into shared credential storage.
+    fn storage(&self) -> UserTokenStorage<'_> {
+        UserTokenStorage {
+            tenant_id: self.tenant_id,
+            client: self.client,
+            device_key_id: self.device_key_id,
+            new_access: self.new_access,
+            new_refresh: self.new_refresh,
+        }
+    }
+
     /// Rechecks live application admission and the requested scopes in the Auth tenant transaction.
     pub fn authorized_app(
         &self,
@@ -52,6 +70,15 @@ impl SdkGrant<'_> {
     }
 }
 
+/// Storage inputs shared by both client types after grant authorization.
+struct UserTokenStorage<'a> {
+    tenant_id: Uuid,
+    client: &'a str,
+    device_key_id: Uuid,
+    new_access: &'a [u8; 32],
+    new_refresh: &'a [u8; 32],
+}
+
 /// Denials are returned as values so invalidations and reuse events can commit.
 pub enum SdkTokenOutcome {
     Issued {
@@ -60,9 +87,10 @@ pub enum SdkTokenOutcome {
         expires_in: i64,
     },
     InvalidGrant(&'static str),
+    CodeReused(Vec<[u8; 32]>),
     InvalidScope,
     Revoked,
-    RefreshReuse,
+    RefreshReuse(Vec<[u8; 32]>),
 }
 
 /// A refresh family has reached the end of its generation range.
@@ -151,6 +179,7 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
 ) -> Result<SdkTokenOutcome, E::Error> {
     let user = grant.user_id;
     let tenant = grant.tenant_id;
+    lock_grant_account(conn, tenant, user)?;
     let code = diesel::sql_query(
         "SELECT id, state, expires_at, code_challenge, scopes
          FROM mp_auth.authorization_code
@@ -174,8 +203,8 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
             if !effects.session_is_current(conn, grant.session, now)? {
                 return Ok(SdkTokenOutcome::Revoked);
             }
-            revoke_code_tokens(conn, tenant, code.id, now)?;
-            return Ok(SdkTokenOutcome::InvalidGrant("code_reused"));
+            let revoked = revoke_code_tokens(conn, tenant, code.id, now)?;
+            return Ok(SdkTokenOutcome::CodeReused(revoked));
         }
         "issued" if code.expires_at > now => {}
         _ => {
@@ -184,9 +213,7 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
         }
     }
 
-    if !challenge.is_some_and(|candidate| {
-        bool::from(candidate.as_bytes().ct_eq(code.code_challenge.as_bytes()))
-    }) {
+    if !check_pkce(challenge, &code.code_challenge) {
         set_code_state(conn, tenant, code.id, "consumed", now)?;
         return Ok(SdkTokenOutcome::InvalidGrant("pkce_mismatch"));
     }
@@ -195,8 +222,9 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
     };
 
     let offline = code.scopes.iter().any(|scope| scope == OFFLINE_SCOPE);
+    let storage = grant.storage();
     let family = if offline {
-        let id = create_family(conn, grant, user, &code, now)?;
+        let id = create_family(conn, &storage, user, code.id, &code.scopes, now, None)?;
         Some((id, 0))
     } else {
         None
@@ -209,16 +237,16 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
         now,
         expires_at: now + ACCESS_TTL,
     };
-    write_access(conn, grant, access)?;
+    write_access(conn, &storage, access)?;
     set_code_state(conn, tenant, code.id, "consumed", now)?;
     record_issuance(
         conn,
-        effects,
         tenant,
         user,
         app,
         access,
         "authorization_code",
+        |conn, tenant, event| effects.write_event(conn, tenant, event),
     )?;
     Ok(SdkTokenOutcome::Issued {
         scopes: code.scopes,
@@ -238,6 +266,7 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
 ) -> Result<SdkTokenOutcome, E::Error> {
     let user = grant.user_id;
     let tenant = grant.tenant_id;
+    lock_grant_account(conn, tenant, user)?;
     let current = diesel::sql_query(
         "SELECT f.id, f.origin_code_id, f.state, f.generation, f.absolute_expires_at,
                 f.sdk_scopes, r.generation AS token_generation, r.expires_at, r.used_at
@@ -265,8 +294,16 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
         if !effects.session_is_current(conn, grant.session, now)? {
             return Ok(SdkTokenOutcome::Revoked);
         }
-        revoke_refresh_family(conn, effects, grant, user, current.id, now)?;
-        return Ok(SdkTokenOutcome::RefreshReuse);
+        let revoked = revoke_refresh_family(
+            conn,
+            tenant,
+            grant.app,
+            user,
+            current.id,
+            now,
+            |conn, tenant, event| effects.write_event(conn, tenant, event),
+        )?;
+        return Ok(SdkTokenOutcome::RefreshReuse(revoked));
     }
     let expiry = (now + ACCESS_TTL).min(current.absolute_expires_at);
     let expires_in = (expiry - now).num_seconds();
@@ -293,13 +330,7 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
         .checked_add(1)
         .ok_or(RefreshGenerationExhausted)?;
 
-    diesel::sql_query(
-        "UPDATE mp_auth.refresh_token SET used_at = $3 WHERE token_hash = $1 AND family_id = $2",
-    )
-    .bind::<Binary, _>(RedactedDigest(digest.as_slice()))
-    .bind::<SqlUuid, _>(current.id)
-    .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
+    consume_refresh_token(conn, digest, current.id, now)?;
     diesel::sql_query(
         "UPDATE mp_auth.refresh_family SET generation = $3, sdk_scopes = $4
          WHERE tenant_id = $1 AND id = $2",
@@ -309,9 +340,10 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
     .bind::<Int4, _>(generation)
     .bind::<Array<Text>, _>(&scopes)
     .execute(conn)?;
+    let storage = grant.storage();
     write_refresh(
         conn,
-        grant,
+        &storage,
         current.id,
         generation,
         now,
@@ -325,13 +357,43 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
         now,
         expires_at: expiry,
     };
-    write_access(conn, grant, access)?;
-    record_issuance(conn, effects, tenant, user, app, access, "refresh_token")?;
+    write_access(conn, &storage, access)?;
+    record_issuance(
+        conn,
+        tenant,
+        user,
+        app,
+        access,
+        "refresh_token",
+        |conn, tenant, event| effects.write_event(conn, tenant, event),
+    )?;
     Ok(SdkTokenOutcome::Issued {
         scopes,
         refresh: true,
         expires_in,
     })
+}
+
+/// Retires the presented hash after its family row has been locked and checked.
+fn consume_refresh_token(
+    conn: &mut PgConnection,
+    digest: &[u8; 32],
+    family: Uuid,
+    now: DateTime<Utc>,
+) -> QueryResult<()> {
+    diesel::sql_query(
+        "UPDATE mp_auth.refresh_token SET used_at = $3 WHERE token_hash = $1 AND family_id = $2",
+    )
+    .bind::<Binary, _>(RedactedDigest(digest.as_slice()))
+    .bind::<SqlUuid, _>(family)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    Ok(())
+}
+
+/// Compares the calculated S256 challenge without leaking matching bytes.
+fn check_pkce(candidate: Option<&str>, expected: &str) -> bool {
+    candidate.is_some_and(|candidate| bool::from(candidate.as_bytes().ct_eq(expected.as_bytes())))
 }
 
 /// Moves a previously locked code to a terminal state.
@@ -358,28 +420,39 @@ fn set_code_state(
 /// Links the initial refresh receipt to its device, scope and origin code.
 fn create_family(
     conn: &mut PgConnection,
-    grant: &SdkGrant<'_>,
+    grant: &UserTokenStorage<'_>,
     user: Uuid,
-    code: &CodeRow,
+    code_id: Uuid,
+    scopes: &[String],
     now: DateTime<Utc>,
+    auth_time: Option<DateTime<Utc>>,
 ) -> QueryResult<Uuid> {
     let family = Uuid::now_v7();
     let expires_at = now + FAMILY_TTL;
     diesel::sql_query(
         "INSERT INTO mp_auth.refresh_family
          (id, tenant_id, user_id, client_id, device_key_id, origin_code_id, created_at,
-          absolute_expires_at, sdk_scopes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+          absolute_expires_at, sdk_scopes, developer_scopes, auth_time)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                 CASE WHEN $9 THEN $10::text[] END,
+                 CASE WHEN NOT $9 THEN ARRAY(
+                     SELECT req.scope FROM unnest($10::text[]) AS req(scope)
+                     LEFT JOIN mp_auth.scope_catalog s ON s.scope = req.scope
+                     WHERE NOT coalesce(s.reconfirm_each_time, false)
+                     ORDER BY req.scope
+                 ) END, $11)",
     )
     .bind::<SqlUuid, _>(family)
     .bind::<SqlUuid, _>(grant.tenant_id)
     .bind::<SqlUuid, _>(user)
     .bind::<Text, _>(grant.client)
     .bind::<SqlUuid, _>(grant.device_key_id)
-    .bind::<SqlUuid, _>(code.id)
+    .bind::<SqlUuid, _>(code_id)
     .bind::<Timestamptz, _>(now)
     .bind::<Timestamptz, _>(expires_at)
-    .bind::<Array<Text>, _>(&code.scopes)
+    .bind::<diesel::sql_types::Bool, _>(grant.client.ends_with(".sdk"))
+    .bind::<Array<Text>, _>(scopes)
+    .bind::<Nullable<Timestamptz>, _>(auth_time)
     .execute(conn)?;
     write_refresh(conn, grant, family, 0, now, expires_at)?;
     Ok(family)
@@ -388,7 +461,7 @@ fn create_family(
 /// Stores a refresh hash up to the earlier of the sliding expiry and family deadline.
 fn write_refresh(
     conn: &mut PgConnection,
-    grant: &SdkGrant<'_>,
+    grant: &UserTokenStorage<'_>,
     family: Uuid,
     generation: i32,
     now: DateTime<Utc>,
@@ -421,7 +494,7 @@ struct AccessReceipt<'a> {
 /// Stores the access hash with the exact family generation and original code.
 fn write_access(
     conn: &mut PgConnection,
-    grant: &SdkGrant<'_>,
+    grant: &UserTokenStorage<'_>,
     access: AccessReceipt<'_>,
 ) -> QueryResult<()> {
     diesel::sql_query(
@@ -445,15 +518,15 @@ fn write_access(
 }
 
 /// Updates consent use and queues a count-only event in the token transaction.
-fn record_issuance<E: SdkTokenEffects>(
+fn record_issuance<E: From<diesel::result::Error>>(
     conn: &mut PgConnection,
-    effects: &E,
     tenant: Uuid,
     user: Uuid,
     app: Uuid,
     access: AccessReceipt<'_>,
     grant_type: &'static str,
-) -> Result<(), E::Error> {
+    write_event: impl FnOnce(&mut PgConnection, Uuid, SdkTokenEvent) -> Result<(), E>,
+) -> Result<(), E> {
     diesel::sql_query(
         "UPDATE mp_auth.consent SET last_used_at = $4
          WHERE tenant_id = $1 AND miniapp_id = $2 AND user_id = $3 AND revoked_at IS NULL",
@@ -463,7 +536,7 @@ fn record_issuance<E: SdkTokenEffects>(
     .bind::<SqlUuid, _>(user)
     .bind::<Timestamptz, _>(access.now)
     .execute(conn)?;
-    effects.write_event(
+    write_event(
         conn,
         tenant,
         SdkTokenEvent::Issued {
@@ -481,7 +554,7 @@ fn revoke_code_tokens(
     tenant: Uuid,
     code: Uuid,
     now: DateTime<Utc>,
-) -> QueryResult<()> {
+) -> QueryResult<Vec<[u8; 32]>> {
     diesel::sql_query(
         "UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = 'code_reuse'
          WHERE tenant_id = $1 AND origin_code_id = $2 AND state = 'active'",
@@ -489,15 +562,51 @@ fn revoke_code_tokens(
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(code)
     .execute(conn)?;
-    diesel::sql_query(
-        "UPDATE mp_auth.access_token SET revoked_at = $3
-         WHERE tenant_id = $1 AND origin_code_id = $2 AND revoked_at IS NULL",
-    )
+    revoke_access_tokens(conn, tenant, AccessRevocationScope::Code(code), now)
+}
+
+/// Identifies the original grant or locked family whose access receipts must be retired.
+enum AccessRevocationScope {
+    Code(Uuid),
+    Family(Uuid),
+}
+
+#[derive(QueryableByName)]
+struct RevokedAccessDigest {
+    #[diesel(sql_type = Binary)]
+    token_hash: Vec<u8>,
+}
+
+/// Only access receipts still within their original lifetime can have a live cache key.
+fn revoke_access_tokens(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    scope: AccessRevocationScope,
+    now: DateTime<Utc>,
+) -> QueryResult<Vec<[u8; 32]>> {
+    let (column, id) = match scope {
+        AccessRevocationScope::Code(code) => ("origin_code_id", code),
+        AccessRevocationScope::Family(family) => ("refresh_family_id", family),
+    };
+    diesel::sql_query(format!(
+        "WITH revoked AS (
+             UPDATE mp_auth.access_token SET revoked_at = $3
+             WHERE tenant_id = $1 AND {column} = $2 AND revoked_at IS NULL
+             RETURNING token_hash, expires_at
+         )
+         SELECT token_hash::bytea AS token_hash FROM revoked WHERE expires_at > $3",
+    ))
     .bind::<SqlUuid, _>(tenant)
-    .bind::<SqlUuid, _>(code)
+    .bind::<SqlUuid, _>(id)
     .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
-    Ok(())
+    .load::<RevokedAccessDigest>(conn)?
+    .into_iter()
+    .map(|row| {
+        row.token_hash.try_into().map_err(|_| {
+            diesel::result::Error::DeserializationError("invalid access token digest width".into())
+        })
+    })
+    .collect()
 }
 
 #[derive(QueryableByName)]
@@ -509,15 +618,15 @@ struct WebhookClient {
 }
 
 /// Retires a locked family and queues revocation for subscribed clients of the same app.
-fn revoke_refresh_family<E: SdkTokenEffects>(
+fn revoke_refresh_family<E: From<diesel::result::Error>>(
     conn: &mut PgConnection,
-    effects: &E,
-    grant: &SdkGrant<'_>,
+    tenant: Uuid,
+    app: &str,
     user: Uuid,
     family: Uuid,
     now: DateTime<Utc>,
-) -> Result<(), E::Error> {
-    let tenant = grant.tenant_id;
+    mut write_event: impl FnMut(&mut PgConnection, Uuid, SdkTokenEvent) -> Result<(), E>,
+) -> Result<Vec<[u8; 32]>, E> {
     diesel::sql_query(
         "UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = 'reuse'
          WHERE tenant_id = $1 AND id = $2",
@@ -525,14 +634,7 @@ fn revoke_refresh_family<E: SdkTokenEffects>(
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(family)
     .execute(conn)?;
-    diesel::sql_query(
-        "UPDATE mp_auth.access_token SET revoked_at = $3
-         WHERE tenant_id = $1 AND refresh_family_id = $2 AND revoked_at IS NULL",
-    )
-    .bind::<SqlUuid, _>(tenant)
-    .bind::<SqlUuid, _>(family)
-    .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
+    let revoked = revoke_access_tokens(conn, tenant, AccessRevocationScope::Family(family), now)?;
     let clients = diesel::sql_query(
         "SELECT c.client_id, mapping.openid
          FROM mp_miniapp.miniapp m
@@ -543,11 +645,11 @@ fn revoke_refresh_family<E: SdkTokenEffects>(
            AND c.webhook_url IS NOT NULL AND c.webhook_disabled_at IS NULL",
     )
     .bind::<SqlUuid, _>(tenant)
-    .bind::<Text, _>(grant.app)
+    .bind::<Text, _>(app)
     .bind::<SqlUuid, _>(user)
     .load::<WebhookClient>(conn)?;
     for client in clients {
-        effects.write_event(
+        write_event(
             conn,
             tenant,
             SdkTokenEvent::RefreshReused {
@@ -556,5 +658,5 @@ fn revoke_refresh_family<E: SdkTokenEffects>(
             },
         )?;
     }
-    Ok(())
+    Ok(revoked)
 }

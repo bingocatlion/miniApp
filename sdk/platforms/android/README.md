@@ -2,6 +2,36 @@
 
 A comprehensive Android SDK for authentication, file management, and real-time messaging built with Kotlin and UniFFI.
 
+Platform hosts use `MpSdkBuilder`, `MpSdk.bindApp`, and `AppSession.im()`. See the [platform host binding guide](../../../docs/detailed-design/sdk/bindings.md#3-androidkotlin).
+
+Use `AppSession` for authorized file transfers and `FileManager.openLocal(storageRoot)` for local media and cache operations.
+
+The upstream example module uses the integrated client. Build its compatibility AAR with `MP_SDK_LEGACY_CLIENT=true sdk/scripts/build-android.sh` in an isolated checkout. The P2P example also uses `MP_P2P_IROH=true` during the build and `-Pmp.p2p=true` in Gradle.
+
+Run the legacy HTTP logout instrumentation with the matching compatibility bindings and the Gradle property `-Pmp.android.legacyClient=true`.
+
+## Verify the Android release
+
+Run the SDK build and release checks from the repository root with Java 17 and the Android NDK configured. Use the same NDK for both Gradle packages.
+
+ARM64 release builds use Rust size optimization, fat LTO, and one codegen unit by default. The size profile raises LLVM's minimum outlining benefit to 32 bytes to reduce the exception-unwind table overhead. The SDK build accepts explicit Cargo release profile overrides, and each ABI is configured independently.
+
+```sh
+sdk/scripts/build-android.sh --all-abis
+(
+  cd sdk/platforms/android
+  ./gradlew --no-daemon -Pmp.android.abis=arm64-v8a,armeabi-v7a,x86_64 \
+    "-Pmp.android.ndkDir=$ANDROID_NDK_HOME" \
+    test generatePomFileForReleasePublication assembleDebugAndroidTest
+)
+python3 scripts/ci/stage_android_jitpack_release.py \
+  --llvm-nm "$(command -v llvm-nm)" \
+  --apk sdk/platforms/android/build/outputs/apk/androidTest/debug/mp-sdk-android-debug-androidTest.apk \
+  --output "$(mktemp -d)/jitpack"
+```
+
+Put the NDK's `llvm-nm` on `PATH` before running the staging command. Staging scans the uncompressed contents of both packages for management routes, compares all three SDK libraries byte for byte, and records the instrumentation APK SHA-256 in `receipt.json`. The staged checkout contains the consumer AAR and POM. Use `connectedDebugAndroidTest` separately to execute instrumentation on a device.
+
 ## Features
 
 - **Authentication**: Secure login/logout with token management and MFA support
@@ -16,6 +46,8 @@ A comprehensive Android SDK for authentication, file management, and real-time m
 - Android API Level 21+ (Android 5.0+)
 - Kotlin 1.8+
 - Coroutines 1.7+
+
+Application video composition uses Airbnb Lottie Android 6.7.1 to rasterize TGS tracks. The dependency is listed in the SDK's Maven publication and uses the Apache License 2.0. [Lottie Android license](https://github.com/airbnb/lottie-android/blob/v6.7.1/LICENSE)
 
 ## Installation
 

@@ -230,6 +230,7 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
             device,
             &device_key,
             Some(&host_session.token.hash()),
+            "production",
             now,
         )
         .unwrap()

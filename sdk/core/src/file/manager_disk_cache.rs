@@ -494,7 +494,7 @@ impl FileManager {
             .prepare(&query_sql)
             .map_err(|e| SdkError::file_operation(format!("prepare cache query failed: {}", e)))?;
         let mapped = stmt
-            .query_map([], |row| Self::read_cache_record_from_sqlite_row(row))
+            .query_map([], Self::read_cache_record_from_sqlite_row)
             .map_err(|e| SdkError::file_operation(format!("query cache index failed: {}", e)))?;
         let mut records = Vec::new();
         for row in mapped {

@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-02",
+  "baseRevision": "4ce9301e",
+  "scope": "F6 7.8 standard Dart macOS ARM64 release packaging",
+  "packageScript": "sdk/scripts/build-dart.sh --current-only --no-bindings",
+  "packageScriptSha256": "5c97fbca9cf027d93dcc89feeea387d8889413358da2b522c77a08055186b9b3",
+  "target": "aarch64-apple-darwin",
+  "xcode": "27.2 (27B48)",
+  "rust": "1.96.0",
+  "dart": "3.13.7",
+  "features": ["native-tls", "im", "animation", "bundled-sqlite"],
+  "targetDirectoryRegression": {
+    "beforeFix": "Cargo built the dylib and the package script exited 1 with No FFI libraries found",
+    "afterFix": ["workspace default", "absolute override", "caller-relative override", "missing override rejected"]
+  },
+  "linkRegression": {
+    "baselineSha256": "495bef512ea4d7de9c5e6796f8a2b5d80eabb65624bf4f655ae58289a3f6b7c7",
+    "baselineLoad": "RED: mis-aligned LINKEDIT string pool",
+    "linkerOutputBeforeRustPostProcessingOffset": 44018472,
+    "rustObjcopyStripDebugOffset": 43953924,
+    "cargoBaselineOffset": 43953924,
+    "appleLinkerStripOffset": 43953928,
+    "indirectSymbols": 451
+  },
+  "packagedArtifact": {
+    "path": "sdk/bindings-dart/lib/native/macos-arm64/libmp_sdk_ffi.dylib",
+    "sha256": "7082f01fc3f6f39614231e40393d2c4ffc3642241e875120e5e36bdce423927e",
+    "bytes": 57599072,
+    "sameBytesAsCargoOutput": true,
+    "architectures": ["arm64"],
+    "machOValidation": "pass",
+    "codeSignatureVerification": "pass",
+    "dlopen": "pass",
+    "definedExternalSymbols": 1175,
+    "definedExternalSymbolsMatchBaseline": true,
+    "managementPathHits": { "admin": 0, "tenant": 0, "dev": 0 }
+  },
+  "nativeDartTests": {
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "files": [
+      "native_library_env_loader_test.dart",
+      "auth_native_async_test.dart",
+      "sdk_native_lifecycle_test.dart",
+      "sdk_native_kv_test.dart"
+    ]
+  },
+  "pending": ["Dart Linux artifact", "SDK workflow gate"],
+  "platformsNotCovered": ["macOS Intel", "Flutter plugin runtime"]
+}

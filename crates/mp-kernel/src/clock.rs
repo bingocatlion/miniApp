@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 
-/// Injectable UTC time for background maintenance.
+/// Injectable UTC time for service decisions and background maintenance.
 pub trait Clock: Send + Sync {
     /// Returns the current instant.
     fn now(&self) -> DateTime<Utc>;

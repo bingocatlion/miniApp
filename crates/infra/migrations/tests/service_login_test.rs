@@ -50,5 +50,12 @@ fn service_login_joins_runtime_roles_but_not_the_owner() {
     );
     svc.batch_execute("SELECT count(*) FROM mp_platform.worker_lease")
         .expect("lease table readable through mp_platform_app");
+    svc.batch_execute("SELECT revision FROM mp_identity.casbin_policy_revision")
+        .expect("policy revision readable by the service login");
+    assert!(
+        svc.batch_execute("UPDATE mp_identity.casbin_policy_revision SET revision = revision + 1")
+            .is_err(),
+        "policy revision advances through the owner-run trigger"
+    );
     runner::check(&service_url()).expect("still a valid service login");
 }

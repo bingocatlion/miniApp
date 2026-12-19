@@ -1,6 +1,11 @@
 //! Rusqlite storage implementation for Native platforms
 
 use super::traits::{SdkStorage, SdkStorageStats};
+#[cfg(all(feature = "store", feature = "updates"))]
+use crate::app_store::{
+    quota::{StoreCheckpoint, StoreQuota, StoreWrite, UsageScan, STORE_VALUE_PREFIX},
+    StoreInfo,
+};
 use crate::errors::{Result, SdkError};
 #[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
@@ -24,6 +29,100 @@ pub struct RusqliteSdkStorage {
 }
 
 impl RusqliteSdkStorage {
+    /// Checks and writes the Store values and optional checkpoint in one SQLite transaction.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn update_store_rows(
+        &self,
+        checkpoint: Option<StoreCheckpoint>,
+        writes: Vec<StoreWrite>,
+        quota: Option<StoreQuota>,
+    ) -> Result<bool> {
+        self.with_connection(move |conn, app_id| {
+            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(store_transaction_error)?;
+            if let Some(checkpoint) = checkpoint {
+                let current = tx.query_row(
+                    "SELECT value FROM session_data WHERE app_id = ?1 AND key = ?2",
+                    params![app_id, checkpoint.key], |row| row.get::<_, Vec<u8>>(0),
+                ).optional().map_err(store_transaction_error)?;
+                if current != checkpoint.expected { return Ok(false); }
+            }
+            if let Some(quota) = quota {
+                let mut scan = quota.scan(&writes);
+                if scan.requires_check() {
+                    scan_store_usage(&tx, app_id, &mut scan)?;
+                    scan.check()?;
+                }
+            }
+            for (key, data) in writes {
+                if let Some(data) = data {
+                    tx.execute("INSERT OR REPLACE INTO session_data (app_id, key, value) VALUES (?1, ?2, ?3)", params![app_id, key, data]).map_err(store_transaction_error)?;
+                } else {
+                    tx.execute("DELETE FROM session_data WHERE app_id = ?1 AND key = ?2", params![app_id, key]).map_err(store_transaction_error)?;
+                }
+            }
+            tx.commit().map_err(store_transaction_error)?;
+            Ok(true)
+        }).await
+    }
+
+    /// Reports usage from a single SQLite read snapshot.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn store_info(&self, quota: StoreQuota) -> Result<StoreInfo> {
+        self.with_connection(move |conn, app_id| {
+            let mut scan = quota.scan(&[]);
+            scan_store_usage(conn, app_id, &mut scan)?;
+            Ok(scan.info())
+        })
+        .await
+    }
+
+    /// Deletes only the application Store namespace with one atomic SQL statement.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn clear_store_rows(&self, prefix: &str) -> Result<u64> {
+        let upper = store_prefix_end(prefix)?;
+        let prefix = prefix.to_owned();
+        self.with_connection(move |conn, app_id| {
+            let removed = conn
+                .execute(
+                    "DELETE FROM session_data WHERE app_id = ?1 AND key >= ?2 AND key < ?3",
+                    params![app_id, prefix, upper],
+                )
+                .map_err(|e| SdkError::StorageError(format!("clear Store rows: {e}")))?;
+            Ok(removed as u64)
+        })
+        .await
+    }
+
+    /// Reads one ordered batch using the session-data primary key and a literal prefix range.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn scan_store_rows(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
+        let upper = store_prefix_end(prefix)?;
+        let lower = after.unwrap_or(prefix).to_owned();
+        let exclude_lower = after.is_some();
+        self.with_connection(move |conn, app_id| {
+            let mut statement = conn
+                .prepare(
+                    "SELECT key, value FROM session_data
+                 WHERE app_id = ?1 AND key >= ?2 AND key < ?3 AND (NOT ?4 OR key != ?2)
+                 ORDER BY key LIMIT ?5",
+                )
+                .map_err(|e| SdkError::StorageError(format!("prepare Store page: {e}")))?;
+            let rows = statement
+                .query_map(params![app_id, lower, upper, exclude_lower, limit], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .map_err(|e| SdkError::StorageError(format!("query Store page: {e}")))?;
+            rows.collect::<rusqlite::Result<_>>()
+                .map_err(|e| SdkError::StorageError(format!("read Store page: {e}")))
+        })
+        .await
+    }
+
     pub async fn new(path: &str) -> Result<Self> {
         Self::new_with_app_id(path, 0).await
     }
@@ -56,10 +155,23 @@ impl RusqliteSdkStorage {
     /// synchronous native `create_storage_manager` factory of non-IM builds.
     pub fn open_with_app_id(path: impl AsRef<std::path::Path>, app_id: i64) -> Result<Self> {
         tracing::debug!(app_id, "RusqliteSdkStorage::open_with_app_id");
-        let normalized_app_id = app_id.max(0);
         let conn = Connection::open(path)
             .map_err(|e| SdkError::StorageError(format!("Failed to open database: {}", e)))?;
+        Self::initialize(conn, app_id)
+    }
 
+    /// Opens a private in-memory database with the same schema and transaction rules.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) fn open_ephemeral_store() -> Result<Self> {
+        tracing::debug!("opening an in-memory application Store");
+        let conn = Connection::open_in_memory().map_err(store_transaction_error)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")
+            .map_err(store_transaction_error)?;
+        Self::initialize(conn, 0)
+    }
+
+    /// Initializes the storage schema for either connection type.
+    fn initialize(conn: Connection, app_id: i64) -> Result<Self> {
         conn.execute(
             "CREATE TABLE IF NOT EXISTS sdk_storage_schema_version (
                 version INTEGER PRIMARY KEY
@@ -73,7 +185,7 @@ impl RusqliteSdkStorage {
         Self::migrate_schema_if_needed(&conn)?;
 
         Ok(Self {
-            app_id: normalized_app_id,
+            app_id: app_id.max(0),
             conn: Arc::new(Mutex::new(conn)),
         })
     }
@@ -472,6 +584,47 @@ impl RusqliteSdkStorage {
         }
         Ok(())
     }
+}
+
+/// Streams application values within the caller's SQLite snapshot or write transaction.
+#[cfg(all(feature = "store", feature = "updates"))]
+fn scan_store_usage(conn: &Connection, app_id: i64, scan: &mut UsageScan<'_>) -> Result<()> {
+    let upper = store_prefix_end(STORE_VALUE_PREFIX)?;
+    let mut select = conn
+        .prepare("SELECT key, value FROM session_data WHERE app_id = ?1 AND key >= ?2 AND key < ?3")
+        .map_err(store_transaction_error)?;
+    let mut rows = select
+        .query(params![app_id, STORE_VALUE_PREFIX, upper])
+        .map_err(store_transaction_error)?;
+    while let Some(row) = rows.next().map_err(store_transaction_error)? {
+        let key: String = row.get(0).map_err(store_transaction_error)?;
+        let value: Vec<u8> = row.get(1).map_err(store_transaction_error)?;
+        scan.observe(&key, &value)?;
+    }
+    Ok(())
+}
+
+/// Reports a Store transaction failure without logging row contents.
+#[cfg(all(feature = "store", feature = "updates"))]
+fn store_transaction_error(error: rusqlite::Error) -> SdkError {
+    SdkError::StorageError(format!("Store transaction: {error}"))
+}
+
+/// Finds the exclusive end of the literal range in SQLite's binary UTF-8 order.
+#[cfg(all(feature = "store", feature = "updates"))]
+fn store_prefix_end(prefix: &str) -> Result<String> {
+    let (index, next) = prefix
+        .char_indices()
+        .rev()
+        .find_map(|(index, scalar)| {
+            let value = scalar as u32;
+            let next = if value == 0xd7ff { 0xe000 } else { value + 1 };
+            char::from_u32(next).map(|next| (index, next))
+        })
+        .ok_or_else(|| SdkError::StorageError("missing Store namespace prefix".into()))?;
+    let mut upper = prefix[..index].to_owned();
+    upper.push(next);
+    Ok(upper)
 }
 
 #[async_trait]

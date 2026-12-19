@@ -251,7 +251,7 @@ impl FileManager {
     /// Ensures media task not cancelled.
     pub(super) fn ensure_media_task_not_cancelled(token: &CancellationToken) -> SdkResult<()> {
         if token.is_cancelled() {
-            Err(SdkError::OperationCancelled)
+            Err(crate::SdkError::operation_cancelled())
         } else {
             Ok(())
         }

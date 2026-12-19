@@ -33,6 +33,8 @@ pub use models::*;
 pub use quickwit::QuickwitAuditLogger;
 pub use traits::*;
 #[cfg(feature = "diesel-backend")]
+pub(crate) mod console;
+#[cfg(feature = "diesel-backend")]
 pub use transactional::{AuditDetails, AuditEntry, AuditWriter};
 
 use crate::config::{get_config, AuditConfig};

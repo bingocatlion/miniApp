@@ -46,15 +46,9 @@ impl FileManager {
         if session_task_id == transfer_task_id {
             return true;
         }
-        session_task_id
-            .strip_prefix("multipart:")
-            .map_or(false, |value| value == transfer_task_id)
-            || session_task_id
-                .strip_prefix("presigned-multipart:")
-                .map_or(false, |value| value == transfer_task_id)
-            || session_task_id
-                .strip_prefix("http-chunked:")
-                .map_or(false, |value| value == transfer_task_id)
+        session_task_id.strip_prefix("multipart:") == Some(transfer_task_id)
+            || session_task_id.strip_prefix("presigned-multipart:") == Some(transfer_task_id)
+            || session_task_id.strip_prefix("http-chunked:") == Some(transfer_task_id)
     }
 
     /// Resume an active RPC multipart upload and skip already completed parts.
@@ -424,24 +418,21 @@ impl FileManager {
             encrypt_type,
             encryption_key,
             None,
-            progress_listener,
+            progress_listener.map(|callback| Box::new(callback) as Box<dyn ProgressCallback>),
         )
         .await
     }
 
-    /// Uploads large file with media.
-    pub(super) async fn upload_large_file_with_media<P>(
+    /// Uploads and caches a large file, sharing the transfer state machine across callbacks.
+    pub(super) async fn upload_large_file_with_media(
         &self,
         file_data: Bytes,
         filename: &str,
         encrypt_type: Option<i32>,
         encryption_key: Option<String>,
         media: Option<FileProtocolUploadMetadata>,
-        progress_listener: Option<P>,
-    ) -> SdkResult<String>
-    where
-        P: ProgressCallback + 'static,
-    {
+        progress_listener: Option<Box<dyn ProgressCallback>>,
+    ) -> SdkResult<String> {
         tracing::info!(
             "Uploading large file: {} ({} bytes)",
             filename,
@@ -469,30 +460,8 @@ impl FileManager {
             self.file_client.ensure_http_file_transport().await?;
             None
         };
-        let file_id = if let Some(multipart_threshold) = protocol_multipart_threshold {
-            if file_data.len() > multipart_threshold {
-                self.upload_chunked_with_options(
-                    file_data,
-                    filename,
-                    encrypt_type,
-                    encryption_key,
-                    media,
-                    progress_listener,
-                )
-                .await?
-            } else {
-                self.file_client
-                    .upload_with_progress_with_media(
-                        file_data,
-                        filename,
-                        encrypt_type,
-                        encryption_key,
-                        media,
-                        progress_listener,
-                    )
-                    .await?
-            }
-        } else if file_data.len() > 10 * 1024 * 1024 {
+        let multipart_threshold = protocol_multipart_threshold.unwrap_or(10 * 1024 * 1024);
+        let file_id = if file_data.len() > multipart_threshold {
             self.upload_chunked_with_options(
                 file_data,
                 filename,
@@ -616,12 +585,12 @@ impl FileManager {
         };
 
         // Check authentication
-        if !self.file_client.auth_manager.is_authenticated().await {
+        let transport = self.file_client.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
-        let token = self
-            .file_client
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -630,7 +599,7 @@ impl FileManager {
         // Check which chunks are missing on the server
         let status_url = format!(
             "{}/api/v1/files/upload/chunked/{}/status",
-            self.file_client.api_endpoint, upload_id
+            transport.api_endpoint, upload_id
         );
 
         let status_response = self
@@ -773,7 +742,9 @@ impl FileManager {
             let chunk = file_data.slice(chunk_start..chunk_end);
             let chunk_url = format!(
                 "{}/api/v1/files/upload/chunked/{}/chunk/{}",
-                self.file_client.api_endpoint, upload_id, chunk_index
+                self.file_client.legacy_transport()?.api_endpoint,
+                upload_id,
+                chunk_index
             );
             let chunk_response = self
                 .file_client
@@ -822,7 +793,8 @@ impl FileManager {
         let token = self.auth_token_for_file_upload().await?;
         let status_url = format!(
             "{}/api/v1/files/upload/chunked/{}/status",
-            self.file_client.api_endpoint, upload_id
+            self.file_client.legacy_transport()?.api_endpoint,
+            upload_id
         );
         let status_response = self
             .file_client
@@ -869,7 +841,8 @@ impl FileManager {
     ) -> SdkResult<()> {
         let finalize_url = format!(
             "{}/api/v1/files/upload/chunked/{}/finalize",
-            self.file_client.api_endpoint, upload_id
+            self.file_client.legacy_transport()?.api_endpoint,
+            upload_id
         );
         let finalize_response = self
             .file_client
@@ -896,10 +869,11 @@ impl FileManager {
 
     /// Returns the auth token for file upload.
     pub(super) async fn auth_token_for_file_upload(&self) -> SdkResult<String> {
-        if !self.file_client.auth_manager.is_authenticated().await {
+        let transport = self.file_client.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
-        self.file_client
+        transport
             .auth_manager
             .get_token()
             .await

@@ -1,0 +1,36 @@
+{
+  "checkedDate": "2026-12-06",
+  "baseRevision": "9d26ccb108dabd266c1ab389d987bbdd1d897907",
+  "target": "aarch64-linux-android",
+  "androidBuildApi": 21,
+  "androidDeviceApi": 34,
+  "ndk": "27.2.12479018",
+  "rustc": "1.96.0",
+  "features": ["android", "host"],
+  "profile": {"optLevel": "z", "lto": "fat", "codegenUnits": 1, "outlinerBenefitBytes": 32},
+  "control": {
+    "bytes": 10752496,
+    "sha256": "f8653da465c181a9b70a528b622ea48edd00ffde7772b3193421cf6ea27414ef",
+    "bindStoreRounds": 20,
+    "workMainMaxNs": 6234959
+  },
+  "candidate": {
+    "bytes": 10349744,
+    "sha256": "863352f5e2200e08083648c3731bf81155c496ce318ca91efbfc2c717877c5ba",
+    "bindStoreRounds": 20,
+    "workMainMaxNs": 6043916
+  },
+  "controlFirstAttempt": {"bindStoreRounds": 20, "workMainMaxNs": 22529667, "passedTimingGate": false},
+  "bytesRemoved": 402752,
+  "budgetBytes": 6291456,
+  "withinBudget": false,
+  "sectionDifferencesBytes": {"text": -244488, "gccExceptTable": -62296, "ehFrameHeader": -16632, "ehFrame": -70320},
+  "tokioTaskTextBytes": {"control": 440728, "candidate": 320924},
+  "pinnedTaskTextBytes": {"control": 84372, "candidate": 49596},
+  "sameDynamicExportCount": 602,
+  "sameUdl": true,
+  "sameNeeded": ["libc.so", "libdl.so", "libm.so"],
+  "sameMinimumLoadAlignment": 16384,
+  "apkSignaturesAndExactLibraryVerified": true,
+  "nativeImEnabledRuntimeTestsPassed": 3
+}

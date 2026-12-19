@@ -20,11 +20,15 @@ use crate::repository::{
 };
 use crate::schema::files;
 
+// Open files use an OAuth subject and have their own authorization path.
+const OPEN_FILE_SCOPE: &str = "miniapp_user";
+
 /// Tenant owning file `id` (system read; files are resolved by globally unique ids).
 fn file_tenant(conn: &mut diesel::PgConnection, id: Uuid) -> Result<Option<Uuid>, RepositoryError> {
     TenantTx::run_system(conn, SystemScope::OpsReadonly, |c| {
         Ok(files::table
             .find(id)
+            .filter(files::scope.ne(OPEN_FILE_SCOPE))
             .select(files::tenant_id)
             .first::<Uuid>(c)
             .optional()?)
@@ -113,6 +117,7 @@ impl FileRepository for DieselFileRepository {
                 let file = TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |c| {
                     Ok(files::table
                         .find(db_id)
+                        .filter(files::scope.ne(OPEN_FILE_SCOPE))
                         .filter(files::deleted_at.is_null())
                         .select(DieselFileEntity::as_select())
                         .first(c)
@@ -138,6 +143,7 @@ impl FileRepository for DieselFileRepository {
                 let file = TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |c| {
                     Ok(files::table
                         .filter(files::file_id.eq(&file_id))
+                        .filter(files::scope.ne(OPEN_FILE_SCOPE))
                         .filter(files::deleted_at.is_null())
                         .select(DieselFileEntity::as_select())
                         .first(c)
@@ -170,6 +176,7 @@ impl FileRepository for DieselFileRepository {
                     Ok(files::table
                         .filter(files::tenant_id.eq(tenant_id))
                         .filter(files::bucket.eq(&bucket))
+                        .filter(files::scope.ne(OPEN_FILE_SCOPE))
                         .filter(files::md5_hash.eq(&md5))
                         .filter(files::upload_status.eq(ModelUploadStatus::Completed))
                         .filter(files::deleted_at.is_null())
@@ -280,6 +287,7 @@ impl FileRepository for DieselFileRepository {
                     Ok(diesel::update(
                         files::table
                             .find(db_id)
+                            .filter(files::scope.ne(OPEN_FILE_SCOPE))
                             .filter(files::tenant_id.eq(tenant_id)),
                     )
                     .set(update)
@@ -312,6 +320,7 @@ impl FileRepository for DieselFileRepository {
                         Ok(diesel::update(
                             files::table
                                 .find(db_id)
+                                .filter(files::scope.ne(OPEN_FILE_SCOPE))
                                 .filter(files::tenant_id.eq(tenant_id)),
                         )
                         .set((
@@ -343,6 +352,7 @@ impl FileRepository for DieselFileRepository {
                         Ok(diesel::update(
                             files::table
                                 .find(db_id)
+                                .filter(files::scope.ne(OPEN_FILE_SCOPE))
                                 .filter(files::tenant_id.eq(tenant_id)),
                         )
                         .set(files::deleted_at.eq(Some(crate::db_types::as_db_time(Utc::now()))))
@@ -370,6 +380,7 @@ impl FileRepository for DieselFileRepository {
                 let mut conn = pool.get()?;
 
                 let mut query = files::table
+                    .filter(files::scope.ne(OPEN_FILE_SCOPE))
                     .filter(files::deleted_at.is_null())
                     .into_boxed();
 
@@ -398,6 +409,7 @@ impl FileRepository for DieselFileRepository {
 
                 // Count total
                 let total_query = files::table
+                    .filter(files::scope.ne(OPEN_FILE_SCOPE))
                     .filter(files::deleted_at.is_null())
                     .into_boxed();
 

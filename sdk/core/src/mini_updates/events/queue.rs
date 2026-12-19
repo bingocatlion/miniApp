@@ -198,7 +198,13 @@ mod tests {
         let failure = queue.append(vec![oversized]);
 
         // then
-        assert!(matches!(failure, Err(SdkError::InvalidInput(_))));
+        assert!(matches!(
+            failure,
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            })
+        ));
         assert_eq!(queue.records.len(), 1);
         assert_eq!(queue.records[0].event_id.as_deref(), Some("fixture-2"));
         assert!(encoded_len(&queue.records).unwrap() <= EVENT_QUEUE_MAX_BYTES);

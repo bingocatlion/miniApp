@@ -1,0 +1,93 @@
+{
+  "checkedDate": "2026-12-02",
+  "sourceRevision": "ead5442e66bc4abbd9537f544f0ec67f259cc4af",
+  "scope": "F7 12.2 Harmony P2P Rust release artifacts and NAPI ELF links on both OHOS ABIs",
+  "build": {
+    "nativeSdkVersion": "5.0.1.111",
+    "nativeSdkApiLevel": 13,
+    "rust": "1.96.0",
+    "harmonyKernel": "real-p2p-iroh",
+    "cargoFeatures": [
+      "p2p-iroh"
+    ],
+    "usesDefaultFeatures": false,
+    "cargoOffline": true,
+    "rustAndCMakeJobs": 2,
+    "targetOrder": [
+      "aarch64-unknown-linux-ohos",
+      "x86_64-unknown-linux-ohos"
+    ],
+    "isolatedPriorImCache": true,
+    "diskFloorBytes": 5300000000,
+    "result": "pass"
+  },
+  "featureGraphs": {
+    "scope": "both OHOS targets with --locked --offline",
+    "p2pIrohVersion": "0.98.2",
+    "dependencyPath": [
+      "mp-sdk-harmony",
+      "mp-sdk-c-abi-core",
+      "mp-sdk-core",
+      "iroh"
+    ],
+    "imOnlyContainsIroh": false
+  },
+  "artifacts": {
+    "arm64-v8a": {
+      "rustTarget": "aarch64-unknown-linux-ohos",
+      "elfMachine": 183,
+      "bytes": 35507936,
+      "sha256": "4a4eeb0b258ef6e115b8c8c072efa4c94c5605f5b5bafad69089107110887aa1",
+      "staticArchiveBytes": 207840370,
+      "requiredStaticAbiSymbols": 20,
+      "irohEndpointSymbols": 190,
+      "dynamicDependencies": [
+        "libace_napi.z.so",
+        "libhilog_ndk.z.so",
+        "libc.so"
+      ],
+      "rustBuildElapsed": "10m 26s"
+    },
+    "x86_64": {
+      "rustTarget": "x86_64-unknown-linux-ohos",
+      "elfMachine": 62,
+      "bytes": 37834704,
+      "sha256": "68fd2dbfd9d957135ce7b012c0cf0847b5f7fd85dbaa7f2ef5bea6a1b4049b6a",
+      "staticArchiveBytes": 206444120,
+      "requiredStaticAbiSymbols": 20,
+      "irohEndpointSymbols": 190,
+      "dynamicDependencies": [
+        "libace_napi.z.so",
+        "libhilog_ndk.z.so",
+        "libc.so"
+      ],
+      "rustBuildElapsed": "5m 24s"
+    }
+  },
+  "demoSource": {
+    "dimina": "1.8.0",
+    "verification": "HARMONY_P2P_DEMO_SOURCE_STAGE_PASS modules=4 matching_elfs=2 typed_host_files=4"
+  },
+  "toolchainPreflight": {
+    "available": [
+      "OHOS native SDK",
+      "HDC"
+    ],
+    "missing": [
+      "DevEco Studio",
+      "ArkTS SDK",
+      "Hvigor",
+      "OHPM"
+    ],
+    "hdcTargets": 0
+  },
+  "pending": [
+    "HAR and HAP builds",
+    "Harmony device P2P UI and physical pair"
+  ],
+  "nativeSdkSurface": {
+    "tool": "scripts/ci/verify_native_sdk_surface.py",
+    "arm64-v8a": "no management paths",
+    "x86_64": "no management paths"
+  }
+}

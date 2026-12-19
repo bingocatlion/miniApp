@@ -68,6 +68,37 @@ tests:
 
   - interval: 30s
     input_series:
+      - series: 'pg_up{instance="replica-sync", replication_role="sync"}'
+        values: '1+0x20'
+      - series: 'pg_replication_lag_seconds{instance="replica-sync", replication_role="sync"}'
+        values: '0+0x20'
+      - series: 'pg_wal_receiver_streaming{instance="replica-sync", replication_role="sync"}'
+        values: '1+0x4 0+0x8 1+0x6'
+      - series: 'pg_wal_receiver_streaming{instance="replica-async", replication_role="async"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: A-PG-REPL
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: A-PG-REPL
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: A-PG-REPL
+        exp_alerts:
+          - exp_labels:
+              instance: replica-sync
+              replication_role: sync
+              severity: sev2
+              runbook: RB-04
+            exp_annotations:
+              summary: PostgreSQL replication is delayed or a configured sync replica is unavailable
+      - eval_time: 8m
+        alertname: A-PG-REPL
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
       - series: 'mp_audit_archive_failures_total{instance="worker-1"}'
         values: '0x9 1x29'
     alert_rule_test:
@@ -84,4 +115,152 @@ tests:
               summary: Audit archive failed and the PostgreSQL partition was retained
       - eval_time: 16m
         alertname: A-AUDIT-ARCHIVE
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_manifest_token_failures_total{reason="invalid"}'
+        values: '0+30x139 4770+600x39'
+    alert_rule_test:
+      - eval_time: 68m
+        alertname: A-MANIFEST-TOKEN
+        exp_alerts: []
+      - eval_time: 85m
+        alertname: A-MANIFEST-TOKEN
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-02
+            exp_annotations:
+              summary: Manifest token rejections exceed their baseline
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST",status="200",code="0"}'
+        values: '0+100x80'
+      - series: 'mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST",status="400",code="3411"}'
+        values: '0+30x80'
+      - series: 'mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST",status="401",code="3410"}'
+        values: '0x39 18+18x39'
+      - series: 'mp_oauth_token_failures_total{grant_type="authorization_code",error="invalid_grant"}'
+        values: '0+30x80'
+      - series: 'mp_oauth_token_failures_total{grant_type="authorization_code",error="invalid_client"}'
+        values: '0x39 18+18x39'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: A-OAUTH-FAIL
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: A-OAUTH-FAIL
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: A-OAUTH-FAIL
+        exp_alerts:
+          - exp_labels:
+              severity: sev2
+              runbook: RB-05
+            exp_annotations:
+              summary: OAuth token error rate exceeds five percent
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_oauth_refresh_reuse_total{instance="api-1"}'
+        values: '0x9 1+1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: A-OAUTH-REUSE
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: A-OAUTH-REUSE
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-05
+            exp_annotations:
+              summary: OAuth refresh token reuse exceeds one per minute
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_analytics_flush_lag_seconds{backend="clickhouse"}'
+        values: '3600x19 3601x39 0x19'
+      - series: 'mp_analytics_flush_lag_seconds{backend="duckdb"}'
+        values: '0x79'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts:
+          - exp_labels:
+              backend: clickhouse
+              severity: sev3
+              runbook: RB-10
+            exp_annotations:
+              summary: Analytics has more than one hour of pending data
+      - eval_time: 31m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_search_queries_total{surface="console",engine="none",fallback="true"}'
+        values: '0+100x90'
+      - series: 'mp_search_queries_total{surface="console",engine="typesense",fallback="true"}'
+        values: '0x39 10+10x49'
+      - series: 'mp_search_queries_total{surface="dist",engine="typesense",fallback="false"}'
+        values: '0+2x90'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: A-SEARCH-DOWN
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-10
+            exp_annotations:
+              summary: More than half of search queries use fallback
+
+  # Replay the per-phase counter deltas from both real API outage contracts.
+  - interval: 1m
+    input_series:
+      - series: 'mp_search_queries_total{surface="console",engine="typesense",fallback="false"}'
+        values: '0+3x10 30x19 33+3x20'
+      - series: 'mp_search_queries_total{surface="console",engine="typesense",fallback="true"}'
+        values: '0x10 9+9x19 180x20'
+      - series: 'mp_search_queries_total{surface="dist",engine="typesense",fallback="false"}'
+        values: '0+1x51'
+      - series: 'mp_search_queries_total{surface="console",engine="meilisearch",fallback="false"}'
+        values: '0+3x10 30x19 33+3x20'
+      - series: 'mp_search_queries_total{surface="console",engine="meilisearch",fallback="true"}'
+        values: '0x10 9+9x19 180x20'
+      - series: 'mp_search_queries_total{surface="dist",engine="meilisearch",fallback="false"}'
+        values: '0+1x51'
+      - series: 'mp_search_queries_total{surface="console",engine="none",fallback="true"}'
+        values: '0+9x51'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: A-SEARCH-DOWN
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-10
+            exp_annotations:
+              summary: More than half of search queries use fallback
+      - eval_time: 36m
+        alertname: A-SEARCH-DOWN
         exp_alerts: []

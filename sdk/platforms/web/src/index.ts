@@ -1,5 +1,10 @@
 import { createWebLauncher, type LaunchApp, type LaunchContainer, type LaunchPorts, type WebLaunchSdk } from './launch.js'
 import { BRIDGE_EVENTS } from './bridgeEvents.js'
+import { withConsentUi } from './consent.js'
+
+export type { HostConsentDecision, HostConsentPrompt } from './consent.js'
+export { createNativeAppBinder, showNativeAccount } from './nativeAccount.js'
+export type { NativeAccountPresenter, NativeAccountSdk, NativeAppSdk, NativeLoginProof } from './nativeAccount.js'
 
 /** Browser WASM methods used by the dimina bridge. */
 export interface HostBridge {
@@ -75,21 +80,35 @@ function bridgeFailure(event: string, cause: unknown) {
   return { errMsg: `${event}:fail bridge unavailable`, code: typeof result.code === 'number' ? result.code : 1000 }
 }
 
-/** Gives dimina ownership of a Rust callback until off or container destruction. */
-function subscribe(sdk: HostBridge, module: string, context: Required<LaunchContext>, call: ExtCall): (() => void) | void {
+/** Returns dimina's teardown callback before attaching the WASM subscription. */
+function subscribe(sdk: HostBridge, module: string, context: Required<LaunchContext>, call: ExtCall): () => void {
   let active = true
-  try {
-    const handle = sdk.bridgeSubscribe(module, context.ticket, json => {
-      if (active) call.success?.(JSON.parse(json))
-    }, context.appId)
-    return () => {
-      if (!active) return
-      active = false
-      handle.cancel()
-      handle.free()
+  let release: (() => void) | undefined
+  queueMicrotask(() => {
+    if (!active) return
+    try {
+      const handle = sdk.bridgeSubscribe(module, context.ticket, json => {
+        if (active) call.success?.(JSON.parse(json))
+      }, context.appId)
+      const cleanup = () => {
+        try {
+          handle.cancel()
+        } finally {
+          handle.free()
+        }
+      }
+      // The host callback may have closed the container while the SDK attached the stream.
+      if (active) release = cleanup
+      else cleanup()
+    } catch (error) {
+      if (active) call.fail?.(bridgeFailure(`${module}.onEvent`, error))
     }
-  } catch (error) {
-    call.fail?.(bridgeFailure(`${module}.onEvent`, error))
+  })
+  return () => {
+    active = false
+    const cleanup = release
+    release = undefined
+    cleanup?.()
   }
 }
 
@@ -177,7 +196,7 @@ export async function createHostWeb<Sdk extends HostBridge, Config, Ports, Optio
 ): Promise<{ sdk: Sdk, container: Container }> {
   const wasm = await options.loadWasm()
   await wasm.default()
-  const sdk = await wasm.MpSdk.create(options.config, options.ports)
+  const sdk = await wasm.MpSdk.create(options.config, withConsentUi(options.ports))
   try {
     const bridge = createBridgeRegistration(sdk, options.launchFor)
     const container = options.createContainer({

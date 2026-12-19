@@ -14,6 +14,7 @@ WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
 FFI_DIR="$WORKSPACE_DIR/bindings-ffi"
 IOS_DIR="$WORKSPACE_DIR/platforms/ios"
 CARGO_TARGET_DIR_EFFECTIVE="${CARGO_TARGET_DIR:-$WORKSPACE_DIR/target}"
+FILTERED_UDL=""
 FFMPEG_ROOT="${MP_FFMPEG_ROOT:-$(cd "$WORKSPACE_DIR/.." && pwd)/ffmpeg_lib}"
 RLOTTIE_SOURCE_DIR="${RLOTTIE_SOURCE_DIR:-$(cd "$WORKSPACE_DIR/.." && pwd)/third_party/rlottie}"
 ANIMATION_RLOTTIE=false  # animation-rlottie feature removed in migration (Q15); flag kept for CLI compatibility
@@ -61,7 +62,10 @@ print_error() {
 }
 
 build_features() {
-    local features="bundled-sqlite,rustls-tls"
+    local features="bundled-sqlite,rustls-tls,host,im-group"
+    if [ "${MP_SDK_LEGACY_CLIENT:-false}" = true ]; then
+        features="$features,legacy-client"
+    fi
     if [ "${MP_P2P_IROH:-true}" = true ]; then
         features="$features,p2p-iroh"
     fi
@@ -75,11 +79,7 @@ build_features() {
 }
 
 bindgen_host_features() {
-    local features="bundled-sqlite,rustls-tls"
-    if [ "${MP_P2P_IROH:-true}" = true ]; then
-        features="$features,p2p-iroh"
-    fi
-    echo "$features"
+    echo "bundled-sqlite,rustls-tls"
 }
 
 check_ffmpeg_bundle() {
@@ -211,17 +211,38 @@ build_target() {
     
     # Build with cargo, using rustls-tls for iOS to avoid native OpenSSL issues.
     if [[ "$target" == *"apple-ios"* ]]; then
-        cargo build --release --target "$target" --no-default-features --features "$(build_features)"
+        local features
+        features="$(build_features)"
+        if [ "$SKIP_BINDINGS" = true ]; then
+            cargo build --release --target "$target" --no-default-features --features "$features" || return 1
+        else
+            local out_dir udl
+            if ! out_dir=$(
+                set -o pipefail
+                cargo build --release --target "$target" --no-default-features --features "$features" \
+                    --message-format=json-render-diagnostics |
+                    jq -er --arg package "$FFI_PACKAGE_ID" \
+                        'select(.reason == "build-script-executed" and .package_id == $package) | .out_dir'
+            ); then
+                print_error "Failed to build for $target or locate its filtered UniFFI definition"
+                exit 1
+            fi
+            udl="$out_dir/api.udl"
+            if [ ! -s "$udl" ]; then
+                print_error "No filtered UniFFI definition for $target at $udl"
+                exit 1
+            fi
+            if [ -z "$FILTERED_UDL" ]; then
+                FILTERED_UDL="$udl"
+            elif ! cmp -s "$FILTERED_UDL" "$udl"; then
+                print_error "UniFFI definitions differ across iOS targets: $udl"
+                exit 1
+            fi
+        fi
     else
-        cargo build --release --target "$target"
+        cargo build --release --target "$target" || return 1
     fi
-    
-    if [ $? -eq 0 ]; then
-        print_status "✅ Successfully built for $target"
-    else
-        print_error "❌ Failed to build for $target"
-        return 1
-    fi
+    print_status "✅ Successfully built for $target"
 }
 
 # Function to build all iOS targets
@@ -274,35 +295,14 @@ generate_swift_bindings() {
     local swift_output_dir="$IOS_DIR/Sources/MpSdk"
     mkdir -p "$swift_output_dir"
     
-    # Use the first available library for binding generation
-    local lib_path=""
-    for target in "${IOS_TARGETS[@]}"; do
-        # Try both .a and .dylib extensions
-        for ext in "a" "dylib"; do
-            local potential_path
-            potential_path="$(cargo_target_artifact "$target" release "libmp_sdk_ffi.$ext")"
-            if [ -f "$potential_path" ]; then
-                lib_path="$potential_path"
-                break 2
-            fi
-        done
-    done
-    
-    if [ -z "$lib_path" ]; then
-        print_error "No built library found for Swift binding generation"
+    if [ ! -s "$FILTERED_UDL" ]; then
+        print_error "No filtered UniFFI definition from a successful iOS build"
         return 1
     fi
-    
-    print_status "Using library: $lib_path"
-    
-    # Generate Swift bindings using uniffi-bindgen
-    cargo run --no-default-features --features "$(bindgen_host_features)" --bin uniffi-bindgen -- generate \
-        --library "$lib_path" \
+    if cargo run --no-default-features --features "$(bindgen_host_features)" --bin uniffi-bindgen -- generate \
+        "$FILTERED_UDL" \
         --language swift \
-        --out-dir "$swift_output_dir" \
-        src/api.udl
-    
-    if [ $? -eq 0 ]; then
+        --out-dir "$swift_output_dir"; then
         print_status "✅ Swift bindings generated successfully"
         print_status "Output directory: $swift_output_dir"
     else
@@ -555,6 +555,9 @@ let package = Package(
             targets: ["MpSdk"]
         ),
     ],
+    dependencies: [
+        .package(url: "https://github.com/airbnb/lottie-spm.git", exact: "4.3.4"),
+    ],
     targets: [
         .binaryTarget(
             name: "MpSdkFFI",
@@ -562,7 +565,10 @@ let package = Package(
         ),
         .target(
             name: "MpSdk",
-            dependencies: ["MpSdkFFI"],
+            dependencies: [
+                "MpSdkFFI",
+                .product(name: "Lottie", package: "lottie-spm", condition: .when(platforms: [.iOS, .macOS, .tvOS])),
+            ],
             path: "Sources/MpSdk",
             exclude: [
                 "MpSdkFFI.h",
@@ -620,11 +626,15 @@ Pod::Spec.new do |spec|
   spec.author        = { "Mp" => "sdk@owl.example.com" }
 
   spec.ios.deployment_target = "12.0"
+  spec.osx.deployment_target = "10.15"
   spec.watchos.deployment_target = "5.0"
   spec.tvos.deployment_target = "12.0"
+  spec.ios.dependency "lottie-ios", "4.3.4"
+  spec.osx.dependency "lottie-ios", "4.3.4"
+  spec.tvos.dependency "lottie-ios", "4.3.4"
 
   spec.source        = { :git => "https://github.co/mp/sdk.git", :tag => "#{spec.version}" }
-  spec.source_files  = "Sources/MpSdk/*.swift"
+  spec.source_files  = "Sources/MpSdk/**/*.swift"
   spec.vendored_frameworks = "MpSdk.xcframework"
   spec.frameworks = "Foundation", "Security", "Network", "AudioToolbox", "VideoToolbox", "CoreMedia", "CoreVideo", "CoreFoundation"
   spec.ios.frameworks = "UIKit", "SystemConfiguration"
@@ -756,7 +766,8 @@ print_build_summary() {
     fi
     
     echo -e "Swift Module: ${GREEN}MpSdk${NC}"
-    echo -e "Native TGS Renderer: ${GREEN}$([ "$ANIMATION_RLOTTIE" = true ] && echo rlottie || echo disabled)${NC}"
+    echo -e "Native TGS Renderer: ${GREEN}$([ \"$ANIMATION_RLOTTIE\" = true ] && echo rlottie || echo disabled)${NC}"
+    echo -e "Swift TGS composition renderer: ${GREEN}Lottie 4.3.4${NC}"
     echo -e "Min iOS Version: ${GREEN}$MIN_IOS_VERSION${NC}"
     echo -e "Output Files:"
     echo -e "  • Swift Sources: ${GREEN}$IOS_DIR/Sources/MpSdk${NC}"
@@ -882,6 +893,13 @@ main() {
     
     # Pre-build checks
     check_xcode
+    if [ "$SKIP_BINDINGS" != true ]; then
+        if ! command_exists jq; then
+            print_error "jq is required to read the filtered UniFFI definition from Cargo output"
+            exit 1
+        fi
+        FFI_PACKAGE_ID="$(cargo pkgid -p mp-sdk-ffi)" || exit 1
+    fi
     check_ffmpeg_bundle || exit 1
     check_rlottie_bundle || exit 1
     set_deployment_targets

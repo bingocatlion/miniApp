@@ -28,6 +28,8 @@ jobs:
         run: node --test scripts/test/redis-dependency-boundary.test.mjs
       - name: Check Rust CI contract fixtures
         run: node --test scripts/ci/rust-ci-fixtures.test.mjs
+      - name: Check local observability configuration mounts
+        run: node --test scripts/ci/observability-compose.test.mjs
 
   clippy:
     runs-on: ubuntu-24.04
@@ -62,6 +64,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node --test scripts/ci/repo-hygiene.test.mjs
       - run: node scripts/ci/brand-check.mjs
 
   migration-p2p-check:
@@ -215,7 +218,28 @@ jobs:
       - run: |
           # Only targets whose required-features are on (a glob selecting an `im` target makes cargo error).
           targets=$(node scripts/test/contract-targets.mjs _postgres_contract_test)
-          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- cargo test -p mp-server $targets
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- \
+            cargo test -p mp-server $targets --test dev_app_metadata_postgres_contract_test \
+              --test tenant_review_decision_postgres_contract_test
+
+  g3-identity-dist:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - name: Run identity and distribution acceptance
+        run: bash scripts/gates/g3-identity-dist.sh "$RUNNER_TEMP/g3-identity-dist-report"
+      - name: Archive acceptance logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: g3-identity-dist-report
+          path: ${{ runner.temp }}/g3-identity-dist-report/
+          if-no-files-found: error
 
   cache-topology-contract:
     runs-on: ubuntu-24.04
@@ -225,7 +249,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features redis-cache --test cache_contract_test
+      - run: >-
+          scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features redis-cache
+          --test cache_contract_test --test console_mfa_enroll_postgres_contract_test
+          --test console_refresh_postgres_contract_test --test console_runtime_postgres_contract_test
 
   mq-contract:
     runs-on: ubuntu-24.04
@@ -398,6 +425,7 @@ jobs:
           MP_PREV_RELEASE_REF: ${{ vars.MP_PREV_RELEASE_REF }}
         run: |
           node scripts/migrate/lock.mjs check
+          node --test scripts/migrate/reversibility.test.mjs
           node scripts/migrate/expand-only.mjs --base "origin/${GITHUB_BASE_REF:-master}"
           # empty-database up + check as the service login (f2 6.14), roles.sql / rls.sql twice + up → down → up (6.13),
           # live contract tests of mp-migrations / mp-migrate (6.3–6.11, 6.14)
@@ -405,7 +433,8 @@ jobs:
             set -e
             port=$(echo "$DATABASE_URL" | sed -E "s#.*@127.0.0.1:([0-9]+)/.*#\1#")
             MP_DB_SKIP_COMPOSE=1 POSTGRES_PORT=$port POSTGRES_USER=postgres POSTGRES_PASSWORD=mp_test_only MP_MIGRATE_PASSWORD=test_only scripts/local/mp-db.sh up
-            MP_PREV_RELEASE_REF="${MP_PREV_RELEASE_REF:-}" scripts/migrate/reversibility.sh
+            MP_MIGRATION_SET=core scripts/migrate/reversibility.sh
+            MP_MIGRATION_SET=core,im scripts/migrate/reversibility.sh
             cargo test -p mp-migrations -p mp-migrate -- --ignored --test-threads=1'
 
   log-leak:

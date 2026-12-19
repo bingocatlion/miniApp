@@ -3,6 +3,33 @@ import catalog from '../../tests/bridge-fixtures/catalog.json'
 import { MiniProgramBridge, type WxBridge } from '../src/bridge.js'
 import { ModuleSubscriptions } from '../src/subscriptions.js'
 
+it('registers a launch-scoped iOS callback after the authenticated watch', async () => {
+  const scope = '356c2eb2-fc3f-4f2b-adff-f419c3cebc1a'
+  const commands: string[] = []
+  const extOnBridge = vi.fn<NonNullable<WxBridge['extOnBridge']>>(({ event }) => { commands.push(event) })
+  const bridge = new MiniProgramBridge({
+    getLaunchOptionsSync: () => ({ query: {
+      __mpt: 'issued-ticket', __mpa: catalog.envelope.appId, __mpTransport: 'dimina-ios', __mpStream: scope,
+    } }),
+    extBridge: vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, data, success }) => {
+      commands.push(event)
+      expect(data.request).toMatchObject({ __mp: { ticket: 'issued-ticket' } })
+      success(event === 'MPAuth.__hello' ? { bridge_version: 1, min_bridge_version: 1 } : { sub: 'w_ios' })
+    }),
+    extOnBridge,
+  })
+  const listener = vi.fn()
+  const stop = await bridge.watch('MPUpdate', {}, listener)
+  expect(commands).toEqual(['MPAuth.__hello', 'MPUpdate.watch', `onEvent_${scope}`])
+  const { callBack } = extOnBridge.mock.calls[0][0]
+  callBack({ type: 'event', sub: 'w_ios', seq: 1, payload: { kind: 'readiness' } })
+  expect(listener).toHaveBeenCalledExactlyOnceWith({
+    type: 'event', sub: 'w_ios', seq: 1, payload: { kind: 'readiness' },
+  })
+  stop()
+  await vi.waitFor(() => expect(commands.at(-1)).toBe('MPUpdate.unwatch'))
+})
+
 it('routes JS-04 watchers through one module stream, drops duplicate seq and resubscribes on 9015', async () => {
   const im = catalog.modules.find(module => module.module === 'MPIM')!
   const hello = catalog.modules[0].events.find(event => event.event === '__hello')!.success
@@ -80,6 +107,79 @@ it('retains the first packet of a new watch when it arrives in the same callback
   expect(later).toHaveBeenCalledExactlyOnceWith({
     type: 'event', sub: 'w_later', seq: 1, payload: { kind: 'readiness' },
   })
+})
+
+it('preserves both initial batches when one concurrent watch fills its 256-event queue', async () => {
+  let dispatch: (packet: unknown) => void = () => {}
+  const responses: Array<() => void> = []
+  const stream = new ModuleSubscriptions('MPIM', async (_, args) => {
+    const sub = `w_${args.sessionId}`
+    if (args.sessionId === 'initial') return { sub }
+    return new Promise(resolve => responses.push(() => resolve({ sub })))
+  }, callback => { dispatch = callback })
+  await stream.watch({ sessionId: 'initial' }, vi.fn())
+  const first = vi.fn()
+  const second = vi.fn()
+  const pending = [
+    stream.watch({ sessionId: 'first' }, first),
+    stream.watch({ sessionId: 'second' }, second),
+  ]
+  const payload = { kind: 'connection', state: 'online' }
+  for (let seq = 1; seq <= 256; seq++) dispatch({ type: 'event', sub: 'w_first', seq, payload })
+  dispatch({ type: 'event', sub: 'w_second', seq: 1, payload })
+  responses.forEach(respond => respond())
+  await Promise.all(pending)
+  expect(first.mock.calls.map(([packet]) => packet.seq)).toEqual(Array.from({ length: 256 }, (_, index) => index + 1))
+  expect(second).toHaveBeenCalledExactlyOnceWith({ type: 'event', sub: 'w_second', seq: 1, payload })
+})
+
+it('delivers an early end after 256 packets and retires the closed watch', async () => {
+  let dispatch: (packet: unknown) => void = () => {}
+  const invoke = vi.fn(async (_, args) => {
+    if (args.initial) return { sub: 'w_initial' }
+    const sub = 'w_closed'
+    const payload = { kind: 'connection', state: 'online' }
+    for (let seq = 1; seq <= 256; seq++) dispatch({ type: 'event', sub, seq, payload })
+    dispatch({ type: 'end', sub })
+    return { sub }
+  })
+  const stream = new ModuleSubscriptions('MPIM', invoke, callback => { dispatch = callback })
+  await stream.watch({ initial: true }, vi.fn())
+  const closed = vi.fn()
+  const stop = await stream.watch({}, closed)
+  dispatch({ type: 'event', sub: 'w_closed', seq: 257, payload: { kind: 'connection', state: 'offline' } })
+  stop()
+  expect(closed).toHaveBeenCalledExactlyOnceWith({ type: 'end', sub: 'w_closed' })
+  expect(invoke.mock.calls.map(([event]) => event)).toEqual(['watch', 'watch'])
+})
+
+it('replaces a watch whose native packets overflow before its ID is acknowledged', async () => {
+  let dispatch: (packet: unknown) => void = () => {}
+  const payload = { kind: 'connection', state: 'online' }
+  const unwatch = vi.fn()
+  let watching = 0
+  const stream = new ModuleSubscriptions('MPIM', async (event, args) => {
+    if (event === 'unwatch') {
+      unwatch(args.sub)
+      return {}
+    }
+    const sub = `w_${++watching}`
+    if (watching === 2) {
+      for (let seq = 1; seq <= 257; seq++) dispatch({ type: 'event', sub, seq, payload })
+    } else if (watching === 3) {
+      dispatch({ type: 'event', sub, seq: 1, payload })
+    }
+    return { sub }
+  }, callback => { dispatch = callback })
+  const neighbor = vi.fn()
+  await stream.watch({}, neighbor)
+  const listener = vi.fn()
+  const stop = await stream.watch({}, listener)
+  await vi.waitFor(() => expect(listener).toHaveBeenCalledExactlyOnceWith({ type: 'event', sub: 'w_3', seq: 1, payload }))
+  dispatch({ type: 'event', sub: 'w_1', seq: 1, payload })
+  expect(neighbor).toHaveBeenCalledExactlyOnceWith({ type: 'event', sub: 'w_1', seq: 1, payload })
+  stop()
+  expect(unwatch.mock.calls).toEqual([['w_2'], ['w_3']])
 })
 
 it('releases a replacement watch that arrives after the caller has cancelled', async () => {

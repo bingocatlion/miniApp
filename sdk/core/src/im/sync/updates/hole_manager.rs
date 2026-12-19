@@ -133,7 +133,6 @@ impl HoleManager {
 mod tests {
     use super::HoleManager;
     use super::UpdatesStorage;
-    use crate::errors::SdkError;
     use crate::updates::types::{
         LocalChannel, LocalChat, LocalContact, LocalDialog, LocalMessage, LocalUpdatesState,
         LocalUser, MessageHole, PendingRequest, PendingUpdate,
@@ -675,18 +674,36 @@ mod tests {
             .ensure_holes_initialized(0, 1, 1)
             .await
             .expect_err("invalid peer_type should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
 
         let err = manager
             .needs_server_load(1, -1, 1)
             .await
             .expect_err("invalid peer_id should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
 
         let err = manager
             .on_messages_loaded(1, 1, 20, 10, false)
             .await
             .expect_err("invalid message range should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 }

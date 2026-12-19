@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 12.1 and F6 12.1 local Harmony and Web interoperability",
+  "base_revision": "cc71abf5e619e02ed9dba108c32c97eabc7dd31d",
+  "topology": [
+    "local Dimina launch fixture and Chrome Web host",
+    "Harmony HostImController and native N-API on macOS Node",
+    "independent Auth process",
+    "loopback TLS relay",
+    "independent mp-im-gateway process",
+    "Docker PostgreSQL 17 and Redis 7"
+  ],
+  "runtimes": {
+    "node": "26.7.0",
+    "chrome": "158.0.8127.108"
+  },
+  "artifact_digests": [
+    {
+      "artifact": "Harmony N-API addon",
+      "sha256": "3ec0c73c3341a841c4eba7af06b5166b7500f8e0e9d455b85050ab6685b4842b"
+    },
+    {
+      "artifact": "Web SDK WASM",
+      "sha256": "79c6bc32f5620a66bf35a96a5e2ab529389be819c47b76d11ddcd687cbbfd13a"
+    },
+    {
+      "artifact": "mp-im-gateway",
+      "sha256": "2ceaa13aa7e8bf0d44503ccdea51645ffe67316ec47808f4219fe8ffd930c8c9"
+    },
+    {
+      "artifact": "Auth executable",
+      "sha256": "b8f6071785949fcc70394c2882478f946581cb1302d29657c6b5c58e028ba6a3"
+    },
+    {
+      "artifact": "mp-migrate",
+      "sha256": "1eca18ab0b3622c5ce09369576e65bc798dfd3f2b572ad16b900a6f71de7318c"
+    }
+  ],
+  "case": "should_exchange_bound_harmony_and_web_host_im_through_standalone_gateway",
+  "red": {
+    "failed": 1,
+    "reason": "Chrome displayed the incoming message but its row did not expose the conversation sequence"
+  },
+  "standalone": {
+    "passed": 1,
+    "elapsed_seconds": 9.91,
+    "hosts": 2,
+    "online_messages": 2,
+    "recovered_messages": 5,
+    "history_messages": 5,
+    "persisted_positions": [1, 2, 3, 4, 5, 6, 7],
+    "gateway_push_enqueues": 9
+  },
+  "regression": {
+    "should_emit_bound_im_readiness_in_a_browser_host": "passed",
+    "should_reconnect_bound_harmony_im_over_wss": "passed",
+    "web_demo_server_tests_passed": 3
+  },
+  "remaining_acceptance": [
+    "Harmony NEXT HAP and ArkUI on a physical device",
+    "physical two-device messaging",
+    "F7 11.1 four-host distribution wiring"
+  ]
+}

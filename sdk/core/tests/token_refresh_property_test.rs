@@ -2,7 +2,7 @@
 
 //! Property-style tests for current AuthManager/AuthToken behavior.
 
-use mp_sdk_core::{AuthManager, AuthToken, SdkError};
+use mp_sdk_core::{AuthManager, AuthToken};
 use std::sync::Arc;
 use tokio::time::Duration;
 
@@ -56,7 +56,13 @@ async fn test_auth_header_requires_authentication_property() {
 
     let result = manager.get_auth_header().await;
     assert!(result.is_err());
-    assert!(matches!(result, Err(SdkError::AuthenticationError(_))));
+    assert!(matches!(
+        result,
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+            ..
+        })
+    ));
 }
 
 #[tokio::test]
@@ -78,6 +84,12 @@ async fn test_concurrent_ensure_valid_token_without_auth_property() {
     let results = futures::future::join_all(handles).await;
     for result in results {
         let inner = result.unwrap();
-        assert!(matches!(inner, Err(SdkError::AuthenticationError(_))));
+        assert!(matches!(
+            inner,
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+                ..
+            })
+        ));
     }
 }

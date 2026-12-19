@@ -14,4 +14,4 @@
 
 Rust 异步宿主可创建管理器并恢复票据，取消外部 future 时验证实例停止该工作。原生 IM/P2P 绑定通过 153 项，核心认证通过 10 项，覆盖无效令牌映射、回环登录及登出错误后的状态。 [认证回归](../../sdk/bindings-ffi/src/auth.rs)
 
-Swift 和 Kotlin 生成文件更新了认证接口及对应的校验值。Swift 通过 Rust 静态库实测创建、凭据恢复和状态查询。iOS 示例及 Android 测试源码分别通过启用 P2P 的类型检查和编译，真实后端登出用例继续使用现有验收环境。 [Swift 示例](../../sdk/platforms/ios/Tests/MpSdkTests/RealBackendDifferenceHarnessTests.swift) [Kotlin 示例](../../sdk/platforms/android/src/androidTest/kotlin/co/mp/sdk/RealBackendPublicLogoutInstrumentedTest.kt)
+Swift 和 Kotlin 生成文件更新了认证接口及对应的校验值。Swift 通过 Rust 静态库实测创建、凭据恢复和状态查询。iOS 示例及 Android 测试源码分别通过启用 P2P 的类型检查和编译，真实后端登出用例继续使用现有验收环境。 [Swift 示例](../../sdk/platforms/ios/Tests/MpSdkTests/RealBackendDifferenceHarnessTests.swift) [Kotlin 示例](../../sdk/platforms/android/src/androidTestLegacy/kotlin/co/mp/sdk/RealBackendPublicLogoutInstrumentedTest.kt)

@@ -440,6 +440,8 @@ pub trait UnifiedMessagingClient: Send + Sync {
     fn protocol_runtime(&self) -> Option<ProtocolClientRuntime>;
 }
 
+type CallbackSlot<T> = Arc<RwLock<Option<Box<dyn Fn(T) + Send + Sync>>>>;
+
 /// Platform-specific messaging client implementation
 ///
 /// This struct provides the concrete implementation of UnifiedMessagingClient
@@ -461,10 +463,10 @@ pub struct PlatformMessagingClient {
     stats: Arc<RwLock<ClientStats>>,
 
     /// Message callback
-    message_callback: Arc<RwLock<Option<Box<dyn Fn(Message) + Send + Sync>>>>,
+    message_callback: CallbackSlot<Message>,
 
     /// Connection state callback
-    state_callback: Arc<RwLock<Option<Box<dyn Fn(ConnectionState) + Send + Sync>>>>,
+    state_callback: CallbackSlot<ConnectionState>,
 
     /// Device information
     device_info: Arc<RwLock<Option<ClientDeviceInfo>>>,
@@ -1338,7 +1340,10 @@ mod tests {
             .await
             .unwrap_err();
         match err {
-            SdkError::Validation(_) => {}
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Validation(_),
+                ..
+            } => {}
             other => panic!("expected Validation, got {:?}", other),
         }
     }

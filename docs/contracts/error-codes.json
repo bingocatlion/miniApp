@@ -1,5 +1,5 @@
 {
-  "contract_hash": "0a2ebe0f",
+  "contract_hash": "b78a324b",
   "schema_version": 1,
   "source": "docs/detailed-design/_conventions/error-codes.md",
   "codes": [
@@ -591,5 +591,14 @@
       "code": 1005,
       "error": "slow_down"
     }
-  ]
+  ],
+  "retry_classes": {
+    "1003": "R2",
+    "1005": "R2",
+    "1101": "R1",
+    "3501": "R2",
+    "3601": "R2",
+    "3901": "R3",
+    "3902": "R4"
+  }
 }

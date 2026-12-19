@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-03",
+  "task": "F6 7.2 scoped OIDC UserInfo endpoint and native bindings",
+  "comparisonBase": "1c1291bb",
+  "scope": "local only",
+  "tdd": {
+    "serverRed": "404 for /oauth2/userinfo",
+    "sdkRed": "not yet implemented: application UserInfo transport",
+    "udlRed": "host UDL lacks UserInfo get_user_info(sequence<string> with_scopes)",
+    "udlFilterTestsPassed": 20
+  },
+  "postgres": {
+    "version": "17.12",
+    "route": "GET /oauth2/userinfo",
+    "restrictedRuntimeRole": "mp_auth_app",
+    "contractTestsPassed": 13,
+    "cases": ["issuer tenant isolation", "profile-only projection", "contact disclosure audit records field names", "audit failure denies disclosure", "expiry returns 1101", "revocation returns 3414"]
+  },
+  "sdk": {
+    "platformDeviceSessionTestsPassed": 37,
+    "wasmTargetCheck": true,
+    "cases": ["SDK-only Bearer", "one renewal after 1101", "unrequested claims discarded"]
+  },
+  "bindings": {
+    "hostUnitTestsPassed": 81,
+    "hostIntegrationTestsPassed": 4,
+    "hostImP2pUnitTestsPassed": 160,
+    "hostImP2pIntegrationTestsPassed": 4
+  },
+  "nativeLoopback": {
+    "swiftMarker": "BOUND_SWIFT_DEVELOPER_AUTH_PASS hosts=2 grants=4 logout_closes=1",
+    "kotlinJvmMarker": "BOUND_KOTLIN_DEVELOPER_AUTH_PASS hosts=2 grants=4 logout_closes=1",
+    "userinfo": "The generated clients each read the app's pairwise subject with no additional claims requested.",
+    "issuerRouting": "The loopback fixture maps the UserInfo request Host to its configured tenant issuer.",
+    "kotlinJvmLibrary": "The matching Rust static archive was relinked as a macOS library for JNA."
+  },
+  "android": {
+    "abi": "arm64-v8a",
+    "aarVariant": "release",
+    "nativeBuildProfile": "dev",
+    "verifiedUniFFIExports": 1072,
+    "debugTestsPassed": 57,
+    "debugTestsSkipped": 1,
+    "instrumentationApkBuilt": true,
+    "androidAndSwiftUdlIdentical": true,
+    "managementPathsPresent": false
+  },
+  "pendingUnderTask7_2": [
+    "Authorization listing and revocation",
+    "Store cloud synchronization",
+    "Migration of the remaining file and messaging adapters using AuthManager"
+  ]
+}

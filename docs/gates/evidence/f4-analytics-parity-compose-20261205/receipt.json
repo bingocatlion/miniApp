@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "task": "F4 13.1 local analytics-parity workflow replay",
+  "source_at_queue_start": "77bb7f60a7e96e9c77d454962779d14314a9416f",
+  "started_at": "2026-12-05 12:35:11 CST",
+  "finished_at": "2026-12-05 12:39:22 CST",
+  "host": "aarch64-apple-darwin",
+  "rustc": "1.96.0",
+  "features": [
+    "analytics-duckdb",
+    "analytics-clickhouse"
+  ],
+  "compose_profile": "analytics",
+  "clickhouse_image_id": "sha256:2113951827761e37c386b37f716dbdf8522b9172488a44b97a96fe6059e172a8",
+  "clickhouse_version": "24.10.2.80",
+  "postgres_fixture": "pgvector/pgvector:pg17",
+  "duckdb_binding": "1.20000.0",
+  "scope": "local loopback",
+  "initial": {
+    "exit_code": 101,
+    "failed_target": "adapter_process_readiness_test",
+    "error": "permission denied to set role \"mp_identity_app\"",
+    "test_log_sha256": "6f4199ea59afb617d872c293cd69ac60e82bc54cc5d65ad88ea18a6228e54cd7"
+  },
+  "retry": {
+    "exit_code": 0,
+    "passed": 22,
+    "failed": 0,
+    "ignored": 0,
+    "targets": {
+      "adapter_process_readiness_test": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "analytics_backend_parity_contract_test": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "analytics_clickhouse_schema_test": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "analytics_flusher_contract_test": {
+        "passed": 10,
+        "failed": 0,
+        "ignored": 0
+      },
+      "analytics_outbox_postgres_contract_test": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      "analytics_runtime_contract_test": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      }
+    }
+  },
+  "raw_artifacts": [
+    {
+      "file": "compile.log",
+      "sha256": "237338bc9b0e253fdb99a7f9025ee4b9212163f1a9dc0ed673c19dbbdbd2e386"
+    },
+    {
+      "file": "test.log",
+      "sha256": "e68d70089c8ad386429c87baf81d82670ae1cd725e7df38d12cc591a0053c2ed"
+    },
+    {
+      "file": "container-receipt.txt",
+      "sha256": "4053d212a34c300dc53bf70cf1d50a002d61de0061e5df09be75ca95cb775459"
+    },
+    {
+      "file": "cleanup.log",
+      "sha256": "58f13dd50f564dcbfcd51d281a17107b06ea8479dd159951456a01b7e0877850"
+    }
+  ],
+  "verified_source_hashes": {
+    "crates/mp-server/tests/support/adapter_startup.rs": "d24c9e93e3c2f6776e19c099e1b52d5cef866d1ebbd7e4bcab145c354011b379",
+    "crates/mp-server/tests/analytics_flusher_contract_test.rs": "4378d31d5eb0186c5d94238c6a6c148c53fd4dbb78bba5743ca3e64ca3e41e48",
+    "crates/mp-server/src/analytics/flusher.rs": "129f14287bbb7fa30b9d9d8b0937226166deb52ff50666588c91c7a0db9fca2e",
+    "deploy/local/docker-compose.yml": "22114b03c0faaca7a6d775b7f712f17b0f070c5ff3c1138f7c3e45010f2da684"
+  }
+}

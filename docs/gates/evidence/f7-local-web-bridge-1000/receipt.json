@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-02",
+  "scope": "F7 BR-06, BR-08, BD-02, BR-10 with real local WASM and Dimina",
+  "hostWasmSha256": "dbcebe0b59191af73498e4515194d72140e46e86f76b1bb320d3b2d252bbc11c",
+  "webKitRegularPage": {
+    "clockStepMs": 1,
+    "firstHelloP99Ms": 1,
+    "result": "RED"
+  },
+  "crossOriginIsolated": true,
+  "warmupsPerOperation": 32,
+  "samplesPerOperation": 1000,
+  "workerEventCatalog": 21,
+  "hostEventCatalog": 60,
+  "chrome": {
+    "version": "158.0.8127.38",
+    "testsPassed": 4,
+    "p99Ms": {
+      "hello": 0.04,
+      "launchInfo": 0.015,
+      "ticketMismatch": 0.02,
+      "authStream": 0.16
+    }
+  },
+  "playwrightWebKit": {
+    "version": "27.2",
+    "build": 2370,
+    "isolatedClockStepMs": 0.02,
+    "testsPassed": 4,
+    "p99Ms": {
+      "hello": 0.04,
+      "launchInfo": 0.02,
+      "ticketMismatch": 0.02,
+      "authStream": 0.1
+    }
+  },
+  "checks": ["launch and refusal", "bridge catalog", "IM credential denial", "stream overflow recovery"],
+  "safari": "WebDriver session not created because Allow remote automation is disabled",
+  "sdkBlockOnHits": 0
+}

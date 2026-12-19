@@ -64,8 +64,12 @@
 主动退出 MUST 先调用一次 `auth.logout`，失败不阻塞随后的本地 `resetStore()`。后端错误码处理 SHALL 为：`1102` 静默登出；`1200`、`1301`、`1303` 弹出错误对话框后登出（同一消息去重）；`1101` 不到达页面层（由 SDK 刷新重放，刷新失败按 1102 处理）；`1100` 永不触发登出。
 
 #### Scenario: 1100 不登出
-- **WHEN** 已登录用户在“修改口令”中输错旧口令得到 `1100`
+- **WHEN** 已登录的控制台收到 SDK 登录请求的 `1100`（用户名或口令错误）
 - **THEN** 页面显示错误提示，用户仍处于登录状态
+
+#### Scenario: 修改口令时旧口令错误
+- **WHEN** 已登录用户在修改口令请求中输入错误的旧口令，服务端返回 `1203`
+- **THEN** 页面显示口令错误，保留当前会话
 
 #### Scenario: 租户被封禁
 - **WHEN** 已登录租户人员的任一请求返回 `1301`
@@ -77,6 +81,12 @@
 
 ### Requirement: 按钮权限码
 按钮码 MUST 等于 catalog 方法 ID，`hasAuth(code)` 读取 `auth.user_info.buttons[]`；所有 mutation 按钮 SHALL 门控：普通动作无权限时隐藏，危险动作（删除、吊销、封禁、强制下架、回滚、轮换密钥）无权限时禁用并以 `title` 显示所需角色。读方法不在 `buttons[]` 中的 tab、卡片、表格 SHALL 隐藏。页面 MUST 引用生成的权限码常量而非字面量。
+
+开发者组织内控件 MUST 使用资源所属组织的 `org_ref`，以服务端按钮码和 `auth.user_info.orgs[].my_role` 对应的 catalog 权限共同判定。组织不存在或角色无法识别时 MUST 拒绝该组织的操作。
+
+#### Scenario: 同一账号拥有不同组织角色
+- **WHEN** 同一开发者在甲组织是 Owner，在乙组织是 Viewer，账号级 `buttons[]` 包含编辑和轮换密钥
+- **THEN** 在甲组织启用这两个动作，在乙组织隐藏编辑并禁用轮换密钥，提示中的当前角色为 `DeveloperViewer`
 
 #### Scenario: 无权限的危险动作
 - **WHEN** `DeveloperEditor` 打开含“轮换密钥”按钮的页面，`buttons[]` 不含 `dev.apps.secret.rotate`

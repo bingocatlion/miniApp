@@ -97,7 +97,7 @@ handler 无 appId，可信上下文由**启动票据** `mplt_`（`ids-time-confi
 2. `allowed=false` → SDK 不启动，向宿主回调 `LaunchRefused{reason}`（`reason ∈ delisted/suspended/host_not_bound/dimina_too_old`，宿主自行提示）；`action='uninstall'` 时 SDK 调 dimina `uninstallMiniProgram(appId)`。网络不可用时用本地缓存的上次结果：`allowed=true` 缓存 24h；`reason=delisted` / `suspended` 的拒绝结果不过期，直到下一次在线检查改写。
 3. `allowed=true` → 返回 `launch_ticket`（`mplt_…`，到期 `ticket_expires_at`）。SDK 本地登记 `ticket → {appId, device_key_ref, expires_at}`，并把票据放进启动 query `__mpt`：Android 拼进 `MiniProgram.path`（`"<entry>?__mpt=<T>"`，`<entry>` 为宿主指定页或 `launch.check` 返回的 `path`），iOS / Harmony 写 `DMPLaunchConfig.query["__mpt"]`，Web 拼进 `openApp` 的 path。清单 URL 为 `{base}/v1/dist/apps/{appId}/manifest?mt=<mpmt_>&lang=<locale>`，**不**附 `ts/sign`（R26，服务端不强制）。
 4. 小程序 JS 壳在 `mp.ready()` 时读 `wx.getLaunchOptionsSync().query.__mpt` 与 `wx.getAccountInfoSync().miniProgram.appId`，放入每次桥调用 `data.__mp`。原生桥用 `ticket` 反查 appId：票据不存在、过期或绑定的 appId ≠ `__mp.appId` → `1302 TenantAccessDenied`（`details.reason=ticket_mismatch`），记安全日志。
-5. 交叉校验（能拿到时必须做，不一致按第 4 步处理）：Harmony 注册在 `DMPApp` 实例上，闭包取 `app.appConfig.appId`；Android 把每个限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册，dimina 先按标准 API 命中，`handleAction` 的 `appId` 参与比对（ext 模块注册仍保留，用于 `extOnBridge` 订阅）；Web 用 `container.registerApi` 处理器的 `this.appId`；iOS 只用票据。
+5. 交叉校验（能拿到时必须做，不一致按第 4 步处理）：Harmony 注册在 `DMPApp` 实例上，闭包取 `app.appConfig.appId`；Android 经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册一次性限定事件和 `<Module>_onEvent`，从 `handleAction` 取得 appId，订阅还要匹配宿主记录的实际 Activity；Web 用 `container.registerApi` 处理器的 `this.appId`；iOS 只用票据。
 6. 票据随容器销毁回调作废；进程重启后本地登记丢失，小程序须经 `startMiniProgram` 重新启动（dimina 冷启动同样会经过宿主入口）。
 
 同一宿主内两个小程序伪造对方 appId 也拿不到对方票据（票据只出现在各自的启动 query）。
@@ -119,13 +119,16 @@ extOnBridge(MPIM, onEvent)  （每个 module 首次 watch 成功后注册一次�
 extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一个 sub 取消后原生停止该 module 推送
 ```
 
-- 每个模块只有一个订阅事件 `onEvent`，载荷 `payload.kind` 区分；`seq` 按 sub 单调，JS 壳丢弃重复。原生按 `onEvent` 回调注册时所在容器（Android 订阅 key 含 appId；iOS / Harmony / Web 按容器）只推送该容器票据名下的 sub。
+- 每个模块只有一个逻辑订阅事件 `onEvent`，载荷 `payload.kind` 区分，`seq` 按 sub 单调，JS 壳丢弃重复。Android、Harmony 和 Web 通过容器归属选择票据。DiminaKit v1.8.0 的 iOS 宿主在启动时签发私有 `__mpStream`，JS 注册 `onEvent_<标识>`，原生查找对应的 SDK 实例、票据和 appId。每条物理回调只推送相应启动票据的 sub。
 - **JS 壳永不调用 `extOffBridge`**（带回调会被 dimina 当成新订阅）；`extOnBridge` 注册在小程序生命周期内常驻，由 dimina 在销毁时清理。
 - 流内错误（`code` 为 3801 等）以 `{type:'error'}` 事件投递；`watch` 本身的错误（票据、能力、参数）走 `onFail`。
 - 背压：原生每个 sub 队列上限 256 条，进度类事件合并（只留最新），关键事实（消息、任务完成、授权撤销）不合并；溢出发 `{type:'error', code:9015, error_key:'sdk.event_overflow'}`，JS 壳先 `unwatch` 再重新 `watch`（对齐 `P-EVT-BP`）。
+- 共用回调已注册时，新 sub 的首批事件可能早于 `watch` 成功响应到达。JS 壳按 sub 暂存，每个 sub 最多 256 条。暂存溢出或收到 9015 时沿用同一恢复流程。收到 `end` 时丢弃该 sub 尚未派发的暂存事件，终止该订阅。
 - Runnable 调用后 SDK 停止该 module 的所有推送并释放全部 sub；可重入、幂等。
 
 `MPUpdate` 的 Rust 订阅从 `watch` 成功时开始收集账号转换，覆盖 `onEvent` 回调接入前的间隔。同一账号状态下，连接和同步进度只保留最新快照。每个逻辑订阅独立维护 256 条待送事件和自己的 `seq`。新增一条不可合并的转换导致超限时，该订阅丢弃积压，发送一次 `9015`，随后等待 JS 用 `unwatch` 和 `watch` 恢复。重建后的订阅在已有物理回调上从 `seq=1` 取得当前快照。票据关闭、过期或解绑时，已排队的快照作废，回调收到 `end`。
+
+文件、媒体和原生 P2P 的 `watch` 在编译特性、票据能力和账号绑定通过后登记订阅。文件、媒体请求须提供非空 `task_id`。订阅按票据和模块隔离，取消时仅释放所属订阅，票据失效时发送 `end`。当前票据的原生视频任务从首个回调包开始提供最新状态，未绑定任务的订阅仍提供票据生命周期通知。文件传输与 P2P 业务消息按各业务变更交付。
 
 ## 6. 事件目录
 
@@ -189,15 +192,27 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `compressImage` | `{path, quality:0.0–1.0, max_width?, max_height?, format?:"jpeg"\|"png"\|"webp"}` | `{path, width, height, size}` |
 | `compressVideo` | `{path, quality?:"low"\|"medium"\|"high", bitrate_kbps?, max_resolution?}` | `{task_id}`（异步） |
 | `transcode` | `{path, container:"mp4", video_codec?:"h264"\|"hevc", audio_codec?:"aac"}` | `{task_id}` |
-| `compose` | `{timeline:{…CompositionVideoWithOverlays…}, output:{container, resolution}}`（[搬: media/composition.rs] 结构） | `{task_id}` |
-| `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?}` |
+| `compose` `[C:file]` | `{timeline:{duration_ms, canvas:{width,height}, tracks:[{id, kind, source:{file_id}, time:{start_ms?,duration_ms?,source_start_ms?}, mix?:{volume?,fade_in_ms?,fade_out_ms?}}]}, output:{container:"mp4",resolution?:{width,height},fps?:1–240,audio_codec?:"aac"\|"none",audio_mix_policy?:"none"\|"replace"\|"mix"\|"keep_original"}}` | `{task_id}` |
+| `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?, error_code?, error?}` |
 | `probe` | `{}` | `{video_encode:["h264",…], max_resolution, ffmpeg:boolean}` |
 | `animationLoad` `[C:animation]` | `{path \| sticker_id, format?:"lottie"\|"apng"}` | `{asset_id, width, height, frame_rate, duration_ms}` |
 | `animationCreatePlayer` / `play` / `pause` / `seek` / `release` | `{asset_id}` / `{player_id, …}` | `{player_id, state, frame}` |
 | `stickerPacks` `[C:animation]` | `{cursor?}` | `{items:[{pack_id, title, items:[{id, thumb_url, format}]}], next_cursor}` |
-| `onEvent` | — | `{kind:"task", task_id, status, progress, output_path?}`、`{kind:"frame", player_id, frame, width, height, frame_b64}`（`[C:animation]`，≤ 256×256） |
+| `onEvent` | — | `{kind:"task", task_id, status, progress, output_path?, error_code?, error?}`、`{kind:"frame", player_id, frame, width, height, frame_b64}`（`[C:animation]`，≤ 256×256） |
 
-视频处理走 `PlatformMediaProcessor`（`bindings.md` §7）；无编码器 → 9016 `MediaUnsupported`，不得复制原文件冒充结果（与 dimina `compressVideo` 规则一致）。
+配置沙箱解析器的 Swift 和 Kotlin 宿主可通过小程序的 `sdk.media.compressImage` 调用原生图片编码。入口检查当前票据的 `media` 能力、应用绑定和文件归属，回执只包含输出虚拟路径及图片元数据。输入缺失返回 1600，格式不支持返回 9016，超限返回 1304。Web 的画布处理接入前，WASM 对此原生入口返回 9012 和 `details.reason=not_compiled`。 [宿主配置与示例](bindings.md#swift-和-kotlin-的应用图片压缩)
+
+原生视频压缩和转码复用 `PlatformMediaProcessor`。提交返回 `task_id`，应用随后用同一票据调用 `watch`。任务完成在订阅建立前也能通过首包和 `getTask` 取得。排队和运行进度为 0，终态为 100。失败快照嵌入脱敏的 `error`；取消或失败时 `error_code` 保留稳定代码。其他票据和不存在的任务查询或取消统一返回 1002。WASM 上这四个视频入口返回 9012 和 `details.reason=not_compiled`。 [宿主配置与示例](bindings.md#swift-和-kotlin-的应用视频任务)
+
+`transcode` 默认输出 H.264 和 AAC，输入没有音轨时输出无音轨。Apple 和 Android 可按设备能力输出 H.264／HEVC，将非 AAC 音轨转换为 AAC。Android 当前接受单条视频轨及最多一条音轨。SDK 校验编码器回读的轨道类型，收到不匹配或缺失的轨道信息时，任务以 9016 结束且不发布文件。终态回执仍使用原票据。 [转码回归合同](../../../crates/mp-server/tests/support/native_account_video.rs)
+
+在 iOS 和 Android 的默认合成器中，`kind: "image"` 的轨道通过 `source.file_id` 引用单帧图片。`time.start_ms` 是输出时间线上的起点。`keyframes[].at_ms`（也可写作 `time_ms`）从图层起点开始计算，须按时间严格递增。关键帧可设置 `center`、`scale`、`rotation_deg` 或 `opacity`，省略字段时使用 `transform` 的对应值。`interpolation` 控制此帧到下一帧的变化，默认 `linear`，设为 `hold` 则保持当前值。 [小程序调用示例](miniapp-js-api.md#图片图层)
+
+iOS 和 Android 的 `kind: "tgs"` 轨通过 `source.file_id` 引用 TGS 素材。动画时钟从 `time.source_start_ms` 加上轨道内经过的时间计算，变换关键帧仍使用轨道相对时间。`render.background` 采用 `transparent`。`render.loop` 默认开启，关闭时在素材结束后透明。 [调用示例](miniapp-js-api.md#tgs-动态素材)
+
+iOS 和 Android 支持以 `kind: "webm"` 引用已发布的 VP8 或 VP9 WebM 文件，沿用相同的素材偏移、循环和关键帧设置。渲染器按素材自身的帧时间戳选择绘制内容。 [调用示例](miniapp-js-api.md#webm-动态素材)
+
+`compose` 的 `output.fps` 为可选整数，iOS 与 Android 均按设备能力支持。Android 在输出时间线上取样并核对封装后的实际帧时间。无法达到指定帧率时，任务以 9016 结束。 [宿主配置](bindings.md#swift-和-kotlin-的应用视频合成)
 
 ### MPStore `[C:store]`
 
@@ -242,6 +257,15 @@ console.log(response.statusCode, response.data)
 | `flush` | `{}` | `{sent}` |
 | `getLaunchInfo` | `{}` | `{version_code, version_name, scene, from_cache:boolean}` |
 | `onEvent` | — | `{kind:"readiness", vector:{…}}` |
+
+`track` 将整批事件写入当前票据对应应用的持久队列。应用 ID 和版本取自票据，默认场景取自启动回执。仅接收分发服务支持的五种事件，时间戳为毫秒。任一条无效时拒绝整批。`queued` 是入队后待发条数。更新失败仅传送约定原因，其余属性不进入分发收件箱。
+
+`flush` 向 `dist.events.batch` 发出一批签名事件，`sent` 是服务接受的条数。队列为空或仍在退避时返回 0，未确认的事件继续保留。没有宿主版本与语言元数据的桥调用使用 `unknown` 和 `und`。
+
+```js
+mp.track('launch', undefined, { scene: 1001 })
+const { sent } = await mp.track.flush()
+```
 
 `getLaunchInfo` 读取当前票据记录的启动版本。新版 `dist.launch.check` 返回已选中的 `version_code` 和 `version_name`，在线启动的 `from_cache` 为 `false`。宿主默认场景为 1001，Rust 宿主可在 `prepare_launch_in_scene` 时传入场景。旧回执没有版本字段时，此查询返回 9012 和 `details.reason=launch_info_unavailable`。
 
@@ -293,12 +317,14 @@ while let Some(event) = events.next().await {
 4. 门控顺序：JS 壳本地预检 app.json（快速失败）→ 原生桥按审核集校验 → 服务端再校验。任何一层拒绝都返回 `3004`，`details.capability`。
 5. 宿主未编译该 feature：返回 `9012 SurfaceDisabled`（不是 3004），JS 壳可用 `mp.canIUse('file.upload')` 预判。
 
-一次性调用和订阅共享 Rust 事件目录。通过票据校验后，未编译的模块或事件返回 `9012` 并附 `details.reason=not_compiled`。编译已启用且当前票据具备所需能力时，一次性调用先校验本地文件参数，再派发到处理器。暂无处理器的事件返回 `9012` 并附 `details.reason=not_implemented`。握手只检查票据和模块是否已编译，返回的模块与能力清单供小程序继续判断。
+一次性调用和订阅共享 Rust 事件目录。通过票据校验后，未编译的模块或事件返回 `9012` 并附 `details.reason=not_compiled`。由宿主禁用的模块返回 `9012` 并附 `details.reason=disabled_by_host`。模块已启用且当前票据具备所需能力时，一次性调用先校验本地文件参数，再派发到处理器。暂无处理器的事件返回 `9012` 并附 `details.reason=not_implemented`。握手返回本实例启用的模块与票据授予的能力，供小程序继续判断。
 
 ## 8. 大载荷与路径
 
 - **只传路径，不传字节**：文件、图片、视频一律 `difile://…` 虚拟路径（前缀以宿主 `DiminaConfig.virtualFilePrefix` 为准，JS 壳从 `wx.env.USER_DATA_PATH` 推断）。原生用 `VirtualPathResolver` 解析到 `{dimina 沙箱}/{appId}/…`，拒绝 `..`、绝对路径、他人 appId 目录（1103）。
-- Rust 桥检查 `MPFile.upload.path`、`MPFile.download.to`、`MPMedia.compressImage` / `compressVideo` / `transcode` / `animationLoad` 的 `path`，以及 `MPP2P.send.file_path`。`MPMedia.compose` 的轨道继续用缓存文件 ID。路径非法时返回 `1103 error.permission.denied` 和 `details.reason=invalid_virtual_path`，失败体省略原始路径。校验查看原始及 URL 解码后的路径段，拒绝空段、控制字符、跨应用目录和有歧义的分隔符。宿主解析器以票据确定的 appId 解析文件并检查实际文件的沙箱归属。
+- Rust 桥检查 `MPFile.upload.path`、`MPFile.download.to`、`MPMedia.compressImage` / `compressVideo` / `transcode` / `animationLoad` 的 `path`，以及 `MPP2P.send.file_path`。路径非法时返回 `1103 error.permission.denied` 和 `details.reason=invalid_virtual_path`，失败体省略原始路径。校验查看原始及 URL 解码后的路径段，拒绝空段、控制字符、跨应用目录和有歧义的分隔符。宿主解析器以票据确定的 appId 解析文件并检查实际文件的沙箱归属。
+- 原生 `MPMedia.compose` 需要 `media`、`file` 能力及应用的 `file.read` 授权。轨道的 `source.file_id` 使用 Open API 已发布文件的引用。SDK 通过签名下载将素材放入当前票据的任务目录。调用方传入路径或 URL 时返回 1103。配置 `PlatformMediaCompositionProcessor` 后，可用视频任务的查询、订阅和取消接口取得结果。iOS 和 Android 的 Dimina 宿主会在初始化沙箱解析器时安装默认处理器。宿主缺少处理器或当前时间线超出处理器能力时返回 9016。 [宿主配置与支持范围](bindings.md#swift-和-kotlin-的应用视频合成)
+- Swift 和 Kotlin 宿主的 `VirtualPathResolver` 可注入 Dimina 的沙箱映射。`AppSession` 共享 Rust 桥的虚拟路径校验，并检查回调返回文件的真实目录归属。 [宿主绑定示例](bindings.md#swift-和-kotlin-的应用沙箱路径)
 - SDK 输出文件写到本 appId 的 dimina 临时目录并返回虚拟路径，小程序可直接 `<image src>`。
 - 单次 `data` 序列化 ≤ 512 KB（JSON 字符串过桥要拷贝两次）；超限 1001 `details.reason=payload_too_large`。
 - 二进制小块（P2P、Store）用 base64 字段 `*_b64`，计入上限。
@@ -335,6 +361,8 @@ dimina 声明了 `wx.login` / `wx.getUserInfo` / `wx.authorize` 的 JS 入口（
 - 宿主是 dimina Web 容器：`container.registerExtModule('MPFile', ({event, data, success, fail}) => unsubscribe?)`。实现为 `@mp/host-web`（`bindings.md` §5）调用 wasm `MpSdk`。
 - 差异：`MPP2P` 不注册；`MPMedia.compressVideo/transcode/compose` 返回 9016（与 dimina Web 不支持 `compressVideo` 一致）；`compressImage` 用 OffscreenCanvas；文件路径为 OPFS / `blob:`，`VirtualPathResolver` 映射到 OPFS 句柄；Store 用 IndexedDB `{database_name}_store_{appId}`（`database_name` 每个 `MpSdk` 实例一份）；清单附带的 `webBaseUrl`（R30）由 dimina Web 自己使用，SDK 不改写；SecureStorage 用 IndexedDB + WebCrypto 不可导出 AES-GCM 密钥。
 - 授权 UI：wasm 不渲染原生页，`ConsentUi` 由 `@mp/host-web` 用 DOM 弹层实现（同源宿主页面，不在小程序 iframe 内）。
+
+`MPAuth.authorize` 从经过三方校验的启动票据取已绑定会话和小程序 ID，并为每次调用独立生成 S256 verifier。浏览器宿主将同意页渲染在宿主文档，默认允许用户逐项选择。宿主也可注入 `showConsent(prompt, signal)`。提示只包含应用名称和 scope 文案，票据或绑定失效时信号关闭提示。SDK 将决定提交到 Auth。拒绝返回 9003，Auth 的无效 scope 返回 3412，批准回传授权码、verifier 和实际授权范围。
 
 ## 12. 测试点
 

@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "gate": "F3 15.4 checkpoint diagnostics at full configured local load",
+  "started_at": "2026-12-05T11:56:11+08:00",
+  "finished_at": "2026-12-05T12:10:12+08:00",
+  "disposition": "runner aborted the formal phase after an API child was killed",
+  "runner_revision": "c1e6910d1b47a9c9d5aff96d6c275fb159e4d114",
+  "image_revision": "585a96207c85ad2fcbeb6ebd1cd2d27364ce7689",
+  "image_id": "sha256:233d8fa0b6d4a3ac629c6c3504ff86ed6a11cc0f5eb1cae84a48927f01277675",
+  "fixture": {
+    "tenants": 200,
+    "apps": 20000,
+    "devices": 100000,
+    "launchDevices": 5000
+  },
+  "environment": {
+    "architecture": "aarch64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg12+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/arm64)",
+    "serverBinarySha256": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+    "harnessSha256": "c726683194cae1187acda417a415a4b38cfb087c8beecf97ce2cd774bb8ed79e",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "network_topology": "shared-loopback",
+  "host_activity": [
+    "stale Rust link object cleanup during the formal window",
+    "a background-priority host Cargo contract build near the end of the formal window"
+  ],
+  "postgres_settings": {
+    "checkpoint_completion_target": "0.9",
+    "checkpoint_timeout": "5min",
+    "fsync": "on",
+    "max_wal_size": "1GB",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "on",
+    "wal_sync_method": "fsync"
+  },
+  "scheduled_phases_seconds": {
+    "cold": 60,
+    "warmup": 120,
+    "warm": 1800
+  },
+  "completed_phases": {
+    "cold": {
+      "duration_ms": 60004.147958,
+      "manifest_requests": 17963,
+      "manifest_requests_per_second": 299.38,
+      "launch_requests_per_second": null,
+      "manifest_snapshot_hit_rate_lower_bound": 0,
+      "requests_failed": 0,
+      "dropped_iterations": 38
+    },
+    "warmup": {
+      "duration_ms": 120548.716667,
+      "manifest_requests": 117191,
+      "manifest_requests_per_second": 976.59,
+      "launch_requests_per_second": 489.23,
+      "manifest_snapshot_hit_rate_lower_bound": 0.8996339309332628,
+      "requests_failed": 0,
+      "dropped_iterations": 4104
+    }
+  },
+  "warm_phase_aggregate_present": false,
+  "runner_error": "warm API process 123 exited -9; see /output/warm-k6.log",
+  "warm_resources": {
+    "service_container_memory_limit_bytes": 5368709120,
+    "service_container_sample_count": 60,
+    "service_container_peak_sample_bytes": 5256507392,
+    "first_service_oom_kill_sample_seconds": 606.731,
+    "pre_oom_sample_seconds": 596.061,
+    "pre_oom_api_anonymous_rss_bytes": [
+      1502765056,
+      1484292096,
+      1527685120
+    ],
+    "api_thread_peaks": [
+      114,
+      114,
+      114
+    ],
+    "service_container_exit_code": 1,
+    "service_container_oom_kills": 1,
+    "load_container_memory_limit_bytes": 2147483648,
+    "load_container_sample_count": 374,
+    "load_container_peak_sample_bytes": 1866625024,
+    "load_container_exit_code": 0,
+    "load_container_oom_kills": 0,
+    "postgres_checkpoint_count_changes": [
+      {
+        "elapsedSeconds": 10.003,
+        "timed": 0,
+        "requested": 0,
+        "writeMs": 0,
+        "syncMs": 0,
+        "buffersWritten": 0,
+        "resetAt": "2026-12-05T03:56:11.985478+00:00"
+      },
+      {
+        "elapsedSeconds": 90.171,
+        "timed": 1,
+        "requested": 0,
+        "writeMs": 0,
+        "syncMs": 0,
+        "buffersWritten": 218,
+        "resetAt": "2026-12-05T03:56:11.985478+00:00"
+      },
+      {
+        "elapsedSeconds": 391.142,
+        "timed": 2,
+        "requested": 0,
+        "writeMs": 269254,
+        "syncMs": 510,
+        "buffersWritten": 8988,
+        "resetAt": "2026-12-05T03:56:11.985478+00:00"
+      }
+    ],
+    "postgres_checkpoints_at_oom": {
+      "timed": 2,
+      "requested": 0,
+      "writeMs": 269254,
+      "syncMs": 510,
+      "buffersWritten": 13634,
+      "resetAt": "2026-12-05T03:56:11.985478+00:00"
+    },
+    "postgres_peak_sync_interval": {
+      "start_seconds": 554.343,
+      "end_seconds": 564.698,
+      "syncs": 354,
+      "mean_ms": 26.409
+    },
+    "postgres_last_sync_interval": {
+      "start_seconds": 596.061,
+      "end_seconds": 606.731,
+      "syncs": 360,
+      "mean_ms": 24.326
+    }
+  },
+  "raw_artifacts": [
+    {
+      "file": "receipt.json",
+      "sha256": "2ac88a604146a7926a9153970b3942b291607ff4d06efffd3d9ee80ca0480b9b"
+    },
+    {
+      "file": "cold-k6.json",
+      "sha256": "987816f282a4862f89fc3e357f8f15a91fabd59a342e19d854cae464dd435d94"
+    },
+    {
+      "file": "warmup-k6.json",
+      "sha256": "ab2edb0999bbdc4dd3de43dd4355c3aa12f43d2d3f355e9f065b7ca0c9a49a81"
+    },
+    {
+      "file": "warm-resources.jsonl",
+      "sha256": "b4e1c61ec1e7c2d318123e4e078481adac1791cac311a604b59851aaba511de4"
+    },
+    {
+      "file": "sidecar-resources.jsonl",
+      "sha256": "32069eff60ed13543ff4ec77e47905c5d7b9414cae6c7cc41bbcdf1922ddce48"
+    },
+    {
+      "file": "server.log",
+      "sha256": "81cf6d36dfb255d7b34388c969ab537ae807d5f547536e68f541312c7cd15bed"
+    },
+    {
+      "file": "exit-status.txt",
+      "sha256": "26007a7f4284b4e51c4fa9eb2b1813a966b9e91aed8e19291da82c637ee02e89"
+    },
+    {
+      "file": "source-sha256.txt",
+      "sha256": "f4078dbfe41e580aad7adbe214270dd8b04a200dd6c9309be1784ed0327cc128"
+    },
+    {
+      "file": "runtime-config.txt",
+      "sha256": "d4a98b46fed171e6c4df10306caa9605977cfd56fa2c7837f2fb8d4098e43aac"
+    }
+  ]
+}

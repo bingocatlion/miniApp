@@ -119,7 +119,7 @@ impl ProtocolClientRpcTransport {
         match timeout(std::time::Duration::from_secs(15), receiver).await {
             Ok(Ok(RpcCallbackOutcome::Success(data))) => Ok(data),
             Ok(Ok(RpcCallbackOutcome::Error { code, message })) => {
-                Err(SdkError::Api { code, message })
+                Err(crate::SdkError::api_failure(code, message))
             }
             Ok(Ok(RpcCallbackOutcome::Timeout)) => {
                 let _ = self.client.rpc_client().cancel_request(request_id);
@@ -307,7 +307,7 @@ impl SessionRpcTransport for ProtocolClientRpcTransport {
         match timeout(std::time::Duration::from_secs(15), receiver).await {
             Ok(Ok(RpcCallbackOutcome::Success(data))) => Ok(data),
             Ok(Ok(RpcCallbackOutcome::Error { code, message })) => {
-                Err(SdkError::Api { code, message })
+                Err(crate::SdkError::api_failure(code, message))
             }
             Ok(Ok(RpcCallbackOutcome::Timeout)) => {
                 let _ = self.client.rpc_client().cancel_request(request_id);

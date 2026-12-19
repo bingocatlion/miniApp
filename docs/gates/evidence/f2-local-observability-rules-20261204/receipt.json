@@ -1,0 +1,32 @@
+{
+  "scope": "Compose-resolved configuration and local Prometheus rule API with scraping disabled",
+  "ruleFiles": 4,
+  "totalRules": 83,
+  "documentedPlatformAlerts": 22,
+  "platformAlertIds": [
+    "A-ACME-FAIL",
+    "A-ANALYTICS-LAG",
+    "A-AUDIT-ARCHIVE",
+    "A-CLOCK-SKEW",
+    "A-HOST-SIG",
+    "A-MANIFEST-5XX",
+    "A-MANIFEST-LATENCY",
+    "A-MANIFEST-TOKEN",
+    "A-OAUTH-FAIL",
+    "A-OAUTH-REUSE",
+    "A-OUTBOX-LAG",
+    "A-PG-POOL",
+    "A-PG-REPL",
+    "A-READY-DEGRADED",
+    "A-REVIEW-SLA",
+    "A-RLS-UNSET",
+    "A-SCRUBBER-HIT",
+    "A-SEARCH-DOWN",
+    "A-SLO-BURN-FAST",
+    "A-SLO-BURN-SLOW",
+    "A-VALIDATE-STUCK",
+    "A-WEBHOOK-FAIL"
+  ],
+  "imUpdatesAlertLoaded": true,
+  "imSloRecordingRuleLoaded": true
+}

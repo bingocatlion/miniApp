@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "task": "F2 13.5 local OAuth alert inputs",
+  "host": "aarch64-apple-darwin",
+  "postgres_fixture": "pgvector/pgvector:pg17",
+  "features": ["mq-nats", "tenant-audit"],
+  "red": {
+    "failed": 1,
+    "exit_code": 101,
+    "missing_sample": "mp_oauth_token_failures_total{grant_type=\"authorization_code\",error=\"invalid_client\"} 1",
+    "log_sha256": "87b8c66201ee99ec4daff3d52cc0393183de869c4839ed890730b289ebb4be4b"
+  },
+  "http_alert_and_catalog_contracts": {
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "log_sha256": "359940b80f7f62733660a7f94c7055c24eee04a7e81a903729d0b8c8baeaa004"
+  },
+  "postgres_contracts": {
+    "passed": 16,
+    "failed": 0,
+    "ignored": 0,
+    "metrics_verified_for": ["sdk_device_refresh", "developer_refresh"],
+    "log_sha256": "e66a164db25c70d94a375f1f6e189a85312284f20ad34d747738fe4de9127ad7"
+  },
+  "prometheus": {
+    "rules": ["A-OAUTH-FAIL", "A-OAUTH-REUSE"],
+    "result": "SUCCESS",
+    "log_sha256": "996c94d93aa058e0eee610c760fc25fb495d0d69380edc8cb3101d9c45e7e1cb"
+  }
+}

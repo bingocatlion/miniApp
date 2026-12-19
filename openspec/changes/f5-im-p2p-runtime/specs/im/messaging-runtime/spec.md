@@ -375,6 +375,10 @@ IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 W
 - **WHEN** 宿主服务端对用户 A 调用 `dist.host_sessions.revoke`
 - **THEN** A 的 IM 连接在 60 秒内收到 `REVOKED` 并被关闭，A 再次调用 `oauth.im.credentials` 返回 3414
 
+#### Scenario: 用户撤销当前应用授权后断开
+- **WHEN** 两个用户使用同一应用各自的用户 Bearer 建立 IM 连接，用户 A 撤销该应用授权
+- **THEN** A 的连接在 60 秒内收到加密的 `SESSION(REVOKED)` 并以 WebSocket 1008 关闭，原 IM 凭据和恢复票据均无法重新入网，用户 B 仍可执行 IM RPC
+
 ### Requirement: 协议存储按租户隔离
 `ab_im` 表的读写 MUST 在租户事务内执行：协议 `app_id` 经 `tenant_app_id_mappings` 解析租户，未映射的 `app_id` 写入被拒；未设置租户时 RLS 返回 0 行；租户 A 的事务看不到租户 B 的协议数据。
 

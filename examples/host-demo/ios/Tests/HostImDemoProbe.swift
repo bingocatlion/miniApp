@@ -156,6 +156,8 @@ private struct ImPlatformProbe {
         )
         try await client.subscribe(messageListener: Messages(), readinessListener: Readiness())
         try await client.connect()
+        let authenticatedID = try client.userID()
+        precondition(Int64(authenticatedID).map { $0 > 0 } == true)
         Reporter.shared.send("SWIFT_IM_READY")
 
         var loggedOut = false
@@ -165,6 +167,7 @@ private struct ImPlatformProbe {
             case "send":
                 guard let conversation = command.conversation, let id = command.id, let text = command.text
                 else { throw ProbeError.unexpectedCommand }
+                precondition(conversation.split(separator: ":").dropFirst().contains(Substring(authenticatedID)))
                 try await client.send(conversation: conversation, id: id, text: text)
                 Reporter.shared.send("SWIFT_IM_SENT", String(try await receipt(client, id: id)))
             case "reconnect":
@@ -177,6 +180,10 @@ private struct ImPlatformProbe {
             case "logout":
                 guard let conversation = command.conversation else { throw ProbeError.unexpectedCommand }
                 try await sdk.onHostLogout()
+                do {
+                    _ = try client.userID()
+                    preconditionFailure("signed-out IM handle still has account authority")
+                } catch is SdkError { }
                 do {
                     _ = try await client.history(conversation: conversation, limit: 5)
                     throw ProbeError.staleHistoryAccepted

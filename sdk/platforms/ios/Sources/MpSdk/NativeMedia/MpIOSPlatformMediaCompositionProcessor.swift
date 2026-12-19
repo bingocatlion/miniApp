@@ -17,8 +17,9 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
         return handle != nil
     }
 
+    /// Reports the resource exporter and, where available, the application timeline renderer.
     public func probeCompositionCapabilitiesJson() throws -> String {
-        try jsonString([
+        var capabilities: [String: Any] = [
             "engine": "ios-native-light-compressor-composition",
             "status": "available",
             "composition_schema_version": 1,
@@ -26,7 +27,16 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
             "single_video_export": true,
             "orientation_policy": "bake",
             "unsupported_tracks": ["image", "tgs", "webm", "audio"],
-        ])
+        ]
+        #if os(iOS) || os(macOS) || os(tvOS)
+        capabilities["app_session"] = [
+            "engine": "ios-avfoundation-composition",
+            "tracks": ["video", "audio", "image", "tgs", "webm"],
+            "webm_frame_source": "sdk_png_v1",
+            "image_keyframe_interpolation": ["linear", "hold"],
+        ]
+        #endif
+        return try jsonString(capabilities)
     }
 
     public func composeMediaJson(requestJson: String) throws -> String {
@@ -34,6 +44,13 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
         let taskId = string(envelope["task_id"]) ?? "platform-composition:\(UUID().uuidString)"
         let outputPath = try requireString(envelope["output_local_path"], "output_local_path")
         let composition = try jsonObject(try requireString(envelope["request_json"], "request_json"))
+        if (composition["options"] as? [String: Any])?["app_session"] as? Bool == true {
+            #if os(iOS) || os(macOS) || os(tvOS)
+            return try composeApplicationVideo(composition, taskId: taskId, outputPath: outputPath)
+            #else
+            throw MpIOSPlatformMediaCompositionProcessorError.unsupported("Application video export unavailable")
+            #endif
+        }
         let sourcePath = try singleVideoSourcePath(composition)
         let output = composition["output"] as? [String: Any] ?? [:]
 
@@ -83,6 +100,44 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
             ]),
         ])
     }
+
+    #if os(iOS) || os(macOS) || os(tvOS)
+    /// Renders to a sibling draft, waits for cancellation to settle, and publishes a verified export.
+    private func composeApplicationVideo(_ request: [String: Any], taskId: String, outputPath: String) throws -> String {
+        let plan = try IOSAppVideoComposition(request: request)
+        let destination = URL(fileURLWithPath: outputPath)
+        let draft = destination.deletingLastPathComponent().appendingPathComponent(".mp-compose-\(UUID().uuidString).mp4")
+        let files = Foundation.FileManager.default
+        defer { try? files.removeItem(at: draft) }
+
+        let export = try plan.export(to: draft)
+        let done = DispatchSemaphore(value: 0)
+        export.exportAsynchronously { done.signal() }
+        let handle = MpNativeVideoCompressionHandle(taskId: taskId) { export.cancelExport() }
+        lock.lock()
+        activeTasks[taskId] = handle
+        lock.unlock()
+        defer {
+            lock.lock()
+            activeTasks.removeValue(forKey: taskId)
+            lock.unlock()
+        }
+        guard done.wait(timeout: .now() + timeoutSeconds) == .success else {
+            handle.cancel()
+            done.wait()
+            throw MpIOSPlatformMediaCompositionProcessorError.nativeCompositionFailed("export timed out")
+        }
+        guard export.status == .completed else { throw IOSAppVideoComposition.unsupported() }
+        try plan.verify(draft)
+        let result = try jsonString([
+            "engine": "ios-avfoundation-composition",
+            "output_local_path": outputPath,
+            "mime_type": "video/mp4",
+        ])
+        try files.moveItem(at: draft, to: destination)
+        return result
+    }
+    #endif
 
     private func singleVideoSourcePath(_ composition: [String: Any]) throws -> String {
         guard let timeline = composition["timeline"] as? [String: Any],

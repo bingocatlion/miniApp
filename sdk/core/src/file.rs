@@ -337,8 +337,7 @@ fn notify_optional_progress(
 /// File client for basic upload/download operations
 #[derive(Clone)]
 pub struct FileClient {
-    api_endpoint: String,
-    auth_manager: AuthManager,
+    legacy_transport: Option<LegacyFileTransport>,
     client: reqwest::Client,
     app_id: Arc<AtomicI64>,
     active_operations: Arc<StdMutex<HashMap<String, CancellationToken>>>,
@@ -348,6 +347,13 @@ pub struct FileClient {
     protocol_client: Arc<RwLock<Option<crate::file_protocol_client::FileProtocolClient>>>,
     file_transport_mode: Arc<RwLock<FileTransportMode>>,
     file_metadata_hints: Arc<RwLock<HashMap<String, FileMetadataHint>>>,
+}
+
+/// Endpoint and credentials used together by the compatibility file transport.
+#[derive(Clone)]
+struct LegacyFileTransport {
+    api_endpoint: String,
+    auth_manager: AuthManager,
 }
 
 /// Media description of an upload. Only the IM file RPC sends it; the HTTP upload path (the
@@ -522,6 +528,7 @@ impl FileClient {
             ));
         }
         let session = self
+            .legacy_transport()?
             .auth_manager
             .get_session_info()
             .await
@@ -540,7 +547,12 @@ impl FileClient {
         ))
     }
 
+    /// Generates the V5 ID with the explicit file and media variant fields.
     #[cfg(feature = "im")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Forwards the V5 media fields to the shared ID encoder"
+    )]
     async fn generate_client_file_id_with_media(
         &self,
         encrypt_type: Option<i32>,
@@ -559,6 +571,7 @@ impl FileClient {
             ));
         }
         let session = self
+            .legacy_transport()?
             .auth_manager
             .get_session_info()
             .await
@@ -593,6 +606,20 @@ impl FileClient {
 
     /// Configures a file client without connecting to its endpoint.
     pub fn from_endpoint(api_endpoint: String, auth_manager: AuthManager) -> SdkResult<Self> {
+        Self::with_legacy_transport(Some(LegacyFileTransport {
+            api_endpoint,
+            auth_manager,
+        }))
+    }
+
+    /// Configures the file cache and media tools without any remote file authority.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn for_local_media() -> SdkResult<Self> {
+        Self::with_legacy_transport(None)
+    }
+
+    /// Initializes the shared cache-side file state for the selected transport.
+    fn with_legacy_transport(legacy_transport: Option<LegacyFileTransport>) -> SdkResult<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)); // 5 minutes for file operations
         #[cfg(target_arch = "wasm32")]
@@ -602,8 +629,7 @@ impl FileClient {
             .map_err(|e| SdkError::network(e.to_string()))?;
 
         Ok(Self {
-            api_endpoint,
-            auth_manager,
+            legacy_transport,
             client,
             app_id: Arc::new(AtomicI64::new(0)),
             active_operations: Arc::new(StdMutex::new(HashMap::new())),
@@ -613,6 +639,13 @@ impl FileClient {
             protocol_client: Arc::new(RwLock::new(None)),
             file_transport_mode: Arc::new(RwLock::new(FileTransportMode::Auto)),
             file_metadata_hints: Arc::new(RwLock::new(HashMap::new())),
+        })
+    }
+
+    /// Requires explicit legacy credentials before performing a compatibility request.
+    fn legacy_transport(&self) -> SdkResult<&LegacyFileTransport> {
+        self.legacy_transport.as_ref().ok_or_else(|| {
+            SdkError::api_failure(9012, "remote files require an authorized AppSession".into())
         })
     }
 
@@ -786,27 +819,26 @@ impl FileClient {
             encrypt_type,
             encryption_key,
             None,
-            progress_listener,
+            progress_listener.map(|callback| Box::new(callback) as Box<dyn ProgressCallback>),
         )
         .await
     }
 
-    async fn upload_with_progress_with_media<P>(
+    /// Shares the upload state machine across the bindings' different progress callback types.
+    async fn upload_with_progress_with_media(
         &self,
         file_data: Bytes,
         filename: &str,
         encrypt_type: Option<i32>,
         encryption_key: Option<String>,
         media: Option<FileProtocolUploadMetadata>,
-        progress_listener: Option<P>,
-    ) -> SdkResult<String>
-    where
-        P: ProgressCallback + 'static,
-    {
+        progress_listener: Option<Box<dyn ProgressCallback>>,
+    ) -> SdkResult<String> {
         tracing::info!("Uploading file: {} ({} bytes)", filename, file_data.len());
 
         // Check authentication
-        if !self.auth_manager.is_authenticated().await {
+        let transport = self.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
@@ -969,8 +1001,8 @@ impl FileClient {
             ActiveFileOperation::register(self.active_operations.clone()).await;
 
         // Prepare the upload
-        let upload_url = format!("{}/api/v1/files/upload", self.api_endpoint);
-        let token = self
+        let upload_url = format!("{}/api/v1/files/upload", transport.api_endpoint);
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -1013,7 +1045,7 @@ impl FileClient {
                 result.map_err(|e| SdkError::network(e.to_string()))?
             }
             _ = cancellation_token.cancelled() => {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
         };
 
@@ -1069,7 +1101,7 @@ impl FileClient {
                     encryption_key,
                     None,
                 ) => result,
-                _ = token.cancelled() => Err(SdkError::OperationCancelled),
+                _ = token.cancelled() => Err(crate::SdkError::operation_cancelled()),
             }
         } else {
             self.upload_with_progress_with_options::<NoopProgressCallback>(
@@ -1105,7 +1137,7 @@ impl FileClient {
             let token = ctx.interruption_token();
             tokio::select! {
                 result = self.download_with_progress::<NoopProgressCallback>(file_id, None) => result,
-                _ = token.cancelled() => Err(SdkError::OperationCancelled),
+                _ = token.cancelled() => Err(crate::SdkError::operation_cancelled()),
             }
         } else {
             self.download_with_progress::<NoopProgressCallback>(file_id, None)
@@ -1145,7 +1177,8 @@ impl FileClient {
         use futures::StreamExt;
 
         // Check authentication
-        if !self.auth_manager.is_authenticated().await {
+        let transport = self.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
@@ -1274,8 +1307,11 @@ impl FileClient {
             ActiveFileOperation::register(self.active_operations.clone()).await;
 
         // Prepare the download
-        let download_url = format!("{}/api/v1/files/{}/download", self.api_endpoint, file_id);
-        let token = self
+        let download_url = format!(
+            "{}/api/v1/files/{}/download",
+            transport.api_endpoint, file_id
+        );
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -1328,7 +1364,7 @@ impl FileClient {
         while let Some(chunk_result) = stream.next().await {
             // Check for cancellation
             if cancellation_token.is_cancelled() {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
 
             let chunk = chunk_result.map_err(|e| SdkError::network(e.to_string()))?;
@@ -1366,9 +1402,7 @@ impl FileClient {
 
     #[cfg(feature = "im")]
     fn metadata_hint_from_download_response(response: &FileDownloadResponse) -> FileMetadataHint {
-        let mut hint = FileMetadataHint::default();
-        hint.mime_type = response.content_type.clone();
-        hint.media_metadata_json = response.media_metadata.as_ref().map(|metadata| {
+        let media_metadata_json = response.media_metadata.as_ref().map(|metadata| {
             serde_json::json!({
                 "duration_ms": metadata.duration_ms,
                 "width": metadata.width,
@@ -1382,7 +1416,7 @@ impl FileClient {
             })
             .to_string()
         });
-        hint.media_relation_json = response.media_relation.as_ref().map(|relation| {
+        let media_relation_json = response.media_relation.as_ref().map(|relation| {
             serde_json::json!({
                 "media_role": relation.media_role,
                 "relation_flags": relation.relation_flags,
@@ -1395,7 +1429,12 @@ impl FileClient {
             })
             .to_string()
         });
-        hint
+        FileMetadataHint {
+            mime_type: response.content_type.clone(),
+            media_metadata_json,
+            media_relation_json,
+            ..Default::default()
+        }
     }
 
     fn build_range_header(range_start: Option<i64>, range_end: Option<i64>) -> Option<String> {
@@ -1424,7 +1463,7 @@ impl FileClient {
                 result.map_err(|e| SdkError::network(e.to_string()))?
             }
             _ = cancellation_token.cancelled() => {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
         };
 
@@ -1432,14 +1471,18 @@ impl FileClient {
             return Ok(response);
         }
 
-        let legacy_url = format!("{}/api/v1/file-download/{}", self.api_endpoint, file_id);
+        let legacy_url = format!(
+            "{}/api/v1/file-download/{}",
+            self.legacy_transport()?.api_endpoint,
+            file_id
+        );
         let legacy = self.build_legacy_download_request(&legacy_url, range_start, range_end, token);
         tokio::select! {
             result = legacy.send() => {
                 result.map_err(|e| SdkError::network(e.to_string()))
             }
             _ = cancellation_token.cancelled() => {
-                Err(SdkError::OperationCancelled)
+                Err(crate::SdkError::operation_cancelled())
             }
         }
     }
@@ -1572,7 +1615,7 @@ impl Clone for FileManager {
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_io: self.disk_cache_io.clone(),
             #[cfg(not(target_arch = "wasm32"))]
-            cache_index_backend: self.cache_index_backend.clone(),
+            cache_index_backend: self.cache_index_backend,
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_dir: self.disk_cache_dir.clone(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -1998,18 +2041,15 @@ impl Default for VideoCoverUploadOptions {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 pub enum VideoTranscodePolicy {
+    #[default]
     Disabled,
-    PreferSdkFfmpeg { fallback_to_platform_native: bool },
+    PreferSdkFfmpeg {
+        fallback_to_platform_native: bool,
+    },
     ForceSdkFfmpeg,
     ForcePlatformNative,
-}
-
-impl Default for VideoTranscodePolicy {
-    fn default() -> Self {
-        Self::Disabled
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2143,11 +2183,29 @@ pub trait PlatformMediaProcessor: Send + Sync {
         &self,
         request: PlatformVideoUploadProcessRequest,
     ) -> SdkResult<PlatformVideoUploadProcessResult>;
+
+    /// Encodes explicitly selected streams using the same trusted sandbox destinations.
+    async fn transcode_video(
+        &self,
+        request: PlatformVideoUploadProcessRequest,
+    ) -> SdkResult<PlatformVideoUploadProcessResult> {
+        self.process_video_upload(request).await
+    }
+
+    /// Requests cancellation of a running encoder without waiting for its result callback.
+    async fn cancel_media_task(&self, _task_id: &str) -> SdkResult<()> {
+        Ok(())
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait]
 pub trait PlatformMediaCompositionProcessor: Send + Sync {
+    /// Opts into the SDK's prepared PNG sequence for scoped WebM application tracks.
+    async fn uses_sdk_webm_frames(&self) -> bool {
+        false
+    }
+
     async fn compose_media(
         &self,
         request: PlatformMediaCompositionRequest,
@@ -2175,16 +2233,13 @@ pub struct VideoUploadResult {
     pub progress: Vec<VideoProcessingProgress>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 pub enum FileLocalCacheSecurityPolicy {
+    #[default]
     PlaintextCache,
-    EncryptedAtRest { temporary_plaintext_ttl_secs: u64 },
-}
-
-impl Default for FileLocalCacheSecurityPolicy {
-    fn default() -> Self {
-        Self::PlaintextCache
-    }
+    EncryptedAtRest {
+        temporary_plaintext_ttl_secs: u64,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2226,20 +2281,15 @@ pub struct UsableFileHandle {
     pub expires_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
 pub enum MediaPrepareMode {
     MetadataOnly,
+    #[default]
     PrimaryAndCover,
     CoverOnly,
     PrimaryOnly,
     CoverThenPrimary,
     Full,
-}
-
-impl Default for MediaPrepareMode {
-    fn default() -> Self {
-        Self::PrimaryAndCover
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2449,7 +2499,10 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
             .await;
         let file_id = match upload_result {
             Ok(file_id) => file_id,
-            Err(SdkError::OperationCancelled) => return Err(SdkError::OperationCancelled),
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            }) => return Err(crate::SdkError::operation_cancelled()),
             Err(err) => {
                 self.mark_queue_upload_session_failed(ctx.task_id(), err.to_string())
                     .await?;
@@ -2629,7 +2682,7 @@ impl CoreFileTransferExecutor {
                     _ = interruption_token.cancelled() => {
                         self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                             .await?;
-                        return Err(SdkError::OperationCancelled);
+                        return Err(crate::SdkError::operation_cancelled());
                     }
                 };
                 let upload_response = match upload_response {
@@ -2823,7 +2876,7 @@ impl CoreFileTransferExecutor {
                 _ = interruption_token.cancelled() => {
                     self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                         .await?;
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
             };
             let response = match response {
@@ -3028,7 +3081,7 @@ impl CoreFileTransferExecutor {
                 _ = interruption_token.cancelled() => {
                     self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                         .await?;
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
             };
             let upload_response = match upload_response {
@@ -3214,7 +3267,7 @@ impl CoreFileTransferExecutor {
                 _ = interruption_token.cancelled() => {
                     self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                         .await?;
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
             };
             let response = match response {

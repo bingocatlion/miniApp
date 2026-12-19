@@ -46,3 +46,69 @@ fn should_validate_vault_address_mount_and_headers() {
     )
     .is_ok());
 }
+
+/// Requests RS256's explicit Vault parameters and rejects a signature for another key version.
+#[tokio::test]
+async fn should_request_pinned_rsa_pkcs1v15_signatures() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use serde_json::{json, Value};
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        time::Duration,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let vault = VaultTransit::new("development", &origin, "fixture", None, None, None).unwrap();
+    let stub = std::thread::spawn(move || {
+        for response_version in [7, 8] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), "POST /v1/transit/sign/issuer-rsa HTTP/1.1");
+            let mut length = None;
+            loop {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                let (name, value) = line.split_once(':').unwrap();
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = Some(value.trim().parse::<usize>().unwrap());
+                }
+            }
+            let mut body = vec![0; length.unwrap()];
+            reader.read_exact(&mut body).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "input": STANDARD.encode(b"jwt-header.claims"), "key_version": 7,
+                    "hash_algorithm": "sha2-256", "signature_algorithm": "pkcs1v15",
+                })
+            );
+            let signature = STANDARD.encode([0x23; 256]);
+            let response =
+                json!({"data":{"signature":format!("vault:v{response_version}:{signature}")}})
+                    .to_string();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+        }
+    });
+    assert_eq!(
+        vault
+            .sign_rs256("issuer-rsa", 7, b"jwt-header.claims")
+            .await
+            .unwrap(),
+        vec![0x23; 256]
+    );
+    assert!(vault
+        .sign_rs256("issuer-rsa", 7, b"jwt-header.claims")
+        .await
+        .is_err());
+    stub.join().unwrap();
+}

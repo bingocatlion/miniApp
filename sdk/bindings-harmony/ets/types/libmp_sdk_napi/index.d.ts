@@ -12,11 +12,13 @@ export interface NativeSdkError extends Error {
 }
 
 /**
- * Synchronous host Port handler, called on the ArkTS thread while an SDK blocking-pool thread waits.
- * Return a JSON string, or null / undefined for "no value". Throw an Error with numeric `code` to fail.
- * Ports: secure_storage.get | secure_storage.put | secure_storage.delete | path.resolve | path.to_virtual.
+ * Runs on the ArkTS thread while an SDK blocking-pool thread awaits the result.
+ * Return a JSON string, null / undefined, or a Promise resolving to one of those values.
+ * A thrown error or Promise rejection with a numeric `code` is returned to the SDK.
+ * Ports include secure_storage.*, path.resolve, path.to_virtual, device.sign and auth.consent.
  */
-export type PortHandler = (port: string, reqJson: string) => string | null | undefined;
+export type PortValue = string | null | undefined;
+export type PortHandler = (port: string, reqJson: string) => PortValue | Promise<PortValue>;
 
 /** One SDK instance (wraps an `MpSdkHandle*`). */
 export interface NativeSdk {
@@ -24,6 +26,25 @@ export interface NativeSdk {
   bridgeInvoke(module: string, event: string, dataJson: string, platformAppId?: string): Promise<string>;
   /** Launch preparation; resolves with LaunchPlan JSON. */
   prepareLaunch(appId: string): Promise<string>;
+  /** Binds a host account; resolves with the opaque app-session ID in JSON. */
+  bindApp(appId: string, optionsJson: string): Promise<string>;
+  /** Reads a live app-session snapshot; throws when the handle is no longer valid. */
+  appSessionJson(sessionId: string): string;
+  /** Invokes an IM command for an admitted host session. */
+  appImInvoke(sessionId: string, requestJson: string): Promise<string>;
+  /** Opens its committed message stream and returns a native subscription ID. */
+  appImSubscribe(sessionId: string, callback: (eventJson: string) => void): number;
+  /** Invokes a P2P command for an admitted host session. */
+  appP2pInvoke(sessionId: string, requestJson: string): Promise<string>;
+  /** Watches its application peer directory and returns a native subscription ID. */
+  appP2pSubscribe(sessionId: string, callback: (eventJson: string) => void): number;
+  /** Ends all bindings for this canonical app and optionally preserves local data. */
+  unbindApp(appId: string, keepData: boolean): Promise<string>;
+  /** Revokes the current host account's application bindings. */
+  onHostLogout(): Promise<string>;
+  /** Runs an authenticated native-account request for the current host instance. */
+  nativeAccountInvoke(requestJson: string): Promise<string>;
+  updateHostUserToken(token: string): Promise<string>;
   /** Stops the instance (idempotent); resolves with "{}". */
   shutdown(): Promise<string>;
   /** Subscribes to module events for a ticket; returns sub id, 0 when refused. */
@@ -32,6 +53,8 @@ export interface NativeSdk {
   unsubscribe(subId: number): void;
   /** 0, 1302 (mismatch), 1001 (bad args) or 9010 (stopped). */
   verifyLaunchTicket(ticket: string, appId: string): number;
+  /** Revokes exactly this ticket; returns 0 or a numeric SDK error. */
+  closeLaunchTicket(ticket: string, appId: string): number;
   /** Current launch ticket of appId, or undefined. */
   ticketOf(appId: string): string | undefined;
   /** Readiness vector JSON. */

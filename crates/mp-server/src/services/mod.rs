@@ -4,6 +4,8 @@
 
 pub mod casbin;
 pub mod casbin_adapter;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub mod casbin_reload;
 #[cfg(feature = "im")]
 pub mod device_token_endpoint_outbox_dispatcher;
 #[cfg(feature = "im")]
@@ -28,8 +30,12 @@ pub mod authorization_policy_cache;
 pub mod authorization_policy_event_outbox_dispatcher;
 #[cfg(feature = "im")]
 pub mod authorization_policy_expiry_dispatcher;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub(crate) mod credential_hint_cache;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
+#[cfg(feature = "diesel-backend")]
+pub mod device_revocation;
 #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
 pub mod dimina_version;
 #[cfg(feature = "miniapp-distribution")]
@@ -52,6 +58,8 @@ pub mod menu;
 pub mod message;
 #[cfg(feature = "im")]
 pub mod moderation_report_outbox_dispatcher;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub mod open_file_upload;
 #[cfg(all(feature = "scylla-backend", feature = "im"))]
 pub mod scylla_authorization_policy_repair_dispatcher;
 #[cfg(feature = "miniapp-distribution")]
@@ -59,6 +67,8 @@ pub mod snapshot_reader;
 pub mod tenant;
 #[cfg(feature = "diesel-backend")]
 pub mod tenant_key;
+#[cfg(feature = "diesel-backend")]
+pub mod terminal_user;
 #[cfg(feature = "diesel-backend")]
 pub mod upload_session;
 pub mod user;
@@ -72,6 +82,8 @@ pub use authorization_policy_event_outbox_dispatcher::{
 };
 #[cfg(feature = "im")]
 pub use authorization_policy_expiry_dispatcher::AuthorizationPolicyExpiryDispatcher;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub use credential_hint_cache::CredentialCacheInvalidator;
 #[cfg(feature = "im")]
 pub use device_token_endpoint_outbox_dispatcher::{
     DeviceTokenEndpointInvalidation, DeviceTokenEndpointInvalidationEnvelope,

@@ -537,7 +537,22 @@ impl ResponseError for JsonApiError {
     fn error_response(&self) -> HttpResponse {
         let mut body = ErrorResponse::new(self.code, self.message.clone());
         body.details = self.details.clone();
-        body.to_response(self.status_code())
+        let mut response = body.to_response(self.status_code());
+        if self.code == ErrorCode::RateLimited {
+            use actix_web::http::header::{HeaderValue, RETRY_AFTER};
+            if let Some(seconds) = self
+                .details
+                .as_ref()
+                .and_then(|details| details.get("retry_after"))
+                .and_then(serde_json::Value::as_u64)
+                .filter(|seconds| *seconds > 0)
+            {
+                response
+                    .headers_mut()
+                    .insert(RETRY_AFTER, HeaderValue::from(seconds));
+            }
+        }
+        response
     }
 }
 

@@ -6,6 +6,7 @@ use mp_contract::Surface;
 use mp_server::errors::ErrorCode;
 use mp_server::middleware::{HttpRateLimitConfig, HttpRateLimiter};
 use mp_server::roles::Surface as RoleSurface;
+use mp_server::services::auth::console::Audience;
 use mp_server::surfaces::console::{
     ConsolePrincipal, ConsoleTokenVerifier, PermissionChecker, TenantDirectory, TenantInfo,
 };
@@ -20,24 +21,34 @@ const TENANT_B: Uuid = Uuid::from_u128(0xB);
 struct Tokens;
 
 impl ConsoleTokenVerifier for Tokens {
-    fn verify(&self, token: &str) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
+    fn verify(
+        &self,
+        _audience: Audience,
+        token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
         let result = match token {
             "tenant-a" => Ok(ConsolePrincipal {
                 user_id: 1,
                 tenant_id: TENANT_A,
                 aud: "mp-tenant".into(),
+                mfa_restricted: false,
+                identity: None,
                 locale: None,
             }),
             "tenant-b" => Ok(ConsolePrincipal {
                 user_id: 2,
                 tenant_id: TENANT_B,
                 aud: "mp-tenant".into(),
+                mfa_restricted: false,
+                identity: None,
                 locale: None,
             }),
             "tenant-a-dev" => Ok(ConsolePrincipal {
                 user_id: 3,
                 tenant_id: TENANT_A,
                 aud: "mp-dev".into(),
+                mfa_restricted: false,
+                identity: None,
                 locale: None,
             }),
             _ => Err(ErrorCode::TokenInvalid),

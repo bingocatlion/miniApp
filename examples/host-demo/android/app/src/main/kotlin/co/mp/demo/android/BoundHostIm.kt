@@ -1,20 +1,20 @@
 package co.mp.demo.android
 
+import android.app.Activity
 import co.mp.sdk.AppSession
 import co.mp.sdk.BindOptions
 import co.mp.sdk.EventListener
 import co.mp.sdk.ImClient
 import co.mp.sdk.ImMessageListener
-import co.mp.sdk.MpConfig
+import co.mp.sdk.MpNativeAccountBinder
+import co.mp.sdk.MpNativeConsentUi
 import co.mp.sdk.MpSdk
-import co.mp.sdk.MpSdkBuilder
-import co.mp.sdk.MpWire2Config
-import co.mp.sdk.PlatformDeviceSigner
+import co.mp.sdk.ReadinessIm
 import co.mp.sdk.Subscription
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
-import org.bouncycastle.crypto.signers.Ed25519Signer
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -26,15 +26,25 @@ internal class BoundHostIm private constructor(
     private val ticket: String,
     private val messages: Subscription,
     private val readiness: Subscription,
+    private val consent: MpNativeConsentUi?,
 ) {
     /** Connects or resumes the exact application session. */
-    suspend fun connect(): ImClient = app.im()
+    suspend fun connect(): ImClient = if (consent == null) app.im() else app.imWithConsent()
+
+    /** Waits for the current connected account to complete its initial catch-up. */
+    suspend fun awaitSynchronizedIm() {
+        val synchronized = withTimeoutOrNull(10_000) {
+            while (app.readiness().im != ReadinessIm.CAUGHT_UP) delay(100)
+        }
+        checkNotNull(synchronized) { "IM catch-up timed out" }
+    }
 
     /** Revokes the current host account through the SDK. */
     suspend fun logout() = sdk.onHostLogout()
 
     /** Stops callbacks before closing the launch and releasing native resources. */
     suspend fun close() = withContext(NonCancellable) {
+        consent?.close()
         sdk.use {
             app.use {
                 try {
@@ -51,42 +61,28 @@ internal class BoundHostIm private constructor(
     companion object {
         /** Binds the approved local fixture profile and subscribes before opening Wire2. */
         suspend fun open(
+            activity: Activity,
             profile: JSONObject,
             storage: File,
             messages: ImMessageListener,
             readiness: EventListener,
         ): BoundHostIm {
             val appId = profile.getString("app_id")
-            val seed = profile.keyBytes("signer_seed")
-            val signer = try {
-                Ed25519PrivateKeyParameters(seed, 0)
-            } finally {
-                seed.fill(0)
-            }
-            val noise = profile.keyBytes("noise_key")
+            val nativeAccount = profile.optBoolean("native_account")
+            val consent = if (nativeAccount) MpNativeConsentUi(activity) else null
             val sdk = try {
-                val config = MpConfig(
-                    hostKey = profile.getString("host_key"),
-                    hostSecret = profile.getString("host_secret"),
-                    baseUrl = profile.optString("base_url").ifBlank { profile.getString("origin") },
-                    authIssuer = profile.optString("auth_issuer").takeIf { it.isNotBlank() },
-                    storageRoot = storage.absolutePath,
-                    deviceId = profile.optString("device_id", "f7-android-demo"),
-                    platform = "android",
-                    devicePublicKey = signer.generatePublicKey().encoded,
-                    virtualFilePrefix = null,
-                    im = MpWire2Config(profile.getString("wire_app_ref"), noise),
-                )
-                MpSdkBuilder(config, DeviceSigner(signer)).use { it.build() }
-            } finally {
-                noise.fill(0)
+                buildLocalHostSdk(activity, profile, storage, nativeAccount, consent)
+            } catch (failure: Exception) {
+                consent?.close()
+                throw failure
             }
             try {
                 val plan = sdk.prepareLaunch(appId)
                 check(plan.allowed)
                 val ticket = requireNotNull(plan.ticket)
                 sdk.verifyLaunchTicket(ticket, appId)
-                val app = sdk.bindApp(appId, BindOptions(ticket, profile.getString("host_user_token")))
+                val app = if (nativeAccount) MpNativeAccountBinder(sdk).bind(activity, appId, ticket)
+                else sdk.bindApp(appId, BindOptions(ticket, profile.getString("host_user_token")))
                 try {
                     val incoming = app.subscribeImMessages(messages)
                     try {
@@ -94,7 +90,7 @@ internal class BoundHostIm private constructor(
                             .put("v", 1).put("appId", appId).put("ticket", ticket).put("rid", newRequestId())
                         sdk.bridgeInvoke("MPUpdate", "MPUpdate.watch", JSONObject().put("__mp", metadata).toString(), appId)
                         val state = sdk.bridgeSubscribe("MPUpdate", ticket, readiness, appId)
-                        return BoundHostIm(sdk, app, ticket, incoming, state)
+                        return BoundHostIm(sdk, app, ticket, incoming, state, consent)
                     } catch (failure: Exception) {
                         incoming.use { it.cancel() }
                         throw failure
@@ -104,27 +100,12 @@ internal class BoundHostIm private constructor(
                     throw failure
                 }
             } catch (failure: Exception) {
+                consent?.close()
                 withContext(NonCancellable) { runCatching { sdk.use { it.shutdown() } } }
                 throw failure
             }
         }
     }
-}
-
-/** Signs the SDK device proof using the enrolled local fixture's Ed25519 identity. */
-private class DeviceSigner(private val key: Ed25519PrivateKeyParameters) : PlatformDeviceSigner {
-    override fun signDevice(input: ByteArray): ByteArray = Ed25519Signer().run {
-        init(true, key)
-        update(input, 0, input.size)
-        generateSignature()
-    }
-}
-
-/** Decodes the SDK fixture's exact 32-byte key without truncating malformed values. */
-private fun JSONObject.keyBytes(field: String): ByteArray {
-    val values = getJSONArray(field)
-    require(values.length() == 32)
-    return ByteArray(32) { index -> values.getInt(index).also { require(it in 0..255) }.toByte() }
 }
 
 /** Creates the UUIDv7 correlation ID required by the SDK bridge. */

@@ -219,6 +219,29 @@ impl UploadSessionRepository {
         row.map(UploadSession::try_from).transpose()
     }
 
+    /// Locks the single user-file upload matching the file address in the current app.
+    pub(crate) fn find_file_locked(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        miniapp_id: Uuid,
+        file_id: Uuid,
+    ) -> Result<Option<UploadSession>, RepositoryError> {
+        use upload_session::dsl as table;
+        let mut rows = table::upload_session
+            .filter(table::tenant_id.eq(tenant_id))
+            .filter(table::miniapp_id.eq(miniapp_id))
+            .filter(table::purpose.eq(UploadPurpose::UserFile.as_db_value()))
+            .filter(table::file_id.eq(file_id))
+            .limit(2)
+            .for_update()
+            .select(UploadSessionRow::as_select())
+            .load(conn)?;
+        rows.pop()
+            .filter(|_| rows.is_empty())
+            .map(UploadSession::try_from)
+            .transpose()
+    }
+
     /// Serializes reservations for a destination and checks for another open finalization.
     pub(crate) fn destination_reserved(
         conn: &mut PgConnection,

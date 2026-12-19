@@ -251,149 +251,156 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureStr
     );
 
 #endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD0
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD0
-typedef void (*UniffiCallbackInterfaceAuthEventListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD1
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD1
-typedef void (*UniffiCallbackInterfaceAuthEventListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD2
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceAuthEventListenerMethod2)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD3
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD3
-typedef void (*UniffiCallbackInterfaceAuthEventListenerMethod3)(uint64_t, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD4
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD4
-typedef void (*UniffiCallbackInterfaceAuthEventListenerMethod4)(uint64_t, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD5
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER_METHOD5
-typedef void (*UniffiCallbackInterfaceAuthEventListenerMethod5)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD0
-typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD1
-typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod1)(uint64_t, double, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod1)(uint64_t, double, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod2)(uint64_t, uint32_t, uint32_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod2)(uint64_t, uint32_t, uint32_t, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD3
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER_METHOD3
-typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod3)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceConnectionStateListenerMethod3)(uint64_t, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceEventListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD0
-typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD1
-typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod2)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod2)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD3
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD3
-typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod3)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod3)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD4
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER_METHOD4
-typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod4)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceFileOperationListenerMethod4)(uint64_t, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_IM_MESSAGE_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_IM_MESSAGE_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceImMessageListenerMethod0)(uint64_t, uint64_t, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_IM_MESSAGE_LISTENER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_IM_MESSAGE_LISTENER_METHOD1
+typedef void (*UniffiCallbackInterfaceImMessageListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD0
-typedef void (*UniffiCallbackInterfaceMessageListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceMessageListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD1
-typedef void (*UniffiCallbackInterfaceMessageListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceMessageListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceMessageListenerMethod2)(uint64_t, RustBuffer, uint64_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceMessageListenerMethod2)(uint64_t, RustBuffer, uint64_t, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD3
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD3
-typedef void (*UniffiCallbackInterfaceMessageListenerMethod3)(uint64_t, RustBuffer, RustBuffer, uint64_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceMessageListenerMethod3)(uint64_t, RustBuffer, RustBuffer, uint64_t, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD4
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD4
-typedef void (*UniffiCallbackInterfaceMessageListenerMethod4)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceMessageListenerMethod4)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD5
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MESSAGE_LISTENER_METHOD5
-typedef void (*UniffiCallbackInterfaceMessageListenerMethod5)(uint64_t, RustBuffer, int8_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceMessageListenerMethod5)(uint64_t, RustBuffer, int8_t, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_CONSENT_UI_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_CONSENT_UI_METHOD0
+typedef void (*UniffiCallbackInterfacePlatformConsentUiMethod0)(uint64_t, RustBuffer, void*_Nonnull, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_DEVICE_SIGNER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_DEVICE_SIGNER_METHOD0
+typedef void (*UniffiCallbackInterfacePlatformDeviceSignerMethod0)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_HOST_USER_TOKEN_PROVIDER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_HOST_USER_TOKEN_PROVIDER_METHOD0
+typedef void (*UniffiCallbackInterfacePlatformHostUserTokenProviderMethod0)(uint64_t, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_HOST_USER_TOKEN_PROVIDER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_HOST_USER_TOKEN_PROVIDER_METHOD1
+typedef void (*UniffiCallbackInterfacePlatformHostUserTokenProviderMethod1)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -407,106 +414,163 @@ typedef void (*UniffiCallbackInterfacePlatformImDeviceSignerMethod0)(uint64_t, R
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD0
-typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod0)(uint64_t, RustBuffer, int8_t* _Nonnull, 
+typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod0)(uint64_t, RustBuffer, int8_t* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD1
-typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod1)(uint64_t, RustBuffer, RustBuffer* _Nonnull, 
+typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod1)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD2
-typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod2)(uint64_t, RustBuffer* _Nonnull, 
+typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod2)(uint64_t, RustBuffer* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_PROCESSOR_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_PROCESSOR_METHOD0
-typedef void (*UniffiCallbackInterfacePlatformMediaProcessorMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfacePlatformMediaProcessorMethod0)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_PROCESSOR_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_PROCESSOR_METHOD1
-typedef void (*UniffiCallbackInterfacePlatformMediaProcessorMethod1)(uint64_t, RustBuffer* _Nonnull, 
+typedef void (*UniffiCallbackInterfacePlatformMediaProcessorMethod1)(uint64_t, RustBuffer* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_PROCESSOR_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_PROCESSOR_METHOD2
-typedef void (*UniffiCallbackInterfacePlatformMediaProcessorMethod2)(uint64_t, RustBuffer, RustBuffer* _Nonnull, 
+typedef void (*UniffiCallbackInterfacePlatformMediaProcessorMethod2)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE_METHOD0
+typedef void (*UniffiCallbackInterfacePlatformSecureCredentialStoreMethod0)(uint64_t, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE_METHOD1
+typedef void (*UniffiCallbackInterfacePlatformSecureCredentialStoreMethod1)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE_METHOD2
+typedef void (*UniffiCallbackInterfacePlatformSecureCredentialStoreMethod2)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD0
-typedef void (*UniffiCallbackInterfaceProgressListenerMethod0)(uint64_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceProgressListenerMethod0)(uint64_t, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD1
-typedef void (*UniffiCallbackInterfaceProgressListenerMethod1)(uint64_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceProgressListenerMethod1)(uint64_t, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceProgressListenerMethod2)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceProgressListenerMethod2)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD3
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD3
-typedef void (*UniffiCallbackInterfaceProgressListenerMethod3)(uint64_t, uint64_t, uint64_t, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceProgressListenerMethod3)(uint64_t, uint64_t, uint64_t, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD4
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD4
-typedef void (*UniffiCallbackInterfaceProgressListenerMethod4)(uint64_t, uint64_t, uint64_t, double, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceProgressListenerMethod4)(uint64_t, uint64_t, uint64_t, double, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD5
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PROGRESS_LISTENER_METHOD5
-typedef void (*UniffiCallbackInterfaceProgressListenerMethod5)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceProgressListenerMethod5)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_LOG_SINK_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_LOG_SINK_METHOD0
+typedef void (*UniffiCallbackInterfaceSdkLogSinkMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER_METHOD0
-typedef void (*UniffiCallbackInterfaceSdkUpdateListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceSdkUpdateListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull,
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
-#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER
-#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_AUTH_EVENT_LISTENER
-typedef struct UniffiVTableCallbackInterfaceAuthEventListener {
-    UniffiCallbackInterfaceAuthEventListenerMethod0 _Nonnull onAuthStatusChanged;
-    UniffiCallbackInterfaceAuthEventListenerMethod1 _Nonnull onLoginFailed;
-    UniffiCallbackInterfaceAuthEventListenerMethod2 _Nonnull onLoginSuccess;
-    UniffiCallbackInterfaceAuthEventListenerMethod3 _Nonnull onLogout;
-    UniffiCallbackInterfaceAuthEventListenerMethod4 _Nonnull onTokenExpired;
-    UniffiCallbackInterfaceAuthEventListenerMethod5 _Nonnull onTokenRefreshed;
-    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
-} UniffiVTableCallbackInterfaceAuthEventListener;
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD0
+typedef void (*UniffiCallbackInterfaceSecureStorageMethod0)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD1
+typedef void (*UniffiCallbackInterfaceSecureStorageMethod1)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD2
+typedef void (*UniffiCallbackInterfaceSecureStorageMethod2)(uint64_t, RustBuffer, RustBuffer, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD0
+typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD1
+typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod1)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD2
+typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod2)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER
@@ -518,6 +582,14 @@ typedef struct UniffiVTableCallbackInterfaceConnectionStateListener {
     UniffiCallbackInterfaceConnectionStateListenerMethod3 _Nonnull onStateChange;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceConnectionStateListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EVENT_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EVENT_LISTENER
+typedef struct UniffiVTableCallbackInterfaceEventListener {
+    UniffiCallbackInterfaceEventListenerMethod0 _Nonnull onEvent;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceEventListener;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_FILE_OPERATION_LISTENER
@@ -532,6 +604,15 @@ typedef struct UniffiVTableCallbackInterfaceFileOperationListener {
 } UniffiVTableCallbackInterfaceFileOperationListener;
 
 #endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_IM_MESSAGE_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_IM_MESSAGE_LISTENER
+typedef struct UniffiVTableCallbackInterfaceImMessageListener {
+    UniffiCallbackInterfaceImMessageListenerMethod0 _Nonnull onHistoryRequired;
+    UniffiCallbackInterfaceImMessageListenerMethod1 _Nonnull onMessage;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceImMessageListener;
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_MESSAGE_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_MESSAGE_LISTENER
 typedef struct UniffiVTableCallbackInterfaceMessageListener {
@@ -543,6 +624,31 @@ typedef struct UniffiVTableCallbackInterfaceMessageListener {
     UniffiCallbackInterfaceMessageListenerMethod5 _Nonnull onTypingIndicator;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceMessageListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_CONSENT_UI
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_CONSENT_UI
+typedef struct UniffiVTableCallbackInterfacePlatformConsentUi {
+    UniffiCallbackInterfacePlatformConsentUiMethod0 _Nonnull showConsent;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfacePlatformConsentUi;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_DEVICE_SIGNER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_DEVICE_SIGNER
+typedef struct UniffiVTableCallbackInterfacePlatformDeviceSigner {
+    UniffiCallbackInterfacePlatformDeviceSignerMethod0 _Nonnull signDevice;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfacePlatformDeviceSigner;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_HOST_USER_TOKEN_PROVIDER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_HOST_USER_TOKEN_PROVIDER
+typedef struct UniffiVTableCallbackInterfacePlatformHostUserTokenProvider {
+    UniffiCallbackInterfacePlatformHostUserTokenProviderMethod0 _Nonnull currentToken;
+    UniffiCallbackInterfacePlatformHostUserTokenProviderMethod1 _Nonnull requestRefresh;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfacePlatformHostUserTokenProvider;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_IM_DEVICE_SIGNER
@@ -573,6 +679,16 @@ typedef struct UniffiVTableCallbackInterfacePlatformMediaProcessor {
 } UniffiVTableCallbackInterfacePlatformMediaProcessor;
 
 #endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_SECURE_CREDENTIAL_STORE
+typedef struct UniffiVTableCallbackInterfacePlatformSecureCredentialStore {
+    UniffiCallbackInterfacePlatformSecureCredentialStoreMethod0 _Nonnull deleteCredential;
+    UniffiCallbackInterfacePlatformSecureCredentialStoreMethod1 _Nonnull readCredential;
+    UniffiCallbackInterfacePlatformSecureCredentialStoreMethod2 _Nonnull writeCredential;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfacePlatformSecureCredentialStore;
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PROGRESS_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PROGRESS_LISTENER
 typedef struct UniffiVTableCallbackInterfaceProgressListener {
@@ -586,12 +702,40 @@ typedef struct UniffiVTableCallbackInterfaceProgressListener {
 } UniffiVTableCallbackInterfaceProgressListener;
 
 #endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_LOG_SINK
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_LOG_SINK
+typedef struct UniffiVTableCallbackInterfaceSdkLogSink {
+    UniffiCallbackInterfaceSdkLogSinkMethod0 _Nonnull log;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceSdkLogSink;
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER
 typedef struct UniffiVTableCallbackInterfaceSdkUpdateListener {
     UniffiCallbackInterfaceSdkUpdateListenerMethod0 _Nonnull onUpdate;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceSdkUpdateListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECURE_STORAGE
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECURE_STORAGE
+typedef struct UniffiVTableCallbackInterfaceSecureStorage {
+    UniffiCallbackInterfaceSecureStorageMethod0 _Nonnull delete;
+    UniffiCallbackInterfaceSecureStorageMethod1 _Nonnull get;
+    UniffiCallbackInterfaceSecureStorageMethod2 _Nonnull put;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceSecureStorage;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER
+typedef struct UniffiVTableCallbackInterfaceVirtualPathResolver {
+    UniffiCallbackInterfaceVirtualPathResolverMethod0 _Nonnull resolve;
+    UniffiCallbackInterfaceVirtualPathResolverMethod1 _Nonnull sandboxRoot;
+    UniffiCallbackInterfaceVirtualPathResolverMethod2 _Nonnull toVirtual;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceVirtualPathResolver;
 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_ANIMATIONMANAGER
@@ -607,7 +751,7 @@ void uniffi_mp_sdk_ffi_fn_free_animationmanager(void*_Nonnull ptr, RustCallStatu
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_ANIMATIONMANAGER_NEW
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_ANIMATIONMANAGER_NEW
 void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_animationmanager_new(RustCallStatus *_Nonnull out_status
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_ANIMATIONMANAGER_CACHE_STATS_JSON
@@ -690,184 +834,209 @@ RustBuffer uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(void*_Nonnull ptr, 
 RustBuffer uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(void*_Nonnull ptr, uint64_t delta_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHEVENTLISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHEVENTLISTENER
-void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_autheventlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_APPFILECLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_APPFILECLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_appfileclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHEVENTLISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHEVENTLISTENER
-void uniffi_mp_sdk_ffi_fn_free_autheventlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_APPFILECLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_APPFILECLIENT
+void uniffi_mp_sdk_ffi_fn_free_appfileclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_AUTHEVENTLISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_AUTHEVENTLISTENER
-void uniffi_mp_sdk_ffi_fn_init_callback_vtable_autheventlistener(UniffiVTableCallbackInterfaceAuthEventListener* _Nonnull vtable
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_DOWNLOAD_FILE_TO_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_DOWNLOAD_FILE_TO_PATH
+uint64_t uniffi_mp_sdk_ffi_fn_method_appfileclient_download_file_to_path(void*_Nonnull ptr, RustBuffer file_ref, RustBuffer destination
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_AUTH_STATUS_CHANGED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_AUTH_STATUS_CHANGED
-void uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(void*_Nonnull ptr, RustBuffer status, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_FILE_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_FILE_METADATA
+uint64_t uniffi_mp_sdk_ffi_fn_method_appfileclient_file_metadata(void*_Nonnull ptr, RustBuffer file_ref
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_LOGIN_FAILED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_LOGIN_FAILED
-void uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(void*_Nonnull ptr, RustBuffer error_message, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_OPEN_FILE_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_OPEN_FILE_QUEUE
+uint64_t uniffi_mp_sdk_ffi_fn_method_appfileclient_open_file_queue(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_LOGIN_SUCCESS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_LOGIN_SUCCESS
-void uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(void*_Nonnull ptr, RustBuffer session, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_UPLOAD_FILE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPFILECLIENT_UPLOAD_FILE
+uint64_t uniffi_mp_sdk_ffi_fn_method_appfileclient_upload_file(void*_Nonnull ptr, RustBuffer filename, RustBuffer content_type, RustBuffer data
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_LOGOUT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_LOGOUT
-void uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_APPSESSION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_APPSESSION
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_appsession(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_TOKEN_EXPIRED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_TOKEN_EXPIRED
-void uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_APPSESSION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_APPSESSION
+void uniffi_mp_sdk_ffi_fn_free_appsession(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_TOKEN_REFRESHED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHEVENTLISTENER_ON_TOKEN_REFRESHED
-void uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(void*_Nonnull ptr, RustBuffer token, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_APP_ID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_APP_ID
+RustBuffer uniffi_mp_sdk_ffi_fn_method_appsession_app_id(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHMANAGER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHMANAGER
-void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_authmanager(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_AUTH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_AUTH
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_auth(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHMANAGER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHMANAGER
-void uniffi_mp_sdk_ffi_fn_free_authmanager(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_DOWNLOAD_FILE_TO_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_DOWNLOAD_FILE_TO_PATH
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_download_file_to_path(void*_Nonnull ptr, RustBuffer file_ref, RustBuffer destination
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_AUTHMANAGER_CREATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_AUTHMANAGER_CREATE
-uint64_t uniffi_mp_sdk_ffi_fn_constructor_authmanager_create(RustBuffer api_endpoint
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_FILE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_FILE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_file(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_AUTHMANAGER_NEW
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_AUTHMANAGER_NEW
-void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(RustBuffer api_endpoint, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_FILE_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_FILE_METADATA
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_file_metadata(void*_Nonnull ptr, RustBuffer file_ref
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_CHANGE_PASSWORD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_CHANGE_PASSWORD
-void uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(void*_Nonnull ptr, RustBuffer old_password, RustBuffer new_password, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_im(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_DISABLE_MFA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_DISABLE_MFA
-void uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM_WITH_CONSENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM_WITH_CONSENT
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_im_with_consent(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_ENABLE_MFA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_ENABLE_MFA
-void uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(void*_Nonnull ptr, RustBuffer method, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM_WITH_DETAILS
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_im_with_details(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_ACCESS_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_ACCESS_TOKEN
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_MEDIA
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_MEDIA
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_media(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_AUTH_STATUS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_AUTH_STATUS
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_OPEN_FILE_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_OPEN_FILE_QUEUE
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_open_file_queue(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_REFRESH_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_REFRESH_TOKEN
-RustBuffer uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_READINESS
+RustBuffer uniffi_mp_sdk_ffi_fn_method_appsession_readiness(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_SESSION_INFO
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_SESSION_INFO
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(void*_Nonnull ptr, RustBuffer provider, RustBuffer token
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_SUPPORTED_AUTH_METHODS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_SUPPORTED_AUTH_METHODS
-RustBuffer uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REQUEST
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_request(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_TOKEN_EXPIRY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_TOKEN_EXPIRY
-RustBuffer uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_resolve_virtual_path(void*_Nonnull ptr, RustBuffer path
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_TOKEN_INFO
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_GET_TOKEN_INFO
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_store(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_IS_AUTHENTICATED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_IS_AUTHENTICATED
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(void*_Nonnull ptr, void*_Nonnull listener, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_IS_TOKEN_EXPIRED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_IS_TOKEN_EXPIRED
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TO_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TO_VIRTUAL_PATH
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_to_virtual_path(void*_Nonnull ptr, RustBuffer path
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGIN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGIN
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_login(void*_Nonnull ptr, RustBuffer username, RustBuffer password
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TRACK
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_track(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGIN_WITH_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGIN_WITH_TOKEN
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(void*_Nonnull ptr, RustBuffer token
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_UPLOAD_FILE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_UPLOAD_FILE
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_upload_file(void*_Nonnull ptr, RustBuffer filename, RustBuffer content_type, RustBuffer data
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGOUT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGOUT
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_logout(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_USER_REF
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_USER_REF
+RustBuffer uniffi_mp_sdk_ffi_fn_method_appsession_user_ref(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGOUT_ALL_DEVICES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_LOGOUT_ALL_DEVICES
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_authclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_REFRESH_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_REFRESH_TOKEN
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHCLIENT
+void uniffi_mp_sdk_ffi_fn_free_authclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_RESET_PASSWORD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_RESET_PASSWORD
-void uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(void*_Nonnull ptr, RustBuffer email, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_AUTHORIZE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_AUTHORIZE
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_authorize(void*_Nonnull ptr, RustBuffer scopes, RustBuffer prompt
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_REVOKE_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_REVOKE_TOKEN
-uint64_t uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_get_authorizations(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_SET_AUTH_EVENT_LISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_SET_AUTH_EVENT_LISTENER
-void uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(void*_Nonnull ptr, RustBuffer listener, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_USER_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_USER_INFO
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(void*_Nonnull ptr, RustBuffer with_scopes
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_UPDATE_SESSION_METADATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_UPDATE_SESSION_METADATA
-void uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(void*_Nonnull ptr, RustBuffer metadata, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_LOGIN
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_login(void*_Nonnull ptr
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_VALIDATE_CREDENTIALS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_VALIDATE_CREDENTIALS
-void uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(void*_Nonnull ptr, RustBuffer username, RustBuffer password, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_revoke_authorization(void*_Nonnull ptr, RustBuffer id
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
-void uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(void*_Nonnull ptr, RustBuffer code, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHORIZERESULT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHORIZERESULT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_authorizeresult(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHORIZERESULT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHORIZERESULT
+void uniffi_mp_sdk_ffi_fn_free_authorizeresult(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_authorizeresult_code(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+RustBuffer uniffi_mp_sdk_ffi_fn_method_authorizeresult_code_verifier(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_EXPIRES_IN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_EXPIRES_IN
+int64_t uniffi_mp_sdk_ffi_fn_method_authorizeresult_expires_in(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+RustBuffer uniffi_mp_sdk_ffi_fn_method_authorizeresult_granted_scopes(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_CONNECTIONSTATELISTENER
@@ -905,144 +1074,39 @@ void uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(vo
 void uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(void*_Nonnull ptr, RustBuffer state, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_FILECLIENT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_FILECLIENT
-void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_fileclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_CONSENTCALLBACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_CONSENTCALLBACK
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_consentcallback(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_FILECLIENT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_FILECLIENT
-void uniffi_mp_sdk_ffi_fn_free_fileclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_CONSENTCALLBACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_CONSENTCALLBACK
+void uniffi_mp_sdk_ffi_fn_free_consentcallback(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILECLIENT_NEW
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILECLIENT_NEW
-void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_fileclient_new(RustBuffer api_endpoint, void*_Nonnull auth_manager, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_CONSENTCALLBACK_COMPLETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_CONSENTCALLBACK_COMPLETE
+void uniffi_mp_sdk_ffi_fn_method_consentcallback_complete(void*_Nonnull ptr, RustBuffer decision, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_ABORT_CHUNKED_UPLOAD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_ABORT_CHUNKED_UPLOAD
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(void*_Nonnull ptr, RustBuffer upload_id
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_EVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_EVENTLISTENER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_eventlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_APP_ID
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_APP_ID
-int64_t uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_EVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_EVENTLISTENER
+void uniffi_mp_sdk_ffi_fn_free_eventlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_CALCULATE_FILE_CHECKSUM
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_CALCULATE_FILE_CHECKSUM
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(void*_Nonnull ptr, RustBuffer file_data
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_EVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_EVENTLISTENER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_eventlistener(UniffiVTableCallbackInterfaceEventListener* _Nonnull vtable
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_CANCEL_OPERATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_CANCEL_OPERATION
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(void*_Nonnull ptr, RustBuffer operation_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_COMPLETE_CHUNKED_UPLOAD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_COMPLETE_CHUNKED_UPLOAD
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(void*_Nonnull ptr, RustBuffer upload_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_COPY_FILE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_COPY_FILE
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(void*_Nonnull ptr, RustBuffer file_id, RustBuffer new_filename
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DELETE_FILE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DELETE_FILE
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(void*_Nonnull ptr, RustBuffer file_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DOWNLOAD_RANGE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DOWNLOAD_RANGE
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(void*_Nonnull ptr, RustBuffer file_id, uint64_t start_byte, uint64_t end_byte, RustBuffer progress_listener
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DOWNLOAD_WITH_PROGRESS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DOWNLOAD_WITH_PROGRESS
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(void*_Nonnull ptr, RustBuffer file_id, RustBuffer progress_listener
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-RustBuffer uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GENERATE_FILE_ID
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GENERATE_FILE_ID
-RustBuffer uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(void*_Nonnull ptr, int64_t app_id, int64_t user_id, int32_t encrypt_type, int32_t content_type, RustBuffer bucket, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GET_ACTIVE_OPERATIONS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GET_ACTIVE_OPERATIONS
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GET_FILE_INFO
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GET_FILE_INFO
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(void*_Nonnull ptr, RustBuffer file_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GET_OPERATION_STATUS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_GET_OPERATION_STATUS
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(void*_Nonnull ptr, RustBuffer operation_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_LIST_FILES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_LIST_FILES
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(void*_Nonnull ptr, RustBuffer limit, RustBuffer cursor
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_PAUSE_OPERATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_PAUSE_OPERATION
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(void*_Nonnull ptr, RustBuffer operation_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_RESUME_OPERATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_RESUME_OPERATION
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(void*_Nonnull ptr, RustBuffer operation_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_SET_APP_ID
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_SET_APP_ID
-void uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(void*_Nonnull ptr, int64_t app_id, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_SET_FILE_OPERATION_LISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_SET_FILE_OPERATION_LISTENER
-void uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(void*_Nonnull ptr, RustBuffer listener, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_START_CHUNKED_UPLOAD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_START_CHUNKED_UPLOAD
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(void*_Nonnull ptr, RustBuffer filename, uint64_t total_size, RustBuffer metadata
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPDATE_FILE_METADATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPDATE_FILE_METADATA
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(void*_Nonnull ptr, RustBuffer file_id, RustBuffer metadata
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPLOAD_CHUNK
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPLOAD_CHUNK
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(void*_Nonnull ptr, RustBuffer upload_id, uint32_t chunk_index, RustBuffer chunk_data, RustBuffer progress_listener
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPLOAD_FILE_WITH_METADATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPLOAD_FILE_WITH_METADATA
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(void*_Nonnull ptr, RustBuffer file_data, RustBuffer filename, RustBuffer metadata, RustBuffer progress_listener
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPLOAD_WITH_PROGRESS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_UPLOAD_WITH_PROGRESS
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(void*_Nonnull ptr, RustBuffer file_data, RustBuffer filename, RustBuffer progress_listener
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_VERIFY_FILE_INTEGRITY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILECLIENT_VERIFY_FILE_INTEGRITY
-uint64_t uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(void*_Nonnull ptr, RustBuffer file_id, RustBuffer expected_checksum
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_EVENTLISTENER_ON_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_EVENTLISTENER_ON_EVENT
+void uniffi_mp_sdk_ffi_fn_method_eventlistener_on_event(void*_Nonnull ptr, RustBuffer event_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_FILEMANAGER
@@ -1055,9 +1119,9 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_filemanager(void*_Nonnull ptr, RustCall
 void uniffi_mp_sdk_ffi_fn_free_filemanager(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_CREATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_CREATE
-uint64_t uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(void*_Nonnull file_client
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_OPEN_LOCAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_OPEN_LOCAL
+uint64_t uniffi_mp_sdk_ffi_fn_constructor_filemanager_open_local(RustBuffer storage_root
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILEMANAGER_APPLY_CACHE_CLEANUP_POLICY
@@ -1650,6 +1714,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_configure_outbox(void*_Nonnull ptr
 uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_disconnect(void*_Nonnull ptr
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_HISTORY
+uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_history(void*_Nonnull ptr, RustBuffer conversation, RustBuffer query
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_ON_HOST_LOGOUT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_ON_HOST_LOGOUT
 uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(void*_Nonnull ptr
@@ -1668,6 +1737,81 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_send(void*_Nonnull ptr, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_SEND_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_SEND_STATUS
 uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_send_status(void*_Nonnull ptr, RustBuffer client_message_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_USER_ID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_USER_ID
+int64_t uniffi_mp_sdk_ffi_fn_method_imclient_user_id(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_IMMESSAGELISTENER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_IMMESSAGELISTENER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_immessagelistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_IMMESSAGELISTENER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_IMMESSAGELISTENER
+void uniffi_mp_sdk_ffi_fn_free_immessagelistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_IMMESSAGELISTENER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_IMMESSAGELISTENER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_immessagelistener(UniffiVTableCallbackInterfaceImMessageListener* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMMESSAGELISTENER_ON_HISTORY_REQUIRED
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMMESSAGELISTENER_ON_HISTORY_REQUIRED
+void uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_history_required(void*_Nonnull ptr, uint64_t skipped, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMMESSAGELISTENER_ON_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMMESSAGELISTENER_ON_MESSAGE
+void uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_message(void*_Nonnull ptr, RustBuffer message, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MEDIACLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MEDIACLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_mediaclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_MEDIACLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_MEDIACLIENT
+void uniffi_mp_sdk_ffi_fn_free_mediaclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_ANIMATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_ANIMATION
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_mediaclient_animation(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK
+RustBuffer uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(void*_Nonnull ptr, RustBuffer task_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_COMPOSE_VIDEO_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_COMPOSE_VIDEO_JSON
+uint64_t uniffi_mp_sdk_ffi_fn_method_mediaclient_compose_video_json(void*_Nonnull ptr, RustBuffer composition_json
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_COMPRESS_IMAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_COMPRESS_IMAGE
+uint64_t uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image(void*_Nonnull ptr, RustBuffer options
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_COMPRESS_VIDEO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_COMPRESS_VIDEO
+uint64_t uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(void*_Nonnull ptr, RustBuffer options
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_TRANSCODE_VIDEO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_TRANSCODE_VIDEO
+uint64_t uniffi_mp_sdk_ffi_fn_method_mediaclient_transcode_video(void*_Nonnull ptr, RustBuffer options
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_VIDEO_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_VIDEO_TASK
+RustBuffer uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task(void*_Nonnull ptr, RustBuffer task_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MESSAGELISTENER
@@ -1725,14 +1869,9 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_messagingclient(void*_Nonnull ptr, Rust
 void uniffi_mp_sdk_ffi_fn_free_messagingclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MESSAGINGCLIENT_CREATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MESSAGINGCLIENT_CREATE
-uint64_t uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(RustBuffer api_endpoint, void*_Nonnull auth_manager
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MESSAGINGCLIENT_NEWWITHSTORAGECONFIG
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MESSAGINGCLIENT_NEWWITHSTORAGECONFIG
-uint64_t uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(RustBuffer api_endpoint, void*_Nonnull auth_manager, RustBuffer preferred_storage_backend, RustBuffer storage_path
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MESSAGINGCLIENT_FOR_WIRE2
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MESSAGINGCLIENT_FOR_WIRE2
+uint64_t uniffi_mp_sdk_ffi_fn_constructor_messagingclient_for_wire2(RustBuffer server_url, RustBuffer preferred_storage_backend, RustBuffer storage_path
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_ACCOUNT_SET_AUTHORIZATION_TTL_RAW
@@ -1823,61 +1962,6 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_peer_messages(void*_
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_DISCONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_DISCONNECT
 uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-void uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_CHECK_IDENTITY_KEY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_CHECK_IDENTITY_KEY
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_GET_DEVICES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_GET_DEVICES
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(void*_Nonnull ptr, RustBuffer user_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_GET_KEY_BUNDLE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_GET_KEY_BUNDLE
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(void*_Nonnull ptr, int64_t user_id, RustBuffer device_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_GET_PREKEY_COUNT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_GET_PREKEY_COUNT
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(void*_Nonnull ptr, RustBuffer device_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-void uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(void*_Nonnull ptr, int64_t user_id, RustBuffer device_id, RustBuffer store_backend, RustBuffer store_path, RustBuffer storage_key_hex, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-void uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(void*_Nonnull ptr, int64_t chat_id, RustBuffer peer_user_ids, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-void uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(void*_Nonnull ptr, int64_t chat_id, int64_t peer_user_id, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_IDENTITY_KEY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_IDENTITY_KEY
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(void*_Nonnull ptr, RustBuffer ed25519_public_key, RustBuffer x25519_public_key, uint32_t registration_id, int8_t force_replace
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_ONE_TIME_PREKEYS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_ONE_TIME_PREKEYS
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(void*_Nonnull ptr, RustBuffer device_id, RustBuffer prekeys_json
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_SIGNED_PREKEY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_SIGNED_PREKEY
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(void*_Nonnull ptr, RustBuffer device_id, uint32_t key_id, RustBuffer public_key, RustBuffer signature, int64_t timestamp
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_EDIT_MESSAGE
@@ -2635,11 +2719,6 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_update_chat_settings(void*_
 uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_update_dialog_filters_order(void*_Nonnull ptr, RustBuffer order
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPLOAD_ENCRYPTED_FILE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPLOAD_ENCRYPTED_FILE
-uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(void*_Nonnull ptr, int32_t encrypted_chat_id, int64_t encrypted_chat_access_hash, RustBuffer backend_file_id, int32_t key_fingerprint
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_BASIC
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_BASIC
 uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_basic(void*_Nonnull ptr, int32_t id, RustBuffer title, RustBuffer emoticon, int8_t title_noanimate, RustBuffer color, int8_t contacts, int8_t non_contacts, int8_t groups, int8_t broadcasts, int8_t bots, int8_t exclude_muted, int8_t exclude_read, int8_t exclude_archived
@@ -2653,6 +2732,316 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_chatli
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_WITH_PEERS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_WITH_PEERS
 uint64_t uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_with_peers(void*_Nonnull ptr, int32_t id, RustBuffer title, RustBuffer emoticon, int8_t title_noanimate, RustBuffer color, int8_t contacts, int8_t non_contacts, int8_t groups, int8_t broadcasts, int8_t bots, int8_t exclude_muted, int8_t exclude_read, int8_t exclude_archived, RustBuffer pinned_peers, RustBuffer include_peers, RustBuffer exclude_peers
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MPSDK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MPSDK
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_mpsdk(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_MPSDK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_MPSDK
+void uniffi_mp_sdk_ffi_fn_free_mpsdk(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BIND_APP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BIND_APP
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app(void*_Nonnull ptr, RustBuffer app_id, RustBuffer options
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BIND_NATIVE_APP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BIND_NATIVE_APP
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_native_app(void*_Nonnull ptr, RustBuffer app_id, RustBuffer launch_ticket
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_INVOKE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_INVOKE
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke(void*_Nonnull ptr, RustBuffer module, RustBuffer event, RustBuffer data_json, RustBuffer platform_app_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_INVOKE_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_INVOKE_WITH_DETAILS
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke_with_details(void*_Nonnull ptr, RustBuffer module, RustBuffer event, RustBuffer data_json, RustBuffer platform_app_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_SUBSCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_SUBSCRIBE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe(void*_Nonnull ptr, RustBuffer module, RustBuffer ticket, void*_Nonnull listener, RustBuffer platform_app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_SUBSCRIBE_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_BRIDGE_SUBSCRIBE_WITH_DETAILS
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe_with_details(void*_Nonnull ptr, RustBuffer module, RustBuffer ticket, void*_Nonnull listener, RustBuffer platform_app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_CLOSE_LAUNCH_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_CLOSE_LAUNCH_TICKET
+void uniffi_mp_sdk_ffi_fn_method_mpsdk_close_launch_ticket(void*_Nonnull ptr, RustBuffer ticket, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_LOGIN_NATIVE_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_LOGIN_NATIVE_ACCOUNT
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_login_native_account(void*_Nonnull ptr, RustBuffer login_id, RustBuffer proof
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_ON_HOST_LOGOUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_ON_HOST_LOGOUT
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_on_host_logout(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_PREPARE_LAUNCH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_PREPARE_LAUNCH
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(void*_Nonnull ptr, RustBuffer app_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_PREPARE_LAUNCH_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_PREPARE_LAUNCH_WITH_DETAILS
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch_with_details(void*_Nonnull ptr, RustBuffer app_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS
+RustBuffer uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS_JSON
+RustBuffer uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_REGISTER_NATIVE_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_REGISTER_NATIVE_ACCOUNT
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_register_native_account(void*_Nonnull ptr, RustBuffer login_id, RustBuffer kind, RustBuffer password, RustBuffer otp
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_REQUEST_NATIVE_OTP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_REQUEST_NATIVE_OTP
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_request_native_otp(void*_Nonnull ptr, RustBuffer login_id, RustBuffer purpose
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_SHUTDOWN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_SHUTDOWN
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_shutdown(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_UNBIND_APP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_UNBIND_APP
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_unbind_app(void*_Nonnull ptr, RustBuffer app_id, int8_t keep_data
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_UPDATE_HOST_USER_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_UPDATE_HOST_USER_TOKEN
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_update_host_user_token(void*_Nonnull ptr, RustBuffer token
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_VERIFY_LAUNCH_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_VERIFY_LAUNCH_TICKET
+void uniffi_mp_sdk_ffi_fn_method_mpsdk_verify_launch_ticket(void*_Nonnull ptr, RustBuffer ticket, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MPSDKBUILDER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MPSDKBUILDER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_mpsdkbuilder(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_MPSDKBUILDER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_MPSDKBUILDER
+void uniffi_mp_sdk_ffi_fn_free_mpsdkbuilder(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MPSDKBUILDER_FOR_MAPPED_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MPSDKBUILDER_FOR_MAPPED_ACCOUNT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_for_mapped_account(RustBuffer config, void*_Nonnull signer, void*_Nonnull provider, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MPSDKBUILDER_FOR_NATIVE_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MPSDKBUILDER_FOR_NATIVE_ACCOUNT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_for_native_account(RustBuffer config, void*_Nonnull signer, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MPSDKBUILDER_NEW
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_MPSDKBUILDER_NEW
+void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_new(RustBuffer config, void*_Nonnull signer, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_BUILD
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_BUILD
+uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_CONSENT_UI
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_CONSENT_UI
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(void*_Nonnull ptr, void*_Nonnull ui, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOCALE
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(void*_Nonnull ptr, RustBuffer locale, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOG_SINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOG_SINK
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_log_sink(void*_Nonnull ptr, void*_Nonnull sink, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOGGING
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOGGING
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_logging(void*_Nonnull ptr, RustBuffer config, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(void*_Nonnull ptr, void*_Nonnull processor, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_PROCESSOR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_PROCESSOR
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(void*_Nonnull ptr, void*_Nonnull processor, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MODULES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MODULES
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_modules(void*_Nonnull ptr, RustBuffer modules, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(void*_Nonnull ptr, void*_Nonnull resolver, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(void*_Nonnull ptr, void*_Nonnull store, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_storage(void*_Nonnull ptr, void*_Nonnull storage, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_storage_backend(void*_Nonnull ptr, RustBuffer backend, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(void*_Nonnull ptr, uint64_t limit_bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_OPENFILEQUEUE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_OPENFILEQUEUE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_openfilequeue(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_OPENFILEQUEUE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_OPENFILEQUEUE
+void uniffi_mp_sdk_ffi_fn_free_openfilequeue(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_CANCEL_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_CANCEL_TASK
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_cancel_task(void*_Nonnull ptr, RustBuffer task_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_ENQUEUE_UPLOAD
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_ENQUEUE_UPLOAD
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_enqueue_upload(void*_Nonnull ptr, RustBuffer filename, RustBuffer content_type, RustBuffer data
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_GET_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_GET_TASK
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_get_task(void*_Nonnull ptr, RustBuffer task_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_LIST_TASKS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_LIST_TASKS
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_list_tasks(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_PAUSE_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_PAUSE_TASK
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_pause_task(void*_Nonnull ptr, RustBuffer task_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_REMOVE_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_REMOVE_TASK
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_remove_task(void*_Nonnull ptr, RustBuffer task_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_RESUME_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_RESUME_TASK
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_resume_task(void*_Nonnull ptr, RustBuffer task_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_RETRY_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_OPENFILEQUEUE_RETRY_TASK
+uint64_t uniffi_mp_sdk_ffi_fn_method_openfilequeue_retry_task(void*_Nonnull ptr, RustBuffer task_id
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMCONSENTUI
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMCONSENTUI
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_platformconsentui(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMCONSENTUI
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMCONSENTUI
+void uniffi_mp_sdk_ffi_fn_free_platformconsentui(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMCONSENTUI
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMCONSENTUI
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformconsentui(UniffiVTableCallbackInterfacePlatformConsentUi* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMCONSENTUI_SHOW_CONSENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMCONSENTUI_SHOW_CONSENT
+void uniffi_mp_sdk_ffi_fn_method_platformconsentui_show_consent(void*_Nonnull ptr, RustBuffer prompt, void*_Nonnull completion, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMDEVICESIGNER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMDEVICESIGNER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_platformdevicesigner(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMDEVICESIGNER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMDEVICESIGNER
+void uniffi_mp_sdk_ffi_fn_free_platformdevicesigner(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMDEVICESIGNER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMDEVICESIGNER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformdevicesigner(UniffiVTableCallbackInterfacePlatformDeviceSigner* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMDEVICESIGNER_SIGN_DEVICE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMDEVICESIGNER_SIGN_DEVICE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_platformdevicesigner_sign_device(void*_Nonnull ptr, RustBuffer input, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMHOSTUSERTOKENPROVIDER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMHOSTUSERTOKENPROVIDER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_platformhostusertokenprovider(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMHOSTUSERTOKENPROVIDER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMHOSTUSERTOKENPROVIDER
+void uniffi_mp_sdk_ffi_fn_free_platformhostusertokenprovider(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMHOSTUSERTOKENPROVIDER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMHOSTUSERTOKENPROVIDER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformhostusertokenprovider(UniffiVTableCallbackInterfacePlatformHostUserTokenProvider* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_CURRENT_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_CURRENT_TOKEN
+RustBuffer uniffi_mp_sdk_ffi_fn_method_platformhostusertokenprovider_current_token(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_REQUEST_REFRESH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_REQUEST_REFRESH
+void uniffi_mp_sdk_ffi_fn_method_platformhostusertokenprovider_request_refresh(void*_Nonnull ptr, RustBuffer reason, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMIMDEVICESIGNER
@@ -2735,6 +3124,36 @@ RustBuffer uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities
 RustBuffer uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(void*_Nonnull ptr, RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMSECURECREDENTIALSTORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMSECURECREDENTIALSTORE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_platformsecurecredentialstore(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMSECURECREDENTIALSTORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMSECURECREDENTIALSTORE
+void uniffi_mp_sdk_ffi_fn_free_platformsecurecredentialstore(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMSECURECREDENTIALSTORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMSECURECREDENTIALSTORE
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformsecurecredentialstore(UniffiVTableCallbackInterfacePlatformSecureCredentialStore* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMSECURECREDENTIALSTORE_DELETE_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMSECURECREDENTIALSTORE_DELETE_CREDENTIAL
+void uniffi_mp_sdk_ffi_fn_method_platformsecurecredentialstore_delete_credential(void*_Nonnull ptr, RustBuffer namespace, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMSECURECREDENTIALSTORE_READ_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMSECURECREDENTIALSTORE_READ_CREDENTIAL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_platformsecurecredentialstore_read_credential(void*_Nonnull ptr, RustBuffer namespace, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMSECURECREDENTIALSTORE_WRITE_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMSECURECREDENTIALSTORE_WRITE_CREDENTIAL
+void uniffi_mp_sdk_ffi_fn_method_platformsecurecredentialstore_write_credential(void*_Nonnull ptr, RustBuffer namespace, RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PROGRESSLISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PROGRESSLISTENER
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_progresslistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -2780,314 +3199,39 @@ void uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(void*_N
 void uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(void*_Nonnull ptr, RustBuffer stage_name, RustBuffer stage_description, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKCLIENT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKCLIENT
-void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_sdkclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_REQUESTCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_REQUESTCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_requestclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SDKCLIENT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SDKCLIENT
-void uniffi_mp_sdk_ffi_fn_free_sdkclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_REQUESTCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_REQUESTCLIENT
+void uniffi_mp_sdk_ffi_fn_free_requestclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CANCEL_FAILED_REQUEST
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CANCEL_FAILED_REQUEST
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(void*_Nonnull ptr, int64_t local_request_id
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_REQUESTCLIENT_SEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_REQUESTCLIENT_SEND
+uint64_t uniffi_mp_sdk_ffi_fn_method_requestclient_send(void*_Nonnull ptr, RustBuffer options
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CLEAR_ALL_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CLEAR_ALL_DATA
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKLOGSINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKLOGSINK
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_sdklogsink(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CLEAR_CACHE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CLEAR_CACHE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SDKLOGSINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SDKLOGSINK
+void uniffi_mp_sdk_ffi_fn_free_sdklogsink(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CLEAR_USER_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CLEAR_USER_DATA
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_user_data(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SDKLOGSINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SDKLOGSINK
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdklogsink(UniffiVTableCallbackInterfaceSdkLogSink* _Nonnull vtable
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CREATE_BACKUP
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_CREATE_BACKUP
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_create_backup(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_DISABLE_FEATURE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_DISABLE_FEATURE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(void*_Nonnull ptr, RustBuffer feature_name
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-void uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_DECRYPT_PRIVATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_DECRYPT_PRIVATE
-RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(void*_Nonnull ptr, int64_t peer_user_id, RustBuffer ciphertext, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_ENCRYPT_PRIVATE_WITH_AUTO_SESSION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_ENCRYPT_PRIVATE_WITH_AUTO_SESSION
-RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(void*_Nonnull ptr, RustBuffer local_device_id, int64_t peer_user_id, RustBuffer peer_device_id, RustBuffer plaintext, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-void uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(void*_Nonnull ptr, int64_t user_id, RustBuffer device_id, RustBuffer store_backend, RustBuffer store_path, RustBuffer storage_key_hex, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_RUNTIME_CAPABILITIES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_RUNTIME_CAPABILITIES
-RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-void uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(void*_Nonnull ptr, int64_t chat_id, RustBuffer peer_user_ids, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-void uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(void*_Nonnull ptr, int64_t chat_id, int64_t peer_user_id, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_ENABLE_FEATURE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_ENABLE_FEATURE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(void*_Nonnull ptr, RustBuffer feature_name
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_EXPORT_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_EXPORT_DATA
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(void*_Nonnull ptr, RustBuffer file_path
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_API_VERSION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_API_VERSION
-RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_AUTH_MANAGER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_AUTH_MANAGER
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_auth_manager(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_CONFIG
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_CONFIG
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_config(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_DIAGNOSTICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_DIAGNOSTICS
-RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_ENABLED_FEATURES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_ENABLED_FEATURES
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_FILE_MANAGER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_FILE_MANAGER
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_HEALTH_STATUS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_HEALTH_STATUS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_health_status(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_LIFECYCLE_STATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_LIFECYCLE_STATE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_lifecycle_state(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_NETWORK_STATS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_NETWORK_STATS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_network_stats(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_PENDING_REQUESTS_JSON
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_PENDING_REQUESTS_JSON
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_PERFORMANCE_METRICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_PERFORMANCE_METRICS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_SDK_VERSION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_SDK_VERSION
-RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_STORAGE_STATS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_STORAGE_STATS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_storage_stats(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IMPORT_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IMPORT_DATA
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_import_data(void*_Nonnull ptr, RustBuffer file_path
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_INITIALIZE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_INITIALIZE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_INITIALIZE_WITH_OPTIONS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_INITIALIZE_WITH_OPTIONS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(void*_Nonnull ptr, RustBuffer options
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_API_COMPATIBLE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_API_COMPATIBLE
-int8_t uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(void*_Nonnull ptr, RustBuffer required_version, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_FEATURE_ENABLED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_FEATURE_ENABLED
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_is_feature_enabled(void*_Nonnull ptr, RustBuffer feature_name
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_INITIALIZED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_INITIALIZED
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_is_initialized(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_READY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_IS_READY
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_is_ready(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_DELETE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_DELETE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(void*_Nonnull ptr, RustBuffer key
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_GET
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_GET
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(void*_Nonnull ptr, RustBuffer key
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_SET
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_SET
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(void*_Nonnull ptr, RustBuffer key, RustBuffer value
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_SET_TTL
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_SET_TTL
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(void*_Nonnull ptr, RustBuffer key, uint64_t ttl_secs
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_SET_WITH_TTL
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_KV_SET_WITH_TTL
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(void*_Nonnull ptr, RustBuffer key, RustBuffer value, uint64_t ttl_secs
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_ON_APP_BACKGROUND
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_ON_APP_BACKGROUND
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_ON_APP_FOREGROUND
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_ON_APP_FOREGROUND
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_PENDING_REQUEST_COUNT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_PENDING_REQUEST_COUNT
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RESET_TO_DEFAULTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RESET_TO_DEFAULTS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RESTART
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RESTART
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_restart(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RESTORE_FROM_BACKUP
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RESTORE_FROM_BACKUP
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(void*_Nonnull ptr, RustBuffer backup_data
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RETRY_ALL_FAILED_REQUESTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RETRY_ALL_FAILED_REQUESTS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RETRY_FAILED_REQUEST
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RETRY_FAILED_REQUEST
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(void*_Nonnull ptr, int64_t local_request_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RUN_HEALTH_CHECK
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_RUN_HEALTH_CHECK
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SET_LIFECYCLE_POLICY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SET_LIFECYCLE_POLICY
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(void*_Nonnull ptr, uint64_t soft_pause_window_secs, int8_t auto_hard_pause, int8_t auto_resume
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SET_UPDATE_LISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SET_UPDATE_LISTENER
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(void*_Nonnull ptr, RustBuffer listener
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SHUTDOWN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SHUTDOWN
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SUBSCRIBE_TO_EVENTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_SUBSCRIBE_TO_EVENTS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(void*_Nonnull ptr, RustBuffer event_type, RustBuffer callback_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_TEST_CONNECTIVITY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_TEST_CONNECTIVITY
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_TRIGGER_UPDATES_SYNC_ONCE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_TRIGGER_UPDATES_SYNC_ONCE
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(void*_Nonnull ptr
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_UNSUBSCRIBE_FROM_EVENTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_UNSUBSCRIBE_FROM_EVENTS
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(void*_Nonnull ptr, RustBuffer event_type, RustBuffer callback_id
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_UPDATE_CONFIG
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_UPDATE_CONFIG
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(void*_Nonnull ptr, RustBuffer new_config
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_UPDATE_CONFIG_PARTIAL
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_UPDATE_CONFIG_PARTIAL
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config_partial(void*_Nonnull ptr, RustBuffer config_updates
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_VALIDATE_CONFIGURATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_VALIDATE_CONFIGURATION
-uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(void*_Nonnull ptr
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKLOGSINK_LOG
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKLOGSINK_LOG
+void uniffi_mp_sdk_ffi_fn_method_sdklogsink_log(void*_Nonnull ptr, RustBuffer level, RustBuffer target, RustBuffer message, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKUPDATELISTENER
@@ -3110,9 +3254,199 @@ void uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdkupdatelistener(UniffiVTableCal
 void uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(void*_Nonnull ptr, RustBuffer event, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_CREATE_CLIENT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_CREATE_CLIENT
-void*_Nonnull uniffi_mp_sdk_ffi_fn_func_create_client(RustBuffer config, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SECURESTORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SECURESTORAGE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_securestorage(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SECURESTORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SECURESTORAGE
+void uniffi_mp_sdk_ffi_fn_free_securestorage(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SECURESTORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SECURESTORAGE
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_securestorage(UniffiVTableCallbackInterfaceSecureStorage* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_DELETE
+void uniffi_mp_sdk_ffi_fn_method_securestorage_delete(void*_Nonnull ptr, RustBuffer namespace, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_GET
+RustBuffer uniffi_mp_sdk_ffi_fn_method_securestorage_get(void*_Nonnull ptr, RustBuffer namespace, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_PUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_PUT
+void uniffi_mp_sdk_ffi_fn_method_securestorage_put(void*_Nonnull ptr, RustBuffer namespace, RustBuffer key, RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_STORECLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_STORECLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_storeclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_STORECLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_STORECLIENT
+void uniffi_mp_sdk_ffi_fn_free_storeclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_CLEAR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_CLEAR
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_clear(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_DELETE
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_delete(void*_Nonnull ptr, RustBuffer key
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_get(void*_Nonnull ptr, RustBuffer key
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_INFO
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_info(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_QUERY
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_QUERY
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_query(void*_Nonnull ptr, RustBuffer prefix, uint32_t limit, RustBuffer cursor
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SET
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_set(void*_Nonnull ptr, RustBuffer key, RustBuffer value, RustBuffer ttl_secs
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SYNC
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SYNC
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_sync(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SUBSCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SUBSCRIPTION
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_subscription(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SUBSCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SUBSCRIPTION
+void uniffi_mp_sdk_ffi_fn_free_subscription(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SUBSCRIPTION_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SUBSCRIPTION_CANCEL
+void uniffi_mp_sdk_ffi_fn_method_subscription_cancel(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_TRACKCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_TRACKCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_trackclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_TRACKCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_TRACKCLIENT
+void uniffi_mp_sdk_ffi_fn_free_trackclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_FLUSH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_FLUSH
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_flush(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_PENDING_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_PENDING_COUNT
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_pending_count(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_track(void*_Nonnull ptr, RustBuffer event
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK_BATCH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK_BATCH
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch(void*_Nonnull ptr, RustBuffer events
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_USERINFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_USERINFO
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_userinfo(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_USERINFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_USERINFO
+void uniffi_mp_sdk_ffi_fn_free_userinfo(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_AVATAR_URL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_AVATAR_URL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_avatar_url(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_EMAIL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_EMAIL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_email(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_LOCALE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_locale(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_NICKNAME
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_NICKNAME
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_nickname(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_OPENID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_OPENID
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_openid(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_PHONE_NUMBER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_PHONE_NUMBER
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_phone_number(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_UNIONID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_UNIONID
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_unionid(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_VIRTUALPATHRESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_VIRTUALPATHRESOLVER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_virtualpathresolver(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_VIRTUALPATHRESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_VIRTUALPATHRESOLVER
+void uniffi_mp_sdk_ffi_fn_free_virtualpathresolver(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_VIRTUALPATHRESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_VIRTUALPATHRESOLVER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_virtualpathresolver(UniffiVTableCallbackInterfaceVirtualPathResolver* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_resolve(void*_Nonnull ptr, RustBuffer app_id, RustBuffer virtual_path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+RustBuffer uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_sandbox_root(void*_Nonnull ptr, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_to_virtual(void*_Nonnull ptr, RustBuffer app_id, RustBuffer real_path, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_INIT_LOGGING
@@ -3123,13 +3457,13 @@ void uniffi_mp_sdk_ffi_fn_func_init_logging(RustBuffer level, RustCallStatus *_N
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_SDK_GIT_SHA
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_SDK_GIT_SHA
 RustBuffer uniffi_mp_sdk_ffi_fn_func_sdk_git_sha(RustCallStatus *_Nonnull out_status
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_SDK_VERSION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_SDK_VERSION
 RustBuffer uniffi_mp_sdk_ffi_fn_func_sdk_version(RustCallStatus *_Nonnull out_status
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MP_SDK_FFI_RUSTBUFFER_ALLOC
@@ -3412,1120 +3746,1000 @@ void ffi_mp_sdk_ffi_rust_future_free_void(uint64_t handle
 void ffi_mp_sdk_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_CREATE_CLIENT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_CREATE_CLIENT
-uint16_t uniffi_mp_sdk_ffi_checksum_func_create_client(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_INIT_LOGGING
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_INIT_LOGGING
 uint16_t uniffi_mp_sdk_ffi_checksum_func_init_logging(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_SDK_GIT_SHA
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_SDK_GIT_SHA
 uint16_t uniffi_mp_sdk_ffi_checksum_func_sdk_git_sha(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_SDK_VERSION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_FUNC_SDK_VERSION
 uint16_t uniffi_mp_sdk_ffi_checksum_func_sdk_version(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_CACHE_STATS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_CACHE_STATS_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_cache_stats_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_CLEAR_FRAME_CACHE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_CLEAR_FRAME_CACHE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_clear_frame_cache(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_CREATE_PLAYER_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_CREATE_PLAYER_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_create_player_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_GET_PLAYER_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_GET_PLAYER_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_get_player_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_LOAD_ANIMATION_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_LOAD_ANIMATION_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_load_animation_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_PAUSE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_PAUSE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_pause(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_PLAY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_PLAY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_play(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_RELEASE_PLAYER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_RELEASE_PLAYER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_release_player(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_RENDER_CURRENT_FRAME_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_RENDER_CURRENT_FRAME_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_render_current_frame_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_RUNTIME_INFO_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_RUNTIME_INFO_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_runtime_info_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SEEK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SEEK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_seek(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SET_LOOP
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SET_LOOP
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_loop(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SET_SPEED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SET_SPEED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_speed(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SET_VISIBLE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_SET_VISIBLE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_visible(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_STOP
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_STOP
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_stop(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_TICK_VISIBLE_PLAYERS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_ANIMATIONMANAGER_TICK_VISIBLE_PLAYERS_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json(void
-    
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_AUTH_STATUS_CHANGED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_AUTH_STATUS_CHANGED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_DOWNLOAD_FILE_TO_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_DOWNLOAD_FILE_TO_PATH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appfileclient_download_file_to_path(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_LOGIN_FAILED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_LOGIN_FAILED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_FILE_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_FILE_METADATA
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appfileclient_file_metadata(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_LOGIN_SUCCESS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_LOGIN_SUCCESS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_success(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_OPEN_FILE_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_OPEN_FILE_QUEUE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appfileclient_open_file_queue(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_LOGOUT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_LOGOUT
-uint16_t uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_logout(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_UPLOAD_FILE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPFILECLIENT_UPLOAD_FILE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appfileclient_upload_file(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_TOKEN_EXPIRED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_TOKEN_EXPIRED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_expired(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_APP_ID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_APP_ID
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_app_id(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_TOKEN_REFRESHED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_TOKEN_REFRESHED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_refreshed(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_AUTH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_AUTH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_auth(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_CHANGE_PASSWORD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_CHANGE_PASSWORD
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_change_password(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_DOWNLOAD_FILE_TO_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_DOWNLOAD_FILE_TO_PATH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_download_file_to_path(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_DISABLE_MFA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_DISABLE_MFA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_disable_mfa(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_FILE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_FILE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_file(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_ENABLE_MFA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_ENABLE_MFA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_FILE_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_FILE_METADATA
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_file_metadata(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_ACCESS_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_ACCESS_TOKEN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_im(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_AUTH_STATUS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_AUTH_STATUS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM_WITH_CONSENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM_WITH_CONSENT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_REFRESH_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_REFRESH_TOKEN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM_WITH_DETAILS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_SESSION_INFO
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_SESSION_INFO
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_MEDIA
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_MEDIA
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_media(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_SUPPORTED_AUTH_METHODS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_SUPPORTED_AUTH_METHODS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_OPEN_FILE_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_OPEN_FILE_QUEUE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_TOKEN_EXPIRY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_TOKEN_EXPIRY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_READINESS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_readiness(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_TOKEN_INFO
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_GET_TOKEN_INFO
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_IS_AUTHENTICATED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_IS_AUTHENTICATED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REQUEST
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_request(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_IS_TOKEN_EXPIRED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_IS_TOKEN_EXPIRED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_resolve_virtual_path(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGIN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGIN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_login(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_STORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_STORE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_store(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGIN_WITH_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGIN_WITH_TOKEN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGOUT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGOUT
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_logout(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TO_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TO_VIRTUAL_PATH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_to_virtual_path(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGOUT_ALL_DEVICES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_LOGOUT_ALL_DEVICES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TRACK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_track(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_REFRESH_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_REFRESH_TOKEN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_UPLOAD_FILE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_UPLOAD_FILE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_upload_file(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_RESET_PASSWORD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_RESET_PASSWORD
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_USER_REF
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_USER_REF
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_REVOKE_TOKEN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_REVOKE_TOKEN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_authorize(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_SET_AUTH_EVENT_LISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_SET_AUTH_EVENT_LISTENER
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_get_authorizations(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_UPDATE_SESSION_METADATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_UPDATE_SESSION_METADATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_update_session_metadata(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_USER_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_USER_INFO
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_VALIDATE_CREDENTIALS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_VALIDATE_CREDENTIALS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_LOGIN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_login(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_revoke_authorization(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code_verifier(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_EXPIRES_IN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_EXPIRES_IN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_expires_in(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_granted_scopes(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_CONNECTION_ERROR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_CONNECTION_ERROR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_NETWORK_QUALITY_CHANGED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_NETWORK_QUALITY_CHANGED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_network_quality_changed(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_RECONNECT_ATTEMPT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_RECONNECT_ATTEMPT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_reconnect_attempt(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_STATE_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONNECTIONSTATELISTENER_ON_STATE_CHANGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change(void
-    
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_ABORT_CHUNKED_UPLOAD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_ABORT_CHUNKED_UPLOAD
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONSENTCALLBACK_COMPLETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_CONSENTCALLBACK_COMPLETE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_consentcallback_complete(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_APP_ID
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_APP_ID
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_CALCULATE_FILE_CHECKSUM
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_CALCULATE_FILE_CHECKSUM
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_CANCEL_OPERATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_CANCEL_OPERATION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_COMPLETE_CHUNKED_UPLOAD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_COMPLETE_CHUNKED_UPLOAD
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_COPY_FILE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_COPY_FILE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DELETE_FILE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DELETE_FILE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DOWNLOAD_RANGE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DOWNLOAD_RANGE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DOWNLOAD_WITH_PROGRESS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DOWNLOAD_WITH_PROGRESS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GENERATE_FILE_ID
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GENERATE_FILE_ID
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GET_ACTIVE_OPERATIONS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GET_ACTIVE_OPERATIONS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GET_FILE_INFO
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GET_FILE_INFO
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GET_OPERATION_STATUS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_GET_OPERATION_STATUS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_LIST_FILES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_LIST_FILES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_PAUSE_OPERATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_PAUSE_OPERATION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_RESUME_OPERATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_RESUME_OPERATION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_SET_APP_ID
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_SET_APP_ID
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_SET_FILE_OPERATION_LISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_SET_FILE_OPERATION_LISTENER
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_START_CHUNKED_UPLOAD
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_START_CHUNKED_UPLOAD
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPDATE_FILE_METADATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPDATE_FILE_METADATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPLOAD_CHUNK
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPLOAD_CHUNK
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPLOAD_FILE_WITH_METADATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPLOAD_FILE_WITH_METADATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPLOAD_WITH_PROGRESS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_UPLOAD_WITH_PROGRESS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_VERIFY_FILE_INTEGRITY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILECLIENT_VERIFY_FILE_INTEGRITY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_EVENTLISTENER_ON_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_EVENTLISTENER_ON_EVENT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_eventlistener_on_event(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_APPLY_CACHE_CLEANUP_POLICY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_APPLY_CACHE_CLEANUP_POLICY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CANCEL_FILE_RESOURCE_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CANCEL_FILE_RESOURCE_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CANCEL_MEDIA_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CANCEL_MEDIA_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CANCEL_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CANCEL_TRANSFER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CLEAR_CACHE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CLEAR_CACHE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CLEAR_CACHE_FOR_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CLEAR_CACHE_FOR_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache_for_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_COMPRESS_CACHED_IMAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_COMPRESS_CACHED_IMAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_compress_cached_image(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CROP_CACHED_IMAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_CROP_CACHED_IMAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DECODE_CACHED_WEBM_FIRST_FRAME_PNG
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DECODE_CACHED_WEBM_FIRST_FRAME_PNG
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DECODE_CACHED_WEBM_FRAME_SEQUENCE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DECODE_CACHED_WEBM_FRAME_SEQUENCE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DECODE_CACHED_WEBM_RGBA_FRAME_SEQUENCE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DECODE_CACHED_WEBM_RGBA_FRAME_SEQUENCE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DELETE_MULTIPLE_FILES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DELETE_MULTIPLE_FILES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_FILE_CHUNKED_TO_PATH
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_FILE_CHUNKED_TO_PATH
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_FILE_TO_PATH
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_FILE_TO_PATH
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_MULTIPLE_FILES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DOWNLOAD_MULTIPLE_FILES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DRAIN_FILE_RUNTIME_DIAGNOSTICS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_DRAIN_FILE_RUNTIME_DIAGNOSTICS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_DOWNLOAD_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_DOWNLOAD_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_DOWNLOAD_FILE_TO_PATH
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_DOWNLOAD_FILE_TO_PATH
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_GET_OR_PREPARE_FILE_TO_PATH_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_GET_OR_PREPARE_FILE_TO_PATH_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_GET_OR_PREPARE_MEDIA_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_GET_OR_PREPARE_MEDIA_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_COMPOSITION_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_COMPOSITION_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_COMPOSITION_JSON_WITH_PROGRESS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_COMPOSITION_JSON_WITH_PROGRESS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json_with_progress(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_TASK_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_TASK_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_TASK_JSON_WITH_PROGRESS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_MEDIA_TASK_JSON_WITH_PROGRESS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json_with_progress(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_FILE_FROM_BYTES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_FILE_FROM_BYTES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_FILE_FROM_PATH_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_FILE_FROM_PATH_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_VIDEO_EXTRACTING_COVER_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_VIDEO_EXTRACTING_COVER_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_VIDEO_WITH_COVER_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_PREPARE_AND_UPLOAD_VIDEO_WITH_COVER_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_UPLOAD_CACHED_FILE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_UPLOAD_CACHED_FILE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_UPLOAD_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_ENQUEUE_UPLOAD_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_FFMPEG_PROBE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_FFMPEG_PROBE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_ffmpeg_probe_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHE_LIMIT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHE_LIMIT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_limit(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHE_SIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_size(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHE_STATS_REPORT_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHE_STATS_REPORT_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_stats_report_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHED_FILES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CACHED_FILES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cached_files(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CHUNK_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_CHUNK_SIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_chunk_size(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_FILE_RESOURCE_TASK_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_FILE_RESOURCE_TASK_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_FILE_RESOURCE_TASK_REQUEST_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_FILE_RESOURCE_TASK_REQUEST_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_FILE_SEND_RECORD
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_FILE_SEND_RECORD
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_MAX_CONCURRENT_OPERATIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_MAX_CONCURRENT_OPERATIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_max_concurrent_operations(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_MEDIA_TASK_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_MEDIA_TASK_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_media_task_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_NETWORK_STATS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_NETWORK_STATS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_network_stats(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_DOWNLOAD_CACHED_FILE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_DOWNLOAD_CACHED_FILE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_file_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_DOWNLOAD_CACHED_VARIANT_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_DOWNLOAD_CACHED_VARIANT_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_variant_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_PREPARE_FILE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_PREPARE_FILE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_PREPARE_MEDIA_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_OR_PREPARE_MEDIA_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_RESUMABLE_OPERATIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_RESUMABLE_OPERATIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_STORAGE_STATS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_STORAGE_STATS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_TRANSFER_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_GET_TRANSFER_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_IMPORT_LOCAL_MEDIA_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_IMPORT_LOCAL_MEDIA_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_IS_FILE_SYNCED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_IS_FILE_SYNCED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_FILE_RESOURCE_TASKS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_FILE_RESOURCE_TASKS_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_FILE_SEND_RECORDS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_FILE_SEND_RECORDS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_MEDIA_TASKS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_MEDIA_TASKS_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_TRANSFER_TASKS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_LIST_TRANSFER_TASKS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_MEDIA_COMPOSITION_CAPABILITIES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_MEDIA_COMPOSITION_CAPABILITIES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_media_composition_capabilities_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_OPTIMIZE_CACHE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_OPTIMIZE_CACHE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_optimize_cache(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_ALL_DOWNLOADS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_ALL_DOWNLOADS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_ALL_UPLOADS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_ALL_UPLOADS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_FILE_RESOURCE_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_FILE_RESOURCE_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PAUSE_TRANSFER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_FILE_FROM_BYTES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_FILE_FROM_BYTES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_FILE_FROM_PATH_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_FILE_FROM_PATH_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_VIDEO_EXTRACTING_COVER_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_VIDEO_EXTRACTING_COVER_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_extracting_cover_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_VIDEO_WITH_COVER_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_AND_UPLOAD_VIDEO_WITH_COVER_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_LOCAL_FILE_FROM_BYTES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_LOCAL_FILE_FROM_BYTES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_LOCAL_FILE_FROM_PATH_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PREPARE_LOCAL_FILE_FROM_PATH_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PROBE_CACHED_FILE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PROBE_CACHED_FILE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PROBE_CACHED_MEDIA_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_PROBE_CACHED_MEDIA_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RECONCILE_CACHE_INDEX_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RECONCILE_CACHE_INDEX_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RECORD_FILE_SEND
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RECORD_FILE_SEND
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RELEASE_USABLE_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RELEASE_USABLE_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_CACHED_FILE_FAMILY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_CACHED_FILE_FAMILY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_file_family(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_CACHED_VARIANT_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_CACHED_VARIANT_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_variant_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_FILE_RESOURCE_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_FILE_RESOURCE_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_FILE_SEND_RECORD
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_FILE_SEND_RECORD
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_FILE_SEND_RECORDS_FOR_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_FILE_SEND_RECORDS_FOR_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_REMOVE_TRANSFER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_ALL_DOWNLOADS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_ALL_DOWNLOADS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_ALL_UPLOADS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_ALL_UPLOADS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_DOWNLOAD
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_DOWNLOAD
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_FILE_RESOURCE_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_FILE_RESOURCE_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_TRANSFER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_UPLOAD
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RESUME_UPLOAD
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RETRY_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_RETRY_TRANSFER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SEARCH_CACHED_FILES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SEARCH_CACHED_FILES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_search_cached_files_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_CACHE_CLEANUP_POLICY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_CACHE_CLEANUP_POLICY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_cleanup_policy(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_CACHE_LIMIT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_CACHE_LIMIT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_limit(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_CHUNK_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_CHUNK_SIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_chunk_size(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_DOWNLOAD_CONCURRENCY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_DOWNLOAD_CONCURRENCY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_FILE_OPERATION_LISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_FILE_OPERATION_LISTENER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_file_operation_listener(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_MAX_CONCURRENT_OPERATIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_MAX_CONCURRENT_OPERATIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_PLATFORM_MEDIA_COMPOSITION_PROCESSOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_PLATFORM_MEDIA_COMPOSITION_PROCESSOR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_PLATFORM_MEDIA_PROCESSOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_PLATFORM_MEDIA_PROCESSOR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_UPLOAD_CONCURRENCY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SET_UPLOAD_CONCURRENCY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SYNC_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SYNC_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SYNC_WITH_SERVER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_SYNC_WITH_SERVER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_with_server(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPDATE_FILE_SEND_RECORD_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPDATE_FILE_SEND_RECORD_STATUS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_CACHED_FILE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_CACHED_FILE_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_LARGE_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_LARGE_FILE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_LARGE_FILE_WITH_OPTIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_LARGE_FILE_WITH_OPTIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_MULTIPLE_FILES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEMANAGER_UPLOAD_MULTIPLE_FILES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_CANCELLED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_CANCELLED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_COMPLETED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_COMPLETED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_completed(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_FAILED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_FAILED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_failed(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_PROGRESS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_PROGRESS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_progress(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_STARTED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_FILEOPERATIONLISTENER_ON_OPERATION_STARTED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_started(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_CONFIGURE_OUTBOX
@@ -4537,6 +4751,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_configure_outbox(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_DISCONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_DISCONNECT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_HISTORY
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_history(void
 
 );
 #endif
@@ -4564,1144 +4784,1396 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_send_status(void
 
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_USER_ID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_USER_ID
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_user_id(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMMESSAGELISTENER_ON_HISTORY_REQUIRED
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMMESSAGELISTENER_ON_HISTORY_REQUIRED
+uint16_t uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMMESSAGELISTENER_ON_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMMESSAGELISTENER_ON_MESSAGE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_ANIMATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_ANIMATION
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_animation(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_COMPOSE_VIDEO_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_COMPOSE_VIDEO_JSON
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_compose_video_json(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_COMPRESS_IMAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_COMPRESS_IMAGE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_COMPRESS_VIDEO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_COMPRESS_VIDEO
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_TRANSCODE_VIDEO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_TRANSCODE_VIDEO
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_transcode_video(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_VIDEO_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_VIDEO_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_DELETED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_DELETED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_deleted(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_DELIVERY_RECEIPT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_DELIVERY_RECEIPT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_delivery_receipt(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_READ_RECEIPT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_READ_RECEIPT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_read_receipt(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_UPDATED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE_UPDATED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_updated(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_TYPING_INDICATOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_TYPING_INDICATOR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_typing_indicator(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_ACCOUNT_SET_AUTHORIZATION_TTL_RAW
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_ACCOUNT_SET_AUTHORIZATION_TTL_RAW
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_ADD_PARTICIPANT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_ADD_PARTICIPANT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_ADD_REACTION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_ADD_REACTION
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_ALL_DRAFTS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_ALL_DRAFTS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_CONVERSATION_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_CONVERSATION_HISTORY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_conversation_history(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_MESSAGE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_MESSAGE_HISTORY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_message_history(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_RECENT_REACTIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_RECENT_REACTIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_reactions(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_RECENT_STICKERS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CLEAR_RECENT_STICKERS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONFIGURE_PROTOCOL_RUNTIME
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONFIGURE_PROTOCOL_RUNTIME
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONFIGURE_PROTOCOL_RUNTIME_WITH_STORAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONFIGURE_PROTOCOL_RUNTIME_WITH_STORAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONFIGURE_PROTOCOL_RUNTIME_WITH_STORAGE_AND_APP_ID
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONFIGURE_PROTOCOL_RUNTIME_WITH_STORAGE_AND_APP_ID
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONNECT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONNECT_WITH_OPTIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CONNECT_WITH_OPTIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect_with_options(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CREATE_CONVERSATION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_CREATE_CONVERSATION
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_create_conversation(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DELETE_CHAT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DELETE_CHAT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DELETE_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DELETE_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DELETE_PEER_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DELETE_PEER_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DISCONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_DISCONNECT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_CHECK_IDENTITY_KEY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_CHECK_IDENTITY_KEY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_GET_DEVICES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_GET_DEVICES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_GET_KEY_BUNDLE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_GET_KEY_BUNDLE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_GET_PREKEY_COUNT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_GET_PREKEY_COUNT
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_IDENTITY_KEY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_IDENTITY_KEY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_ONE_TIME_PREKEYS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_ONE_TIME_PREKEYS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_SIGNED_PREKEY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_E2EE_UPLOAD_SIGNED_PREKEY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_EDIT_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_EDIT_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_EDIT_PEER_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_EDIT_PEER_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_EXPORT_MESSAGE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_EXPORT_MESSAGE_HISTORY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_FORWARD_MESSAGES_BETWEEN_PEERS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_FORWARD_MESSAGES_BETWEEN_PEERS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_FORWARD_MESSAGES_FROM_CHANNEL
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_FORWARD_MESSAGES_FROM_CHANNEL
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_from_channel(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ALL_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ALL_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ALL_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ALL_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ARCHIVED_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ARCHIVED_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ARCHIVED_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ARCHIVED_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ATTACHED_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ATTACHED_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ATTACHED_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_ATTACHED_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_AUTO_RECONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_AUTO_RECONNECT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_auto_reconnect(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CHAT_LIST_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CHAT_LIST_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_chat_list_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CONNECTION_STATE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CONNECTION_STATE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CONVERSATION_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CONVERSATION_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CONVERSATIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CONVERSATIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CUSTOM_EMOJI_DOCUMENTS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CUSTOM_EMOJI_DOCUMENTS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CUSTOM_EMOJI_DOCUMENTS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_CUSTOM_EMOJI_DOCUMENTS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DEFAULT_TAG_REACTIONS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DEFAULT_TAG_REACTIONS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DEFAULT_TAG_REACTIONS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DEFAULT_TAG_REACTIONS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_FILTERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_FILTERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_FILTERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_FILTERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_UNREAD_MARKS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_UNREAD_MARKS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_UNREAD_MARKS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_DIALOG_UNREAD_MARKS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_E2EE_METRICS_SNAPSHOT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_E2EE_METRICS_SNAPSHOT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_GROUPS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_GROUPS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_GROUPS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_GROUPS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_PROFILE_PHOTO_GROUPS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_PROFILE_PHOTO_GROUPS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_PROFILE_PHOTO_GROUPS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_PROFILE_PHOTO_GROUPS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STATUS_GROUPS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STATUS_GROUPS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STATUS_GROUPS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STATUS_GROUPS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_EMOJI_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FAVED_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FAVED_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FAVED_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FAVED_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_EMOJI_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_EMOJI_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_EMOJI_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_EMOJI_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEATURED_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEED_COMPAT_USAGE_STATS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_FEED_COMPAT_USAGE_STATS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_feed_compat_usage_stats(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_HOLE_METRICS_SNAPSHOT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_HOLE_METRICS_SNAPSHOT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LAST_ACTIVITY_TIMESTAMP
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LAST_ACTIVITY_TIMESTAMP
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_last_activity_timestamp(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LOCAL_DIALOG
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LOCAL_DIALOG
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LOCAL_DIALOG_BY_ID
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LOCAL_DIALOG_BY_ID
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LOCAL_DIALOGS_PAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_LOCAL_DIALOGS_PAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MASK_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MASK_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MASK_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MASK_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MAX_MESSAGE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MAX_MESSAGE_SIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_HISTORY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_HISTORY_WITH_CURSOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_HISTORY_WITH_CURSOR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_REACTIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_REACTIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_RETENTION_DAYS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_MESSAGE_RETENTION_DAYS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_retention_days(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_NETWORK_STATS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_NETWORK_STATS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_network_stats(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_OLD_FEATURED_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_OLD_FEATURED_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_OLD_FEATURED_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_OLD_FEATURED_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOG_UNREAD_MARKS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOG_UNREAD_MARKS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOG_UNREAD_MARKS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOG_UNREAD_MARKS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOGS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOGS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOGS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DIALOGS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DISCUSSION_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DISCUSSION_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DISCUSSION_UNREAD_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_DISCUSSION_UNREAD_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_unread_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_MESSAGE_VIEWS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_MESSAGE_VIEWS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_MESSAGE_VIEWS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_MESSAGE_VIEWS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_RECENT_LOCATIONS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_RECENT_LOCATIONS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_RECENT_LOCATIONS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_RECENT_LOCATIONS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_REPLIES_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_REPLIES_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_REPLIES_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_REPLIES_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_BY_ID_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_BY_ID_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_BY_ID_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_BY_ID_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SAVED_DIALOGS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SETTINGS_RELATED_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SETTINGS_RELATED_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_related_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SETTINGS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_SETTINGS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_UNREAD_MENTIONS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_UNREAD_MENTIONS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_UNREAD_MENTIONS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PEER_UNREAD_MENTIONS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PINNED_SAVED_DIALOGS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PINNED_SAVED_DIALOGS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PINNED_SAVED_DIALOGS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_PINNED_SAVED_DIALOGS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_REACTIONS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_REACTIONS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_REACTIONS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_REACTIONS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_STICKERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_STICKERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_STICKERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_RECENT_STICKERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_DIALOGS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_DIALOGS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_DIALOGS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_DIALOGS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_GIFS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_GIFS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_GIFS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SAVED_GIFS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_STICKER_SET_DOCUMENTS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_STICKER_SET_DOCUMENTS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_STICKER_SET_DOCUMENTS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_STICKER_SET_DOCUMENTS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SUGGESTED_DIALOG_FILTERS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SUGGESTED_DIALOG_FILTERS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SUGGESTED_DIALOG_FILTERS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_SUGGESTED_DIALOG_FILTERS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_TOP_REACTIONS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_TOP_REACTIONS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_TOP_REACTIONS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_TOP_REACTIONS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_TOTAL_MESSAGE_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_TOTAL_MESSAGE_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_UNREAD_MESSAGE_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_UNREAD_MESSAGE_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_UNREAD_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_UNREAD_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_UPDATES_STORAGE_BACKEND_NAME
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_UPDATES_STORAGE_BACKEND_NAME
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_USER_PRESENCE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_GET_USER_PRESENCE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_IMPORT_MESSAGE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_IMPORT_MESSAGE_HISTORY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_INIT_CONNECTION_RAW
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_INIT_CONNECTION_RAW
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_IS_CONNECTED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_IS_CONNECTED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_is_connected(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_JOIN_CHANNEL_PEER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_JOIN_CHANNEL_PEER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_join_channel_peer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_LEAVE_CHANNEL_PEER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_LEAVE_CHANNEL_PEER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_channel_peer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_LEAVE_CONVERSATION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_LEAVE_CONVERSATION
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MARK_ALL_MESSAGES_AS_READ
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MARK_ALL_MESSAGES_AS_READ
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MARK_MESSAGE_AS_READ
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MARK_MESSAGE_AS_READ
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MARK_PEER_DIALOG_UNREAD
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MARK_PEER_DIALOG_UNREAD
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MESSAGES_GET_DH_CONFIG_RAW
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_MESSAGES_GET_DH_CONFIG_RAW
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_FEATURED_STICKERS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_FEATURED_STICKERS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_featured_stickers(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_DISCUSSION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_DISCUSSION
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_discussion(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_HISTORY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_history(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_MENTIONS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_MENTIONS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_mentions(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_MESSAGE_CONTENTS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_READ_PEER_MESSAGE_CONTENTS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_message_contents(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_RECEIVED_PEER_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_RECEIVED_PEER_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_received_peer_messages(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_RECONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_RECONNECT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_reconnect(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REMOVE_DIALOG_FILTER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REMOVE_DIALOG_FILTER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_dialog_filter(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REMOVE_PARTICIPANT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REMOVE_PARTICIPANT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_participant(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REMOVE_REACTION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REMOVE_REACTION
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_reaction(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REORDER_PINNED_SAVED_DIALOGS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REORDER_PINNED_SAVED_DIALOGS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_reorder_pinned_saved_dialogs(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REPORT_CHANNEL_ANTISPAM_FALSE_POSITIVE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REPORT_CHANNEL_ANTISPAM_FALSE_POSITIVE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REPORT_CHANNEL_SPAM
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_REPORT_CHANNEL_SPAM
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_RESET_FEED_COMPAT_USAGE_STATS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_RESET_FEED_COMPAT_USAGE_STATS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SAVE_RECENT_STICKER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SAVE_RECENT_STICKER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_save_recent_sticker(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_CUSTOM_EMOJI_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_CUSTOM_EMOJI_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_CUSTOM_EMOJI_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_CUSTOM_EMOJI_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_STICKER_SETS_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_STICKER_SETS_COUNT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_STICKER_SETS_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEARCH_STICKER_SETS_SUMMARY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_summary(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_FEED_MEDIA
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_FEED_MEDIA
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_FEED_MEDIA_TO_PEER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_FEED_MEDIA_TO_PEER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_FILE_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_FILE_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_MESSAGE_TO_PEER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_MESSAGE_TO_PEER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_MESSAGE_WITH_METADATA
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_MESSAGE_WITH_METADATA
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_REPLY
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_REPLY
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_TYPING_INDICATOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SEND_TYPING_INDICATOR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_AUTO_RECONNECT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_AUTO_RECONNECT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_auto_reconnect(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_CHANNEL_SLOW_MODE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_CHANNEL_SLOW_MODE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_channel_slow_mode(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_CONNECTION_STATE_LISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_CONNECTION_STATE_LISTENER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_connection_state_listener(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_MAX_MESSAGE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_MAX_MESSAGE_SIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_max_message_size(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_MESSAGE_LISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_MESSAGE_LISTENER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_listener(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_MESSAGE_RETENTION_DAYS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_MESSAGE_RETENTION_DAYS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_retention_days(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_PEER_TYPING
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_PEER_TYPING
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_peer_typing(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_PRESENCE_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_PRESENCE_STATUS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_UPDATE_LISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_SET_UPDATE_LISTENER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_CHANNEL_FORUM
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_CHANNEL_FORUM
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_CHANNEL_JOIN_REQUEST
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_CHANNEL_JOIN_REQUEST
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_join_request(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_DIALOG_FILTER_TAGS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_DIALOG_FILTER_TAGS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_dialog_filter_tags(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_PEER_SAVED_DIALOG_PIN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TOGGLE_PEER_SAVED_DIALOG_PIN
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_peer_saved_dialog_pin(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TRIGGER_UPDATES_SYNC_ONCE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_TRIGGER_UPDATES_SYNC_ONCE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPDATE_CHAT_SETTINGS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPDATE_CHAT_SETTINGS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPDATE_DIALOG_FILTERS_ORDER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPDATE_DIALOG_FILTERS_ORDER
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPLOAD_ENCRYPTED_FILE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPLOAD_ENCRYPTED_FILE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_BASIC
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_BASIC
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_CHATLIST
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_CHATLIST
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_chatlist(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_WITH_PEERS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_WITH_PEERS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers(void
-    
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BIND_APP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BIND_APP
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_app(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BIND_NATIVE_APP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BIND_NATIVE_APP
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_native_app(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_INVOKE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_INVOKE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_INVOKE_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_INVOKE_WITH_DETAILS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke_with_details(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_SUBSCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_SUBSCRIBE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_SUBSCRIBE_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_BRIDGE_SUBSCRIBE_WITH_DETAILS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe_with_details(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_CLOSE_LAUNCH_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_CLOSE_LAUNCH_TICKET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_LOGIN_NATIVE_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_LOGIN_NATIVE_ACCOUNT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_login_native_account(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_ON_HOST_LOGOUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_ON_HOST_LOGOUT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_PREPARE_LAUNCH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_PREPARE_LAUNCH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_PREPARE_LAUNCH_WITH_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_PREPARE_LAUNCH_WITH_DETAILS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS_JSON
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_REGISTER_NATIVE_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_REGISTER_NATIVE_ACCOUNT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_register_native_account(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_REQUEST_NATIVE_OTP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_REQUEST_NATIVE_OTP
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_request_native_otp(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_SHUTDOWN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_SHUTDOWN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_shutdown(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_UNBIND_APP
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_UNBIND_APP
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_unbind_app(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_UPDATE_HOST_USER_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_UPDATE_HOST_USER_TOKEN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_update_host_user_token(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_VERIFY_LAUNCH_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_VERIFY_LAUNCH_TICKET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_verify_launch_ticket(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_BUILD
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_BUILD
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_CONSENT_UI
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_CONSENT_UI
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOCALE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOG_SINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOG_SINK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_log_sink(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOGGING
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOGGING
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_logging(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_PROCESSOR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_PROCESSOR
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MODULES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MODULES
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_modules(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_storage(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_CANCEL_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_CANCEL_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_ENQUEUE_UPLOAD
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_ENQUEUE_UPLOAD
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_enqueue_upload(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_GET_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_GET_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_get_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_LIST_TASKS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_LIST_TASKS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_list_tasks(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_PAUSE_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_PAUSE_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_pause_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_REMOVE_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_REMOVE_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_remove_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_RESUME_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_RESUME_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_resume_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_RETRY_TASK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_RETRY_TASK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_retry_task(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMCONSENTUI_SHOW_CONSENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMCONSENTUI_SHOW_CONSENT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformconsentui_show_consent(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMDEVICESIGNER_SIGN_DEVICE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMDEVICESIGNER_SIGN_DEVICE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformdevicesigner_sign_device(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_CURRENT_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_CURRENT_TOKEN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformhostusertokenprovider_current_token(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_REQUEST_REFRESH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMHOSTUSERTOKENPROVIDER_REQUEST_REFRESH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformhostusertokenprovider_request_refresh(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMIMDEVICESIGNER_SIGN_IM_DEVICE_PROOF
@@ -5713,469 +6185,271 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_platformimdevicesigner_sign_im_device
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_CANCEL_COMPOSITION_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_CANCEL_COMPOSITION_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_COMPOSE_MEDIA_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_COMPOSE_MEDIA_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_compose_media_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_PROBE_COMPOSITION_CAPABILITIES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_PROBE_COMPOSITION_CAPABILITIES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_probe_composition_capabilities_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIAPROCESSOR_CANCEL_MEDIA_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIAPROCESSOR_CANCEL_MEDIA_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_cancel_media_task(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIAPROCESSOR_PROBE_CAPABILITIES_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIAPROCESSOR_PROBE_CAPABILITIES_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_probe_capabilities_json(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIAPROCESSOR_PROCESS_VIDEO_UPLOAD_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIAPROCESSOR_PROCESS_VIDEO_UPLOAD_JSON
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_process_video_upload_json(void
-    
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMSECURECREDENTIALSTORE_DELETE_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMSECURECREDENTIALSTORE_DELETE_CREDENTIAL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformsecurecredentialstore_delete_credential(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMSECURECREDENTIALSTORE_READ_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMSECURECREDENTIALSTORE_READ_CREDENTIAL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformsecurecredentialstore_read_credential(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMSECURECREDENTIALSTORE_WRITE_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMSECURECREDENTIALSTORE_WRITE_CREDENTIAL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformsecurecredentialstore_write_credential(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_CANCELLED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_CANCELLED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_cancelled(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_COMPLETED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_COMPLETED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_completed(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_ERROR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_ERROR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_error(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_PROGRESS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_PROGRESS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_PROGRESS_WITH_SPEED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_PROGRESS_WITH_SPEED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress_with_speed(void
-    
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_STAGE_CHANGED
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_STAGE_CHANGED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed(void
-    
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CANCEL_FAILED_REQUEST
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CANCEL_FAILED_REQUEST
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_REQUESTCLIENT_SEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_REQUESTCLIENT_SEND
+uint16_t uniffi_mp_sdk_ffi_checksum_method_requestclient_send(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CLEAR_ALL_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CLEAR_ALL_DATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CLEAR_CACHE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CLEAR_CACHE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_cache(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CLEAR_USER_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CLEAR_USER_DATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_user_data(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CREATE_BACKUP
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_CREATE_BACKUP
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_create_backup(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_DISABLE_FEATURE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_DISABLE_FEATURE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_DRAIN_FILE_RUNTIME_DIAGNOSTICS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_ATTACH_PRIVATE_RUNTIME_TO_UPDATES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_DECRYPT_PRIVATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_DECRYPT_PRIVATE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_decrypt_private(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_ENCRYPT_PRIVATE_WITH_AUTO_SESSION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_ENCRYPT_PRIVATE_WITH_AUTO_SESSION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_encrypt_private_with_auto_session(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_INIT_PRIVATE_RUNTIME
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_init_private_runtime(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_RUNTIME_CAPABILITIES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_RUNTIME_CAPABILITIES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_runtime_capabilities(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_CANDIDATES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_candidates(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_E2EE_SET_CHAT_PEER_MAPPING
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_mapping(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_ENABLE_FEATURE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_ENABLE_FEATURE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_enable_feature(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_EXPORT_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_EXPORT_DATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_export_data(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_API_VERSION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_API_VERSION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_api_version(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_AUTH_MANAGER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_AUTH_MANAGER
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_auth_manager(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_CONFIG
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_CONFIG
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_config(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_DIAGNOSTICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_DIAGNOSTICS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_diagnostics(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_ENABLED_FEATURES
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_ENABLED_FEATURES
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_FILE_MANAGER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_FILE_MANAGER
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_HEALTH_STATUS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_HEALTH_STATUS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_LIFECYCLE_STATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_LIFECYCLE_STATE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_lifecycle_state(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_NETWORK_STATS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_NETWORK_STATS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_PENDING_REQUESTS_JSON
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_PENDING_REQUESTS_JSON
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_PERFORMANCE_METRICS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_PERFORMANCE_METRICS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_SDK_VERSION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_SDK_VERSION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_sdk_version(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_STORAGE_STATS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_GET_STORAGE_STATS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_storage_stats(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IMPORT_DATA
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IMPORT_DATA
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_import_data(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_INITIALIZE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_INITIALIZE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_INITIALIZE_WITH_OPTIONS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_INITIALIZE_WITH_OPTIONS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize_with_options(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_API_COMPATIBLE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_API_COMPATIBLE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_api_compatible(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_FEATURE_ENABLED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_FEATURE_ENABLED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_feature_enabled(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_INITIALIZED
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_INITIALIZED
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_initialized(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_READY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_IS_READY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_DELETE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_DELETE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_GET
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_GET
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_SET
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_SET
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_SET_TTL
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_SET_TTL
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_SET_WITH_TTL
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_KV_SET_WITH_TTL
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_ON_APP_BACKGROUND
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_ON_APP_BACKGROUND
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_ON_APP_FOREGROUND
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_ON_APP_FOREGROUND
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_PENDING_REQUEST_COUNT
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_PENDING_REQUEST_COUNT
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RESET_TO_DEFAULTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RESET_TO_DEFAULTS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RESTART
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RESTART
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RESTORE_FROM_BACKUP
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RESTORE_FROM_BACKUP
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RETRY_ALL_FAILED_REQUESTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RETRY_ALL_FAILED_REQUESTS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RETRY_FAILED_REQUEST
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RETRY_FAILED_REQUEST
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RUN_HEALTH_CHECK
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_RUN_HEALTH_CHECK
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SET_LIFECYCLE_POLICY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SET_LIFECYCLE_POLICY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SET_UPDATE_LISTENER
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SET_UPDATE_LISTENER
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SHUTDOWN
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SHUTDOWN
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SUBSCRIBE_TO_EVENTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_SUBSCRIBE_TO_EVENTS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_TEST_CONNECTIVITY
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_TEST_CONNECTIVITY
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_TRIGGER_UPDATES_SYNC_ONCE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_TRIGGER_UPDATES_SYNC_ONCE
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_UNSUBSCRIBE_FROM_EVENTS
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_UNSUBSCRIBE_FROM_EVENTS
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_UPDATE_CONFIG
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_UPDATE_CONFIG
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_UPDATE_CONFIG_PARTIAL
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_UPDATE_CONFIG_PARTIAL
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config_partial(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_VALIDATE_CONFIGURATION
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKCLIENT_VALIDATE_CONFIGURATION
-uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkclient_validate_configuration(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKLOGSINK_LOG
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKLOGSINK_LOG
+uint16_t uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKUPDATELISTENER_ON_UPDATE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKUPDATELISTENER_ON_UPDATE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(void
-    
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_DELETE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_securestorage_delete(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_GET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_securestorage_get(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_PUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_PUT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_securestorage_put(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_CLEAR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_CLEAR
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_clear(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_DELETE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_get(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_INFO
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_info(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_QUERY
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_QUERY
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_query(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_set(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SYNC
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SYNC
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_sync(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SUBSCRIPTION_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SUBSCRIPTION_CANCEL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_subscription_cancel(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_FLUSH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_FLUSH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_flush(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_PENDING_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_PENDING_COUNT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_pending_count(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_track(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK_BATCH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK_BATCH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_track_batch(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_AVATAR_URL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_AVATAR_URL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_EMAIL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_EMAIL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_email(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_LOCALE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_locale(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_NICKNAME
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_NICKNAME
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_nickname(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_OPENID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_OPENID
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_openid(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_PHONE_NUMBER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_PHONE_NUMBER
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_phone_number(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_UNIONID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_UNIONID
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_unionid(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_resolve(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_sandbox_root(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_to_virtual(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_ANIMATIONMANAGER_NEW
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_ANIMATIONMANAGER_NEW
 uint16_t uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_AUTHMANAGER_CREATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_AUTHMANAGER_CREATE
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_authmanager_create(void
 
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_AUTHMANAGER_NEW
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_AUTHMANAGER_NEW
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILECLIENT_NEW
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILECLIENT_NEW
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_CREATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_CREATE
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_OPEN_LOCAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_OPEN_LOCAL
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_filemanager_open_local(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_IMCLIENT_CREATE
@@ -6196,22 +6470,34 @@ uint16_t uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encr
 
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_CREATE
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_CREATE
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_create(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_FOR_WIRE2
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_FOR_WIRE2
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_for_wire2(void
+
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_NEWWITHSTORAGECONFIG
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_NEWWITHSTORAGECONFIG
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig(void
-    
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MPSDKBUILDER_FOR_MAPPED_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MPSDKBUILDER_FOR_MAPPED_ACCOUNT
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_mapped_account(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MPSDKBUILDER_FOR_NATIVE_ACCOUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MPSDKBUILDER_FOR_NATIVE_ACCOUNT
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_native_account(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MPSDKBUILDER_NEW
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MPSDKBUILDER_NEW
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_new(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MP_SDK_FFI_UNIFFI_CONTRACT_VERSION
 #define UNIFFI_FFIDEF_FFI_MP_SDK_FFI_UNIFFI_CONTRACT_VERSION
 uint32_t ffi_mp_sdk_ffi_uniffi_contract_version(void
-    
+
 );
 #endif
 

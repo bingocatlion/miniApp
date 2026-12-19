@@ -107,6 +107,21 @@ struct MiniappId {
     id: Uuid,
 }
 
+/// Lists the canonical release cache keys belonging to one committed tenant.
+#[cfg(feature = "redis-cache")]
+pub(crate) fn tenant_snapshot_keys(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    TenantTx::run(conn, tenant_id, |conn| {
+        diesel::sql_query("SELECT id FROM mp_miniapp.miniapp WHERE tenant_id=$1")
+            .bind::<SqlUuid, _>(tenant_id)
+            .load::<MiniappId>(conn)
+            .map(|rows| rows.into_iter().map(|row| row.id).collect())
+            .map_err(RepositoryError::from)
+    })
+}
+
 /// Resolve a public ID or alias in the active tenant, preferring an exact public ID.
 pub fn resolve_manifest_app(
     conn: &mut PgConnection,
@@ -180,6 +195,7 @@ LEFT JOIN LATERAL (
     SELECT jsonb_object_agg(release.slot, jsonb_build_object(
         'version_code', release.version_code,
         'version_name', version.version_name,
+        'entry_path', COALESCE(NULLIF(artifact.app_config #>> '{app,entryPagePath}', ''), artifact.pages[1], ''),
         'storage_key', artifact.storage_key,
         'sha256', encode(artifact.sha256, 'hex'),
         'size', artifact.size_bytes,

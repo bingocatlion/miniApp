@@ -1,0 +1,29 @@
+{
+  "name": "@sa/materials",
+  "version": "2.3.0",
+  "typesVersions": {
+    "*": {
+      "*": [
+        "./src/*"
+      ]
+    }
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit --skipLibCheck"
+  },
+  "dependencies": {
+    "@sa/color": "workspace:*",
+    "@sa/utils": "workspace:*",
+    "simplebar-vue": "2.4.2"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "typed-css-modules": "0.9.1",
+    "vue-tsc": "^3.3.12"
+  }
+}

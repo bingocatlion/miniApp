@@ -6,13 +6,18 @@ use serde::Serialize;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+use crate::app_session::{video::VideoTask, AppVideoTask};
 #[cfg(feature = "im")]
 use crate::readiness::ConnectionState;
 use crate::{
+    app_session::AppLifetime,
     lock::Mutex,
     readiness::{AccountState, ReadinessEvent, ReadinessSubscription, ReadinessVector},
 };
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+use super::media::MediaTaskEvent;
 use super::{
     auth::{AuthBridgeEvent, AuthSnapshot, AuthSource},
     Rejection,
@@ -34,6 +39,14 @@ pub enum BridgeEvent {
         sub: String,
         seq: u64,
         payload: AuthBridgeEvent,
+    },
+    /// Progress or a final result belonging to a watched media task.
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    #[serde(rename = "event")]
+    MediaTask {
+        sub: String,
+        seq: u64,
+        payload: MediaTaskEvent,
     },
     /// The connection state of this container's authenticated IM channel.
     #[cfg(feature = "im")]
@@ -67,6 +80,9 @@ pub enum ImConnectionEvent {
 #[derive(Clone, Copy)]
 pub(crate) enum BridgeStream {
     Auth,
+    File,
+    Media,
+    P2p,
     Update,
     #[cfg(feature = "im")]
     Im,
@@ -77,6 +93,9 @@ impl BridgeStream {
     fn overflow_message(self) -> &'static str {
         match self {
             Self::Auth => "MPAuth.onEvent:fail event queue overflow",
+            Self::File => "MPFile.onEvent:fail event queue overflow",
+            Self::Media => "MPMedia.onEvent:fail event queue overflow",
+            Self::P2p => "MPP2P.onEvent:fail event queue overflow",
             Self::Update => "MPUpdate.onEvent:fail event queue overflow",
             #[cfg(feature = "im")]
             Self::Im => "MPIM.onEvent:fail event queue overflow",
@@ -89,6 +108,8 @@ enum PendingEvent {
     Auth(AuthSnapshot),
     AuthRevoked(u64),
     Readiness(ReadinessVector),
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaTask(AppVideoTask),
     #[cfg(feature = "im")]
     Connection(ConnectionState),
     #[cfg(feature = "im")]
@@ -137,6 +158,15 @@ impl PendingEvent {
                     payload: ReadinessEvent::Readiness { vector },
                 }
             }
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Self::MediaTask(task) => {
+                *seq += 1;
+                BridgeEvent::MediaTask {
+                    sub,
+                    seq: *seq,
+                    payload: MediaTaskEvent::new(task),
+                }
+            }
             #[cfg(feature = "im")]
             Self::Connection(state) => {
                 *seq += 1;
@@ -161,6 +191,27 @@ struct Watch {
     sub: String,
     seq: u64,
     queue: EventQueue,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    media_task: Option<MediaTaskWatch>,
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+struct MediaTaskWatch {
+    task: Arc<VideoTask>,
+    latest: Option<AppVideoTask>,
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+impl MediaTaskWatch {
+    /// Samples this watch's task even when it completed before the host attached.
+    fn sample(&mut self) -> Option<PendingEvent> {
+        let snapshot = self.task.current().ok()?;
+        if self.latest.as_ref() == Some(&snapshot) {
+            return None;
+        }
+        self.latest = Some(snapshot.clone());
+        Some(PendingEvent::MediaTask(snapshot))
+    }
 }
 
 const MAX_PENDING_EVENTS: usize = 256;
@@ -296,6 +347,14 @@ impl BridgeWatches {
     pub(super) fn watch(&self, initial: BridgeSnapshot) -> String {
         let sub = format!("w_{}", Uuid::now_v7());
         let mut state = self.state.lock();
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        let media_task = match &initial {
+            BridgeSnapshot::MediaTask(task) => Some(MediaTaskWatch {
+                task: task.clone(),
+                latest: None,
+            }),
+            _ => None,
+        };
         state.sample(self.stream, initial);
         let mut queue = EventQueue::default();
         if let Some(latest) = &state.latest {
@@ -305,6 +364,8 @@ impl BridgeWatches {
             sub: sub.clone(),
             seq: 0,
             queue,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            media_task,
         });
         drop(state);
         self.changed.send_replace(());
@@ -411,6 +472,10 @@ impl BridgeWatches {
             let Some(mut watch) = state.watches.pop_front() else {
                 break;
             };
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            if let Some(event) = watch.media_task.as_mut().and_then(MediaTaskWatch::sample) {
+                watch.queue.push(event);
+            }
             let packet = watch.queue.pop(self.stream, &watch.sub, &mut watch.seq);
             state.watches.push_back(watch);
             if let Some(packet) = packet {
@@ -447,11 +512,20 @@ pub struct BridgeSubscription {
 pub(super) enum BridgeSnapshot {
     Readiness(ReadinessVector),
     Auth(AuthSnapshot),
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaTask(Arc<VideoTask>),
+    Waiting,
 }
 
 pub(super) enum BridgeSource {
     Readiness(Box<ReadinessSubscription>),
     Auth(AuthSource),
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    Media {
+        lifetime: AppLifetime,
+        changes: watch::Receiver<()>,
+    },
+    Lifetime(AppLifetime),
 }
 
 impl BridgeSource {
@@ -460,6 +534,9 @@ impl BridgeSource {
         match self {
             Self::Readiness(source) => source.current().map(BridgeSnapshot::Readiness),
             Self::Auth(source) => source.current().map(BridgeSnapshot::Auth),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Self::Media { lifetime, .. } => lifetime.check().map(|()| BridgeSnapshot::Waiting),
+            Self::Lifetime(lifetime) => lifetime.check().map(|()| BridgeSnapshot::Waiting),
         }
     }
 
@@ -468,6 +545,18 @@ impl BridgeSource {
         match self {
             Self::Readiness(source) => source.next().await.map(|_| ()),
             Self::Auth(source) => source.changed().await,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Self::Media { lifetime, changes } => {
+                tokio::select! {
+                    () = lifetime.ended() => {},
+                    _ = changes.changed() => {},
+                }
+                lifetime.check()
+            }
+            Self::Lifetime(lifetime) => {
+                lifetime.ended().await;
+                lifetime.check()
+            }
         }
     }
 }

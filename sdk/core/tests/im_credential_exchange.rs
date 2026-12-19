@@ -30,7 +30,10 @@ fn should_reject_invalid_expected_gateway_before_exchange() {
             .with_expected_gateway(endpoint.parse().unwrap());
         assert!(matches!(
             result,
-            Err(mp_sdk_core::errors::SdkError::Config(_))
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+                ..
+            })
         ));
     }
 }
@@ -96,6 +99,7 @@ async fn should_pair_bearer_with_signed_device_session() {
             .unwrap()
             .1
     };
+    assert_eq!(header("x-sdk-version"), env!("CARGO_PKG_VERSION"));
     assert!(header("authorization") == format!("Bearer {}", access.expose()));
     assert!(header("x-device-session") == device.expose());
     assert_eq!(
@@ -121,8 +125,6 @@ async fn should_pair_bearer_with_signed_device_session() {
 /// Even a temporary redirect cannot forward the bound device session to another origin.
 #[tokio::test]
 async fn should_stop_when_auth_redirects() {
-    use mp_sdk_core::errors::SdkError;
-
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let redirected = TcpListener::bind("127.0.0.1:0").unwrap();
     redirected.set_nonblocking(true).unwrap();
@@ -150,9 +152,41 @@ async fn should_stop_when_auth_redirects() {
             std::future::ready(Ok(key.sign(&input).to_bytes()))
         })
         .await;
-    assert!(matches!(res, Err(SdkError::Network(message)) if message.contains("HTTP 307")));
+    assert!(
+        matches!(res, Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Network(message), .. }) if message.contains("HTTP 307"))
+    );
     assert!(
         matches!(redirected.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
     );
     peer.join().unwrap();
+}
+
+/// A standard OAuth rejection survives the IM exchange and the host error conversion.
+#[tokio::test]
+async fn should_preserve_oauth_failure_during_im_credential_exchange() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let peer = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        assert!(read_headers(&mut socket).starts_with("POST /oauth2/im:credentials HTTP/1.1\r\n"));
+        let body = r#"{"error":"slow_down","error_description":"wait before retrying",
+            "request_id":"fixture-im-request"}"#;
+        write!(socket, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    });
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let key = SigningKey::from_bytes(&[0x27; 32]);
+    let result = ImCredentialProvider::new(&origin)
+        .unwrap()
+        .exchange(device.expose(), None, &[0x46; 32], |input| {
+            std::future::ready(Ok(key.sign(&input).to_bytes()))
+        })
+        .await;
+    peer.join().unwrap();
+
+    let error = mp_sdk_core::SdkError::from(result.err().unwrap());
+    let failure = error.as_platform_error().unwrap();
+    assert_eq!(failure.code, 1005);
+    assert_eq!(failure.retry_class, mp_sdk_core::RetryClass::R2);
+    assert_eq!(failure.request_id.as_deref(), Some("fixture-im-request"));
+    assert!(error.is_retryable());
 }

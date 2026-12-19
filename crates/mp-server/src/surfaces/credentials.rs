@@ -10,7 +10,8 @@
 
 use crate::errors::{ErrorCode, JsonApiError};
 use crate::middleware::rate_limit::{CredentialKind as RateLimitKind, RateLimitCredential};
-use actix_web::{http::header, HttpMessage, HttpRequest};
+use crate::monitoring::SystemMetrics;
+use actix_web::{http::header, web::Data, HttpMessage, HttpRequest};
 use futures_util::future::LocalBoxFuture;
 use mp_contract::server::Handle;
 use mp_contract::MethodSpec;
@@ -127,6 +128,21 @@ pub trait CredentialVerifier: Send + Sync + 'static {
     }
 }
 
+/// Observe manifest token rejections without exporting the credential or request details.
+pub(super) fn observe_manifest_token_rejection(req: &HttpRequest, error: &JsonApiError) {
+    if error.code != ErrorCode::ManifestTokenInvalid {
+        return;
+    }
+    if let Some(metrics) = req.app_data::<Data<SystemMetrics>>() {
+        let reason = error
+            .details
+            .as_ref()
+            .and_then(|details| details.get("reason"))
+            .and_then(serde_json::Value::as_str);
+        metrics.record_manifest_token_failure(reason);
+    }
+}
+
 /// Handler decorator: credential presence check, verification, then the inner handler.
 #[derive(Clone)]
 pub struct WithCredential<H> {
@@ -154,25 +170,28 @@ where
         body: M::Req,
     ) -> Result<M::Resp, JsonApiError> {
         let kind = self.verifier.kind();
-        if !kind.is_present(&req) {
+        let result = if !kind.is_present(&req) {
             tracing::debug!(?kind, method = M::ID, "credential missing");
             if kind == CredentialKind::ManifestToken {
-                return Err(JsonApiError::manifest_token_invalid("invalid"));
+                Err(JsonApiError::manifest_token_invalid("invalid"))
+            } else {
+                Err(JsonApiError::new(kind.missing_code()))
             }
-            return Err(JsonApiError::new(kind.missing_code()));
-        }
-        let credential = self
-            .verifier
-            .verify_detailed(&req)
-            .await
-            .inspect_err(|error| {
-                tracing::debug!(
-                    ?kind,
-                    method = M::ID,
-                    code = error.code.code(),
-                    "credential rejected"
-                );
-            })?;
+        } else {
+            self.verifier
+                .verify_detailed(&req)
+                .await
+                .inspect_err(|error| {
+                    tracing::debug!(
+                        ?kind,
+                        method = M::ID,
+                        code = error.code.code(),
+                        "credential rejected"
+                    );
+                })
+        };
+        let credential =
+            result.inspect_err(|error| observe_manifest_token_rejection(&req, error))?;
         tracing::debug!(?kind, method = M::ID, subject = %credential.subject, "credential accepted");
         if let Some(rate_limit_credential) = rate_limit_credential(&credential) {
             let mut extensions = req.extensions_mut();

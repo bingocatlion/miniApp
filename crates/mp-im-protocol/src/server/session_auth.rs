@@ -561,6 +561,11 @@ impl Wire2SessionAuth {
         self.detach_with_gate(connection_id, session, ResumeGate::Pending)
     }
 
+    /// Removes the attached token without persisting resume state for the revoked socket.
+    pub fn discard_resume_attachment(&self, connection_id: &str) {
+        self.resume.take_attachment(connection_id);
+    }
+
     /// Detaches a bound connection with the role and live-delivery state saved at close.
     pub fn detach_with_gate(
         &self,

@@ -63,7 +63,7 @@ impl CancellationToken {
 
     /// Check if cancellation has been requested
     pub fn is_cancelled(&self) -> bool {
-        self.tx.receiver_count() > 0 && self.tx.len() > 0
+        self.tx.receiver_count() > 0 && !self.tx.is_empty()
     }
 }
 
@@ -229,7 +229,7 @@ impl EnhancedFileClient {
             uploaded = chunk_end;
 
             // Report progress every 64KB or 100ms
-            if uploaded % chunk_size == 0 || last_update.elapsed() >= update_interval {
+            if uploaded.is_multiple_of(chunk_size) || last_update.elapsed() >= update_interval {
                 if let Some(ref callback) = progress_callback {
                     callback.on_progress(uploaded, total);
                 }
@@ -327,7 +327,7 @@ impl EnhancedFileClient {
             downloaded = chunk_end;
 
             // Report progress every 64KB or 100ms
-            if downloaded % chunk_size == 0 || last_update.elapsed() >= update_interval {
+            if downloaded.is_multiple_of(chunk_size) || last_update.elapsed() >= update_interval {
                 if let Some(ref callback) = progress_callback {
                     callback.on_progress(downloaded, total);
                 }

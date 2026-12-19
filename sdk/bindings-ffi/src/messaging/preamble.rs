@@ -1,4 +1,5 @@
 use crate::auth::AuthManager;
+use crate::runtime::InstanceRuntime;
 use crate::error::FfiResult;
 use crate::helpers::{
     CoreUpdateListenerAdapter, DialogPeerType, E2eePrivateStoreBackendType, NetworkStats,
@@ -83,7 +84,7 @@ fn optional_dialog_summary_to_json(
     value: Option<mp_sdk_core::sdk_api::SdkDialogSummary>,
 ) -> FfiResult<String> {
     let payload = value.map(dialog_summary_json).unwrap_or(JsonValue::Null);
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 fn dialog_page_to_json(value: mp_sdk_core::sdk_api::SdkDialogPage) -> FfiResult<String> {
@@ -94,7 +95,7 @@ fn dialog_page_to_json(value: mp_sdk_core::sdk_api::SdkDialogPage) -> FfiResult<
         "offset": value.offset,
         "next_offset": value.next_offset,
     });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 fn method_name(method_id: i32) -> &'static str {
@@ -281,18 +282,18 @@ fn text_auth_api_response_result(
 ) -> Result<Vec<u8>, CoreSessionError> {
     match response.result {
         Some(api_response::Result::Data(data)) if response.success => Ok(data),
-        Some(api_response::Result::Error(error)) => Err(CoreSessionError::Api {
-            code: error.code,
-            message: error.message,
-        }),
-        Some(api_response::Result::Data(_)) => Err(CoreSessionError::Api {
-            code: 500,
-            message: format!("{method} returned data with success=false"),
-        }),
-        None => Err(CoreSessionError::Api {
-            code: 500,
-            message: format!("{method} failed without an API error payload"),
-        }),
+        Some(api_response::Result::Error(error)) => Err(mp_sdk_core::SdkError::api_failure(
+             error.code,
+             error.message,
+        )),
+        Some(api_response::Result::Data(_)) => Err(mp_sdk_core::SdkError::api_failure(
+             500,
+             format!("{method} returned data with success=false"),
+        )),
+        None => Err(mp_sdk_core::SdkError::api_failure(
+             500,
+             format!("{method} failed without an API error payload"),
+        )),
     }
 }
 
@@ -432,7 +433,7 @@ mod text_auth_response_tests {
         };
 
         let error = text_auth_api_response_result("channels.reportSpam", response).unwrap_err();
-        assert!(matches!(error, CoreSessionError::Api { code: 501, .. }));
+        assert!(matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 501, .. }, .. }));
     }
 
     #[test]
@@ -495,19 +496,19 @@ pub(crate) fn parse_auth_json_token(
             "AUTH_JSON_PTS_TOTAL_LIMIT token must use AUTH_JSON_PTS_TOTAL_LIMIT:<limit>:<json>"
                 .to_string(),
         );
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     };
     let limit = limit.parse::<i32>().map_err(|err| {
         crate::error::set_last_error_detail(format!(
             "AUTH_JSON_PTS_TOTAL_LIMIT limit must be an integer: {err}"
         ));
-        crate::error::SdkError::InvalidInput
+        crate::error::SdkError::invalid_input()
     })?;
     if limit <= 0 {
         crate::error::set_last_error_detail(
             "AUTH_JSON_PTS_TOTAL_LIMIT limit must be positive".to_string(),
         );
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     Ok(Some((auth_json, Some(limit))))
 }
@@ -614,6 +615,7 @@ pub(crate) fn ffi_updates_storage_backend(
     backend
 }
 
+#[cfg(feature = "legacy-client")]
 pub(crate) fn feed_compat_usage_stats_snapshot() -> (u64, u64, u64) {
     let send_calls = FEED_COMPAT_SEND_MEDIA_CALLS.load(Ordering::Relaxed);
     let forward_calls = FEED_COMPAT_FORWARD_CALLS.load(Ordering::Relaxed);
@@ -883,7 +885,7 @@ impl SdkDialogId {
         if !expected_key.is_empty() {
             return expected_key
                 .parse()
-                .map_err(|_| crate::error::SdkError::InvalidInput);
+                .map_err(|_| crate::error::SdkError::invalid_input());
         }
         let peer_type = match self.peer_type {
             DialogPeerType::User => mp_sdk_core::dialog_id::PeerType::User,
@@ -972,14 +974,14 @@ impl TryFrom<mp_sdk_core::sdk_api::SdkDialogPage> for SdkDialogPage {
                 .map(SdkDialogSummary::from)
                 .collect(),
             folder_id: value.folder_id,
-            limit: u32::try_from(value.limit).map_err(|_| crate::error::SdkError::InvalidInput)?,
+            limit: u32::try_from(value.limit).map_err(|_| crate::error::SdkError::invalid_input())?,
             offset: u32::try_from(value.offset)
-                .map_err(|_| crate::error::SdkError::InvalidInput)?,
+                .map_err(|_| crate::error::SdkError::invalid_input())?,
             next_offset: value
                 .next_offset
                 .map(u32::try_from)
                 .transpose()
-                .map_err(|_| crate::error::SdkError::InvalidInput)?,
+                .map_err(|_| crate::error::SdkError::invalid_input())?,
         })
     }
 }
@@ -1002,12 +1004,12 @@ fn decode_history_cursor_offset(cursor: Option<&str>) -> FfiResult<usize> {
     let version = parts.next().unwrap_or_default();
     let offset_raw = parts.next().unwrap_or_default();
     if parts.next().is_some() || version != FFI_HISTORY_CURSOR_VERSION || offset_raw.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
 
     offset_raw
         .parse::<usize>()
-        .map_err(|_| crate::error::SdkError::InvalidInput)
+        .map_err(|_| crate::error::SdkError::invalid_input())
 }
 
 pub(crate) fn parse_user_id(raw_user_id: &str) -> Option<i64> {
@@ -1021,7 +1023,7 @@ pub(crate) fn parse_user_id(raw_user_id: &str) -> Option<i64> {
 pub(crate) fn resolve_protocol_ws_url(raw_url: &str) -> FfiResult<String> {
     let normalized = raw_url.trim().trim_end_matches('/').to_string();
     if normalized.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if normalized.starts_with("ws://") || normalized.starts_with("wss://") {
         return Ok(normalized);
@@ -1032,7 +1034,7 @@ pub(crate) fn resolve_protocol_ws_url(raw_url: &str) -> FfiResult<String> {
     if let Some(rest) = normalized.strip_prefix("https://") {
         return Ok(format!("wss://{}", rest));
     }
-    Err(crate::error::SdkError::InvalidInput)
+    Err(crate::error::SdkError::invalid_input())
 }
 
 fn sanitize_conversation_id(conversation_id: &str) -> Option<String> {
@@ -1308,43 +1310,48 @@ pub(crate) fn map_channel_session_error(error: CoreSessionError) -> crate::error
     let detail = error.to_string();
     eprintln!("[mp-sdk-ffi] channel session error: {detail}");
     crate::error::set_last_error_detail(detail);
-    match error {
-        CoreSessionError::InvalidInput(_)
-        | CoreSessionError::Validation(_)
-        | CoreSessionError::Config(_)
-        | CoreSessionError::Parse(_)
-        | CoreSessionError::Serialization(_)
-        | CoreSessionError::SerializationError(_) => crate::error::SdkError::InvalidInput,
-        CoreSessionError::Network(_)
-        | CoreSessionError::ConnectionError(_)
-        | CoreSessionError::NotConnected(_) => crate::error::SdkError::NetworkError,
-        CoreSessionError::Auth(_) => crate::error::SdkError::AuthenticationError,
-        CoreSessionError::FileOperationError(_) | CoreSessionError::Io(_) => {
-            crate::error::SdkError::FileOperationError
+    let kind = match &error.diagnostic {
+        mp_sdk_core::SdkErrorKind::InvalidInput(_)
+        | mp_sdk_core::SdkErrorKind::Validation(_)
+        | mp_sdk_core::SdkErrorKind::Config(_)
+        | mp_sdk_core::SdkErrorKind::Parse(_)
+        | mp_sdk_core::SdkErrorKind::Serialization(_)
+        | mp_sdk_core::SdkErrorKind::SerializationError(_) => crate::error::SdkErrorKind::InvalidInput,
+        mp_sdk_core::SdkErrorKind::Network(_)
+        | mp_sdk_core::SdkErrorKind::ConnectionError(_)
+        | mp_sdk_core::SdkErrorKind::NotConnected(_) => crate::error::SdkErrorKind::NetworkError,
+        mp_sdk_core::SdkErrorKind::Auth(_) => crate::error::SdkErrorKind::AuthenticationError,
+        mp_sdk_core::SdkErrorKind::FileOperationError(_) | mp_sdk_core::SdkErrorKind::Io(_) => {
+            crate::error::SdkErrorKind::FileOperationError
         }
-        CoreSessionError::OperationCancelled => crate::error::SdkError::OperationCancelled,
-        CoreSessionError::StorageError(_) => crate::error::SdkError::StorageError,
-        CoreSessionError::DatabaseError(_) => crate::error::SdkError::DatabaseError,
-        CoreSessionError::RpcTimeout => crate::error::SdkError::Timeout,
-        CoreSessionError::MigrationError { .. } => crate::error::SdkError::DatabaseError,
-        CoreSessionError::TenantIsolationViolation => crate::error::SdkError::AuthenticationError,
-        CoreSessionError::FeatureNotAvailable(_) => crate::error::SdkError::FeatureNotSupported,
-        CoreSessionError::QuotaExceeded { .. } => crate::error::SdkError::QuotaExceeded,
-        CoreSessionError::InternalError(_) => crate::error::SdkError::Internal,
-        CoreSessionError::Api { code: 501, .. } => crate::error::SdkError::ApiError501,
-        CoreSessionError::Api { .. } => crate::error::SdkError::ApiError,
-        CoreSessionError::Crypto(_)
-        | CoreSessionError::MessageError(_)
-        | CoreSessionError::Unknown(_) => crate::error::SdkError::Unknown,
-    }
+        mp_sdk_core::SdkErrorKind::OperationCancelled => crate::error::SdkErrorKind::OperationCancelled,
+        mp_sdk_core::SdkErrorKind::StorageError(_) => crate::error::SdkErrorKind::StorageError,
+        mp_sdk_core::SdkErrorKind::DatabaseError(_) => crate::error::SdkErrorKind::DatabaseError,
+        mp_sdk_core::SdkErrorKind::RpcTimeout => crate::error::SdkErrorKind::Timeout,
+        mp_sdk_core::SdkErrorKind::MigrationError { .. } => crate::error::SdkErrorKind::DatabaseError,
+        mp_sdk_core::SdkErrorKind::TenantIsolationViolation => crate::error::SdkErrorKind::AuthenticationError,
+        mp_sdk_core::SdkErrorKind::FeatureNotAvailable(_) => crate::error::SdkErrorKind::FeatureNotSupported,
+        mp_sdk_core::SdkErrorKind::QuotaExceeded { .. } => crate::error::SdkErrorKind::QuotaExceeded,
+        mp_sdk_core::SdkErrorKind::InternalError(_) => crate::error::SdkErrorKind::Internal,
+        mp_sdk_core::SdkErrorKind::Api { code: 501, .. } => crate::error::SdkErrorKind::ApiError501,
+        mp_sdk_core::SdkErrorKind::Platform if error.code == 501 => crate::error::SdkErrorKind::ApiError501,
+        mp_sdk_core::SdkErrorKind::Api { .. } | mp_sdk_core::SdkErrorKind::Platform => {
+            crate::error::SdkErrorKind::ApiError
+        }
+        mp_sdk_core::SdkErrorKind::Crypto(_)
+        | mp_sdk_core::SdkErrorKind::MessageError(_)
+        | mp_sdk_core::SdkErrorKind::Unknown(_) => crate::error::SdkErrorKind::Unknown,
+        _ => return error.into(),
+    };
+    kind.with_core_error(error)
 }
 
 fn ffi_peer_to_core_saved_dialog_peer(peer: FfiPeerId) -> FfiResult<CorePeerId> {
     match peer.peer_type {
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             Ok(CorePeerId {
                 peer_type: CorePeerType::Chat,
@@ -1354,7 +1361,7 @@ fn ffi_peer_to_core_saved_dialog_peer(peer: FfiPeerId) -> FfiResult<CorePeerId> 
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             Ok(CorePeerId {
                 peer_type: CorePeerType::Channel,
@@ -1369,7 +1376,7 @@ fn ffi_peer_to_core_dialog_filter_peer(peer: FfiPeerId) -> FfiResult<CorePeerId>
     match peer.peer_type {
         FfiPeerType::User => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             Ok(CorePeerId {
                 peer_type: CorePeerType::User,
@@ -1379,7 +1386,7 @@ fn ffi_peer_to_core_dialog_filter_peer(peer: FfiPeerId) -> FfiResult<CorePeerId>
         }
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             Ok(CorePeerId {
                 peer_type: CorePeerType::Chat,
@@ -1389,7 +1396,7 @@ fn ffi_peer_to_core_dialog_filter_peer(peer: FfiPeerId) -> FfiResult<CorePeerId>
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             Ok(CorePeerId {
                 peer_type: CorePeerType::Channel,
@@ -1414,25 +1421,25 @@ async fn send_feed_media_impl(
     source_message_id: Option<i64>,
 ) -> FfiResult<String> {
     if channel_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if channel_access_hash == 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if feed_id.trim().is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if source_channel_id.is_some() ^ source_message_id.is_some() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if source_channel_id.is_some_and(|value| value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if source_message_id.is_some_and(|value| value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let feed_content_kind = FeedContentKindValue::try_from(content_kind)
-        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+        .map_err(|_| crate::error::SdkError::invalid_input())?;
     let session = ChannelSession::new(
         channel_id,
         0,
@@ -1458,6 +1465,7 @@ async fn send_feed_media_impl(
         .map_err(map_channel_session_error)
 }
 
+#[cfg(feature = "legacy-client")]
 pub(crate) async fn send_feed_media_for_dart_c_abi(
     channel_id: i64,
     channel_access_hash: i64,
@@ -1493,22 +1501,22 @@ async fn forward_messages_from_channel_impl(
     message_ids: Vec<i64>,
 ) -> FfiResult<String> {
     if from_channel_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if from_access_hash == 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if to_channel_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if to_access_hash == 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if message_ids.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if message_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = ChannelSession::new(
         to_channel_id,
@@ -1532,12 +1540,12 @@ async fn forward_messages_from_channel_impl(
 
 async fn send_message_to_peer_impl(peer: FfiPeerId, content: String) -> FfiResult<String> {
     if content.trim().is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1548,7 +1556,7 @@ async fn send_message_to_peer_impl(peer: FfiPeerId, content: String) -> FfiResul
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1563,7 +1571,7 @@ async fn send_message_to_peer_impl(peer: FfiPeerId, content: String) -> FfiResul
                 .map(|request_id| request_id.to_string())
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -1573,12 +1581,12 @@ async fn edit_peer_message_impl(
     new_content: String,
 ) -> FfiResult<()> {
     if message_id <= 0 || new_content.trim().is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1588,7 +1596,7 @@ async fn edit_peer_message_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1602,7 +1610,7 @@ async fn edit_peer_message_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -1612,12 +1620,12 @@ async fn delete_peer_messages_impl(
     revoke: bool,
 ) -> FfiResult<()> {
     if message_ids.is_empty() || message_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1627,7 +1635,7 @@ async fn delete_peer_messages_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1641,18 +1649,18 @@ async fn delete_peer_messages_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
 async fn read_peer_history_impl(peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
     if max_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1662,7 +1670,7 @@ async fn read_peer_history_impl(peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1676,18 +1684,18 @@ async fn read_peer_history_impl(peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
 async fn read_peer_message_contents_impl(peer: FfiPeerId, message_ids: Vec<i64>) -> FfiResult<()> {
     if message_ids.is_empty() || message_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1697,7 +1705,7 @@ async fn read_peer_message_contents_impl(peer: FfiPeerId, message_ids: Vec<i64>)
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1711,18 +1719,18 @@ async fn read_peer_message_contents_impl(peer: FfiPeerId, message_ids: Vec<i64>)
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
 async fn received_peer_messages_impl(peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
     if max_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1732,7 +1740,7 @@ async fn received_peer_messages_impl(peer: FfiPeerId, max_id: i64) -> FfiResult<
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1746,7 +1754,7 @@ async fn received_peer_messages_impl(peer: FfiPeerId, max_id: i64) -> FfiResult<
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -1754,7 +1762,7 @@ async fn set_peer_typing_impl(peer: FfiPeerId, is_typing: bool) -> FfiResult<()>
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1764,7 +1772,7 @@ async fn set_peer_typing_impl(peer: FfiPeerId, is_typing: bool) -> FfiResult<()>
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1778,7 +1786,7 @@ async fn set_peer_typing_impl(peer: FfiPeerId, is_typing: bool) -> FfiResult<()>
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -1788,12 +1796,12 @@ async fn get_peer_message_views_impl(
     increment: bool,
 ) -> FfiResult<Vec<i32>> {
     if message_ids.is_empty() || message_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1803,7 +1811,7 @@ async fn get_peer_message_views_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1817,7 +1825,7 @@ async fn get_peer_message_views_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -1827,12 +1835,12 @@ async fn get_peer_message_views_summary_impl(
     increment: bool,
 ) -> FfiResult<String> {
     if message_ids.is_empty() || message_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1842,7 +1850,7 @@ async fn get_peer_message_views_summary_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1856,9 +1864,9 @@ async fn get_peer_message_views_summary_impl(
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_replies_count_impl(
@@ -1868,12 +1876,12 @@ async fn get_peer_replies_count_impl(
     offset_id: i32,
 ) -> FfiResult<i32> {
     if msg_id <= 0 || limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1883,7 +1891,7 @@ async fn get_peer_replies_count_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1897,7 +1905,7 @@ async fn get_peer_replies_count_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -1908,12 +1916,12 @@ async fn get_peer_replies_summary_impl(
     offset_id: i32,
 ) -> FfiResult<String> {
     if msg_id <= 0 || limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1923,7 +1931,7 @@ async fn get_peer_replies_summary_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1937,19 +1945,19 @@ async fn get_peer_replies_summary_impl(
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_discussion_unread_count_impl(peer: FfiPeerId, msg_id: i64) -> FfiResult<i32> {
     if msg_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1959,7 +1967,7 @@ async fn get_peer_discussion_unread_count_impl(peer: FfiPeerId, msg_id: i64) -> 
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -1973,18 +1981,18 @@ async fn get_peer_discussion_unread_count_impl(peer: FfiPeerId, msg_id: i64) -> 
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
 async fn get_peer_discussion_summary_impl(peer: FfiPeerId, msg_id: i64) -> FfiResult<String> {
     if msg_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let summary = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -1994,7 +2002,7 @@ async fn get_peer_discussion_summary_impl(peer: FfiPeerId, msg_id: i64) -> FfiRe
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2008,9 +2016,9 @@ async fn get_peer_discussion_summary_impl(peer: FfiPeerId, msg_id: i64) -> FfiRe
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summary).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summary).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_unread_mentions_count_impl(
@@ -2020,12 +2028,12 @@ async fn get_peer_unread_mentions_count_impl(
     top_msg_id: Option<i32>,
 ) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2035,7 +2043,7 @@ async fn get_peer_unread_mentions_count_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2049,7 +2057,7 @@ async fn get_peer_unread_mentions_count_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2060,12 +2068,12 @@ async fn get_peer_unread_mentions_summary_impl(
     top_msg_id: Option<i32>,
 ) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2075,7 +2083,7 @@ async fn get_peer_unread_mentions_summary_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2089,9 +2097,9 @@ async fn get_peer_unread_mentions_summary_impl(
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_recent_locations_count_impl(
@@ -2100,12 +2108,12 @@ async fn get_peer_recent_locations_count_impl(
     hash: i64,
 ) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2115,7 +2123,7 @@ async fn get_peer_recent_locations_count_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2129,7 +2137,7 @@ async fn get_peer_recent_locations_count_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2139,12 +2147,12 @@ async fn get_peer_recent_locations_summary_impl(
     hash: i64,
 ) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2154,7 +2162,7 @@ async fn get_peer_recent_locations_summary_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2168,16 +2176,16 @@ async fn get_peer_recent_locations_summary_impl(
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_settings_related_count_impl(peer: FfiPeerId) -> FfiResult<i32> {
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2187,7 +2195,7 @@ async fn get_peer_settings_related_count_impl(peer: FfiPeerId) -> FfiResult<i32>
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2201,7 +2209,7 @@ async fn get_peer_settings_related_count_impl(peer: FfiPeerId) -> FfiResult<i32>
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2209,7 +2217,7 @@ async fn get_peer_settings_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
     let summary = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2219,7 +2227,7 @@ async fn get_peer_settings_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2233,16 +2241,16 @@ async fn get_peer_settings_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summary).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summary).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_dialogs_count_impl(peer: FfiPeerId) -> FfiResult<i32> {
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2252,7 +2260,7 @@ async fn get_peer_dialogs_count_impl(peer: FfiPeerId) -> FfiResult<i32> {
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2266,7 +2274,7 @@ async fn get_peer_dialogs_count_impl(peer: FfiPeerId) -> FfiResult<i32> {
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2274,7 +2282,7 @@ async fn get_peer_dialogs_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2284,7 +2292,7 @@ async fn get_peer_dialogs_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2298,9 +2306,9 @@ async fn get_peer_dialogs_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_dialog_filters_count_impl() -> FfiResult<i32> {
@@ -2325,7 +2333,7 @@ async fn get_dialog_filters_summary_impl() -> FfiResult<String> {
         .messages_get_dialog_filters_summary()
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_suggested_dialog_filters_summary_impl() -> FfiResult<String> {
@@ -2334,12 +2342,12 @@ async fn get_suggested_dialog_filters_summary_impl() -> FfiResult<String> {
         .messages_get_suggested_dialog_filters_summary()
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn remove_dialog_filter_impl(id: i32) -> FfiResult<bool> {
     if id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2350,7 +2358,7 @@ async fn remove_dialog_filter_impl(id: i32) -> FfiResult<bool> {
 
 async fn update_dialog_filters_order_impl(order: Vec<i32>) -> FfiResult<bool> {
     if order.is_empty() || order.iter().any(|id| *id <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2498,7 +2506,7 @@ async fn get_peer_dialog_unread_marks_count_impl(peer: FfiPeerId) -> FfiResult<i
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2508,7 +2516,7 @@ async fn get_peer_dialog_unread_marks_count_impl(peer: FfiPeerId) -> FfiResult<i
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2522,7 +2530,7 @@ async fn get_peer_dialog_unread_marks_count_impl(peer: FfiPeerId) -> FfiResult<i
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2540,14 +2548,14 @@ async fn get_dialog_unread_marks_summary_impl() -> FfiResult<String> {
         .messages_get_dialog_unread_marks_summary(None)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_dialog_unread_marks_summary_impl(peer: FfiPeerId) -> FfiResult<String> {
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2557,7 +2565,7 @@ async fn get_peer_dialog_unread_marks_summary_impl(peer: FfiPeerId) -> FfiResult
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2571,16 +2579,16 @@ async fn get_peer_dialog_unread_marks_summary_impl(peer: FfiPeerId) -> FfiResult
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn mark_peer_dialog_unread_impl(peer: FfiPeerId, unread: bool) -> FfiResult<bool> {
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2590,7 +2598,7 @@ async fn mark_peer_dialog_unread_impl(peer: FfiPeerId, unread: bool) -> FfiResul
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2604,7 +2612,7 @@ async fn mark_peer_dialog_unread_impl(peer: FfiPeerId, unread: bool) -> FfiResul
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2614,25 +2622,25 @@ async fn get_chat_list_summary_impl(
     query: Option<String>,
 ) -> FfiResult<String> {
     if page <= 0 || page_size <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if query
         .as_deref()
         .is_some_and(|value| value.trim().is_empty())
     {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summary = session
         .chat_get_list_summary(page, page_size, query)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summary).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summary).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn delete_chat_impl(chat_id: i64, hard_delete: Option<bool>) -> FfiResult<bool> {
     if chat_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2650,7 +2658,7 @@ async fn update_chat_settings_impl(
     archived: Option<bool>,
 ) -> FfiResult<bool> {
     if chat_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if title
         .as_deref()
@@ -2659,7 +2667,7 @@ async fn update_chat_settings_impl(
             .as_deref()
             .is_some_and(|value| value.trim().is_empty())
     {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2674,12 +2682,12 @@ async fn get_peer_saved_dialogs_count_impl(
     hash: i64,
 ) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2689,7 +2697,7 @@ async fn get_peer_saved_dialogs_count_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2703,7 +2711,7 @@ async fn get_peer_saved_dialogs_count_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2711,7 +2719,7 @@ async fn get_peer_saved_dialogs_by_id_count_impl(peer: FfiPeerId) -> FfiResult<i
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2721,7 +2729,7 @@ async fn get_peer_saved_dialogs_by_id_count_impl(peer: FfiPeerId) -> FfiResult<i
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2735,7 +2743,7 @@ async fn get_peer_saved_dialogs_by_id_count_impl(peer: FfiPeerId) -> FfiResult<i
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -2743,7 +2751,7 @@ async fn get_peer_saved_dialogs_by_id_summary_impl(peer: FfiPeerId) -> FfiResult
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2753,7 +2761,7 @@ async fn get_peer_saved_dialogs_by_id_summary_impl(peer: FfiPeerId) -> FfiResult
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2767,9 +2775,9 @@ async fn get_peer_saved_dialogs_by_id_summary_impl(peer: FfiPeerId) -> FfiResult
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_peer_saved_dialogs_summary_impl(
@@ -2778,12 +2786,12 @@ async fn get_peer_saved_dialogs_summary_impl(
     hash: i64,
 ) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let summaries = match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -2793,7 +2801,7 @@ async fn get_peer_saved_dialogs_summary_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -2807,26 +2815,26 @@ async fn get_peer_saved_dialogs_summary_impl(
                 .await
                 .map_err(map_channel_session_error)?
         }
-        FfiPeerType::User => return Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => return Err(crate::error::SdkError::feature_not_supported()),
     };
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_saved_dialogs_summary_impl(limit: i32, hash: i64) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_saved_dialogs_summary(limit, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_saved_dialogs_count_impl(limit: i32, hash: i64) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2849,7 +2857,7 @@ async fn get_pinned_saved_dialogs_summary_impl() -> FfiResult<String> {
         .messages_get_pinned_saved_dialogs_summary()
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn toggle_peer_saved_dialog_pin_impl(peer: FfiPeerId, pinned: bool) -> FfiResult<bool> {
@@ -2880,7 +2888,7 @@ async fn search_sticker_sets_count_impl(
 ) -> FfiResult<i32> {
     let q = query.trim().to_string();
     if q.chars().count() > 256 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2896,14 +2904,14 @@ async fn search_sticker_sets_summary_impl(
 ) -> FfiResult<String> {
     let q = query.trim().to_string();
     if q.chars().count() > 256 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let account = AccountSession::new(0);
     let summaries = account
         .messages_search_sticker_sets_summary(q, exclude_featured, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn clear_recent_stickers_impl(attached: bool) -> FfiResult<bool> {
@@ -2936,7 +2944,7 @@ async fn get_recent_stickers_summary_impl(attached: bool, hash: i64) -> FfiResul
         .messages_get_recent_stickers_summary(attached, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_all_stickers_count_impl(hash: i64) -> FfiResult<i32> {
@@ -2953,13 +2961,13 @@ async fn get_all_stickers_summary_impl(hash: i64) -> FfiResult<String> {
         .messages_get_all_stickers_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_sticker_set_documents_count_impl(short_name: String, hash: i32) -> FfiResult<i32> {
     let normalized = short_name.trim().to_string();
     if normalized.is_empty() || normalized.chars().count() > 256 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -2974,14 +2982,14 @@ async fn get_sticker_set_documents_summary_impl(
 ) -> FfiResult<String> {
     let normalized = short_name.trim().to_string();
     if normalized.is_empty() || normalized.chars().count() > 256 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_sticker_set_documents_summary_by_short_name(normalized, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_saved_gifs_count_impl(hash: i64) -> FfiResult<i32> {
@@ -2998,7 +3006,7 @@ async fn get_saved_gifs_summary_impl(hash: i64) -> FfiResult<String> {
         .messages_get_saved_gifs_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_faved_stickers_count_impl(hash: i64) -> FfiResult<i32> {
@@ -3015,7 +3023,7 @@ async fn get_faved_stickers_summary_impl(hash: i64) -> FfiResult<String> {
         .messages_get_faved_stickers_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn save_recent_sticker_impl(
@@ -3025,7 +3033,7 @@ async fn save_recent_sticker_impl(
     unsave: bool,
 ) -> FfiResult<bool> {
     if document_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3044,7 +3052,7 @@ async fn get_attached_stickers_count_impl(
     document_access_hash: i64,
 ) -> FfiResult<i32> {
     if document_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3058,14 +3066,14 @@ async fn get_attached_stickers_summary_impl(
     document_access_hash: i64,
 ) -> FfiResult<String> {
     if document_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_attached_stickers_summary_by_document(document_id, document_access_hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_featured_stickers_count_impl(hash: i64) -> FfiResult<i32> {
@@ -3082,7 +3090,7 @@ async fn get_featured_stickers_summary_impl(hash: i64) -> FfiResult<String> {
         .messages_get_featured_stickers_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_old_featured_stickers_count_impl(
@@ -3091,7 +3099,7 @@ async fn get_old_featured_stickers_count_impl(
     hash: i64,
 ) -> FfiResult<i32> {
     if offset < 0 || limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3106,14 +3114,14 @@ async fn get_old_featured_stickers_summary_impl(
     hash: i64,
 ) -> FfiResult<String> {
     if offset < 0 || limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_old_featured_stickers_summary(offset, limit, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_archived_stickers_count_impl(
@@ -3123,7 +3131,7 @@ async fn get_archived_stickers_count_impl(
     limit: i32,
 ) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3139,22 +3147,22 @@ async fn get_archived_stickers_summary_impl(
     limit: i32,
 ) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_archived_stickers_summary(masks, emojis, offset_id, limit)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn read_featured_stickers_impl(sticker_set_ids: Vec<i64>) -> FfiResult<bool> {
     if sticker_set_ids.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     if sticker_set_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3177,7 +3185,7 @@ async fn get_mask_stickers_summary_impl(hash: i64) -> FfiResult<String> {
         .messages_get_mask_stickers_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_emoji_stickers_count_impl(hash: i64) -> FfiResult<i32> {
@@ -3194,7 +3202,7 @@ async fn get_emoji_stickers_summary_impl(hash: i64) -> FfiResult<String> {
         .messages_get_emoji_stickers_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_featured_emoji_stickers_count_impl(hash: i64) -> FfiResult<i32> {
@@ -3211,12 +3219,12 @@ async fn get_featured_emoji_stickers_summary_impl(hash: i64) -> FfiResult<String
         .messages_get_featured_emoji_stickers_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_custom_emoji_documents_count_impl(document_ids: Vec<i64>) -> FfiResult<i32> {
     if document_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3227,14 +3235,14 @@ async fn get_custom_emoji_documents_count_impl(document_ids: Vec<i64>) -> FfiRes
 
 async fn get_custom_emoji_documents_summary_impl(document_ids: Vec<i64>) -> FfiResult<String> {
     if document_ids.iter().any(|value| *value <= 0) {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_custom_emoji_documents_summary(document_ids)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_emoji_groups_count_impl(hash: i32) -> FfiResult<i32> {
@@ -3251,7 +3259,7 @@ async fn get_emoji_groups_summary_impl(hash: i32) -> FfiResult<String> {
         .messages_get_emoji_groups_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_emoji_status_groups_count_impl(hash: i32) -> FfiResult<i32> {
@@ -3268,12 +3276,12 @@ async fn get_emoji_status_groups_summary_impl(hash: i32) -> FfiResult<String> {
         .messages_get_emoji_status_groups_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_top_reactions_count_impl(limit: i32, hash: i64) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3284,19 +3292,19 @@ async fn get_top_reactions_count_impl(limit: i32, hash: i64) -> FfiResult<i32> {
 
 async fn get_top_reactions_summary_impl(limit: i32, hash: i64) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_top_reactions_summary(limit, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_recent_reactions_count_impl(limit: i32, hash: i64) -> FfiResult<i32> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3307,14 +3315,14 @@ async fn get_recent_reactions_count_impl(limit: i32, hash: i64) -> FfiResult<i32
 
 async fn get_recent_reactions_summary_impl(limit: i32, hash: i64) -> FfiResult<String> {
     if limit <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_get_recent_reactions_summary(limit, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_default_tag_reactions_count_impl(hash: i64) -> FfiResult<i32> {
@@ -3331,7 +3339,7 @@ async fn get_default_tag_reactions_summary_impl(hash: i64) -> FfiResult<String> 
         .messages_get_default_tag_reactions_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn get_emoji_profile_photo_groups_count_impl(hash: i32) -> FfiResult<i32> {
@@ -3348,12 +3356,12 @@ async fn get_emoji_profile_photo_groups_summary_impl(hash: i32) -> FfiResult<Str
         .messages_get_emoji_profile_photo_groups_summary(hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn search_custom_emoji_count_impl(emoticon: String, hash: i64) -> FfiResult<i32> {
     if emoticon.trim().is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3364,14 +3372,14 @@ async fn search_custom_emoji_count_impl(emoticon: String, hash: i64) -> FfiResul
 
 async fn search_custom_emoji_summary_impl(emoticon: String, hash: i64) -> FfiResult<String> {
     if emoticon.trim().is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     let summaries = session
         .messages_search_custom_emoji_summary(emoticon, hash)
         .await
         .map_err(map_channel_session_error)?;
-    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&summaries).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn clear_all_drafts_impl() -> FfiResult<bool> {
@@ -3389,11 +3397,11 @@ async fn upload_encrypted_file_impl(
     key_fingerprint: i32,
 ) -> FfiResult<String> {
     if encrypted_chat_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let normalized_backend_file_id = backend_file_id.trim().to_string();
     if normalized_backend_file_id.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     let session = AccountSession::new(0);
     session
@@ -3412,7 +3420,7 @@ async fn read_peer_mentions_impl(peer: FfiPeerId, top_msg_id: Option<i32>) -> Ff
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -3422,7 +3430,7 @@ async fn read_peer_mentions_impl(peer: FfiPeerId, top_msg_id: Option<i32>) -> Ff
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -3436,7 +3444,7 @@ async fn read_peer_mentions_impl(peer: FfiPeerId, top_msg_id: Option<i32>) -> Ff
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -3446,12 +3454,12 @@ async fn read_peer_discussion_impl(
     read_max_id: i64,
 ) -> FfiResult<bool> {
     if msg_id <= 0 || read_max_id <= 0 {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     match peer.peer_type {
         FfiPeerType::Chat => {
             if peer.id <= 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = GroupSession::new(peer.id, 0, format!("chat-{}", peer.id), 1);
             session
@@ -3461,7 +3469,7 @@ async fn read_peer_discussion_impl(
         }
         FfiPeerType::Channel => {
             if peer.id <= 0 || peer.access_hash == 0 {
-                return Err(crate::error::SdkError::InvalidInput);
+                return Err(crate::error::SdkError::invalid_input());
             }
             let session = ChannelSession::new(
                 peer.id,
@@ -3475,7 +3483,7 @@ async fn read_peer_discussion_impl(
                 .await
                 .map_err(map_channel_session_error)
         }
-        FfiPeerType::User => Err(crate::error::SdkError::FeatureNotSupported),
+        FfiPeerType::User => Err(crate::error::SdkError::feature_not_supported()),
     }
 }
 
@@ -3489,11 +3497,11 @@ fn parse_e2ee_one_time_prekeys_json(
     prekeys_json: &str,
 ) -> FfiResult<Vec<im_protocol::protocol::E2eeOneTimePreKey>> {
     let parsed_prekeys = serde_json::from_str::<Vec<FfiE2eeOneTimePreKeyInput>>(prekeys_json)
-        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+        .map_err(|_| crate::error::SdkError::invalid_input())?;
     let mut prekeys = Vec::with_capacity(parsed_prekeys.len());
     for value in parsed_prekeys {
         if value.public_key.len() != 32 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         prekeys.push(im_protocol::protocol::E2eeOneTimePreKey {
             key_id: value.key_id,
@@ -3525,7 +3533,7 @@ async fn e2ee_upload_identity_key_impl(
         "success": response.success,
         "replaced_existing": response.replaced_existing,
     });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn e2ee_check_identity_key_impl() -> FfiResult<String> {
@@ -3538,7 +3546,7 @@ async fn e2ee_check_identity_key_impl() -> FfiResult<String> {
         "exists": response.exists,
         "registration_id": response.registration_id,
     });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn e2ee_upload_signed_prekey_impl(
@@ -3562,7 +3570,7 @@ async fn e2ee_upload_signed_prekey_impl(
         .await
         .map_err(map_channel_session_error)?;
     let payload = serde_json::json!({ "success": response.success });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn e2ee_upload_one_time_prekeys_impl(
@@ -3583,7 +3591,7 @@ async fn e2ee_upload_one_time_prekeys_impl(
         "success": response.success,
         "total_remaining": response.total_remaining,
     });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn e2ee_get_key_bundle_impl(user_id: i64, device_id: Option<String>) -> FfiResult<String> {
@@ -3621,7 +3629,7 @@ async fn e2ee_get_key_bundle_impl(user_id: i64, device_id: Option<String>) -> Ff
         })
         .collect::<Vec<_>>();
     let payload = serde_json::json!({ "bundles": bundles });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn e2ee_get_prekey_count_impl(device_id: String) -> FfiResult<String> {
@@ -3631,7 +3639,7 @@ async fn e2ee_get_prekey_count_impl(device_id: String) -> FfiResult<String> {
         .await
         .map_err(map_channel_session_error)?;
     let payload = serde_json::json!({ "count": response.count });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 async fn e2ee_get_devices_impl(user_id: Option<i64>) -> FfiResult<String> {
@@ -3653,13 +3661,13 @@ async fn e2ee_get_devices_impl(user_id: Option<i64>) -> FfiResult<String> {
         })
         .collect::<Vec<_>>();
     let payload = serde_json::json!({ "devices": devices });
-    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 fn map_slow_mode(seconds: i32) -> FfiResult<SlowMode> {
     match seconds {
         0 | 10 | 30 | 60 | 300 | 900 | 3600 => Ok(SlowMode::from_seconds(seconds)),
-        _ => Err(crate::error::SdkError::InvalidInput),
+        _ => Err(crate::error::SdkError::invalid_input()),
     }
 }
 
@@ -3737,7 +3745,7 @@ fn decode_raw_request<T: ProstMessage + Default>(
     _method: &str,
     request_bytes: &[u8],
 ) -> FfiResult<T> {
-    T::decode(request_bytes).map_err(|_| crate::error::SdkError::SerializationError)
+    T::decode(request_bytes).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 fn encode_raw_response<T: ProstMessage>(_method: &str, response: &T) -> FfiResult<Vec<u8>> {

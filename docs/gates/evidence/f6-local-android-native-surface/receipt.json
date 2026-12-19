@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-02",
+  "sourceRevision": "02b463c0",
+  "scope": "F6 7.3 and 7.8 ARM64 Android SDK and demo packaging",
+  "rustTarget": "aarch64-linux-android",
+  "ndkVersion": "27.1.12297006",
+  "sdkMinApi": 26,
+  "features": ["android", "animation", "host", "im", "p2p-iroh"],
+  "releaseAar": {
+    "artifactSha256": "d918dfd0a9fec0c642510edfee4c309fd390d32ce829f3d94a0ad44ad857c6f3",
+    "mavenCoordinates": "co.mp:mp-sdk:0.1.0",
+    "architecture": "arm64-v8a",
+    "uniffiExportsVerified": 1181
+  },
+  "debugDemoApk": {
+    "artifactSha256": "244898284c47166c7ac174e92c726bc645f7a7246e5d3203fdb438b8a41cc969",
+    "signatureSchemeV2Verified": true
+  },
+  "packagedSdkLibrarySha256": "c23283fae902c76e5705be550a1dc1fed413cdd5210815356dc16f48b04fdfad",
+  "managementPathHits": {
+    "nativeLibrary": {"admin": 0, "tenant": 0, "dev": 0},
+    "releaseAar": {"admin": 0, "tenant": 0, "dev": 0},
+    "debugDemoApk": {"admin": 0, "tenant": 0, "dev": 0}
+  },
+  "releaseUnitTests": {"passed": 53, "failed": 0, "skippedMissingDemoVideo": 1},
+  "sdkWorkflow": "disabled_manually"
+}

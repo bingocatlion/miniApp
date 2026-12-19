@@ -48,6 +48,7 @@
         "capability": { "$ref": "#/$defs/capability" },
         "feature": { "$ref": "#/$defs/feature" },
         "implemented": { "type": "boolean" },
+        "native_only": { "type": "boolean" },
         "request": { "type": ["object", "null"], "propertyNames": { "$ref": "#/$defs/identifier" } },
         "success": { "type": "object" },
         "fail": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/identifier" } }

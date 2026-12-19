@@ -32,7 +32,7 @@ use crate::{
 };
 
 use super::{
-    credentials::{CredentialKind, WithCredential},
+    credentials::{observe_manifest_token_rejection, CredentialKind, WithCredential},
     manifest_token::{ManifestDeviceContext, ManifestTokenVerifier},
     Envelope,
 };
@@ -153,6 +153,7 @@ impl Handle<DistManifestGet> for ManifestEndpoint {
             } else {
                 JsonApiError::manifest_token_invalid("invalid")
             };
+            observe_manifest_token_rejection(&req, &error);
             return Err(ManifestError(error));
         };
         let verifier = runtime.verifier.clone();
@@ -185,7 +186,7 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
             .into_iter()
             .next()
             .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?;
-        let (tenant, host, device_id, device_hash, is_web) = {
+        let (tenant, host, device_id, device_hash, is_web, requires_entry_path) = {
             let extensions = req.extensions();
             let tenant = extensions
                 .get::<TenantContext>()
@@ -199,6 +200,7 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
                 device.device_key_id,
                 device.device_hash,
                 device.platform.as_deref() == Some("web"),
+                matches!(device.platform.as_deref(), Some("ios" | "harmony")),
             )
         };
         if let Some(limiter) = req.app_data::<web::Data<DistRateLimit>>().cloned() {
@@ -218,6 +220,14 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
         let selected = select_manifest_slot(&snapshot, &device_hash)?;
         let reported = self.0.reported_dimina(device_id).await;
         let slot = compatible_manifest_slot(&snapshot, selected, reported.as_ref())?;
+        let path = if requires_entry_path {
+            if slot.entry_path.is_empty() {
+                return Err(unavailable("release entry path"));
+            }
+            slot.entry_path.as_str()
+        } else {
+            ""
+        };
         let key =
             ObjectKey::stored_package(&slot.storage_key, snapshot.tenant_id, snapshot.miniapp_id)
                 .ok_or_else(|| unavailable("package key"))?;
@@ -253,7 +263,7 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
             schema_version: 1,
             app_id: &app_id,
             name: localized_name(&req, &snapshot),
-            path: "",
+            path,
             version_code: slot.version_code,
             version_name: &slot.version_name,
             package_url,
@@ -275,7 +285,7 @@ struct Manifest<'a> {
     schema_version: u8,
     app_id: &'a str,
     name: &'a str,
-    path: &'static str,
+    path: &'a str,
     version_code: i64,
     version_name: &'a str,
     package_url: String,

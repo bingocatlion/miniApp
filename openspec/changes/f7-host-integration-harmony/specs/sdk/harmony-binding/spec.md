@@ -61,7 +61,7 @@ Harmony 宿主 MUST 在创建 `DMPApp` 之后、启动之前调用 `registerMpEx
 - **THEN** `registerMpExtModules` 在 `launch` 之前完成，小程序首个 `MPAuth.__hello` 成功
 
 ### Requirement: DMPMap 转换不依赖 dimina JSON 方法
-ArkTS 包装层与 dimina 交换数据时 MUST 只使用 `DMPMap` 的 get / set / keys 与标准 `JSON.parse` / `JSON.stringify` 完成 JSON ⇄ `DMPMap` 转换，嵌套对象与数组往返后语义不变。
+ArkTS 包装层与 dimina 交换数据时 MUST 使用 `DMPMap` 的公开 `get`、`set`、键枚举接口与标准 `JSON.parse` / `JSON.stringify` 完成 JSON ⇄ `DMPMap` 转换。Dimina 1.8.0 通过 `toMap().keys()` 枚举键。嵌套对象与数组往返后语义不变。
 
 #### Scenario: 嵌套结构往返
 - **WHEN** 将 `{"a":{"b":[1,"x",{"c":true}]},"n":null}` 转为 `DMPMap` 再转回 JSON

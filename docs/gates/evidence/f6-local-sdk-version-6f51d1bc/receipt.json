@@ -1,0 +1,17 @@
+{
+  "source_commit": "6f51d1bc9f5edf5e9950216705e5e4dfdf0ace3f",
+  "core_version": "0.1.0",
+  "android": {
+    "source": "existing_local_pom",
+    "gav": "co.mp:mp-sdk:0.1.0",
+    "sha256": "a750a5e52d3b62d9a5c56944588bada3e00eb90bbc66ceb7a248b0ed4b7654b5"
+  },
+  "web_host": {
+    "name": "@mp/host-web",
+    "version": "0.1.0",
+    "private": true,
+    "archive": "mp-host-web-0.1.0.tgz",
+    "sha256": "674e741c05c944f0b07731eec34afac9fba81eb0f33242e2d8ce4e7e5e8c7eba",
+    "typescript_and_consumer_import": "passed"
+  }
+}

@@ -5,9 +5,10 @@
 use log::{debug, error, info, warn};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, OnceCell, RwLock};
 use tokio::time::timeout;
 
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::cluster::ClusterClient;
 use redis::sentinel::{SentinelClient, SentinelNodeConnectionInfo, SentinelServerType};
 use redis::{Client, IntoConnectionInfo};
@@ -48,7 +49,10 @@ pub struct UnifiedRedisClient {
 /// 内部客户端枚举
 enum InnerClient {
     /// 单节点客户端
-    Standalone(Client),
+    Standalone {
+        client: Client,
+        cache_connection: OnceCell<ConnectionManager>,
+    },
     /// 哨兵客户端 (需要 Mutex 因为 get_async_connection 需要 &mut self)
     Sentinel(Mutex<SentinelClient>),
     /// 集群客户端
@@ -114,7 +118,10 @@ impl UnifiedRedisClient {
                     .map_err(|e| CacheError::Connection(e.to_string()))?;
 
                 debug!("Redis standalone client configured");
-                Ok(InnerClient::Standalone(client))
+                Ok(InnerClient::Standalone {
+                    client,
+                    cache_connection: OnceCell::new(),
+                })
             }
 
             RedisMode::Sentinel(sentinel_config) => {
@@ -207,7 +214,7 @@ impl UnifiedRedisClient {
         let connect_timeout = self.config.connection_timeout();
 
         match &self.inner {
-            InnerClient::Standalone(client) => {
+            InnerClient::Standalone { client, .. } => {
                 let conn = timeout(connect_timeout, client.get_multiplexed_async_connection())
                     .await
                     .map_err(|_| CacheError::Timeout(format!("连接超时: {:?}", connect_timeout)))?
@@ -254,13 +261,38 @@ impl UnifiedRedisClient {
         self.get_connection_with_optional_system_metrics(None).await
     }
 
+    /// Share the standalone command transport among scoped cache operations.
+    pub(crate) async fn shared_standalone_cache_connection(
+        &self,
+    ) -> Result<Option<ConnectionManager>, CacheError> {
+        let InnerClient::Standalone {
+            client,
+            cache_connection,
+        } = &self.inner
+        else {
+            return Ok(None);
+        };
+        let connection = cache_connection
+            .get_or_try_init(|| async {
+                let settings = ConnectionManagerConfig::new()
+                    .set_connection_timeout(Some(self.config.connection_timeout()))
+                    .set_response_timeout(Some(self.config.command_timeout()))
+                    .set_number_of_retries(self.config.retry.max_retries as usize);
+                ConnectionManager::new_with_config(client.clone(), settings)
+                    .await
+                    .map_err(|error| CacheError::Connection(error.to_string()))
+            })
+            .await?;
+        Ok(Some(connection.clone()))
+    }
+
     /// Subscribe to regular Redis Pub/Sub after selecting a data node in the configured topology.
     pub(crate) async fn cache_subscription(
         &self,
         channel: &str,
     ) -> Result<redis::aio::PubSub, CacheError> {
         match &self.inner {
-            InnerClient::Standalone(client) => {
+            InnerClient::Standalone { client, .. } => {
                 subscribe_on(client, channel, self.config.connection_timeout()).await
             }
             InnerClient::Sentinel(sentinel) => {
@@ -435,7 +467,7 @@ impl UnifiedRedisClient {
     /// 获取连接模式名称
     pub fn mode_name(&self) -> &'static str {
         match &self.inner {
-            InnerClient::Standalone(_) => "standalone",
+            InnerClient::Standalone { .. } => "standalone",
             InnerClient::Sentinel(_) => "sentinel",
             InnerClient::Cluster(_) => "cluster",
         }
@@ -565,14 +597,8 @@ mod tests {
 
     #[tokio::test]
     async fn redis_connection_failures_open_circuit_and_export_backend_metrics() {
-        let client = UnifiedRedisClient {
-            config: fast_unreachable_config(),
-            inner: InnerClient::Standalone(
-                Client::open("redis://127.0.0.1:1").expect("test redis url should parse"),
-            ),
-            metrics: Arc::new(CacheMetrics::new()),
-            state: Arc::new(RwLock::new(ClientState::default())),
-        };
+        let client = UnifiedRedisClient::new_lazy(fast_unreachable_config())
+            .expect("test redis url should parse");
         let system_metrics = Arc::new(RecordedMetrics::default());
 
         for _ in 0..5 {

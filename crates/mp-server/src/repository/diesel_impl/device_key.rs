@@ -1,5 +1,7 @@
 //! Tenant-scoped platform device identity persistence.
 
+use std::num::NonZeroU16;
+
 use chrono::{DateTime, Utc};
 use diesel::{
     sql_types::{Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
@@ -9,10 +11,10 @@ use uuid::Uuid;
 
 use super::{
     manifest_token::{IssuedManifestToken, ManifestTokenRepository},
-    revocation::{RevocationCause, RevocationChain},
+    revocation::{RevocationCause, RevocationChain, RevocationOutcome, RevokedCredentialDigests},
     TenantTx,
 };
-use crate::repository::RepositoryError;
+use crate::{config::DistConfig, repository::RepositoryError};
 
 /// Host scope resolved from a verified host request.
 #[derive(Clone, Copy)]
@@ -138,6 +140,24 @@ impl DeviceKeyRepository {
         registration: DeviceRegistration<'_>,
         now: DateTime<Utc>,
     ) -> Result<RegisteredDevice, RepositoryError> {
+        Self::register_and_issue_with_ttl(
+            conn,
+            scope,
+            registration,
+            now,
+            DistConfig::MANIFEST_TOKEN_TTL_DAYS,
+        )
+        .map(|(registered, _)| registered)
+    }
+
+    /// Applies the configured lifetime and collects invalidations in the registration transaction.
+    pub(crate) fn register_and_issue_with_ttl(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        registration: DeviceRegistration<'_>,
+        now: DateTime<Utc>,
+        ttl_days: NonZeroU16,
+    ) -> Result<(RegisteredDevice, RevokedCredentialDigests), RepositoryError> {
         TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock host before device, matching manifest issuance and rotation.
             if !lock_active_host(conn, scope)? {
@@ -145,45 +165,55 @@ impl DeviceKeyRepository {
                     "active host in tenant scope".into(),
                 ));
             }
-            let device_key_id = match Self::register(conn, scope, registration, now) {
-                Ok(id) => id,
-                Err(RepositoryError::AlreadyExists(_)) => {
-                    let id = Self::replace_public_key(conn, scope, registration, now)?;
-                    RevocationChain::execute(
-                        conn,
-                        scope.tenant_id,
-                        RevocationCause::DeviceRevoked {
-                            host_app_id: scope.host_app_id,
-                            device_key_id: id,
-                        },
-                        now,
-                    )?;
-                    id
-                }
-                Err(error) => return Err(error),
-            };
-            let manifest = ManifestTokenRepository::issue(
-                conn,
-                scope.tenant_id,
-                scope.host_app_id,
-                device_key_id,
-                now,
-            )?;
-            Ok(RegisteredDevice {
-                device_key_id,
-                manifest,
-            })
+            let (device_key_id, revoked_credentials) =
+                match Self::register(conn, scope, registration, now) {
+                    Ok(id) => (id, RevokedCredentialDigests::default()),
+                    Err(RepositoryError::AlreadyExists(_)) => {
+                        let id = Self::replace_public_key(conn, scope, registration, now)?;
+                        let outcome = RevocationChain::execute_with_effects(
+                            conn,
+                            scope.tenant_id,
+                            RevocationCause::DeviceRevoked {
+                                host_app_id: scope.host_app_id,
+                                device_key_id: id,
+                            },
+                            now,
+                        )?;
+                        (id, outcome.digests)
+                    }
+                    Err(error) => return Err(error),
+                };
+            let manifest =
+                ManifestTokenRepository::issue_with_ttl(conn, scope, device_key_id, now, ttl_days)?;
+            Ok((
+                RegisteredDevice {
+                    device_key_id,
+                    manifest,
+                },
+                revoked_credentials,
+            ))
         })
     }
 
-    /// Revokes the scoped device and its credential family in one transaction.
+    /// Applies the database-only revocation within the caller's transaction boundary.
+    /// Serving callers use `DeviceRevocationService` for post-commit cache eviction.
     pub fn revoke(
         conn: &mut PgConnection,
         scope: DeviceScope,
         device_key_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
-        let revoked = TenantTx::run(conn, scope.tenant_id, |conn| {
+        Ok(Self::revoke_with_effects(conn, scope, device_key_id, now)?.changed)
+    }
+
+    /// Returns only the credential digests affected by the scoped R4 transaction.
+    pub(crate) fn revoke_with_effects(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<RevocationOutcome, RepositoryError> {
+        let outcome = TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock the authority row before taking a fresh snapshot of its credentials.
             let changed = diesel::sql_query(
                 "UPDATE mp_auth.device_key SET state = 'revoked'
@@ -194,9 +224,12 @@ impl DeviceKeyRepository {
             .bind::<SqlUuid, _>(device_key_id)
             .execute(conn)?;
             if changed == 0 {
-                return Ok(false);
+                return Ok(RevocationOutcome {
+                    changed: false,
+                    digests: RevokedCredentialDigests::default(),
+                });
             }
-            RevocationChain::execute(
+            RevocationChain::execute_with_effects(
                 conn,
                 scope.tenant_id,
                 RevocationCause::DeviceRevoked {
@@ -207,8 +240,8 @@ impl DeviceKeyRepository {
             )
         })?;
         tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
-            %device_key_id, revoked, "platform device revocation resolved");
-        Ok(revoked)
+            %device_key_id, revoked = outcome.changed, "platform device revocation resolved");
+        Ok(outcome)
     }
 
     /// Creates a device or refreshes metadata for the same active public key.

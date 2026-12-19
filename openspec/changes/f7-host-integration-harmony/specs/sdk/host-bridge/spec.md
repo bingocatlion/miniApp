@@ -102,7 +102,7 @@
 - **THEN** 成功体含 `version_code`、`version_name`、`scene`、`from_cache`
 
 ### Requirement: 两步订阅
-订阅 MUST 先经一次性调用 `<Module>.watch`（带票据，错误经 `onFail` 回 JS，成功返回 `{sub}`），再由 `extOnBridge` 的 `onEvent` 只接收事件；取消 MUST 用 `<Module>.unwatch {sub}`。JS 壳 SHALL NOT 调用 `wx.extOffBridge`，每个模块在 JS 侧只保留一条原生订阅并多路分发。
+订阅 MUST 先经一次性调用 `<Module>.watch`（带票据，错误经 `onFail` 回 JS，成功返回 `{sub}`），再由 `extOnBridge` 的 `onEvent` 只接收事件；取消 MUST 用 `<Module>.unwatch {sub}`。JS 壳 SHALL NOT 调用 `wx.extOffBridge`，每个模块在 JS 侧只保留一条原生订阅并多路分发。DiminaKit v1.8.0 的 iOS 宿主 MUST 使用本次启动时签发的私有 `__mpStream` 作为 `onEvent_<标识>` 的后缀，并在原生校验路由所属的 SDK 实例、启动票据及 appId。`watch`、`unwatch` 和推送包格式适用相同的桥协议。
 
 #### Scenario: watch 失败回 JS
 - **WHEN** 小程序以过期票据调用 `MPUpdate.watch`
@@ -111,6 +111,10 @@
 #### Scenario: 全部取消不调 extOffBridge
 - **WHEN** 同一模块的两个订阅者先后取消
 - **THEN** JS 壳只发出 `<Module>.unwatch`，全程 `wx.extOffBridge` 调用次数为 0（BR-03、JS-04）
+
+#### Scenario: iOS 的启动路由过期
+- **WHEN** iOS 容器关闭后再次启动，同一模块用旧的 `__mpStream` 注册监听
+- **THEN** 该监听收不到事件，新启动对应的私有路由只接收新启动票据名下的事件
 
 ### Requirement: 订阅推送格式与背压
 原生推送 MUST 为 `{type:'event', sub, seq, payload}`、`{type:'error', sub, code, error_key, errMsg}` 或 `{type:'end', sub}`，`seq` 按 sub 单调递增；推送只投给当前容器票据名下的 sub。每个 sub 队列上限 256 条，进度类事件合并只留最新，溢出时 SHALL 推送 `{type:'error', code:9015, error_key:'sdk.event_overflow'}`。

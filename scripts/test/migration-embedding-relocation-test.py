@@ -24,6 +24,7 @@ def main() -> None:
         files = {
             "db/migrations/core/fixture/up.sql": "core up\n",
             "db/migrations/core/fixture/down.sql": "core down\n",
+            "db/migrations/core/fixture/metadata.toml": "run_in_transaction = false\n",
             "db/migrations/im/fixture/up.sql": "im up\n",
             "db/migrations/im/fixture/down.sql": "im down\n",
             "db/migrations.lock.json": "lock\n",
@@ -59,6 +60,7 @@ fn main() {
     assert_eq!(EMBEDDED_FILES, &[
         ("core/fixture/up.sql", &b"core up\n"[..]),
         ("core/fixture/down.sql", &b"core down\n"[..]),
+        ("core/fixture/metadata.toml", &b"run_in_transaction = false\n"[..]),
         ("im/fixture/up.sql", &b"im up\n"[..]),
         ("im/fixture/down.sql", &b"im down\n"[..]),
     ]);

@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-10",
+  "scope": "Launch ticket statement, authorization behavior, and local HTTP pilot",
+  "testsPassed": {
+    "launch_check_decision_test": 14,
+    "launch_check_device_postgres_contract_test": 4,
+    "launch_ticket_repository_postgres_contract_test": 2
+  },
+  "issuanceStatements": {
+    "control": [
+      "lock authority",
+      "insert ticket"
+    ],
+    "candidate": [
+      "lock authority and insert ticket"
+    ]
+  },
+  "candidateTenantTransactionDepth": [
+    1
+  ],
+  "httpPilot": {
+    "receipt": "http-pilot.json",
+    "profile": "dev with debug info disabled",
+    "serverFeatures": [
+      "miniapp-distribution",
+      "redis-cache"
+    ],
+    "databaseVolume": true,
+    "httpWorkerBlockingThreadLimit": 8,
+    "k6Gomaxprocs": 4
+  }
+}

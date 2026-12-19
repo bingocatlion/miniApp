@@ -61,6 +61,7 @@
 - [x] 6.11 `mp-migrate check`：lock + pending=0 + RLS 覆盖（读 `docs/detailed-design/db/rls-exempt.json`）+ 连接角色非属主；验证：新增未隔离表、待执行迁移、以 `mp_migrator` 连接三种夹具各使 `check` 失败并输出原因
 - [x] 6.12 expand-only 检查（正则 + `pg_query`，`-- contract` 单独成迁移放行）接入 f1 `migrations` 作业；验证：含 `DROP COLUMN` 的普通迁移夹具失败、带 `-- contract` 的夹具通过
 - [ ] 6.13 全链可逆验证脚本（`up → down → up`，跳过 `irreversible`）与上一发布快照 up；验证：`scripts/migrate/reversibility.sh` 在 CI `migrations` 作业中绿
+  - 2026-12-06 本机 Docker PostgreSQL 从 141 条 core 与 im 迁移的快照升级到 142 条，包含一条新的并发索引夹具。完整回滚、重建和角色幂等验证通过，4,748 行结构指纹一致。CI 基线检查仍待处理历史告警。 [本机记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f2-concurrent-index-migrations.md)
 - [x] 6.14 启动迁移断言（pending > 0 → 退出码 3）与 `scripts/local/mp-db.sh up`（迁移 + roles + rls 一键）；验证：`should_exit_with_code_3_when_migrations_pending` 通过，`mp-db.sh up` 后 `mp-migrate check` 通过
 - [x] 6.15 把仓储与测试夹具从上游链切到 `db/migrations`，`diesel print-schema` 重生成 `schema.rs`（IM 表放 `schema_im.rs`，门控）；验证：第 4 组全部测试在新迁移集上仍全绿
 
@@ -111,6 +112,12 @@
 - [x] 13.3 指标：`mp_http_requests_total{surface,code}`、`mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`、`mp_outbox_pending{domain}`；验证：`metrics_catalog_test` 断言 `/metrics` 含上述指标名
 - [x] 13.4 优雅停机：信号 → `ready=false` → 等 `SHUTDOWN_DRAIN_SECS` → 取消 worker（≤ 30s，删租约）→ HTTP 停止（≤ 15s）→ 退出码 0；验证：L2 `graceful_shutdown_test` 断言 `/ready` 立即 503、3 秒在途请求完成、租约行被删除
 - [ ] 13.5 告警规则：新建 `config/prometheus/alerts.mp.rules.yml`，覆盖 `ops/observability.md` §6 全部告警 ID（P0 最小集先行）；验证：CT-30 `alert_rules_contract_test` 断言规则文件包含 §6 的每个 ID 且表达式引用的指标在 `/metrics` 中存在
+  - 2026-12-10 `A-PG-REPL` 补齐同步副本仍可查询时的 WAL 接收中断信号。Docker PostgreSQL 17.12 同步主从、postgres_exporter 和 Prometheus 验证 `pg_up=1`、回放延迟为 0 时，WAL 断开持续两分钟触发告警，重连后消除。 [实库回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f2-pg-replication-alert.md)
+  - 2026-12-04 本地监控 Compose 和服务端配置均加载平台规则，修复十个迁移后失效的配置挂载。`promtool` 验证四份规则，本机 Prometheus 规则 API 核对 83 条规则和 22 个平台告警 ID。各业务触发后的 `/metrics` 样本及部署采集继续验收。 [阶段回执](../../../docs/gates/evidence/f2-local-observability-rules-20261204/receipt.json)
+  - 2026-12-05 补齐 `A-MANIFEST-TOKEN` 的拒绝计数，`/metrics` 输出文档规定的三种原因。Prometheus 规则用例覆盖基线和持续峰值。其它告警的业务触发与 exporter 采集仍需逐项验收。 [回归记录](../../../docs/bugfix/BugFix-20261205-manifest-token-alert-counter.md)
+  - 2026-12-05 Device 与开发者令牌路由接入 `A-OAUTH-FAIL`、`A-OAUTH-REUSE` 的固定标签计数。合同验证认证拒绝样本和 HTTP 分母，Prometheus 用例覆盖授权失效基线及持续失败与重用。 [回归记录](../../../docs/bugfix/BugFix-20261205-oauth-token-alert-counters.md)
+  - 2026-12-05 `A-ANALYTICS-LAG` 接入按后端导出的分析积压年龄，重试期间继续计入未确认行。Prometheus 用例覆盖阈值边界、持续超限与恢复。 [回归记录](../../../docs/bugfix/BugFix-20261205-analytics-flush-lag-alert.md)
+  - 2026-12-05 搜索查询库按面、引擎和兜底情况导出 `A-SEARCH-DOWN` 所需计数。实库 13 项、无引擎编译及规则用例通过，HTTP 路由接线由 MVP2 搜索后端跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261205-search-fallback-alert.md)
 
 ## 14. 闸口复核与 F 退出（第 10 周、第 14 周，BE1）
 
@@ -130,6 +137,7 @@
 - 13.2：主契约生成器已同步刷新日志字段表，新增 OAuth 字段沿用 D/B 分级。GitHub Actions 的 Rust 与 DD 工作流仍为 `disabled_manually`。 [生成验收](../../../docs/bugfix/BugFix-20261128-log-fields-catalog-drift.md)
 
 - 6.13：用历史迁移基线 `7aa4cb2` 和当前核心迁移在本机独立 PG17 实测快照升级及可逆链，2095 行 schema fingerprint 一致（2026-11-24）。仓库尚无上一发布 tag，远端 `migrations` 验收待补。
+- 6.13（2026-12-10）：快照验证比对既有上下行 SQL 与事务配置，再应用历史角色和 RLS。Docker PG17.12 复验核心 102 条、核心加 IM 142 条的增量升级及可逆链，指纹分别一致。工作流已增加核心加 IM 验证。正式发布快照与现有分支的扩展门禁继续跟踪。 [本机回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-10-f2-migration-snapshot.md)
 - 14.1：已写 `docs/server/README.md`，5 个 Rust 示例通过 doc test（2026-11-24）。CI 分组回归与改动行覆盖率仍待证据。
 - 13.5：21 个 ID 与 PromQL 校验通过，已接入 HTTP 延迟、就绪、连接池等待、脱敏、outbox 年龄及 RLS 缺失租户写入拒绝。PG17 实测拒绝后 `/metrics` 计数变化。完整验收待其余业务指标和目标环境 exporter 数据。
 

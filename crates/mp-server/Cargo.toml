@@ -16,14 +16,14 @@ default = ["miniapp-distribution", "miniapp-sdk-oauth", "protocol-storage-postgr
 database = []
 diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:lettre", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
 # Platform manifest and launch serving backed by PostgreSQL release snapshots.
-miniapp-distribution = ["diesel-backend", "dep:mp-miniapp", "dep:zip", "uuid/v5"]
+miniapp-distribution = ["diesel-backend", "dep:image", "dep:mp-miniapp", "dep:xxhash-rust", "dep:zip", "uuid/v5"]
 # Platform SDK authorization, token exchange, and refresh.
 miniapp-sdk-oauth = ["diesel-backend", "mp-miniapp/sdk-oauth-postgres"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database", "mp-im?/scylla-backend"]
 # Redis shared state: cache + cluster registry (multi-instance monolith).
-redis-cache = ["mp-infra/redis-runtime", "mp-im?/redis-cache"]
+redis-cache = ["mp-infra/redis-runtime", "mp-im?/redis-cache", "dep:data-encoding"]
 # Storage backends
 s3-storage = ["aws-sdk-s3", "aws-config"]
 # Node bus (optional): NATS only; in-memory/PG outbox otherwise.
@@ -166,13 +166,17 @@ md5 = "0.8.0"
 actix-multipart = "0.7.2"
 moka = { version = "0.12", features = ["sync"] }
 base64 = "0.22.1"
+data-encoding = { version = "2", optional = true }
 percent-encoding = "2.3"
 hex = "0.4.3"
 serde_urlencoded = "0.7"
 url.workspace = true
 hmac = "0.12"
+sha1 = "0.10"
 sha2 = "0.10"
 zip = { version = "=2.4.2", default-features = false, features = ["deflate"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
+xxhash-rust = { version = "0.8.19", features = ["xxh64"], optional = true }
 subtle = "2"
 # wire2 signed key-set (dev-only signing with MP_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
 ed25519-dalek = { version = "2.2", optional = true }
@@ -192,9 +196,11 @@ rstest.workspace = true
 yaml-rust = "0.4"
 # Integration tests always run with the tenant SQL audit (f2 tasks 7.3 / 7.4).
 mp-server = { path = ".", default-features = false, features = ["tenant-audit"] }
-# The Wire2 IM acceptance test runs the production SDK against the serving adapter.
-mp-sdk-core = { path = "../../sdk/core", default-features = false, features = ["im", "p2p", "updates"] }
-mp-sdk-ffi = { path = "../../sdk/bindings-ffi", default-features = false, features = ["im", "p2p", "rustls-tls"] }
+# Live SDK acceptance tests exercise the serving adapter for messaging and Store.
+mp-sdk-core = { path = "../../sdk/core", default-features = false, features = ["im", "p2p", "store", "updates"] }
+mp-sdk-ffi = { path = "../../sdk/bindings-ffi", default-features = false, features = ["im", "p2p", "animation", "rustls-tls"] }
+# Local HTTPS acceptance loads its ephemeral certificate in the test subprocess only.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 # AB-H-26: lib unit tests hide database env vars at start (src/test_support); test-only, never in release builds
 ctor = "0.4"
 # Runtime-generated throwaway keys for push-provider tests (replaces embedded PEM literals, license report R6).
@@ -637,9 +643,25 @@ name = "sdk_authorize_postgres_contract_test"
 required-features = ["miniapp-sdk-oauth"]
 
 [[test]]
+name = "console_mfa_enroll_postgres_contract_test"
+required-features = ["diesel-backend", "redis-cache"]
+
+[[test]]
+name = "console_runtime_postgres_contract_test"
+required-features = ["diesel-backend", "redis-cache"]
+
+[[test]]
 name = "launch_check_decision_test"
 required-features = ["miniapp-distribution"]
 
 [[test]]
 name = "release_snapshot_postgres_contract_test"
+required-features = ["miniapp-distribution"]
+
+[[test]]
+name = "dev_app_metadata_postgres_contract_test"
+required-features = ["miniapp-distribution"]
+
+[[test]]
+name = "tenant_review_decision_postgres_contract_test"
 required-features = ["miniapp-distribution"]

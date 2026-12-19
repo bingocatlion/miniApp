@@ -1,0 +1,65 @@
+{
+  "sourceRevision": "f2881d00a999191e041ab3b3c508986e603c3198",
+  "checkedDate": "2026-12-06",
+  "scope": "F7 12.2 Harmony P2P panel controller on macOS with two real NAPI processes",
+  "hostRuntime": {
+    "node": "v26.7.0",
+    "typescript": "5.9.3",
+    "postgresVersion": "17.12",
+    "network": "Loopback Auth, Wire2 WSS, PostgreSQL and Iroh with relay and port mapping disabled",
+    "loopbackPatchSha256": "f84a62f8e5454bd13501ec22ac56f0c2f9555ef404cc603df84c9c0715b6ff93",
+    "loopbackHostArchiveSha256": "3c2dd9c50c1b5666f992a951198f9bbd0e1dc6617de6ef6a4df0bad732b7148f"
+  },
+  "negativeControls": {
+    "missingListenerAction": "P2P panel listener is not implemented",
+    "failedPeerSwitch": "Displayed target node, actual destination other-node before the fix"
+  },
+  "demoUnitTestsPassed": 16,
+  "hostAuthWire2AndPostgresContractsPassed": 3,
+  "contractReceipts": {
+    "panel": "BOUND_HARMONY_P2P_PANEL_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1",
+    "session": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+    "sdk": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
+  },
+  "postgresRowsRemainingForAcknowledgedTrace": 0,
+  "ohosNativeBuild": {
+    "version": "5.0.1.111",
+    "apiVersion": 13,
+    "profile": "real-p2p-iroh release",
+    "requiredBindingSymbolsAndManagementPathScan": "Passed for both ABIs",
+    "artifacts": {
+      "arm64-v8a": {
+        "elfMachine": "AArch64",
+        "bytes": 37258136,
+        "sha256": "2711475e9d72c38b600ada0482330c7ab87546c20a2d8d3b1cb9fe80b73f72e2"
+      },
+      "x86_64": {
+        "elfMachine": "Advanced Micro Devices X86-64",
+        "bytes": 40037520,
+        "sha256": "39d3780119e443f32275a0ef8092dc68dda9abcdcfd475904292d586e3f4c129"
+      }
+    }
+  },
+  "assembledProject": {
+    "diminaVersion": "1.8.0",
+    "modules": [
+      "dimina",
+      "mp_sdk",
+      "mp_sdk_dimina",
+      "entry"
+    ]
+  },
+  "devicePreflight": {
+    "localSdkComponents": [
+      "native",
+      "toolchains"
+    ],
+    "hdcTargets": 0
+  },
+  "testContainersRemoved": true,
+  "remaining": [
+    "ArkTS/Hvigor HAR and HAP builds",
+    "ArkUI rendering and interaction",
+    "Direct send and receive on two physical devices"
+  ]
+}

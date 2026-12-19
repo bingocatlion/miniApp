@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 12.1 Native Wire2 write backpressure",
+  "candidateBaseRevision": "e7a671d439a93611e28ae209779d1a877c1da494",
+  "scope": "Local loopback WebSocket, native Rust SDK, signed Android instrumentation and Docker PostgreSQL",
+  "pressureFixture": {
+    "tcpSendAndReceiveBufferRequestedBytes": 16384,
+    "firstPayloadBytes": 1048576,
+    "unreadPeerHeldFirstFlushPending": true,
+    "controlFailure": "the second frame must be the next record",
+    "successfulRepetitions": 20
+  },
+  "sdkTests": {
+    "transport": {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    "core": {
+      "passed": 1136,
+      "failed": 0,
+      "ignored": 7
+    },
+    "wire2Synchronization": {
+      "passed": 58,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "android": {
+    "libraryApiLevel": 21,
+    "emulatorApiLevel": 34,
+    "features": [
+      "android",
+      "host",
+      "im"
+    ],
+    "bytes": 16002320,
+    "previousBytes": 16002320,
+    "librarySha256": "1fc6decbbec9d9e1fd10d333d1be74a2d591cd4048dc7a792e0437cbb59ff9c5",
+    "dynamicExportCount": 931,
+    "bindingFilesIdentical": [
+      {
+        "file": "exports.txt",
+        "sha256": "e905ca53a691da98176a2e326a712e64f77ed69f821db429d4ed913abc6508f1"
+      },
+      {
+        "file": "api.udl",
+        "sha256": "d05584c7e6a0bb0b6a20f0b425f0a6b5344efe849a61b8f9e6f355bf4415e0d7"
+      },
+      {
+        "file": "kotlin/co/mp/sdk/mp_sdk_ffi.kt",
+        "sha256": "70608f9d9e327db9e9ce012cf4db98e963df2433b211733bcfbf6ae19033ec2c"
+      }
+    ],
+    "signedApkSha256": "05da44e92b0b7d0922de47068596c0f1eb5d7dce019d0cec68cf65002c61a2c7",
+    "apkElfMatchesMeasurement": true,
+    "compatibilityHost": {
+      "boundHosts": 2,
+      "online": 2,
+      "recovered": 5,
+      "history": 5,
+      "instrumentationTestsPassed": 1,
+      "postgresPositions": [
+        1,
+        7
+      ]
+    },
+    "compatibilityHostRepeat": {
+      "boundHosts": 2,
+      "online": 2,
+      "recovered": 5,
+      "history": 5,
+      "instrumentationTestsPassed": 1,
+      "postgresPositions": [
+        1,
+        7
+      ]
+    },
+    "standaloneAndroidPairVerified": false
+  }
+}

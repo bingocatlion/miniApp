@@ -71,31 +71,23 @@ web/
 soybean 的 `src/service/request/index.ts` `[搬]` 用 `createFlatRequest` 返回 `{data, error}`；`src/service/api/*.ts` 都以 `request<T>({url, method, data})` 形式调用。本设计保留这个**调用形状**，把实现换成 console-sdk：
 
 ```ts
-// packages/console-sdk-adapter/src/request.ts   [新]
-import { initConsoleSdk, ConsoleSdkError, isPendingApproval, type ConsoleSdk, type Surface } from '@mp/console-sdk';
-export interface FlatResult<T> { data: T | null; error: MpFlatError | null; pendingApproval?: { approval_id: string } }
-export async function createMpApi<S extends Surface>(opts: {
-  surface: S; baseUrl: string;                       // VITE_SERVICE_BASE_URL 去掉 /api/v1/<surface> 后缀
-  getAccessToken: () => string | null; refresh: () => Promise<string | null>; clear: () => void;
-  onLogout: () => void; onModalLogout: (e: ConsoleSdkError) => void;
-}) {
-  const sdk: ConsoleSdk<S> = await initConsoleSdk({
-    surface: opts.surface, baseUrl: opts.baseUrl,
-    credential: { getAccessToken: opts.getAccessToken, refresh: opts.refresh, clear: opts.clear },   // console-sdk §2 CredentialProvider
-    engine: import.meta.env.VITE_MP_SDK_WASM === 'Y' ? 'auto' : 'ts',
-    onUnauthorized: opts.onLogout,
-  });
-  /** soybean 的 {data, error} 扁平形状；只包装生成方法，不提供任意 URL 调用 */
-  async function flat<T>(call: () => Promise<T>): Promise<FlatResult<T>> {
-    try {
-      const r = await call();
-      if (isPendingApproval(r)) return { data: null, error: null, pendingApproval: { approval_id: r.approval_id } };
-      return { data: r, error: null };
-    } catch (e) { return { data: null, error: mapSdkError(e as ConsoleSdkError, opts) }; }
-  }
-  return { sdk, api: sdk.management, flat };
-}
+import { createMpApi } from '@mp/console-sdk-adapter';
+
+const { sdk, api, flat } = await createMpApi({
+  surface: 'tenant',
+  baseUrl: import.meta.env.VITE_SERVICE_BASE_URL,
+  engine: import.meta.env.VITE_MP_SDK_WASM === 'Y' ? 'auto' : 'ts',
+  getAccessToken,
+  refresh,
+  clear,
+  onLogout: resetSession,
+  onModalLogout: openLogoutDialog
+});
+
+const menu = await flat(() => api.auth.menu());
 ```
+
+`flat()` 返回 `{ data, error, pendingApproval? }`。适配器接受网关根地址，也能从包含当前 API 面后缀的地址提取网关。应用可把环境中的数字错误码配置传给 `logoutCodes` 和 `modalLogoutCodes`。`onModalLogout` 只展示提示并在关闭后完成，适配器随后对同一会话调用 `onLogout`。SDK 的单飞刷新语义保持原有契约，适配器将最终收到的 1101 转成 1102 并避免重复登出。
 
 规则（与 `sdk/console-sdk.md` 对齐，单源在 SDK）：
 
@@ -103,11 +95,11 @@ export async function createMpApi<S extends Surface>(opts: {
 |---|---|---|
 | 成功判断 | `isBackendSuccess`: `String(code) === VITE_SERVICE_SUCCESS_CODE` | SDK 内按整数 `code === 0`；`3902 SecondApprovalRequired`（HTTP 202）**不算失败**，生成方法 resolve 为 `PendingApproval{kind:'pending_approval', approval_id}`（`sdk/console-sdk.md` §4 R4），`flat()` 转成 `{pendingApproval}`，页面显示"已登记待第二审批" |
 | 刷新 | `handleExpiredRequest` + `refreshTokenPromise` 单飞 `[搬: request/shared.ts]` | SDK 内 single-flight（`[搬: frontend/packages/sdk/src/services.impl.ts` `inflightAuthRefreshPromise`]）；adapter 只提供 `refresher`，内部调 `auth.refresh` |
-| 登出码 | `onBackendFail` 读 `VITE_SERVICE_*_CODES` | SDK 抛 `ConsoleSdkError{code}`；adapter 的 `mapSdkError` 按同一组 env 决定：`VITE_SERVICE_LOGOUT_CODES`（1102）→ `onLogout`（静默 `authStore.resetStore()`）；`VITE_SERVICE_MODAL_LOGOUT_CODES`（1200/1301/1303）→ `onModalLogout`（`window.$dialog.error` 后 `resetStore()`，沿用 soybean `errMsgStack` 去重与 `beforeunload` 处理）；`VITE_SERVICE_EXPIRED_TOKEN_CODES`（1101）不会到达 adapter（SDK R1 已刷新重放，刷新失败按 1102 处理）；1100 永不登出 |
+| 登出码 | `onBackendFail` 读 `VITE_SERVICE_*_CODES` | 适配器支持传入 `VITE_SERVICE_LOGOUT_CODES`（1102）和 `VITE_SERVICE_MODAL_LOGOUT_CODES`（1200/1301/1303）。静默登出直接调 `onLogout`。弹窗按错误码去重，关闭后在会话仍一致时调 `onLogout`。最终的 1101 映射为 1102，1100 永不触发登出 |
 | 错误提示 | `showErrorMsg` 去重栈 `[搬]` | 保留；文案取 `error_key` → `@mp/web-locales` `error.*`（与 `error-codes.md` i18n key 同名），不用后端 `message` |
 | 幂等 | 无 | SDK 对所有 mutation 自动生成 `request_id`（UUID v7）并随重试复用；页面不生成 |
 | 并发修订 | 无 | 页面把 `expected_revision` 放进 body；`3901 RevisionConflict` 映射为 `conflict` 状态（§11） |
-| 限流 | 无 | SDK 读 `Retry-After` 退避（R2），超过 3 次抛 `1005`；页面显示倒计时 |
+| 限流 | 无 | SDK 读 `Retry-After` 退避（R2）。返回 1005 时透传每次响应的 `retryAfterMs`，供页面显示倒计时 |
 | 租户切换 | 无 | ops 的 `X-Tenant-Id` 由 `useOpsTenantStore` 调 `sdk.setTenant(tenantRef \| null)`（console-sdk §2） |
 | 回退 | — | `VITE_MP_SDK_WASM=N` 或 wasm 加载失败 → `HttpClientService`（TS）同形实现；官网不装 wasm |
 
@@ -123,11 +115,30 @@ export async function createMpApi<S extends Surface>(opts: {
 | `Api.Auth.UserInfo` | `{userId, userName, roles, buttons}` | `auth.user_info` 返回 `{user_ref, username, roles[], buttons[], home_path, locale, orgs[]}`；映射 `userId=user_ref, userName=username`，新增 `homePath`、`locale`、`orgs`（developer 用） |
 | `login(userName, password)` | 两参数 | `login({username, password, captcha?, totp?})`；`1104 MfaRequired` → 保留 `details.challenge_id`，登录页切到 `totp` 子模块（§6.1） |
 | `isStaticSuper` | 读 `VITE_STATIC_SUPER_ROLE` | 保留，仅 static 模式 |
-| 语言 | 无 | 登录成功后 `appStore.changeLocale(userInfo.locale)`；tenant app 再按 `auth.user_info.i18n_override_etag`（与 `services/mp-saas.md` 一致）与本地 `localStg.i18nOverrideEtag` 比较，不同则调 `tenant.i18n_overrides.list?locale=` 并 `i18n.mergeLocaleMessage`；developer / operations 不加载租户覆盖 |
+| 语言 | 无 | 加载资料后按 §9 选择语言。租户台用当前员工账号、语言和 `auth.user_info.i18n_override_etag` 匹配缓存。缓存未命中时调用 `tenant.i18n_overrides.list?locale=`。 |
 | developer 当前组织 | 无 | 新 store `useOrgStore`（§8），`orgs[]` 为空时路由到 `orgs_create` 引导页 |
 | ops 当前租户 | 无 | 新 store `useOpsTenantStore`：`tenantRef \| null`；变更时 `sdk.setTenant(tenantRef)` + `routeStore.resetRouteCache()`，并写 `localStg.opsTenant` |
 
 `auth.logout` 在 `resetStore()` 之前调用一次（吊销 `auth_refresh_sessions`），失败不阻塞本地清理。
+
+运营台顶栏向拥有 `admin.tenants.list` 的账号提供租户切换器。目录使用 `state=active` 和标准分页字段。选择后将公开租户引用传给 SDK，并销毁当前视图和旧的 KeepAlive 实例。刷新时先核对当前账号和有效目录，再恢复该账号保存的引用并安装动态菜单。清空选项或退出清除本地选择。
+
+三个控制台的主动退出由会话 SDK 发起。访问令牌过期时，SDK 使用当前刷新凭据换取新令牌，再重试撤销原会话。退出时记录会话版本与访问令牌，旧请求的迟到响应不会刷新或撤销后来登录的会话。开发代理接收 SDK 自带 API 面前缀的路径，并按代理目标的路径配置确保只转发一份前缀。
+
+三个控制台的密码表单校验账号和密码必填，账号标识及密码格式由认证服务校验。表单把 `username` 与原始密码交给生成的 `auth.login`。认证 store 记录令牌有效期，把 `auth.user_info` 的公开 ID、权限、首页、语言和组织列表映射到本地状态，并在当前语言包可用时切换。1104 的 `challenge_id` 保存在当前登录流程内。
+
+三端收到 1104 后进入 `/login/totp`，向 `auth.mfa.verify` 提交当前 `challenge_id` 与动态验证码或恢复码，换取完整登录凭据。已获取资料但菜单返回 1103 的受限会话进入 `/login/mfa-enroll`，由 `auth.mfa.enroll` 生成本地渲染的验证器二维码和恢复码。绑定确认只替换访问令牌与有效期，复用原刷新令牌并重新加载菜单。二维码配置和恢复码留在登记组件的内存中，页面退出时清除。MFA 写请求接受 SDK 的公用 `request_id` 元数据，其余载荷按操作验证。
+
+`@mp/console-sdk-adapter/vue` 导出 `useAuth`。三个 Pinia store 传入各自的 API、凭据存储和导航回调，共用登录、MFA、退出及资料刷新的状态流转。应用的 `useAuth()` 保留 `hasAuth` 并公开 `login`、`verifyMfa`、`logout` 和 `refreshUser`。同一会话中并发的资料刷新共用一次请求，权限与语言更新只应用到该会话。主动退出的请求同样按会话合并。
+
+```ts
+import { PERM } from '@mp/web-shared';
+import { useAuth } from '@/hooks/business/auth';
+
+const { refreshUser, hasAuth } = useAuth();
+const refreshed = await refreshUser();
+const canReview = refreshed && hasAuth(PERM.tenant.reviews.decide);
+```
 
 ## 5. 路由：elegant-router + 动态菜单
 
@@ -144,10 +155,14 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `children[]` | `children` | 递归 |
 | `home` | `UserRoute.home` | 菜单响应顶层 `home` 缺省取 `auth.user_info.home_path` 去 `/` |
 
+`mp-server` 当前 `auth.menu` 直接返回菜单节点数组。适配器也读取这套字段 `id`、`name`、`path`、`component`、`redirect`、`meta.title`、`meta.icon`、`meta.hide_menu` 和 `children`，并将数字 ID 转成字符串。`home_path` 当前为 `/`，适配器从获准路由中选择 `home`，缺少该路由时使用第一条可见且无需参数的路由。空菜单返回空路由及缺省首页。顶层列表的详情被权限过滤后，适配器为仍获准的列表补上所属视图，三端路由转换读取已有的列表视图映射。
+
+动态模式通过生成的 `auth.menu` 加载已授权路由。注册前用本地清单校验路由 key、路径与父级关系，并补齐词条及排序。侧栏通过 `useMenus` 读取已挂载菜单。会话有资料权限且菜单返回 1103 时留在登录页等待 MFA 登记。
+
 规则：
 
 1. 三控制台 `VITE_AUTH_ROUTE_MODE=dynamic`；本地开发可切 `static`（`pnpm gen-route` 由 `src/views` 目录生成 `src/router/elegant/routes.ts` `[搬]`），两种模式的 route key 必须一致——CI 任务 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与后端 `api/menu/<app>_menu_seeds.json`（`[参: crates/backend/src/api/menu/admin_feature_menu_seeds.json]`）的 key 集合。
-2. 常量路由（`login`、`403/404/500`、`iframe-page`、`invites-accept`、`verify-email`）由 adapter 的 `getConstantRoutes()` 直接返回本地 `createStaticRoutes().constantRoutes` `[搬: src/router/routes/index.ts]`，不请求后端。`invites-accept` 虽是常量路由，页面 `onMounted` 检查 `authStore.isLogin`，未登录跳 `login?redirect=<当前 URL>`。
+2. 常量路由（`login`、`403/404/500`、`iframe-page`、`invites-accept`、`verify-email`）由 adapter 的 `getConstantRoutes()` 直接返回本地 `createStaticRoutes().constantRoutes` `[搬: src/router/routes/index.ts]`，不请求后端。`invites-accept` 由路由守卫在挂载前检查会话，未登录跳 `login?redirect=<当前 URL>`。
 3. 路由守卫 `[搬: src/router/guard/route.ts]` 的 `meta.roles` 判定保留；角色名用 E 节规范名（`DeveloperAdmin` 等）。
 4. 菜单 `meta.roles` 为空时表示"该面任意登录角色"，按钮级再用 `hasAuth(code)` 收紧。
 
@@ -156,14 +171,16 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 `[搬: src/hooks/business/auth.ts]` `useAuth().hasAuth(codes)` 读 `authStore.userInfo.buttons`。`buttons[]` 由后端 `auth.user_info` 从 `permissions.json` 生成的 Casbin 策略计算：元素 = catalog 方法 ID（`dev.releases.create`）。前端用法：
 
 ```vue
-<NButton v-if="hasAuth('dev.releases.create')" @click="openRelease">发布</NButton>
-<NButton :disabled="!hasAuth('tenant.reviews.decide')" :title="gateReason('tenant.reviews.decide')">通过</NButton>
+<NButton v-auth="PERM.dev.releases.create" @click="openRelease">发布</NButton>
+<GatedButton :code="PERM.tenant.apps.forceOffline" @click="forceOffline">强制下架</GatedButton>
 ```
 
 - 列表页"查看"类按钮不做门控（能进页面即可看）；所有 mutation 按钮必须门控。
 - 危险动作（删除、吊销、封禁、强制下架、回滚、轮换密钥）采用 **禁用不隐藏** + `title` 原因（`[参: agent-base detailed-design/frontend/README.md §4]`），其余动作用 `v-if`。
 - 按钮码常量由 `scripts/gen-sdk.mjs` 生成到 `packages/shared/src/perm-codes.ts`（`export const PERM = { dev: { releases: { create: 'dev.releases.create' } } } as const`），页面引用常量而非字面量；ESLint 规则 `mp/no-literal-perm-code`。
-- `gateReason(code)`：从 `permissions.json` 的 `mutations[code].roles` 生成"需要 DeveloperAdmin（当前 DeveloperEditor）"。
+- `gateReason(code)` 从 `permissions.json` 的 `methods[code].roles` 读取所需角色。`Plus` 角色组显示基础角色，例如轮换密钥时提示“需要 DeveloperAdmin（当前 DeveloperEditor）”。授权判断读取当前已登录且未受限会话的 `buttons[]`。
+- `@mp/console-sdk-adapter/vue` 导出 `GatedButton`、`useAccessCodes` 和 `createAuthDirective`。三端启动时注册 `v-auth` 并提供实时权限。`mp/no-literal-perm-code` 检查脚本及 Vue 模板中的字面量权限码。普通构建要求 `VITE_MP_UI_GATES=Y`，`--mode test` 可以使用 `N` 做本地服务端门禁验收。
+- 开发者在组织内操作时，页面以资源所属组织 `orgRef` 调用 `hasAuth(code, orgRef)`，或使用 `v-auth:[orgRef]` 和 `<GatedButton :org-ref="orgRef">`。按钮码必须同时存在于服务端授权清单，并符合该组织的 `orgs[].my_role` 在 catalog 中的要求。组织未知或成员角色无效时，组织权限拒绝，账号级入口仍按服务端授权显示。`useMutation` 可传入 `hasAuth: code => access.hasAuth(code, orgRef)`，使提交与按钮使用同一权限判断。
 
 ## 6. 路由树
 
@@ -174,6 +191,8 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 命名：elegant-router 目录式，`views/apps/detail/[app].vue` → key `apps_detail`，path `/apps/detail/:app`。详情页内部页签用 `?tab=` 查询参数 + `modules/` 子组件（不展开为子路由，避免动态段位于中间）。`角色` 列为 `meta.roles`（空 = 该面所有角色）；`按钮码` 列列出页面使用的 mutation 方法 ID；`组件` 列为 NaiveUI 关键组件。i18n key 前缀 `route.<key>`、`page.<module>.*`。
 
 ### 6.1 developer（`apps/developer`）
+
+开发者注册与邮箱验证使用 `/login/register` 和 `/login/verify-email`。旧 `/verify-email` 链接保留参数并转到登录子模块，验证成功后从地址栏清除令牌。注册页面使用 catalog 表单规则，并将 `1201` 和 `1001` 字段错误显示在相应输入框。 [本地验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-developer-registration.md)
 
 | key | path | 页面 | 角色 | 按钮码 | 组件 / store |
 |---|---|---|---|---|---|
@@ -189,7 +208,7 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `versions_detail` | `/versions/detail/:ver` | 版本详情：校验报告、页面列表、分包体积、两级审核结果、下载 | 全部 | `dev.versions.submit_review`、`dev.versions.withdraw`、`dev.versions.download` | NDescriptions、NTree（包结构）、NTimeline（审核）、NAlert |
 | `search` | `/search` | 本组织小程序 / 版本检索 | 全部 | — | NInput、NList、高亮 |
 | `account` | `/account` | 账号：资料、改密、MFA、语言 | 全部 | `auth.password.change`、`auth.mfa.enroll/verify/disable` | NForm、NQrCode（TOTP） |
-| `docs` | `/iframe-page/:url` | 文档中心（`VITE_MP_DOCS_URL`） `[搬: views/_builtin/iframe-page]` | 全部 | — | |
+| `docs` | `/docs` | 文档中心（`VITE_MP_DOCS_URL`），复用 `/iframe-page/:url` 的文档视图 | 全部 | — | |
 | `403/404/500` | | `[搬]` | | | |
 
 ### 6.2 tenant（`apps/tenant`）
@@ -306,7 +325,7 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | 队列 | NDataTable，列：小程序、版本、提交人、提交时间、`due_at` 倒计时（NCountdown，过期标红 `expired`）、状态（pending / claimed + 领取人头像）、是否抽审（ops）。筛选 `state`、关键字；默认 `created_at DESC`。行操作：**领取**（`pending` 且 `hasAuth('tenant.reviews.claim')`）、**释放**（`claimed_by = me` 或 Admin）、**进入** |
 | 自审拦截 | 行内 `submitted_by === me` 时领取按钮禁用，title "不能审核本人提交（3202）" |
 | 工作台左栏 | 版本信息（NDescriptions）、校验报告（复用 §7.1 组件）、包结构 NTree、声明能力 / scope 与小程序已批准集合的差异（NTag 高亮新增项）、历史审核 NTimeline（`dev.reviews.get` 同形数据） |
-| 工作台右栏 | 审核模板 checklist（`tenant.review_templates.list` 取 `is_default` 模板，可切换；NCheckbox 列表，`required` 项必须勾选）；裁决 NRadioGroup `approve / reject`；`reason`（reject 必填，≥ 5 字 ≤ 500 字）；`expected_revision` 隐藏字段 |
+| 工作台右栏 | 审核模板 checklist（`tenant.review_templates.list` 取 `is_default` 模板，可切换；NCheckbox 列表，`required` 项必须勾选）；裁决 NRadioGroup `approve / reject`；`reason`（reject 必填，至少 10 字，前端最多输入 500 字，最短长度遵循 [审核服务详设](../services/mp-review.md#5-领取--释放--裁决)）；`expected_revision` 隐藏字段 |
 | 领取状态 | 未领取时右栏整体禁用并提示"先领取"（`3204 ReviewNotClaimed`）；他人领取时显示领取人与 2h 自动释放倒计时 |
 | 提交 | `tenant.reviews.decide`；成功 toast，队列 query 失效；`3201 ReviewAlreadyDecided` → 刷新并只读；`3901` → 冲突态；approve 后若进入平台复核显示"已转平台复核（抽审命中）" |
 | 实时窗（ops，可选） | `VITE_MP_REALTIME=Y` 时右上角 NDrawer 接 realtime 面，显示该租户审核员的实时领取 / 裁决事件；默认构建不含 |
@@ -367,21 +386,43 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `useUploadSessionStore` | `sessions{appRef → {session_ref, parts[], done[]}}` | `localStg` | developer 分片续传 |
 | `useApprovalStore` | `pending[]`（本人发起、待第二审批的 `approval_id`） | 内存 | operations；R4 每 15 s 轮询 `admin.approvals.list`（`page_size=200`），在客户端按 `approval_id` 匹配状态（catalog 未定义过滤参数，不传 `mine`） |
 
-服务端数据不进 Pinia：列表 / 详情用 `useList(query)` / `useMutation(cmd)`（console-sdk composables，`[参: frontend/packages/sdk/src/composables.ts]`），内部用 `shallowRef` + `AbortController`，页面卸载自动取消。
+三个控制台在启动时注册现有的 SDK 加载函数。页面从 `@mp/console-sdk-adapter/vue` 导入 `useSdk`、`useList` 和 `useMutation`，将服务端数据保存在当前 Vue 作用域的 `shallowRef` 中。作用域销毁时取消请求和轮询。刷新失败保留上一次读取结果，限流余量低于 10% 时轮询间隔翻倍，并遵循服务端返回的 `Retry-After`。
+
+租户控制台收件箱按以下方式读取列表。
+
+```ts
+const inbox = useList((api, options) => api.inbox.list(undefined, options), {
+  sdk: useSdk('tenant'),
+  pollMs: 15_000
+});
+```
+
+运营控制台的签名密钥轮换使用当前会话的按钮权限和独立的请求 ID。
+
+```ts
+const rotation = useMutation((api, body: undefined, options) => api.signingKeys.rotate(body, options), {
+  sdk: useSdk('ops'),
+  permission: PERM.admin.signingKeys.rotate
+});
+const result = await rotation.run(undefined);
+```
+
+提交期间重复点击复用同一 Promise 和 `request_id`。网络中断后，由用户手动重试原请求并传入之前的 `request_id`。收到 `3901` 时，页面可读取冲突信息。收到 `3902` 时，若当前运营会话拥有 `admin.approvals.list`，每 15 秒读取审批列表并按 `approval_id` 跨页匹配，直到审批执行、驳回或过期。待审批期间继续复用原提交结果。
 
 ## 9. i18n
 
-- vue-i18n 11 `[搬: src/locales]`；`src/locales/langs/{zh-cn,en-us,ja-jp}.ts` 由 `@mp/web-locales` re-export；NaiveUI `dateZhCN / zhCN` 等 `[搬: src/locales/naive.ts]` 增加 `jaJP`。
+- 三个控制台的 Vue I18n 配置调用 `@mp/web-locales` 的 `createConsoleMessages`。公共词条集中维护，控制台按独立路由集合取词。NaiveUI 使用对应的组件与日期语言包，包括 `jaJP` 和 `dateJaJP`。官网从 `@mp/web-locales/website` 读取当前路由的标题与导航文案，页面导航保留用户选定的语言。
 - 命名空间：`route.<key>`（菜单）、`page.<module>.<field>`（页面）、`common.*` `[搬]`、`labels.<enum>.<value>`（状态枚举，如 `labels.version_state.tenant_review`，枚举值不得直出）、`error.<key>`（与 `error-codes.md` i18n key 同名，CI 校验词典全部码存在于三种语言；SDK 本地 9000–9099 码的 `sdk.*` key 同样纳入）、`perm.<methodId>`（按钮名与门控原因）。
-- 租户覆盖：`tenant.i18n_overrides` 随 `auth.user_info` 下发为 `{locale: {key: text}}`，登录后 `mergeLocaleMessage`；只允许覆盖 `page.* / labels.*`，`error.*` 不可覆盖。
-- 语言切换顺序：`?lang=` → `userInfo.locale` → 浏览器 → 租户默认 → `zh-CN`；切换调用 `routeStore.updateGlobalMenusByLocale()` `[搬]`。
+- `scripts/gen-sdk.mjs` 从错误码目录、SDK 本地错误表和 API catalog 生成必需的词条键。页面通过 `translateError(errorKey)` 渲染公开错误文案，未知错误键回退至当前语言的 `error.general`。可直接使用 `$t('labels.version_state.tenant_review')` 和 `$t('perm.admin.signing_keys.rotate')` 读取状态与权限标签。
+- 租户覆盖：`auth.user_info` 返回 ETag，`tenant.i18n_overrides.list?locale=` 返回 `{locale, etag, messages}`。例如 `messages` 中的 `page.login.common.signIn` 只能替换同名的内置文本。每次从内置词条重新应用 `page.*` 和 `labels.*` 覆盖，退出或切换账号时恢复内置词条。切换语言会取消上一语言的请求。缓存使用词条响应里的 ETag，确保修订与词条来自同一读取快照。
+- 语言按 `?lang=`、`userInfo.locale`、浏览器首个受支持语言、租户默认语言和 `zh-CN` 的顺序确定。控制台认证链在返回资料时已将租户默认语言纳入服务端协商。手动切换写入页面的 `lang` 参数，登录跳转和站内导航保留显式语言。切换会同步文档标题、菜单、标签页和日期格式。
 
 ## 10. 租户品牌注入（tenant）
 
-1. `main.ts` 在 `setupStore` 之后、`setupRouter` 之前执行 `await bootstrapBranding()`：`GET /api/v1/public/tenant-branding?domain=${location.hostname}`（`@sa/axios`，无鉴权，`max-age` 由后端控制；失败 3 次 → 使用默认品牌并显示警告条，不阻塞登录）。
-2. 写 `useBrandingStore`；`themeStore.updateThemeColors({ primary: primaryColor })` `[搬: store/modules/theme]` 并把 `NConfigProvider` 的 `themeOverrides` 常用色派生（`@sa/color` `getPaletteColorByNumber`）；`document.title = name`；`<link rel="icon">` 换 `logo_url`；`global-logo` 组件 `[搬: layouts/modules/global-logo]` 读 store。
-3. `locales[]` 限制语言切换器可选项；`auth_issuer` 传给登录页 "SSO" 链接（企业版）。
-4. 自定义域名未验证（`public.tenant_branding.get` 返回 `1300`）→ 显示 404 风格页"域名未绑定租户"。
+1. `main.ts` 在 `setupStore` 之后、`setupRouter` 之前用 `@sa/axios` 请求 `GET /api/v1/public/tenant-branding?domain=${location.hostname}`。品牌响应包含签名 Logo 链接，HTTP 遵循平台的 `no-store`，服务端在 Redis 缓存成功结果 5 分钟。请求失败三次时使用默认品牌并显示警告条，登录可以继续。
+2. `useBrandingStore` 提供品牌名、主色及 Logo。主题按主色派生 NaiveUI 组件颜色，登录标题及主按钮文字按背景选择达到 4.5:1 的颜色。浏览器标题使用品牌名，登录页、侧栏和 favicon 使用同一个签名 Logo 链接。
+3. `locales[]` 的首项是租户默认语言，切换器只显示品牌允许的语言。企业租户返回活动的 `auth_issuer` 时，口令登录页展示单点登录入口。
+4. 品牌接口返回 `1300` 时显示「域名未绑定租户」，路由初始化跳过会话请求。
 
 ## 11. 错误 / 空 / 加载 / 冲突状态（`packages/shared` 组件，禁止页面自造）
 
@@ -401,7 +442,25 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | offline | `navigator.onLine=false` | 顶部横幅，所有 mutation 按钮禁用 |
 | secret-reveal | 密钥仅一次 | `SecretRevealModal`：`maskClosable=false`，复制后才能关闭 |
 
-表单：NForm 规则由 `scripts/gen-sdk.mjs` 从 catalog 载荷生成 `rules.<methodId>`（必填、长度、正则）；提交按钮 `loading` 防重；服务端 `1001` 的 `details.fields[]` 回填 `formRef.validate` 错误。
+列表页从 `@mp/web-shared/async-state` 导入 `AsyncBoundary` 和 `EmptyState`。用 `hasData` 表示已有成功响应，即使响应为零条；把当前筛选条件传入 `filters`，通过 `clear-filters` 清除。空态主动作通过 `action.permission` 和当前会话的 `hasAuth` 门控。
+
+```vue
+<AsyncBoundary
+  :locale="locale"
+  :loading="loading"
+  :has-data="data !== null"
+  :error="error ?? undefined"
+  :translate-error="translateError"
+  @retry="refresh"
+>
+  <EmptyState v-if="data?.items.length === 0" :locale="locale" :filters="activeFilters" @clear-filters="resetFilters" />
+  <ResultsTable v-else :rows="data?.items ?? []" />
+</AsyncBoundary>
+```
+
+表单可直接使用 `ConsoleErrorState`。传入当前语言和 `translateError(errorKey)` 读取错误词条，通过 `details` 插槽把 `1001` 的 `fields[]` 回填表单。`view-latest` 事件由页面读取最新修订并更新 `expected_revision`，保留已输入字段。写操作进入 `awaiting_approval` 时，用 `PendingApprovalState` 显示审批 ID。普通写按钮绑定 `useMutation().disabled`，高风险 `GatedButton` 自动跟随浏览器在线状态。三个控制台在应用顶层显示 `OfflineBanner`。
+
+`scripts/gen-sdk.mjs` 根据 catalog 请求载荷生成 `@mp/web-shared` 的 `rules`。使用 `rules[PERM.auth.register]` 获取 Naive UI `FormRules` 并传给 `NForm` 的 `rules` 属性。生成器读取声明的必填、类型、长度、范围和正则约束，支持对象字段与数组元素。标记为 `x-loose` 的方法提供空规则。提交按钮以 `loading` 防重，服务端 `1001` 的 `details.fields[]` 回填表单错误。 [规则生成器](../../../scripts/contract/gen-form-rules.mjs)
 
 ## 12. 可访问性与响应式
 
@@ -415,8 +474,9 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 ### 13.1 构建
 
 - `pnpm -r --filter './apps/*' build`（`vp build --mode prod` `[搬]`），产物 `apps/<x>/dist`；`VITE_SOURCE_MAP=N`；wasm（`@mp/console-sdk/wasm/mp_console_{dev,tenant,ops}_bg.wasm`，每个 app 只打包自己面的一份，`sdk/console-sdk.md` §9）作为静态资源随 app 打包，`import()` 延迟加载，首屏不阻塞；`VITE_AUTOMATICALLY_DETECT_UPDATE=Y` `[搬]` 保留。
-- 契约版本：构建时写入 `contract_release_id`（`docs/contracts/catalog.json`），运行时与 `GET /api/v1/version` 比较，不一致显示"控制台版本过旧"横幅。
-- 网站：Vue app + `pnpm --filter website docs:build`（VitePress）两份产物合并到同一 dist。
+- 契约版本：三个控制台在入口 HTML 写入 `contract_release_id`。发布构建调用 `node scripts/contract/release-id.mjs`，也可由发布任务向服务端和前端传入同一个 `MP_CONTRACT_RELEASE_ID`。本地开发使用服务端的默认形式 `dev-<contract_hash>`。界面挂载后匿名读取同源 `GET /api/v1/version`，有效的版本值不一致时显示“控制台版本过旧”横幅。读取期间和失败后可以继续登录与使用控制台。
+- 官网通过 `@sa/axios` 从同源 `/api/v1/public/locales` 获取可用语言，目录请求失败时使用内置语言。公告页读取 `/api/v1/public/announcements`，按页展示发布时间及可展开的正文。开发和预览可用 `MP_PUBLIC_API_UPSTREAM` 指向本地 API。
+- 官网 `pnpm --filter @mp/website build` 先构建 Vue 应用到 `dist/`，再构建 VitePress 到 `dist/docs/`。`pnpm --filter @mp/website docs:build` 可单独更新文档子目录。
 
 ### 13.2 Nginx（每个 app 一个 server，`deploy/nginx/<app>.conf` `[新]`）
 
@@ -434,10 +494,17 @@ server {
 }
 ```
 
+- 控制台业务接口直连独立 API 域名时，控制台域名仍代理 `/api/v1/version` 到同一套 API 服务。本地开发由 Vite 将同一请求转发到当前管理面的网关。
 - operations 额外 `allow <企业网段>; deny all;`。
 - website 的 `/docs/` 指向 VitePress 产物，`/account/authorizations` 允许 `frame-ancestors 'none'`（只在宿主 WebView 顶层打开）。
 
 ### 13.3 测试
+
+从仓库根目录运行 `node web/e2e/mock-server/index.mjs`，在 `127.0.0.1:8081` 启动独立模拟服务。可用 `MP_CONSOLE_MOCK_PORT` 指定端口。控制台的 `VITE_SERVICE_BASE_URL` 指向 `http://127.0.0.1:8081/api/v1/{dev,tenant,admin}` 中对应的地址，`VITE_OTHER_SERVICE_BASE_URL` 的 `public` 指向 `/api/v1/public`，并启用 `VITE_HTTP_PROXY=Y`。三个模拟账号分别为 `dev@fixture.invalid`、`tenant` 和 `ops`，共用测试口令 `console-mock-only`。`ops` 首次登录走 MFA 登记。 [启动入口](../../../web/e2e/mock-server/index.mjs)
+
+模拟账号、令牌及登记状态在重启时重置。邮箱验证使用 `mock-email:<邮箱>`，密码重置接口返回模拟确认。`GET /api/v1/version` 返回与生产入口同形的版本对象。用 `node --test web/e2e/mock-server/server.test.mjs` 验证契约，用 `node --test web/e2e/mock-server/browser.mjs` 运行三面 Chrome 登录旅程。 [模拟服务验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-mock.md)
+
+G1 发布构建验收通过 `node --test web/e2e/frontend-release-smoke.mjs` 运行。脚本从 `web/` 执行四应用构建，使用各应用的 `dist` 运行 Chrome 启动检查，归档构建日志和四张截图。准备与真实登录验收相同的本地依赖。 [G1 评审记录](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-frontend-g1.md)
 
 | 层 | 工具 | 覆盖 |
 |---|---|---|
@@ -447,5 +514,29 @@ server {
 | E2E | Playwright（`web/e2e`），对接 `mp-server` 测试实例 + 种子数据 | J01 开发者注册→建组织→登记小程序→上传→校验报告；J02 提交审核→租户领取→通过（抽审命中）→平台复核通过；J03 灰度 10%→50%→全量→回滚；J04 OAuth 客户端配置→轮换 secret→Webhook ping；J05 租户登记宿主→签发 Host Key→批准绑定；J06 租户品牌自定义域名启动；J07 ops 开通租户→设套餐→第二审批封禁；J08 我的授权 H5 列表与撤销；J09 `VITE_MP_UI_GATES=N` 测试构建下前端 `hasAuth` 恒真、服务端仍拒绝（`1103`）；J10 token 过期单飞刷新与重放 |
 | a11y | `@axe-core/playwright` | §12 |
 | 视觉 | Playwright 截图快照 | 登录页、看板、发布面板（light / dark） |
+
+本地运行 `node --test web/e2e/console-permission-journey.mjs`，需要先构建控制台 SDK 的 TS 与 WASM 产物。用例以 `VITE_MP_SDK_WASM=Y` 启动三个控制台并接到回环模拟网关。授权菜单内的占位页在测试浏览器中挂载验收组件，复用应用提供的 SDK、`v-auth`、`GatedButton` 和 `useMutation`。每面覆盖有权和受限账号，验证已授权路由的侧栏导航、受限读请求、危险操作提示及写请求的 WASM 分派。 [本地验收脚本](../../../web/e2e/console-permission-journey.mjs)
+
+真实登录验收复用上述控制台启动器。先构建控制台 SDK 的 TypeScript 与 WASM 产物，准备 Chrome、OpenSSL 及本机 Docker 镜像 `pgvector/pgvector:pg17` 与 `redis:7`，再从仓库根目录运行以下命令。
+
+```sh
+cargo build --locked -p mp-migrate
+cargo build --locked -p mp-server --features diesel-backend,redis-cache,tenant-audit
+node --test web/e2e/console-live-login.mjs
+```
+
+用例启动独立的 PostgreSQL 和 Redis 容器，执行核心迁移与 `seed console-demo`，再在本机用受限数据库账号启动 `mp-server`。所有连接走回环。Chromium 将播种回执中的租户域名解析到回环地址，使用仅在该进程中信任的临时证书访问 HTTPS 测试入口。租户页面由此加载实际品牌，Vite 上游由本地反向代理传递相同的域名。脚本通过真实页面提交密码及首次 MFA 验证，检查服务端菜单过滤和已认证 WASM 会话。开发者的组织角色从 `orgs[].my_role` 读取，租户与运营的角色和按钮码取自服务端资料。脚本退出时清理本次创建的服务和容器。 [真实登录验收](../../../web/e2e/console-live-login.mjs)
+
+并行构建多个 feature 组合时，可通过 `MP_TEST_CONSOLE_SERVER_BIN` 与 `MP_TEST_CONSOLE_MIGRATE_BIN` 指定同一源码版本的两个验收二进制文件。
+
+授权首页在测试浏览器中挂载普通按钮与危险按钮，比较真实种子账号的显隐、禁用与角色提示。通过头像菜单退出后，验收检查登录表单恢复、本地凭据删除以及服务端拒绝已撤销的访问令牌。要求 MFA 的账号再次提交密码进入 TOTP 挑战，测试等待验证码时间步更新后用已登记验证器完成登录，并验证服务端重新返回菜单。
+
+同样的本地依赖可运行 `node --test web/e2e/console-live-security.mjs`。脚本先在临时目录构建租户控制台测试版，再验证 J09 的真实服务端权限拒绝、J10 的并发重放和两种登出行为。J10 在浏览器边界安排初始 `1101` 的到达顺序，刷新与重放发往真实 F3 API。服务端令牌到期边界由 `console_chain_order_test` 的固定时钟场景单独验证。 [安全旅程脚本](../../../web/e2e/console-live-security.mjs)
+
+G4 安全用例验证真实 `1100` 与 `1203` 仍保留会话，真实 `1102` 静默退出，租户暂停和待启用返回 `1301`、`1303` 并各显示一个确认弹窗。真实账号停用触发数据库会话吊销，旧会话返回 `1102`，重新登录返回 `1200`。测试另在浏览器边界供应已认证请求的 `1200`，验证兼容弹窗确认路径。 [G4 验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-g4.md)
+
+使用同一套真实登录依赖，在仓库根目录运行 `node --test web/e2e/console-live-accessibility.mjs`。脚本构建三面应用，在 1280 × 900 和 768 × 900 视口检查登录页及完成真实认证后的首页。Axe 扫描整页，发现 serious 或 critical 问题时测试失败。JSON 报告默认写入 `output/console-accessibility.json`，可通过 `MP_TEST_CONSOLE_A11Y_REPORT` 指定路径。 [无障碍验收脚本](../../../web/e2e/console-live-accessibility.mjs)
+
+使用 `node --test web/e2e/console-performance.mjs` 对三个发布构建各执行三次冷启动测量。报告记录登录首屏、首次认证操作加载 WASM 的耗时以及静态发布产物的字节数。 [性能基线和测量方法](performance-baseline.md)
 
 门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。

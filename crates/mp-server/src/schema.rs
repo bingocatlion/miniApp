@@ -109,7 +109,7 @@ diesel::table! {
         original_name -> Varchar,
         file_size -> Int8,
         #[max_length = 32]
-        md5_hash -> Varchar,
+        md5_hash -> Nullable<Varchar>,
         #[max_length = 100]
         mime_type -> Nullable<Varchar>,
         encrypt_type -> AttachmentEncryptType,
@@ -130,7 +130,7 @@ diesel::table! {
         completed_at -> Nullable<Timestamptz>,
         deleted_at -> Nullable<Timestamptz>,
         encryption_key -> Nullable<Text>,
-        uploader_id -> Int8,
+        uploader_id -> Nullable<Int8>,
         #[max_length = 32]
         media_role -> Nullable<Varchar>,
         relation_flags -> Nullable<Int4>,
@@ -236,6 +236,7 @@ diesel::table! {
         mfa_recovery_hashes -> Array<Nullable<Text>>,
         mfa_secret_enc -> Nullable<Bytea>,
         account_kind -> Text,
+        mfa_last_step -> Nullable<Int8>,
     }
 }
 
@@ -378,6 +379,7 @@ pub mod mp_auth {
             state -> Text,
             expires_at -> Timestamptz,
             consumed_at -> Nullable<Timestamptz>,
+            auth_time -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
         }
@@ -427,6 +429,7 @@ pub mod mp_auth {
             expires_at -> Timestamptz,
             revoked_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
+            host_key_environment -> Nullable<Text>,
         }
     }
 
@@ -442,6 +445,25 @@ pub mod mp_auth {
             attempts -> Int4,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
+            console_tenant_id -> Nullable<Uuid>,
+            console_audience -> Nullable<Text>,
+            console_throttle_subject -> Nullable<Text>,
+            console_session_id -> Nullable<Uuid>,
+        }
+    }
+
+    diesel::table! {
+        mp_auth.native_otp_challenge (id) {
+            id -> Uuid,
+            tenant_id -> Uuid,
+            device_key_id -> Uuid,
+            purpose -> Text,
+            contact_hash -> Bytea,
+            code_hash -> Bytea,
+            attempts -> Int4,
+            created_at -> Timestamptz,
+            expires_at -> Timestamptz,
+            consumed_at -> Nullable<Timestamptz>,
         }
     }
 
@@ -529,6 +551,8 @@ pub mod mp_auth {
             state -> Text,
             revoked_reason -> Nullable<Text>,
             sdk_scopes -> Nullable<Array<Nullable<Text>>>,
+            developer_scopes -> Nullable<Array<Nullable<Text>>>,
+            auth_time -> Nullable<Timestamptz>,
         }
     }
 
@@ -578,6 +602,7 @@ pub mod mp_auth {
             failures -> Int4,
             locked_until -> Nullable<Timestamptz>,
             updated_at -> Timestamptz,
+            last_failed_at -> Nullable<Timestamptz>,
         }
     }
 
@@ -619,6 +644,7 @@ pub mod mp_auth {
         device_key,
         device_session,
         mfa_challenge,
+        native_otp_challenge,
         mp_user,
         native_user_host,
         oauth_client,
@@ -1061,6 +1087,19 @@ pub mod mp_notify {
     }
 
     diesel::table! {
+        mp_notify.native_otp_delivery (challenge_id) {
+            challenge_id -> Uuid,
+            tenant_id -> Uuid,
+            channel -> Text,
+            envelope -> Bytea,
+            created_at -> Timestamptz,
+            expires_at -> Timestamptz,
+            attempts -> Int4,
+            next_attempt_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
         mp_notify.webhook_delivery (id, created_at) {
             id -> Int8,
             tenant_id -> Uuid,
@@ -1080,6 +1119,7 @@ pub mod mp_notify {
         inbox_item,
         mail_queue,
         mail_template,
+        native_otp_delivery,
         webhook_delivery,
     );
 }

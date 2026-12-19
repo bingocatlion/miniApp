@@ -19,6 +19,14 @@ test('workspace tests and coverage provision the required test services', () => 
   assert.match(job('coverage'), /scripts\/migrate\/test-env\.sh run -- cargo llvm-cov --workspace/);
 });
 
+test('G3 identity and distribution runs the shared local gate and archives its evidence', () => {
+  const section = job('g3-identity-dist');
+  assert.match(section, /bash scripts\/gates\/g3-identity-dist\.sh/);
+  assert.match(section, /if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(section, /name: g3-identity-dist-report/);
+  assert.match(section, /if-no-files-found: error/);
+});
+
 test('the IM runtime gate uses real NATS and Scylla fixtures for the full inventory', () => {
   const section = job('im-runtime-contracts');
   assert.match(section, /MP_TEST_ENV_NATS: ['"]1['"]/);
@@ -85,6 +93,7 @@ test('the dedicated F5 gate covers shared wire and host startup changes with exe
     'crates/mp-server/src/messaging/**',
     'crates/mp-server/src/im_bootstrap.rs',
     'crates/mp-server/src/im_bootstrap/**',
+    'crates/mp-server/src/main.rs',
     'crates/mp-server/tests/im_*.rs',
     'scripts/test/im-host-dependency-boundary.sh',
   ]) {
@@ -98,6 +107,86 @@ test('the dedicated F5 gate covers shared wire and host startup changes with exe
   assert.match(shared, /--bin mp-server messaging::message_ops_handlers::tests/);
   assert.match(shared, /--bin mp-server envelope_config_tests/);
   assert.match(shared, /bash scripts\/test\/im-host-dependency-boundary\.sh/);
+});
+
+test('changing a shared P2P certificate vector or its verifier triggers the independent IM gate', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const component of [
+    'crates/mp-kernel/src/device_certificate.rs',
+    'crates/mp-server/tests/p2p_peer_certificate_postgres_contract_test.rs',
+    'docs/contracts/fixtures/device-certificate-vectors.json',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${component}'`), `IM G2 must run when ${component} changes`);
+  }
+  assert.match(gate, /--label im-p2p-postgres[\s\S]*--test p2p_peer_certificate_postgres_contract_test/);
+});
+
+test('the IM gate verifies SDK device issuer rejection with PostgreSQL', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const sourcePath of [
+    'sdk/core/src/error.rs',
+    'sdk/core/src/im/session.rs',
+    'sdk/core/src/p2p/certificate_identity.rs',
+    'sdk/core/src/platform_http.rs',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${sourcePath}'`), `IM G2 must run when ${sourcePath} changes`);
+  }
+  const step = gate.split('name: Run the SDK P2P issuer contract')[1]?.split('\n      - ')[0] ?? '';
+  assert.match(step, /if: matrix\.name == 'im'/);
+  assert.match(step, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh/);
+  assert.match(step, /--test im_platform_device_id_postgres_test -- --exact should_register_a_certified_p2p_endpoint_from_the_bound_sdk/);
+});
+
+test('the dedicated IM gate exercises canonical envelopes against PostgreSQL and Redis', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const path of [
+    'crates/mp-server/tests/message_envelope_*.rs',
+    'crates/mp-server/tests/message_envelope_sync_postgres_test/**',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${path}'`), `IM G2 must run when ${path} changes`);
+  }
+  const step = gate.split('name: Run the canonical IM envelope contracts')[1]?.split('\n      - ')[0] ?? '';
+  assert.match(step, /if: matrix\.name == 'im'/);
+  assert.match(step, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh/);
+  assert.match(step, /cargo test --locked -p mp-server --features im,redis-cache/);
+  assert.match(step, /--test message_envelope_inbox_postgres_test --test message_envelope_sync_postgres_test/);
+  assert.match(step, /-- --include-ignored --nocapture --test-threads=1/);
+});
+
+test('the IM PostgreSQL job prepares actual browser artifacts before including Web OAuth', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const prepare = gate.indexOf('bash sdk/scripts/prepare-web-auth-test.sh');
+  const run = gate.indexOf('name: Run P2P and SDK OAuth contracts with PostgreSQL');
+  assert.ok(prepare >= 0 && prepare < run, 'prepare the real Web host before running the PostgreSQL contracts');
+  assert.match(gate, /playwright-core install --with-deps --only-shell chromium/);
+  assert.match(gate, /--test sdk_authorize_postgres_contract_test --test surface_chains_test\s*\\\s*-- --include-ignored/);
+  for (const name of ['MP_TEST_WASM_HOST_PKG', 'MP_TEST_DIMINA_DIST', 'MP_TEST_DIMINA_MITT', 'MP_TEST_DIMINA_APP']) {
+    assert.ok(gate.includes(`${name}=`), `workflow must publish ${name} to the browser process`);
+  }
+});
+
+test('the dedicated IM gate enforces and archives the Web bridge latency baseline', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const sourcePath of ['sdk/platforms/web/**', 'sdk/tests/bridge-fixtures/**']) {
+    assert.ok(pushPaths.includes(`- '${sourcePath}'`), `IM G2 must run when ${sourcePath} changes`);
+  }
+  const prepare = gate.indexOf('name: Prepare Chromium, WASM and Dimina for the OAuth contract');
+  const measurement = gate.indexOf('name: Measure the Web bridge with Chromium');
+  assert.ok(prepare >= 0 && measurement > prepare, 'the latency run must follow real browser fixture preparation');
+  const step = gate.slice(measurement).split('\n      - ')[0];
+  assert.match(step, /if: matrix\.name == 'im'/);
+  assert.match(step, /MP_TEST_BRIDGE_PERF: '1'/);
+  assert.match(step, /node --test --test-reporter=tap[\s\S]*sdk\/platforms\/web\/browser\/launch-contract\.mjs/);
+  assert.match(step, /set -o pipefail/);
+  assert.match(step, /grep -Fq '# BR-06 \{' "\$RUNNER_TEMP\/im-web-bridge-br06\.log"/);
+  const upload = gate.split('name: Save the Web bridge latency report')[1]?.split('\n      - ')[0] ?? '';
+  assert.match(upload, /actions\/upload-artifact@v4/);
+  assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/im-web-bridge-br06\.log/);
+  assert.match(upload, /if-no-files-found: error/);
 });
 
 test('the platform device contract only links external gateway fixtures when Redis is enabled', () => {
@@ -125,7 +214,14 @@ test('native Scylla device token persistence is owned by the standalone IM crate
 test('the portable IM host excludes SDK OAuth and lets mp-miniapp own its application policy', () => {
   const host = readFileSync(new URL('../../crates/mp-server/src/surfaces/mod.rs', import.meta.url), 'utf8');
   const library = new URL('../../crates/mp-miniapp/src/sdk_oauth/postgres.rs', import.meta.url);
-  assert.match(host, /#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*\{\s*sdk_authorize::mount\(_cfg, scope_prefix\);\s*sdk_token::mount\(_cfg, scope_prefix\);\s*\}/);
+  const gated = host.match(/#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*\{([^{}]*)\}/)?.[1];
+  assert.ok(gated, 'OAuth mounts must have a miniapp-sdk-oauth feature guard');
+  for (const route of ['sdk_authorize', 'sdk_token', 'sdk_token::userinfo', 'native_account']) {
+    const mount = `${route}::mount(_cfg, scope_prefix);`;
+    assert.equal(gated.split(mount).length, 2, `${route} must be mounted in the OAuth feature block`);
+    assert.equal(host.split(mount).length, 2, `${route} must have exactly one mount`);
+  }
+  assert.match(host, /#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*if surface == Surface::Open \{\s*sdk_token::authorizations::mount\(_cfg, scope_prefix\);/);
   assert.ok(existsSync(library), 'the small-program grant policy must live in mp-miniapp');
   assert.match(readFileSync(library, 'utf8'), /JOIN mp_release\.miniapp_host_binding/);
   const token = new URL('../../crates/mp-miniapp/src/sdk_oauth/token.rs', import.meta.url);

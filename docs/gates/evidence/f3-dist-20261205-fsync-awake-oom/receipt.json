@@ -1,0 +1,168 @@
+{
+  "date": "2026-12-05",
+  "scope": "Local 30-minute durable fsync comparison with idle-sleep prevention",
+  "controlReceipt": "../f3-dist-20261205-http-blocking-cap8-oom/receipt.json",
+  "imageId": "sha256:233d8fa0b6d4a3ac629c6c3504ff86ed6a11cc0f5eb1cae84a48927f01277675",
+  "serverSourceRevision": "585a96207c85ad2fcbeb6ebd1cd2d27364ce7689",
+  "harnessRevision": "92741f029433b212c70effc0eb064500ce711268",
+  "environment": {
+    "architecture": "aarch64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg12+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/arm64)",
+    "serverBinarySha256": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+    "harnessSha256": "33e9ddcef33f18c34efe6c7407af8f3689f333203b48bba3641da18ad3625ec7",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "serverAndHarnessSha256": {
+    "/usr/local/bin/mp-server": "51e6a5409a9238c134cbcbad144d51e1ba2ca2112d8983b0628fbc6992da5fed",
+    "/usr/local/bin/mp-migrate": "d35b80cf26280a56a8154d5de174e2ee09c14e190feb851c958b49320ba56367",
+    "/workspace/scripts/gates/dist-baseline.py": "33e9ddcef33f18c34efe6c7407af8f3689f333203b48bba3641da18ad3625ec7",
+    "/workspace/perf/k6/dist.js": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "fixture": {
+    "tenants": 200,
+    "apps": 20000,
+    "devices": 100000,
+    "launchDevices": 5000
+  },
+  "network": "isolated container loopback",
+  "workerMaxBlockingThreads": 8,
+  "containerMemoryLimitBytes": 5368709120,
+  "containerMemorySwapLimitBytes": 5368709120,
+  "postgresFilesystem": "ext4",
+  "postgresSettings": {
+    "fsync": "on",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "on",
+    "wal_sync_method": "fsync"
+  },
+  "host": {
+    "sleepPrevention": "caffeinate -i -s",
+    "sleepEntriesDuringRun": 0
+  },
+  "containerExit": {
+    "code": 1,
+    "oomKilled": true,
+    "k6WarmExitStatus": -9
+  },
+  "rawAggregateSha256": "4cd3e6aa7a005adfae16d4bc9bb08b7c3121e81aa239fce1b7e354027b75a9c9",
+  "warmup": {
+    "configuredDurationSeconds": 120,
+    "durationMs": 120004.525083,
+    "configuredRates": {
+      "hot": 900,
+      "cold": 100,
+      "launch": 500
+    },
+    "manifest": {
+      "requests": 118753,
+      "p50Ms": 2.507292,
+      "p95Ms": 536.9626089999998,
+      "p99Ms": 1256.4589371599982,
+      "failed": 0,
+      "errorRate": 0,
+      "transportErrors": 0,
+      "requestsPerSecond": 989.61
+    },
+    "launch": {
+      "requests": 59474,
+      "p50Ms": 9.0047295,
+      "p95Ms": 580.4504460499999,
+      "p99Ms": 1269.2204084099997,
+      "failed": 0,
+      "errorRate": 0,
+      "transportErrors": 0,
+      "requestsPerSecond": 495.62
+    },
+    "droppedIterations": 1776,
+    "k6SummarySha256": "a35b3ff885d76f71928b5f1dfa49462820d84dd23694ebdecefeb27eb4eaf76d",
+    "resourceSamplesSha256": "526b34f6ee38b00ad7488090483cb4db42d01a90bc1fd1644f5edee93715c7b5"
+  },
+  "warm": {
+    "scheduledDurationSeconds": 1800,
+    "completed": false,
+    "k6SummaryAvailable": false,
+    "sampleCount": 142,
+    "peakApiThreads": [
+      114,
+      114,
+      114
+    ],
+    "peakContainerMemoryBytes": 5335642112,
+    "firstSample": {
+      "elapsedSeconds": 10.001,
+      "memoryBytes": 1702203392,
+      "anonymousBytes": 931569664,
+      "k6AnonymousRssBytes": 419409920,
+      "apiAnonymousRssBytes": [
+        79388672,
+        78438400,
+        79400960
+      ],
+      "apiThreads": [
+        89,
+        86,
+        77
+      ],
+      "postgresActiveWaits": {}
+    },
+    "firstMemoryCapSample": {
+      "elapsedSeconds": 1428.729,
+      "memoryBytes": 5335642112,
+      "anonymousBytes": 4872105984,
+      "k6AnonymousRssBytes": 1704218624,
+      "apiAnonymousRssBytes": [
+        935378944,
+        941088768,
+        956526592
+      ],
+      "apiThreads": [
+        114,
+        114,
+        114
+      ],
+      "postgresActiveWaits": {
+        "IO:WalSync": 1,
+        "LWLock:WALWrite": 7
+      }
+    },
+    "lastSample": {
+      "elapsedSeconds": 1428.729,
+      "memoryBytes": 5335642112,
+      "anonymousBytes": 4872105984,
+      "k6AnonymousRssBytes": 1704218624,
+      "apiAnonymousRssBytes": [
+        935378944,
+        941088768,
+        956526592
+      ],
+      "apiThreads": [
+        114,
+        114,
+        114
+      ],
+      "postgresActiveWaits": {
+        "IO:WalSync": 1,
+        "LWLock:WALWrite": 7
+      }
+    },
+    "peakMeanWalSyncInterval": {
+      "startSeconds": 1396.093,
+      "endSeconds": 1407.36,
+      "syncs": 96,
+      "meanMs": 111.127
+    },
+    "memoryEventsAtLastSample": {
+      "low": 0,
+      "high": 0,
+      "max": 846,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0,
+      "sock_throttled": 0
+    },
+    "resourceSamplesSha256": "bfd283c997510f86883ece4afaaa4b7f6e1782629fd6fa89bfd34dad40b24f89"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-03",
+  "task": "F6 7.2 native application authorize and silent login",
+  "comparisonBase": "94a2d0da",
+  "scope": "local only",
+  "udl": {
+    "red": "host UDL lacks AuthClient auth()",
+    "filterTestsPassed": 20,
+    "hostWithoutImGeneratesApplicationAuth": true,
+    "legacyImWithoutHostExcludesApplicationAuth": true,
+    "authorizeResultRepresentation": "opaque object with explicit accessors"
+  },
+  "rust": {
+    "hostWithoutImLibraryTestsPassed": 81,
+    "hostWithoutImContractTestsPassed": 4,
+    "hostWithImAndP2pLibraryTestsPassed": 160,
+    "hostWithImAndP2pContractTestsPassed": 4,
+    "coreBridgeContractsPassed": 14
+  },
+  "liveBindings": {
+    "postgres": "17.12",
+    "scopeExclusionCode": 3412,
+    "loggedOutHandleCode": 9010,
+    "swift": "BOUND_SWIFT_DEVELOPER_AUTH_PASS hosts=2 grants=4 logout_closes=1",
+    "kotlinJvm": "BOUND_KOTLIN_DEVELOPER_AUTH_PASS hosts=2 grants=4 logout_closes=1",
+    "verifiedDatabaseFields": ["S256 challenge", "developer client", "granted scopes", "two distinct account bindings"],
+    "reconnectedOfflineMessagesPerRuntime": 5,
+    "kotlinJvmLibrary": "Relinked the matching macOS archive using Rust LLD with the local MacOSX26.5 SDK to work around existing LINKEDIT misalignment."
+  },
+  "android": {
+    "abi": "arm64-v8a",
+    "aarVariant": "release",
+    "nativeBuildProfile": "dev",
+    "verifiedUniFFIExports": 1054,
+    "packagedTypes": ["AuthClient", "AuthPrompt", "AuthorizeResult"],
+    "gradleUnitTests": {"passed": 57, "skipped": 1, "failed": 0},
+    "instrumentationApkBuilt": true,
+    "managementPathsPresent": false
+  },
+  "pendingUnderTask7_2": [
+    "Server routes and typed native methods for user info, authorization listing and revocation",
+    "Store cloud synchronization",
+    "Migration of file and messaging adapters that still expose AuthManager"
+  ]
+}

@@ -493,6 +493,31 @@ async fn media_composition_schema_accepts_minimal_timeline_and_reports_engine_ga
     );
 }
 
+/// A missing advertised media backend is actionable in the task returned by the public API.
+#[tokio::test]
+async fn should_return_9016_in_the_snapshot_for_unsupported_media() {
+    let manager = FileManager::new_with_storage_options_and_app_id(
+        test_file_client(7003).await,
+        None,
+        Some(StorageBackend::Memory),
+        7003,
+    )
+    .await
+    .unwrap();
+    let task = manager
+        .enqueue_media_task_json(&minimal_platform_composition_request().to_string())
+        .await
+        .unwrap();
+    assert_eq!(task.status.as_str(), "failed");
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&manager.get_media_task_json(&task.task_id).await.unwrap()).unwrap();
+    assert_eq!(snapshot["error_code"], 9016);
+    assert!(snapshot["error"]
+        .as_str()
+        .unwrap()
+        .contains("UnsupportedMediaCompositionEngine"));
+}
+
 #[tokio::test]
 async fn media_composition_validation_rejects_duplicate_tracks_and_bad_opacity() {
     let manager = FileManager::new_with_storage_options_and_app_id(

@@ -1062,6 +1062,13 @@ pub struct TcpTransport {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl Default for TcpTransport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl TcpTransport {
     pub fn new() -> Self {
         Self {
@@ -1115,6 +1122,12 @@ impl Transport for TcpTransport {
 /// WebSocket bearer of wire2 frames (credentials travel in the wire2 msg3, never in text frames).
 pub struct WebSocketTransport {
     inner: ChannelTransport,
+}
+
+impl Default for WebSocketTransport {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl WebSocketTransport {
@@ -1398,7 +1411,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1411,7 +1427,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1474,7 +1493,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1547,7 +1569,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1561,7 +1586,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1575,7 +1603,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }

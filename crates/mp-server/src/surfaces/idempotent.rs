@@ -11,6 +11,8 @@
 //! - dist / OAuth / open API: credentials are per-method decorators, so the [`Idempotent`]
 //!   decorator (mounted after `WithCredential`) resolves the key from the verified credential.
 //!
+//! Writes guarded by resource membership defer the record lookup to the handler's tenant transaction.
+//!
 //! A live record with the same hash is replayed (same status and body, `X-Idempotent-Replay: true`)
 //! without running the handler; a different hash answers 3900. Otherwise the slot keeps the key so
 //! the handler's transaction can save the response before commit (task 9.3): the handler takes
@@ -136,7 +138,9 @@ pub fn settle<T>(req: &HttpRequest, outcome: TxOutcome<T>) -> Result<T, JsonApiE
 /// Replayed response: first status and body plus `X-Idempotent-Replay: true`.
 pub fn replay_response(stored: &StoredResponse) -> HttpResponse {
     let status = StatusCode::from_u16(stored.status_code).unwrap_or(StatusCode::OK);
-    let mut resp = HttpResponse::build(status).json(&stored.response);
+    let mut resp = HttpResponse::build(status)
+        .insert_header((actix_web::http::header::CACHE_CONTROL, "no-store"))
+        .json(&stored.response);
     resp.headers_mut().insert(
         actix_web::http::header::HeaderName::from_static(REPLAY_HEADER),
         HeaderValue::from_static("true"),
@@ -149,6 +153,53 @@ fn is_write(method: &Method) -> bool {
         *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     )
+}
+
+/// Defers lookups until the handler validates the current resource and write permission.
+fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -> bool {
+    if surface == Surface::Admin && *method == Method::POST {
+        return matches_tenant_approval_write(path);
+    }
+    #[cfg(feature = "miniapp-distribution")]
+    {
+        if surface == Surface::Dev && *method == Method::PATCH {
+            return matches_resource::<mp_contract::DevAppsUpdate>(path, "{app}");
+        }
+        if surface == Surface::Dev && *method == Method::POST {
+            return matches_resource::<mp_contract::DevReleasesCreate>(path, "{app}")
+                || matches_resource::<mp_contract::DevReleasesRollout>(path, "{rel}")
+                || matches_resource::<mp_contract::DevReleasesRollback>(path, "{app}")
+                || matches_resource::<mp_contract::DevAppsRelist>(path, "{app}")
+                || matches_resource::<mp_contract::DevAppsDelist>(path, "{app}");
+        }
+        if surface == Surface::Tenant && *method == Method::POST {
+            return matches_resource::<mp_contract::TenantReviewsDecide>(path, "{id}");
+        }
+    }
+    false
+}
+
+/// Matches the tenant-state commands whose handlers bind the target under lock.
+pub(super) fn matches_tenant_approval_write(path: &str) -> bool {
+    matches_resource::<mp_contract::AdminTenantsSuspend>(path, "{tnt}")
+        || matches_resource::<mp_contract::AdminTenantsUnsuspend>(path, "{tnt}")
+        || matches_resource::<mp_contract::AdminApprovalsApprove>(path, "{id}")
+        || matches_resource::<mp_contract::AdminApprovalsReject>(path, "{id}")
+}
+
+/// Matches a catalog path with a single resource placeholder and optional action suffix.
+pub(super) fn matches_resource<M: MethodSpec>(path: &str, parameter: &str) -> bool {
+    let scope = super::SURFACE_PREFIXES
+        .iter()
+        .find_map(|(surface, prefix)| (*surface == M::SURFACE).then_some(*prefix));
+    scope
+        .zip(M::PATH.split_once(parameter))
+        .and_then(|(scope, (prefix, suffix))| {
+            path.strip_prefix(scope)?
+                .strip_prefix(prefix)?
+                .strip_suffix(suffix)
+        })
+        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
 }
 
 fn system_tenant() -> Uuid {
@@ -312,16 +363,19 @@ where
             let slot = IdempotencySlot::new(fp.clone());
             req.extensions_mut().insert(slot.clone());
             if let Some(key) = scope_key(&req, surface, &deps, fp.request_id) {
-                match deps.lookup(key.clone(), &fp.request_hash).await {
-                    Err(code) => return reject(req, code),
-                    Ok(Decision::Conflict) => return reject(req, ErrorCode::RequestConflict),
-                    Ok(Decision::Replay(stored)) => {
-                        return Ok(req
-                            .into_response(replay_response(&stored))
-                            .map_into_right_body());
+                if !needs_resource_authorization(surface, req.method(), req.path()) {
+                    match deps.lookup(key.clone(), &fp.request_hash).await {
+                        Err(code) => return reject(req, code),
+                        Ok(Decision::Conflict) => return reject(req, ErrorCode::RequestConflict),
+                        Ok(Decision::Replay(stored)) => {
+                            return Ok(req
+                                .into_response(replay_response(&stored))
+                                .map_into_right_body());
+                        }
+                        Ok(Decision::Execute) => {}
                     }
-                    Ok(Decision::Execute) => slot.set_key(key),
                 }
+                slot.set_key(key);
             }
             let res = service.call(req).await?;
             match slot.take_replay() {

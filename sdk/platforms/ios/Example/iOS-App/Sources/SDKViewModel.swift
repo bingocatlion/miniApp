@@ -1113,9 +1113,9 @@ class SDKViewModel: ObservableObject {
         if let webmDemoFileManager {
             return webmDemoFileManager
         }
-        let authManager = try AuthManager(apiEndpoint: "https://api.example.com")
-        let fileClient = try FileClient(apiEndpoint: "https://api.example.com", authManager: authManager)
-        let fallback = try await MpSdk.FileManager.create(fileClient: fileClient)
+        let storageRoot = Foundation.FileManager.default.temporaryDirectory
+            .appendingPathComponent("mp-webm-demo-cache", isDirectory: true)
+        let fallback = try await MpSdk.FileManager.openLocal(storageRoot: storageRoot.path)
         if let current = fileManager ?? webmDemoFileManager {
             return current
         }

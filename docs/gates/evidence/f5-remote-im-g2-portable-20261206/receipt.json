@@ -1,0 +1,58 @@
+{
+  "source_revision": "1e73941f6c10e0efa8f255b90c9b40112732c433",
+  "run": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609",
+  "conclusion": "success",
+  "jobs": [
+    {
+      "name": "Shared IM and host unit contracts",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836669",
+      "conclusion": "success"
+    },
+    {
+      "name": "feature-contracts (im-scylla)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836855",
+      "conclusion": "success"
+    },
+    {
+      "name": "feature-contracts (im)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836868",
+      "conclusion": "success"
+    },
+    {
+      "name": "feature-contracts (im-nats)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836887",
+      "conclusion": "success"
+    },
+    {
+      "name": "runtime-contracts (compatibility)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836890",
+      "conclusion": "success"
+    },
+    {
+      "name": "runtime-contracts (all)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836897",
+      "conclusion": "success"
+    },
+    {
+      "name": "feature-contracts (default)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47586871609/job/145883836910",
+      "conclusion": "success"
+    }
+  ],
+  "checks": {
+    "portable_http_routes": 4,
+    "compatibility_host_unit_groups": [
+      29,
+      325,
+      2,
+      10,
+      19,
+      2,
+      1,
+      12,
+      2
+    ],
+    "migration_contract_targets": 25,
+    "compatibility_contract_targets": 13
+  }
+}
