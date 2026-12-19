@@ -21,6 +21,8 @@ Docker Desktop 已恢复，服务端显示 Docker 29.7.2。新数据库的 107 �
 
 SDK Core 的 IM 错误模型已完成源码迁移。`group_operations_native` 原生探针构建通过，SDK 单测 **986/986**，真实三账号群验收 **2/2**，群资料在线确认、断线恢复、幂等和权限边界均通过。该修复没有启动 WASM 构建。 [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json) [BugFix-280](../../../docs/bugfix/BugFix-20261219-im-sdk-error-model.md)
 
+复用冻结 WASM 的真实本地私聊入口在 Google Chrome 中完成两轮。首轮创建三账号，验证按随机 16 位用户名搜索、双向中文文本和真实已读。第二轮以新账号启动并确认空历史。两轮数据库、角色、Redis 前缀、进程和账号文件均已回收，WASM 构建保持暂停。 [私聊入口回执](evidence/local-web-private-acceptance-entry-20261219.json)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)

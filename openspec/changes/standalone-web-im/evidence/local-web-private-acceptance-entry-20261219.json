@@ -1,0 +1,22 @@
+{
+  "command": "pnpm --filter @mp/im-web test:acceptance:entry",
+  "checked_at": "2026-12-19T16:26:05.879Z",
+  "engine": "Google Chrome",
+  "attempts": [
+    {
+      "generated_accounts": 3,
+      "authenticated_accounts": 3,
+      "two_way_chinese_text": true,
+      "real_read_receipts": true,
+      "cleaned": true
+    },
+    {
+      "generated_accounts": 3,
+      "authenticated_accounts": 1,
+      "cleaned": true
+    }
+  ],
+  "existing_wasm_reused": true,
+  "docker_containers": "removed after run",
+  "disk_free_after_run": "38 GiB"
+}
