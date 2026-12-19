@@ -131,6 +131,7 @@
 ## 4. 图片、音视频和文件
 
 - [ ] 4.1 实现选择、粘贴、拖入与上传进度。按实际文件合同接入普通、分片及预签名上传，验证错误、重试、取消及单条消息幂等。
+  - 2026-12-19 原生附件共享层合同 **4/4**。真实 MinIO/WSS 验证存储故障隔离、分片续传、对象回收、直传关闭后的历史保留、SHA-256 和越权拒绝。网页发送仍等待冻结 WASM 的上传与消息导出。 [原生附件回执](evidence/local-web-main-native-attachment-shared-20261219.json)
   - 在重试分片直传并等待本地文件读取时取消，浏览器立即对原检查点发起一次取消请求。受控 SDK 回归核对原文件及分片会话标识，迟到的本地读取结果不会再次上传。 [分片重试取消回执](evidence/local-web-attachment-multipart-preparation.json)
   - 群失权时，即使另一个群已先收到成员变更，客户端也会取消该群正在上传的附件，迟到的文件确认不会进入消息队列。 [群上传失权回执](evidence/local-web-group-membership-race.json)
   - 附件混合批次按文件大小分别处理，输入区列出大小不合规的文件，保留合规项和原有草稿。实测文件选择器混选、粘贴超限文件和重新选择。 [附件选择回执](evidence/local-web-attachment-selection-feedback.json)

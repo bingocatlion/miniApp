@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-19",
+  "command": "node --test --test-concurrency=1 web/apps/im/scripts/native-attachment-transfer.integration.test.mjs",
+  "engine": "Google Chrome",
+  "passed": 4,
+  "failed": 0,
+  "checks": [
+    "private text and read receipts during attachment store outage",
+    "authenticated direct multipart replacement link and resumed parts",
+    "production WSS attachment transfer and object reclaim",
+    "preserved committed attachments after direct upload disable"
+  ],
+  "sha256_verified": true,
+  "outsider_access_denied": true,
+  "containers": "removed after run",
+  "existing_wasm_reused": true
+}

@@ -23,6 +23,8 @@ SDK Core 的 IM 错误模型已完成源码迁移。`group_operations_native` �
 
 修正 ACK 丢失探针对 `SdkErrorKind::Network` 的错误匹配后，群历史、ACK 丢失恢复、群回复和群角色共享层合同 **4/4** 通过。 [原生共享层回执](evidence/local-web-main-native-group-shared-20261219.json) [BugFix-281](../../../docs/bugfix/BugFix-20261219-im-native-group-ack-probe.md)
 
+原生附件共享层和 Chromium 回环对象存储合同 **4/4** 通过。覆盖存储故障期间文本与已读、分片续传、正式 WSS 传输、对象回收、关闭直传后的历史保留和越权拒绝。 [原生附件回执](evidence/local-web-main-native-attachment-shared-20261219.json)
+
 复用冻结 WASM 的真实本地私聊入口在 Google Chrome 中完成两轮。首轮创建三账号，验证按随机 16 位用户名搜索、双向中文文本和真实已读。第二轮以新账号启动并确认空历史。两轮数据库、角色、Redis 前缀、进程和账号文件均已回收，WASM 构建保持暂停。 [私聊入口回执](evidence/local-web-private-acceptance-entry-20261219.json)
 
 Playwright WebKit 通过真实 Auth/Wire2 双向中文私聊和发送端已读回执，按分配用户名查找联系人。该场景使用同一冻结 WASM，测试容器和临时数据库已回收。 [WebKit 私聊回执](evidence/local-web-private-webkit-real-dm-20261219.json)
