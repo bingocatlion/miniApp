@@ -74,6 +74,7 @@
   - Chromium 使用已构建的静态客户端和实际 Auth/WSS 验证同一私聊链接对两名参与者可用，对第三账号拒绝。两端恢复同一条全宽序号消息及真实已读。 [会话链接真实验收回执](evidence/local-web-conversation-link-live.json)
   - Playwright WebKit 使用同一静态产物通过双参与者地址恢复及第三账号拒绝验证。 [双引擎真实链路与 Docker 回执](evidence/local-web-dual-engine-docker.json)
   - 私聊会话列表按 SDK 原始偏移续页。受控回归覆盖筛空页面、失败重试和已展开窗口刷新。实际 Auth、Wire2 与 PostgreSQL 验收使用 53 条会话，资料明确不可访问的联系人不会阻断其他会话。窄屏续读后可打开旧私聊，保留草稿、发送并收到真实已读，第三账号访问被拒绝。 [真实续页回执](evidence/local-web-private-dialog-pages-live.json)
+  - 2026-12-19 真实私聊完整套件在 Chromium 和 Playwright WebKit 各通过 **11/11**。两种引擎均使用真实 Auth/Wire2，覆盖随机用户名搜索、同名区分、双向中文、真实已读、断线恢复、历史分页、草稿和窄屏阅读锚点。冻结 WASM 仍缺 `queueWire2TextReply`，网页回复场景继续等待新版包。 [双引擎私聊回执](evidence/local-web-private-dm-real-dual-engine-20261219.json)
   - 真实双账号私聊覆盖中文消息、服务端已读、直接联系人搜索和历史阅读锚点。已接入发送回复的 SDK 源码和 Web 界面，通过真实网关验证原生发送与浏览器接收、引用跳转和已读。浏览器发送使用新生成包后验收。 [私聊回复回执](evidence/local-private-reply.json)
   - Chromium 与 WebKit 用现有 WASM 接收原生耐久回复，在原消息之后已有 51 条消息的场景中用键盘跨页定位，核对草稿、会话及返回最新。 [跨页回复回执](evidence/local-web-reply-history.json)
   - WebKit 与 Chromium 均经独立网关完成双账号中文消息和真实已读回执，复登后双向消息仍可读取。 [双引擎真实链路回执](evidence/local-web-real-auth-compatibility.json)
@@ -97,6 +98,7 @@
   - 网页已接入按用户名或昵称添加初始成员的建群入口。受控 Chromium 和 WebKit 验证重载恢复原请求、同账号重复提交及跨账号隔离。真实三账号 Auth、WSS 和 PostgreSQL 验证同键恢复、变更冲突及单群单回执。网页实际提交需新版 WASM。 [网页建群回执](evidence/local-web-group-creation.json)
   - 网页成员面板接入当前群资料、成员角色、搜索邀请、移除及管理员变更。Chromium、WebKit 通过受控操作与失权关闭验收。真实三账号 Auth、WSS、PostgreSQL 验证角色传播、普通成员拒绝、同键重放、离群读写拒绝及重入后隐藏离群期间历史。真实网页提交仍待新版 WASM。 [群成员回执](evidence/local-web-group-roster.json)
   - 群名称和简介可分别编辑。真实三账号验证资料版本、无变化重复提交、权限、在线传播和离线补收。Chromium 和 Playwright WebKit 经受控 SDK 验证键盘操作和远端改名时保留编辑内容。真实浏览器提交仍待新版 WASM。 [群资料回执](evidence/local-web-group-info.json)
+  - 2026-12-19 原生 `group_operations_native` 重新构建后，真实三账号群验收 **2/2**。群创建、成员角色和移除权限、群资料在线确认、断线恢复、幂等、成员及管理员拒绝、移除后拒绝和跨应用拒绝均通过。浏览器实际群操作仍等待冻结 WASM 缺少的群入口导出。 [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json)
 - [ ] 3.2 实现群消息发送、历史和断线续收。通过独立网关确认实时及离线群投递，并记录对应 WASM 入口或共享层修复。
   - 群成员公开资料查询临时失败时先保留历史。下一批历史到达后重新核对该作者，回填此前和新收到消息的名称。Chromium 和 Playwright WebKit 的受控 SDK 用例核对草稿、同名显示及已确认查询去重。真实网页群聊仍待新版 WASM。 [发送者恢复回执](evidence/local-web-group-author-recovery.json)
   - 群时间线用已确认消息的精确作者 ID 读取公开昵称和同名作者的用户名。双浏览器核对资料延迟、不可用、重复作者去重及离开后重新打开。真实三账号网页群聊验收中已增加发送者断言。 [群消息发送者回执](evidence/local-web-group-message-authors.json)
