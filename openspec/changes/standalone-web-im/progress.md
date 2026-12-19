@@ -13,6 +13,8 @@
 
 当前 `main` 的 SDK 导出审计确认冻结包的 JavaScript 和 WASM 两层仍各缺 **28** 个完整矩阵导出。真实三账号群成员回归因 Docker daemon 不可用在预检阶段结束，未创建容器或数据库。 [SDK 导出审计](evidence/local-web-main-sdk-export-audit-20261219.json)
 
+Docker Desktop 重启请求后，backend 进程仍保持自 12 月 18 日的旧进程状态，`desktop-linux` 的 Unix socket 仍无法响应 `docker info`。本轮未创建容器或数据库，健康状态和重启结果已记录。 [Docker daemon 回执](evidence/local-web-docker-daemon-recovery-20261219.json)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)

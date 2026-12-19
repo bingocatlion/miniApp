@@ -1,0 +1,32 @@
+{
+  "checkedAt": "2026-12-19T14:40:00Z",
+  "branch": "main",
+  "context": "Docker daemon recovery needed for real group and attachment acceptance",
+  "storage": {
+    "availableBytes": "71100000000",
+    "minimumBytes": "21474836480",
+    "ok": true
+  },
+  "daemon": {
+    "context": "desktop-linux",
+    "socket": "/Users/mac/.docker/run/docker.sock",
+    "dockerInfo": "Cannot connect to the Docker daemon",
+    "backendProcesses": [
+      {"pid": 35815, "started": "2026-12-18T09:25:54+08:00", "state": "sleeping"},
+      {"pid": 35824, "started": "2026-12-18T09:25:55+08:00", "state": "sleeping"}
+    ],
+    "restartAttempt": {
+      "requested": true,
+      "backendTerminated": false,
+      "socketRecovered": false
+    }
+  },
+  "acceptance": {
+    "groupMembership": "stopped_before_fixture_creation",
+    "containersCreated": 0,
+    "databasesCreated": 0,
+    "log": "/private/tmp/standalone-web-im-main-native-group-membership-20261219.log",
+    "logSha256": "2906ef7fa37caf75718c38d74f0ba6df4016bcf6e7b1821566b093ce9826ea3d"
+  },
+  "nextRequiredExternalState": "Docker daemon must answer docker info on desktop-linux"
+}
