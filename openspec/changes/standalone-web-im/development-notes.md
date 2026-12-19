@@ -13,6 +13,11 @@
 - 生产代码和测试统一改用结构化诊断匹配与 `api_failure`、`operation_cancelled` 构造器。错误码和公开诊断文本保持原合同。
 - 原生探针构建通过，SDK 992 项测试中 986 项通过、6 项按既有 TODO 忽略。Docker 三账号群验收已从 1/2 提升到 2/2，群资料在线、断线恢复、幂等和权限拒绝均有真实回执。WASM 构建继续暂停。
 
+## 原生群 ACK 丢失合同复验（2026-12-19）
+
+- 错误模型迁移后的群探针首次复跑在四项合同的 `unknown ACK was not retained` 失败。注入层使用的是 `SdkErrorKind::Network`，探针却匹配 `NetworkError`。
+- 修正匹配后，群历史、提交 ACK 丢失恢复、群回复和群角色四项真实合同 **4/4** 通过。群回复核对来源位置、回复位置、服务端回复计数、幂等和离群时间段拒绝。 [共享层回执](evidence/local-web-main-native-group-shared-20261219.json)
+
 ## 同设备换号后的证书时间检查（2026-12-13）
 
 - 真实 Auth 断线恢复用例先取得更换账号后的 HTTP 200。Chromium 随后的 Wire2 凭据请求返回 HTTP 503 和错误码 1003。脱敏诊断将失败定位至设备证书校验的 `recent binding change` 阶段。

@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-19",
+  "branch": "main",
+  "probe": "target/debug/examples/group_operations_native",
+  "tests": {
+    "native-group-history.integration.test.mjs": "passed",
+    "native-group-operations.integration.test.mjs": "passed",
+    "native-group-reply.integration.test.mjs": "passed",
+    "native-group-view.integration.test.mjs": "passed",
+    "total": 4,
+    "failed": 0
+  },
+  "checks": [
+    "real group history after reconnect",
+    "committed ACK loss and bearer replacement recovery",
+    "idempotent group reply and hidden interval rejection",
+    "current roles, exact revisions and removed member denial"
+  ],
+  "containers": "removed after run",
+  "wasm_build": "paused"
+}

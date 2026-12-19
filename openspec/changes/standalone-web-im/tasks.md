@@ -99,6 +99,7 @@
   - 网页成员面板接入当前群资料、成员角色、搜索邀请、移除及管理员变更。Chromium、WebKit 通过受控操作与失权关闭验收。真实三账号 Auth、WSS、PostgreSQL 验证角色传播、普通成员拒绝、同键重放、离群读写拒绝及重入后隐藏离群期间历史。真实网页提交仍待新版 WASM。 [群成员回执](evidence/local-web-group-roster.json)
   - 群名称和简介可分别编辑。真实三账号验证资料版本、无变化重复提交、权限、在线传播和离线补收。Chromium 和 Playwright WebKit 经受控 SDK 验证键盘操作和远端改名时保留编辑内容。真实浏览器提交仍待新版 WASM。 [群资料回执](evidence/local-web-group-info.json)
   - 2026-12-19 原生 `group_operations_native` 重新构建后，真实三账号群验收 **2/2**。群创建、成员角色和移除权限、群资料在线确认、断线恢复、幂等、成员及管理员拒绝、移除后拒绝和跨应用拒绝均通过。浏览器实际群操作仍等待冻结 WASM 缺少的群入口导出。 [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json)
+  - 2026-12-19 共享层群历史、ACK 丢失恢复、群回复和角色合同 **4/4**。群回复核对位置、服务端计数、幂等和离群时间段拒绝。 [原生共享层回执](evidence/local-web-main-native-group-shared-20261219.json)
 - [ ] 3.2 实现群消息发送、历史和断线续收。通过独立网关确认实时及离线群投递，并记录对应 WASM 入口或共享层修复。
   - 群成员公开资料查询临时失败时先保留历史。下一批历史到达后重新核对该作者，回填此前和新收到消息的名称。Chromium 和 Playwright WebKit 的受控 SDK 用例核对草稿、同名显示及已确认查询去重。真实网页群聊仍待新版 WASM。 [发送者恢复回执](evidence/local-web-group-author-recovery.json)
   - 群时间线用已确认消息的精确作者 ID 读取公开昵称和同名作者的用户名。双浏览器核对资料延迟、不可用、重复作者去重及离开后重新打开。真实三账号网页群聊验收中已增加发送者断言。 [群消息发送者回执](evidence/local-web-group-message-authors.json)

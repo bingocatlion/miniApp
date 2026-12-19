@@ -1250,7 +1250,7 @@ mod native {
             matches!(
                 store.dispatch_next(&observed).await,
                 Err(SdkError {
-                    diagnostic: SdkErrorKind::NetworkError(_),
+                    diagnostic: SdkErrorKind::Network(_),
                     ..
                 })
             ),
