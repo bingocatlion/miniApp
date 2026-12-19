@@ -119,7 +119,11 @@ async function exchangeAttachments(sender, receiver, files, conversation, storag
     const staged = sender.getByRole('list', { name: '待发送附件' }).getByRole('listitem').filter({ hasText: file.filename });
     let multipart;
     if (file.kind === 'file') multipart = await resumePresignedMultipart(sender, staged, storageOrigin);
-    else await staged.getByRole('button', { name: '发送附件', exact: true }).click();
+    else {
+      const send = staged.getByRole('button', { name: '发送附件', exact: true });
+      if (file.kind === 'photo') await send.evaluate((button) => { button.click(); button.click(); });
+      else await send.click();
+    }
     await sent.getByRole('article', { name: '我发送的消息' }).getByText(caption, { exact: true }).waitFor();
     await receiver.bringToFront();
     const message = received.getByRole('article', { name: '收到的消息' }).filter({
