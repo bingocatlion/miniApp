@@ -1,0 +1,42 @@
+{
+  "checkedAt": "2026-12-19T13:57:21Z",
+  "branch": "main",
+  "commit": "514274059",
+  "scope": "Current main checks that do not rebuild WASM or start the full browser Docker matrix",
+  "wasmRebuilt": false,
+  "results": {
+    "typecheck": {
+      "command": "pnpm --filter @mp/im-web typecheck",
+      "passed": true,
+      "log": "/private/tmp/standalone-web-im-main-typecheck-20261219.log",
+      "sha256": "95207285db69c024a5a225cc90dd760802dda710e0ebc551ab8c385e225c0500"
+    },
+    "webUnit": {
+      "command": "pnpm --filter @mp/im-web test",
+      "testFiles": 28,
+      "passed": 326,
+      "failed": 0,
+      "log": "/private/tmp/standalone-web-im-main-web-unit-20261219.log",
+      "sha256": "ecb0de4805960ce9961a4266d88da116e7bf2f905f9a34f69411cb664eca32f5"
+    },
+    "preflight": {
+      "command": "pnpm --filter @mp/im-web test:preflight",
+      "passed": 21,
+      "failed": 0,
+      "log": "/private/tmp/standalone-web-im-main-preflight-20261219.log",
+      "sha256": "f863acb5a3ab25630c019a064d5a19dbeb04850b4e3a30112b7152ab62c4a953"
+    },
+    "distribution": {
+      "command": "pnpm --filter @mp/im-web test:distribution",
+      "passed": 4,
+      "failed": 0,
+      "log": "/private/tmp/standalone-web-im-main-distribution-20261219.log",
+      "sha256": "edc5dc5059f129da75c46e17cd2c13951067d6c682e2c41bbd90af36e294ae00"
+    }
+  },
+  "remaining": [
+    "Complete browser group and attachment writes require missing frozen WASM exports",
+    "Full Docker browser matrix and native Safari acceptance",
+    "Exact Rust source and AB-P0-13 rights confirmation"
+  ]
+}
