@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-19",
+  "command": "pnpm --filter @mp/im-web test:browser:compat",
+  "engines": {
+    "chromium": { "passed": 137, "failed": 0 },
+    "webkit": { "passed": 137, "failed": 0 }
+  },
+  "distribution": { "passed": 4, "failed": 0 },
+  "preflight": { "passed": 21, "failed": 0 },
+  "source_archive": "frozen SDK Rust source archive included",
+  "wasm_build": "paused, existing artifact reused"
+}
