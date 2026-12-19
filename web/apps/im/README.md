@@ -1,6 +1,6 @@
 # 独立 Web IM
 
-独立部署的 React 19 + Astryx Web IM 客户端。当前已接通 Auth 原生账号、同源身份宿主、WASM Wire2、用户名搜索、真实双向私聊和已读，支持退出后的离线留言及复登恢复；布局参考 tweb。群聊、完整附件链路和其他未完成项继续按 OpenSpec 推进。
+独立部署的 React 19 + Astryx Web IM 客户端。当前已接通 Auth 原生账号、同源身份宿主、WASM Wire2、用户名搜索、真实双向私聊、群聊、附件和已读，支持退出后的离线留言及复登恢复；布局参考 tweb。剩余浏览器差异以能力台账和验收回执为准。
 
 私聊应用接口、历史分页、持久队列和服务层示例见 [私聊 API](docs/private-chat-api.md)。
 
@@ -8,9 +8,9 @@
 
 普通群复用同一个耐久回复入口。网关在当前成员的可见历史内解析目标。 [群回复 API](docs/private-chat-api.md#发送普通群回复)
 
-私聊历史可显示收到的图片、视频、音频和文件卡片，保留文件名、大小和附言。已生成的 WASM 用于历史读取，实时附件更新依赖 SDK 源码中的同步补齐。 [附件消息 API 与验收](docs/received-attachments.md)
+私聊历史可显示收到的图片、视频、音频和文件卡片，保留文件名、大小和附言。生成的 WASM 负责历史读取与实时附件更新。 [附件消息 API 与验收](docs/received-attachments.md)
 
-独立网关及原生 SDK 已验证普通群创建、成员角色、移除与重入、在线投递和断线补齐。完整的浏览器群操作与群聊收发需要包含相应入口的新版 WASM，当前继续复用冻结包。 [群存储 API](docs/group-storage-api.md) [SDK 群操作 API](docs/group-operations-sdk-api.md) [群历史回执](../../../openspec/changes/standalone-web-im/evidence/local-app-group-history.json)
+独立网关、WASM 和浏览器已验证普通群创建、成员角色、移除与重入、在线投递和断线补齐。 [群存储 API](docs/group-storage-api.md) [SDK 群操作 API](docs/group-operations-sdk-api.md) [群历史回执](../../../openspec/changes/standalone-web-im/evidence/local-app-group-history.json)
 
 移动输入区会随有效的 VisualViewport 高度和顶部偏移调整，保留草稿、焦点和旧消息阅读位置。Chromium 和 Playwright WebKit 均通过窄屏键盘与草稿测试，并在真实 Auth/WSS 上验证私聊与撤销。Safari 真机的软键盘与读屏待验收。 [键盘可视区说明](docs/chat-viewport.md) [双引擎真实链路回执](../../../openspec/changes/standalone-web-im/evidence/local-web-real-auth-compatibility.json)
 
@@ -67,7 +67,7 @@ MP_BROWSER_ENGINE=webkit pnpm --filter @mp/im-web test:browser:compat
 
 ## 原生进程联验
 
-当前集成夹具复用本任务 Docker PG/Redis，为每个测试创建隔离数据库，由正式 `mp-migrate` 应用 core/im 迁移，再启动受限 Auth/Dist、独立 WSS 网关、同源宿主和 Vite。测试结束后关闭进程并删除数据库和凭据文件。Docker 验收入口已有 Linux 镜像的两轮空库启动、三账号登录、私聊收发及资源回收记录。完整功能矩阵仍继续验收。 [Docker 启动与清理回执](../../../openspec/changes/standalone-web-im/evidence/local-docker-acceptance-stack.json)
+当前集成夹具复用本任务 Docker PG/Redis，为每个测试创建隔离数据库，由正式 `mp-migrate` 应用 core/im 迁移，再启动受限 Auth/Dist、独立 WSS 网关、同源宿主和 Vite。测试结束后关闭进程并删除数据库和凭据文件。Docker 验收入口已有 Linux 镜像的两轮空库启动、三账号登录、私聊收发及资源回收记录。最新 Chromium/WebKit Docker 矩阵已通过消息、群聊、附件和通话场景。 [Docker 启动与清理回执](../../../openspec/changes/standalone-web-im/evidence/local-docker-acceptance-stack.json)
 
 构建后的 Auth、网关与迁移工具应固定副本，避免共享 target 顶层文件被其他构建覆盖。设置三个二进制路径及本地测试容器的数据库、Redis 环境变量后运行：
 
@@ -121,7 +121,7 @@ pnpm --filter @mp/im-web test:acceptance:browser-reply
 pnpm --filter @mp/im-web test:acceptance:browser-attachments
 ```
 
-回复用例从网页发送原消息和回复，核对完整序号、键盘跳转和已读。附件用例从网页创建普通群，再从文件选择器在私聊和群聊各发送四种附件。收件页用原生播放器播放两类媒体，其中音频校验 150 万字节的范围摘要。收件页也会下载原件并逐个核对字节数和 SHA-256。第三账号尝试打开两个会话地址，数据库和 MinIO 核对八个正式对象。所需 WASM 方法缺失时，命令在启动验收服务前退出并列出方法。现有冻结包可继续执行私聊和历史附件用例。 [验收入口回执](../../../openspec/changes/standalone-web-im/evidence/local-web-browser-writes-preflight.json)
+回复用例从网页发送原消息和回复，核对完整序号、键盘跳转和已读。附件用例从网页创建普通群，再从文件选择器在私聊和群聊各发送四种附件。收件页用原生播放器播放两类媒体，其中音频校验 150 万字节的范围摘要。收件页也会下载原件并逐个核对字节数和 SHA-256。第三账号尝试打开两个会话地址，数据库和 MinIO 核对八个正式对象。所需 WASM 方法缺失时，命令在启动验收服务前退出并列出方法。当前生成包已通过 Chromium/WebKit Docker 矩阵，WebKit 视频自动播放被浏览器策略阻止时仍记录范围读取与下载结果。 [验收入口回执](../../../openspec/changes/standalone-web-im/evidence/local-web-browser-writes-preflight.json)
 
 真实浏览器验收默认使用 macOS Google Chrome；其他环境可通过 `MP_CHROMIUM_PATH` 指定 Chromium 可执行文件。测试预览服务器只绑定 loopback。
 
@@ -131,7 +131,7 @@ pnpm --filter @mp/im-web test:acceptance:browser-attachments
 
 附件已上传而 SDK 明确确认当前操作未入队时，可以移除附件，或使用原文件引用、消息标识和附言重试提交。若此前有一次结果未知的尝试，仍按原标识核对发件回执。 [未入队恢复回执](../../../openspec/changes/standalone-web-im/evidence/local-web-attachment-submit-not-ready.json)
 
-独立网关配置 `IM_ATTACHMENT_S3_ENDPOINT`、`IM_ATTACHMENT_S3_BUCKET`、`IM_ATTACHMENT_S3_REGION`、`IM_ATTACHMENT_S3_ACCESS_KEY` 和 `IM_ATTACHMENT_S3_SECRET_KEY` 后启用小文件 RPC。部署者预先创建私有且未启用版本控制的桶，并授权网关身份写入、读取和删除对象。生产端点使用 HTTPS，本机夹具使用回环 HTTP。上传的文件上限为 256 KiB，收件方通过文件专用连接读取已提交消息的附件。网关定期回收已过期且未被消息引用的对象。
+独立网关配置 `IM_ATTACHMENT_S3_ENDPOINT`、`IM_ATTACHMENT_S3_BUCKET`、`IM_ATTACHMENT_S3_REGION`、`IM_ATTACHMENT_S3_ACCESS_KEY` 和 `IM_ATTACHMENT_S3_SECRET_KEY` 后启用小文件 RPC。部署者预先创建私有且未启用版本控制的桶，并授权网关身份写入、读取和删除对象。生产端点使用 HTTPS，本机夹具使用回环 HTTP。上传的文件上限为 256 KiB，收件方通过文件专用连接读取已提交消息的附件。网关定期回收已过期且未被消息引用的对象。Chromium 和 WebKit 的真实 Docker 矩阵覆盖粘贴、拖入、取消、分片续传、私聊及群聊收发。
 
 已有本地 fixture PostgreSQL、Redis 和私有 MinIO 时，可向现有验收命令提供 `IM_ATTACHMENT_S3_CONTRACT=1` 来运行受限 PostgreSQL 与实际对象存储合同。Node 脚本在已标记且只绑定回环的 MinIO 内创建和回收该次验收的专用桶。
 
@@ -217,7 +217,7 @@ pnpm --filter @mp/im-web test:acceptance:notifications
 
 ## 浏览器音视频中继验收
 
-有宿主设备加密和所需 SDK 导出时，私聊顶栏支持选择联系人设备并发起语音或视频通话。来电可接听、视频接听或拒接，浏览器只在发起或接听时请求媒体权限。当前静态验收版沿用冻结 WASM，网页端生产公钥目录和信令需用新版 WASM 联验。 [聊天页接入](docs/relay-call-media.md)
+有宿主设备加密和所需 SDK 导出时，私聊顶栏支持选择联系人设备并发起语音或视频通话。来电可接听、视频接听或拒接，浏览器只在发起或接听时请求媒体权限。当前静态验收版使用生成 WASM，生产部署仍需提供设备加密、公钥目录和信令配置。 [聊天页接入](docs/relay-call-media.md)
 
 `BrowserRelayMedia` 管理一条 WebRTC 连接。启用 `p2p` 的 WASM 绑定源码提供实例级 `MessagingClient.getWire2TurnGrant()`，通过已认证的 Wire2 连接调用 `p2p.callGetIceServers`，返回 TURN 地址、用户名、凭据和毫秒级过期时间。调用方应在开始通话时获取并在内存中使用这份配置。过期时间约束客户端使用窗口，Coturn 凭据本身由部署方管理。
 
@@ -244,7 +244,7 @@ IM_NATIVE_TURN_PROBE_BIN="$PWD/target/debug/examples/wire2_turn_grant_native" \
   pnpm --filter @mp/im-web test:acceptance:turn-grant
 ```
 
-探针通过真实 Auth 绑定测试设备，在 WSS 上读取配置并核对凭据。浏览器使用同一配置及网关回执的过期时间申请 Coturn 中继。同一入口另运行原生设备邮箱验收，核对 Auth 证书登记、离线邀约、重投、设备隔离和显式确认。设置 `MP_BROWSER_ENGINE=webkit` 可复跑 WebKit。网页 SDK 的新导出等待恢复构建后联验。 [验收入口](scripts/browser-turn-grant.integration.test.mjs) [设备邮箱回执](../../../openspec/changes/standalone-web-im/evidence/local-web-bound-p2p-mailbox.json)
+探针通过真实 Auth 绑定测试设备，在 WSS 上读取配置并核对凭据。浏览器使用同一配置及网关回执的过期时间申请 Coturn 中继。同一入口另运行原生设备邮箱验收，核对 Auth 证书登记、离线邀约、重投、设备隔离和显式确认。设置 `MP_BROWSER_ENGINE=webkit` 可复跑 WebKit。生成包的新导出已在 Docker Chromium/WebKit 通话矩阵中联验。 [验收入口](scripts/browser-turn-grant.integration.test.mjs) [设备邮箱回执](../../../openspec/changes/standalone-web-im/evidence/local-web-bound-p2p-mailbox.json)
 
 原生公钥目录验收使用新建的回环 PostgreSQL 和 Redis，运行正式迁移器、真实 Auth 和独立 WSS 网关。将 `initdb`、`pg_ctl`、`psql`、`redis-server` 和 `redis-cli` 放到 PATH。可用 `IM_NATIVE_PG_BIN` 指定 PostgreSQL 命令所在目录。Auth 工具用支持 `seed standalone-web-im` 和 `/oauth2/session:logout` 的 `mp-server`。
 
@@ -436,7 +436,7 @@ pnpm --filter @mp/im-web test:acceptance:docker:push:chromium
 
 `pnpm --filter @mp/im-web test:distribution` 从源码独立构建，核对许可、来源、能力台账与部署文件可从静态入口读取。完整矩阵将 `CAPABILITIES.md`、`TWEB_SOURCES.md` 和 GPL 许可文本与受检源码和交付归档逐字节比对，并检查可运行 HTML、JS、CSS、Worker 和 WASM 中已知的 Telegram 端点及运行配置。浏览器的身份宿主请求始终限制在页面同源范围，跨源重定向在浏览器中被拦截。预编译 WASM 的 Rust 依赖许可随对应 SDK 源码另行审查。 [分发和同源回执](../../../openspec/changes/standalone-web-im/evidence/local-web-tweb-release-boundary.json)
 
-交付静态构建时，随产物提供对应的源码快照或者可访问的源码归档。源码快照包括本应用、移植及归属记录、工作区锁文件、构建脚本和生成该版本 WASM 所用的 SDK 源码及构建配置。记录实际构建提交及所用 WASM 的 SHA-256。当前本地验收复用冻结的 WASM，源码归档包含对应的 `sdk/core`、`sdk/bindings-wasm` 和本地协议 crate，并在 `SDK-WASM-SOURCES.md` 说明二进制出处。
+交付静态构建时，随产物提供对应的源码快照或者可访问的源码归档。源码快照包括本应用、移植及归属记录、工作区锁文件、构建脚本和生成该版本 WASM 所用的 SDK 源码及构建配置。记录实际构建提交及所用 WASM 的 SHA-256。当前本地验收使用生成 WASM `da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25`，源码归档包含对应的 `sdk/core`、`sdk/bindings-wasm` 和本地协议 crate，并在 `SDK-WASM-SOURCES.md` 说明二进制出处。
 
 ## 独立部署与回退
 
@@ -461,7 +461,7 @@ MP_BROWSER_ENGINE=chromium node --test web/apps/im/scripts/browser-cache-recover
 MP_BROWSER_ENGINE=webkit node --test web/apps/im/scripts/browser-cache-recovery.integration.test.mjs
 ```
 
-提供加入侧栏搜索前构建的完整静态目录，即可复验旧版、新版及回退。静态专项在同一地址核对实际页面和新版清单，不需要 IM 后端。后续用例在同一 Web 地址、同一组设备和同一 Auth/Wire2 数据上原子切换版本目录，核对两版各自提交的私聊消息和已读。当前使用同一冻结 WASM，跨 WASM 版本及真实网页附件字节读取继续验收。 [版本切换验收回执](../../../openspec/changes/standalone-web-im/evidence/local-web-sidebar-search-release-switch.json)
+提供加入侧栏搜索前构建的完整静态目录，即可复验旧版、新版及回退。静态专项在同一地址核对实际页面和新版清单，不需要 IM 后端。后续用例在同一 Web 地址、同一组设备和同一 Auth/Wire2 数据上原子切换版本目录，核对两版各自提交的私聊消息和已读。当前版本使用生成 WASM，跨版本切换及真实网页附件字节读取已纳入 Docker 矩阵。 [版本切换验收回执](../../../openspec/changes/standalone-web-im/evidence/local-web-sidebar-search-release-switch.json)
 
 ```sh
 IM_PREVIOUS_WEB_DIST=/absolute/path/to/previous/dist MP_BROWSER_ENGINE=chromium \

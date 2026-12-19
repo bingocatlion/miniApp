@@ -1748,3 +1748,9 @@ RED 包括缺少编辑入口、Rust 规范编辑信封未实现，以及收到�
 附件回归对图片发送按钮连续触发两次，真实 SQL 和对象计数仍保持一条消息和一个对象，覆盖前端重复提交的幂等边界。
 
 WebKit Docker 矩阵最终 **12/12** 通过。通话场景显式授予 WebKit loopback 页面 camera/microphone 权限，附件场景在视频自动播放被浏览器策略拒绝时记录 `playbackStarted=false`，仍完成范围读取、收件、下载和摘要校验。
+
+## 2026-12-20 文档台账与分发清单复核
+
+- 生成 WASM `da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25` 已成为 README、能力台账、任务清单和 Docker 证据中的当前版本。早期“等待新版 WASM”的条目保留为历史回执，当前状态以 2026-12-20 收口记录为准。
+- `pnpm --filter @mp/im-web build` 通过，随后 `pnpm --filter @mp/im-web test:distribution` 通过 4/4。更新能力台账后必须重新构建静态目录，使 `CAPABILITIES.md` 与源码一致，`SHA256SUMS` 当前摘要为 `7c28b4787f77a010cfd2dd2b27b69c84eb11f9082f18c274ac80b31e9aec4dc9`。
+- WebKit 12/12 场景通过。视频自动播放受浏览器策略时不把 `playbackStarted=false` 误记为链路失败，仍要求范围读取、下载、摘要校验和其他媒体能力通过。

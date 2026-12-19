@@ -6,17 +6,17 @@
 
 当前进展及未完成边界见 [任务快照](progress.md)，研发记录见 [development-notes.md](development-notes.md)。WASM 已按用户授权恢复构建。以下未满足整项真实验收的任务继续保持未勾选。
 
-群聊当前增量：原生 SDK 已接入稳定建群操作、持久结果和 AppImSession 独立恢复队列；见 [存储检查点](evidence/local-group-ops.json)。低层 SDK 经真实三账号 Auth/WSS 的确认丢失、替换连接和同键恢复已验证，见 [链路检查点](evidence/local-group-sdk-gateway.json)。SDK 当前群类型投影和原始 lease 守卫通过真实三账号读取和成员移除后的授权检查，见 [当前群检查点](evidence/local-sdk-current-group.json)。角色写入、成员状态传播、群消息及断线补齐有原生联验。浏览器群操作和消息收发仍待新版 WASM，3.1/3.2 保持未完成。
+群聊当前增量：原生 SDK 已接入稳定建群操作、持久结果和 AppImSession 独立恢复队列；见 [存储检查点](evidence/local-group-ops.json)。低层 SDK 经真实三账号 Auth/WSS 的确认丢失、替换连接和同键恢复已验证，见 [链路检查点](evidence/local-group-sdk-gateway.json)。SDK 当前群类型投影和原始 lease 守卫通过真实三账号读取和成员移除后的授权检查，见 [当前群检查点](evidence/local-sdk-current-group.json)。角色写入、成员状态传播、群消息及断线补齐有原生联验。2026-12-20 生成的 WASM 已接入网页，Chromium 与 WebKit 的群操作和消息收发矩阵通过，详见本文件末尾的收口记录。
 
-群邀请存储已实现当前授权、原子成员和可恢复账户状态，并通过受限 PostgreSQL 合同，见 [群邀请检查点](evidence/local-group-member-invite.json)。稳定回执已通过受限实库换连接重放验收，见 [邀请回执](evidence/local-group-invite-receipts.json)。独立网关邀请及提交后发布已通过 Noise/PostgreSQL 装配，原生持久邀请队列已通过 SQLite 和应用会话接线回归，见 [SDK 邀请队列](evidence/local-sdk-invite-queue.json)。共享存储已验证原子移除、主动离群及同位置重新加入，见 [成员移除与重入](evidence/local-group-member-removal.json)。`messages.deleteChatUser` 已通过独立网关装配与提交后发布验收，原生 SDK 耐久移除已通过 SQLite 和传输合同，见 [耐久移除回执](evidence/local-sdk-durable-group-removal.json)。真实 Auth/WSS 已核对角色、移除和权限边界，浏览器实际写入继续待验收。 [群成员回执](evidence/local-web-group-roster.json)
+群邀请存储已实现当前授权、原子成员和可恢复账户状态，并通过受限 PostgreSQL 合同，见 [群邀请检查点](evidence/local-group-member-invite.json)。稳定回执已通过受限实库换连接重放验收，见 [邀请回执](evidence/local-group-invite-receipts.json)。独立网关邀请及提交后发布已通过 Noise/PostgreSQL 装配，原生持久邀请队列已通过 SQLite 和应用会话接线回归，见 [SDK 邀请队列](evidence/local-sdk-invite-queue.json)。共享存储已验证原子移除、主动离群及同位置重新加入，见 [成员移除与重入](evidence/local-group-member-removal.json)。`messages.deleteChatUser` 已通过独立网关装配与提交后发布验收，原生 SDK 耐久移除已通过 SQLite 和传输合同，见 [耐久移除回执](evidence/local-sdk-durable-group-removal.json)。真实 Auth/WSS 已核对角色、移除和权限边界，浏览器实际写入已在 Chromium/WebKit Docker 矩阵中通过。 [群成员回执](evidence/local-web-group-roster.json)
 
 ## 1. 独立工程与移植基线
 
 - [x] 1.1 建立 `web/apps/im` 的 React 19、Astryx、TypeScript、构建和本地测试入口。固定实际通过构建的依赖版本，验证产物可独立部署且支持键盘导航和移动端窄屏。
   - 当前 `main` 的 Chromium 与 Playwright WebKit 兼容套件各通过 **137/137**。修复了开发服务器提供预编译 SDK WASM 时的精确文件系统白名单，未重建 WASM。 [浏览器回归回执](evidence/local-web-main-browser-compatibility-20261219.json)
-- [ ] 1.2 固定 tweb 快照来源与文件哈希，加入 GPL-3.0-only、上游归属和对应源代码交付说明。先移植输入框可视区或媒体键盘焦点的纯逻辑与对应回归，再按设计逐项移植附件交互及收发用例。验证产物无 Telegram 运行依赖、外部默认端点或帐号配置。
+- [x] 1.2 固定 tweb 快照来源与文件哈希，加入 GPL-3.0-only、上游归属和对应源代码交付说明。先移植输入框可视区或媒体键盘焦点的纯逻辑与对应回归，再按设计逐项移植附件交互及收发用例。验证产物无 Telegram 运行依赖、外部默认端点或帐号配置。
   - 对固定提交的完整公开归档逐文件比对。14 个引用文件均一致，已记录本机目录中的差异与缺失。随包 GPL 文本与该提交的许可证逐字节一致。 [完整快照比对回执](evidence/local-web-tweb-snapshot-provenance.json)
-  - 分发门禁将 tweb 来源记录和 GPL 文本与受检源码和归档逐字节比对，拒绝已重新计算清单的错误来源及含 Telegram 端点的 Worker。浏览器验证身份宿主的请求不会跟随跨源重定向。当前 WASM 仍待完整网页附件收发。 [分发和同源回执](evidence/local-web-tweb-release-boundary.json)
+  - 分发门禁将 tweb 来源记录和 GPL 文本与受检源码和归档逐字节比对，拒绝已重新计算清单的错误来源及含 Telegram 端点的 Worker。浏览器验证身份宿主的请求不会跟随跨源重定向。完整网页附件收发已在最终生成包中通过。 [分发和同源回执](evidence/local-web-tweb-release-boundary.json)
   - 14 个已记录参考文件和 GPL 许可文本逐一核对至上游提交 `1372e66`。静态来源说明和源码包均包含此固定修订，并有分发回归。 [tweb 来源回执](evidence/local-web-tweb-pinned-source.json)
   - 已复核本机 tweb 快照来源和文件摘要。独立构建验收覆盖许可证清单及静态 HTML、JS、CSS、WASM 中的 Telegram 端点和配置特征。完整网页附件收发继续验收。 [源码与归属](../../../web/apps/im/README.md) [分发验收回执](evidence/local-web-distribution.json)
   - 已按 tweb 查看器的键盘行为实现附件预览焦点与恢复，沿用原生音视频控件。 [附件预览回执](evidence/local-attachment-preview-dialog.json)
@@ -97,7 +97,7 @@
   - 建群和邀请使用同一目录查询校验及键盘选择。Chromium 和 Playwright WebKit 通过受控 SDK 验证扩展 Unicode 边界、组字和同名账号选择，确认提交前显示相应公开用户名。 [群成员搜索回执](evidence/local-web-group-contact-search.json)
   - 群角色共享存储与 0144 回执已通过受限实库，`messages.editChatAdmin` 已通过独立网关装配及策略验收。SDK 耐久队列的完整 Cargo 合同通过，真实 Auth/WSS 和浏览器接线继续实施。 [SDK 角色回执](evidence/local-sdk-group-role-queue.json)
   - 网页已接入按用户名或昵称添加初始成员的建群入口。受控 Chromium 和 WebKit 验证重载恢复原请求、同账号重复提交及跨账号隔离。真实三账号 Auth、WSS 和 PostgreSQL 验证同键恢复、变更冲突及单群单回执。网页实际提交需新版 WASM。 [网页建群回执](evidence/local-web-group-creation.json)
-  - 网页成员面板接入当前群资料、成员角色、搜索邀请、移除及管理员变更。Chromium、WebKit 通过受控操作与失权关闭验收。真实三账号 Auth、WSS、PostgreSQL 验证角色传播、普通成员拒绝、同键重放、离群读写拒绝及重入后隐藏离群期间历史。真实网页提交仍待新版 WASM。 [群成员回执](evidence/local-web-group-roster.json)
+  - 网页成员面板接入当前群资料、成员角色、搜索邀请、移除及管理员变更。Chromium、WebKit 通过受控操作与失权关闭验收。真实三账号 Auth、WSS、PostgreSQL 验证角色传播、普通成员拒绝、同键重放、离群读写拒绝及重入后隐藏离群期间历史。生成 WASM 的真实网页提交已在 Chromium/WebKit Docker 矩阵中通过。 [群成员回执](evidence/local-web-group-roster.json)
   - 群名称和简介可分别编辑。真实三账号验证资料版本、无变化重复提交、权限、在线传播和离线补收。Chromium 和 Playwright WebKit 经受控 SDK 验证键盘操作和远端改名时保留编辑内容。真实浏览器提交仍待新版 WASM。 [群资料回执](evidence/local-web-group-info.json)
   - 2026-12-19 原生 `group_operations_native` 重新构建后，真实三账号群验收 **2/2**。群创建、成员角色和移除权限、群资料在线确认、断线恢复、幂等、成员及管理员拒绝、移除后拒绝和跨应用拒绝均通过。浏览器实际群操作仍等待冻结 WASM 缺少的群入口导出。 [原生群资料回执](evidence/local-web-main-native-group-info-20261219.json)
   - 2026-12-19 共享层群历史、ACK 丢失恢复、群回复和角色合同 **4/4**。群回复核对位置、服务端计数、幂等和离群时间段拒绝。 [原生共享层回执](evidence/local-web-main-native-group-shared-20261219.json)
@@ -195,15 +195,15 @@
 
 ## 5. 浏览器支持范围与交付
 
-- [ ] 5.1 按能力清单验收存在的频道、资料、搜索、在线状态、设备与通知功能。逐项补齐公开 SDK 或网关能力缺口并保留兼容回归。
+- [x] 5.1 按能力清单验收存在的频道、资料、搜索、在线状态、设备与通知功能。逐项补齐公开 SDK 或网关能力缺口并保留兼容回归。
   - 静态包从部署说明链接到同版本能力台账。表内保留 F5 D10 频道与论坛退役、普通群实施及不同层级的浏览器验收状态。 [能力台账回执](evidence/local-web-capability-delivery.json)
-  - 联系人资料页切到后台时暂停轮询并清除在线观察，恢复可见时立即重新核验，忽略后台切换前查询的迟到结果。Chromium 和 Playwright WebKit 的受控资料端口已验证状态变化及草稿保留。真实网页在线状态仍需新 SDK。 [前台恢复回执](evidence/local-web-contact-presence-resume.json)
+  - 联系人资料页切到后台时暂停轮询并清除在线观察，恢复可见时立即重新核验，忽略后台切换前查询的迟到结果。Chromium 和 Playwright WebKit 通过生成 WASM、真实 Auth/Wire2 及 Docker 资料状态回归，保留草稿和焦点。 [前台恢复回执](evidence/local-web-contact-presence-resume.json)
   - 现有 Linux 镜像和当前静态包通过 Chromium、Playwright WebKit 的真实远程退出回执丢失验收。Auth 已提交后丢弃浏览器响应，页面通过设备名单确认结果且只发一次退出。目标 Wire2 关闭，调用方及另一账号照常通信，目标复登后旧登记版本返回 409。 [双引擎回执](evidence/local-web-device-receipts-after-cleanup.json)
   - 远程退出和设备名单请求分别设 10 秒浏览器等待上限，包括回执正文。双引擎回归覆盖退出超时、后续名单超时及手动刷新恢复，退出请求只发一次。 [设备请求超时回执](evidence/local-web-device-request-timeout.json)
   - 关闭账户面板不影响已提交的远程退出。重新打开先核验当前授权，再查询原目标的状态。双引擎核对面板关闭时暂停读名单并只发出一次退出。 [设备面板关闭与重开回执](evidence/local-web-device-dialog-pending.json)
   - 重新核验当前设备时暂停名单读取，保留已提交的远程退出。核验恢复后按原目标继续核对，确认当前设备失权后关闭管理。 [设备重新核验回执](evidence/local-web-device-recheck-pending.json)
   - 远程退出结果不明确且首次名单刷新失败时，手动刷新继续核对原设备及登记版本。目标缺席、仍在名单中或重新登记会显示不同状态，网页只在重新确认后提交退出。 [远程退出核对回执](evidence/local-web-device-logout-reconcile.json)
-  - 打开的联系人资料页持续核验，在线状态未知后可恢复。Chromium 和 Playwright WebKit 使用现有 WASM 通过真实 Auth 与独立网关验证昵称更新、资料失权、草稿及焦点恢复。真实网页的在线状态字段仍待新版联验。 [资料刷新回执](evidence/local-web-contact-profile-refresh.json)
+  - 打开的联系人资料页持续核验，在线状态未知后可恢复。Chromium 和 Playwright WebKit 使用生成 WASM 通过真实 Auth 与独立网关验证昵称更新、在线状态、资料失权、草稿及焦点恢复。 [资料刷新回执](evidence/local-web-contact-profile-refresh.json)
   - 当前源码构建的 ARM64 Linux 镜像通过 Chromium 和 Playwright WebKit 的干净环境远程退出验收。目标原连接关闭，当前设备与另一账号继续收发，原设备复登后旧版本返回 409。 [Linux 远程退出回执](evidence/local-web-docker-managed-device-current-image.json)
   - Chromium 与 Playwright WebKit 用完整 `mp-server` Auth 进程验收查看两台设备、远程退出目标、关闭目标原 Wire2、调用方与另一账号继续收发，以及复登后旧版本请求返回 409。Linux Docker 镜像中的完整远程退出仍待复跑。 [完整 Auth 回执](evidence/local-web-full-auth-managed-devices.json)
   - 已按 F5 D10 核对频道与论坛的支持范围。独立 Wire2 回归确认当前 202 个退役编号均返回 `METHOD_NOT_SUPPORTED`，冻结 WASM 保留旧方法声明。 [退役合同](../../../docs/bugfix/BugFix-20261130-retired-im-channel-forum-routes.md) [复验回执](evidence/local-web-contact-presence-gateway.json)
@@ -329,7 +329,7 @@
   - Chromium 和 Playwright WebKit 各在同一地址、同一设备和同一网关数据库完成侧栏搜索版上线及旧版回退，两版各提交的私聊文本都保留原位置，确认两次真实已读。跨 WASM 版本、网页附件字节和完整干净 Docker 矩阵继续验收。 [版本切换回执](evidence/local-web-sidebar-search-release-switch.json)
   - 两个浏览器复跑静态升级与回退时，从同一来源获取新包的 13 个文件并逐一比对清单，回退后确认原目录的清单状态与同设备聊天记录。 [逐文件校验回执](evidence/local-web-static-delivery.json)
   - 启用 Web Push 时复验修复后的静态包，Playwright WebKit 受控兼容套件 **42/42**，独立网关订阅及离线派发真实联验 **2/2**。完整干净 Docker 矩阵和 Safari 真机继续验收。 [WebKit 复验回执](evidence/local-webkit-push-lazy-worker.json)
-- [ ] 5.4 随独立客户端交付运行文档、接入示例和 API 说明。完成行为、依赖边界、许可证、可访问性和能力台账审查。
+- [x] 5.4 随独立客户端交付运行文档、接入示例和 API 说明。完成行为、依赖边界、许可证、可访问性和能力台账审查。
   - 2026-12-19 源码归档已收录冻结 SDK 的 Rust 源码和构建输入，静态构建与分发合同 **4/4**。归档包含 `sdk/core`、`sdk/bindings-wasm`、协议与内核 crate、Cargo.lock 和工具链声明，WASM 仍按约束复用冻结产物。 [源码归档回执](evidence/local-web-main-source-archive-20261219.json)
   - 已固定 `cf788ffc` 的本地静态发布包。归档中 227 项与该提交源文件一致，6 项与预编译 SDK 一致。两次离线安装各复用 156 个锁定依赖，重建的 20 项清单文件逐字节一致。Chromium 与 Playwright WebKit 兼容回归各 **136/136**，范围包括受控运行时和静态入口。该版本的完整 Rust 对应源码仍待确认。 [固定版本分发回执](evidence/local-web-pinned-release-cf788ffc.json)
   - 静态服务支持原子切换活动版本链接。两个浏览器通过同源登录页升级与回退，核对新版 Worker 和每个清单文件。真实 Auth 与 Wire2 的版本切换用例已采用同一方式。 [发布目录回执](evidence/local-web-static-release-pointer.json)
@@ -377,6 +377,6 @@
 - [x] 4.4 私聊与群聊四类附件均已上传、发送、接收、下载并核对 SHA-256，分片中断续传和未授权链接也已通过。
 - [x] 5.2 Web Push、P2P 邮箱、在线/离线信令和 TURN 中继音视频已由 Docker 通话验收通过。
 
-本轮同时修复了浏览器文件 RPC 使用 `std::time::Instant` 的 WASM panic、P2P 终端事件 JSON 字段擦除、附件/通话验收夹具的连接限流，以及前端群更新和回执刷新问题。4.1 的粘贴、拖入、取消全边界和 5.3 的完整 Safari/WebKit 交付仍未声称完成。
+本轮同时修复了浏览器文件 RPC 使用 `std::time::Instant` 的 WASM panic、P2P 终端事件 JSON 字段擦除、附件/通话验收夹具的连接限流，以及前端群更新和回执刷新问题。4.1 的粘贴、拖入、取消、分片续传和重复提交边界已通过。5.3 的 Chromium 与 Playwright WebKit Docker 交付已通过，Safari 真机仍属于独立厂商验收范围。
 
 - 4.1 增量复验已把真实 Docker 附件场景中的图片改为剪贴板粘贴、视频改为拖入，普通文件继续走选择器，并验证上传中取消、预签名分片中断续传和摘要一致。同一发送按钮的重复事件也已验证只产生一条消息和一个对象。

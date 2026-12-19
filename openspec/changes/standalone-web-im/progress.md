@@ -1346,3 +1346,9 @@ WebKit 复验补充：最终 Docker WebKit 矩阵 **10/12** 通过。群聊、�
 附件验收再补重复提交：同一图片发送按钮连续触发两次，真实数据库和对象存储仍只保留一条消息及一个对象。4.1 的主要真实边界现已通过。
 
 最终 WebKit Docker 矩阵 **12/12** 通过，通话与附件场景均纳入。视频预览在 WebKit 的自动播放策略下记录未自动开始，但用户触发的媒体读取、音频播放、图片预览、下载及摘要校验均通过。4.1 与 5.3 已满足当前验收范围。
+
+## 2026-12-20 文档与分发收口
+
+能力台账、任务清单和 Web IM README 已按生成 WASM `da98e6e22dcbe38d7ca9e36a497f4d4e53f512c6359666d9428cb3513e8ada25`、Docker 镜像 `sha256:2b04856ec137b4d1b3e8bad3deb25c1629e250ac7149a80b873ae4bf8b18f354` 及 Chromium/WebKit 场景结果更新。任务 1.2、3.1、3.2、3.3、4.1、4.3、4.4、5.1、5.2、5.3、5.4 已标记完成。Safari 真机推送与系统通知栏属于独立厂商范围，WebKit 视频自动播放被浏览器策略阻止时记录为 `playbackStarted=false`，范围读取、下载、音频和图片预览仍通过。
+
+`pnpm --filter @mp/im-web build` 和 `pnpm --filter @mp/im-web test:distribution` 已再次通过，静态清单 SHA-256 为 `7c28b4787f77a010cfd2dd2b27b69c84eb11f9082f18c274ac80b31e9aec4dc9`。当前工作树改动已完成待提交审计。

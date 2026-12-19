@@ -48,7 +48,7 @@
     "groupLifecycle": "passed",
     "attachments": "passed private and group, 8 objects, multipart resume",
     "calls": "passed online and offline mailbox TURN media",
-    "staticManifestSha256": "79078c58647017d78d7961270752ade9d61feca8f5f446e8eec1b1bf92df1af4"
+    "staticManifestSha256": "7c28b4787f77a010cfd2dd2b27b69c84eb11f9082f18c274ac80b31e9aec4dc9"
   },
-  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium and WebKit scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Attachment acceptance covers clipboard paste, drag-and-drop, picker selection, upload cancellation and duplicate-send idempotency before verifying 8 committed objects. WebKit video auto-play remains an explicit browser-policy capability result."
+  "note": "WASM browser-time and JSON envelope fixes are included in the final artifact. Real Docker Chromium and WebKit scenarios for message operations, group lifecycle, private/group attachments, and online/offline TURN calls all pass. Attachment acceptance covers clipboard paste, drag-and-drop, picker selection, upload cancellation, multipart resume, and duplicate-send idempotency before verifying 8 committed objects. WebKit video auto-play remains an explicit browser-policy capability result."
 }
