@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-19",
+  "command": "node --test --test-concurrency=1 web/apps/im/scripts/browser-push-subscription.integration.test.mjs",
+  "engine": "Google Chrome",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    "same-browser subscription transfer and stale version rejection",
+    "authorized device binding and exact disable",
+    "offline Web Push durable retry",
+    "revoked device retry termination and sibling isolation",
+    "lost opt-out receipt recovery",
+    "open-page notice when Web Push is denied",
+    "closed-page Worker notification and stale version rejection"
+  ],
+  "containers": "removed after run",
+  "existing_wasm_reused": true
+}
