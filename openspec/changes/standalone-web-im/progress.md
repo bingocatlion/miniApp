@@ -25,6 +25,8 @@ SDK Core 的 IM 错误模型已完成源码迁移。`group_operations_native` �
 
 Playwright WebKit 通过真实 Auth/Wire2 双向中文私聊和发送端已读回执，按分配用户名查找联系人。该场景使用同一冻结 WASM，测试容器和临时数据库已回收。 [WebKit 私聊回执](evidence/local-web-private-webkit-real-dm-20261219.json)
 
+真实私聊完整套件在 Chromium 和 Playwright WebKit 各通过 **11/11**。两种引擎均使用真实 Auth/Wire2，覆盖用户名搜索、同名联系人区分、中文双向消息、已读、断线恢复、历史分页、草稿、窄屏阅读锚点和资料刷新。 [双引擎私聊回执](evidence/local-web-private-dm-real-dual-engine-20261219.json)
+
 ## 当前 main 分支核验（2026-12-19）
 
 当前 `main` 在不重建 WASM 的条件下通过类型检查，Web 单元测试 **326/326**，预检 **21/21**，静态分发 **4/4**。冻结 WASM 仍按用户约束保持暂停，群聊、消息管理和完整附件网页写入继续等待所需导出。 [main 分支回执](evidence/local-web-main-static-checks.json)

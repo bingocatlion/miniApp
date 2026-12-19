@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-19",
+  "command": "node --test --test-concurrency=1 web/apps/im/scripts/browser-dm.integration.test.mjs",
+  "engines": {
+    "chromium": {
+      "passed": 11,
+      "failed": 0,
+      "browser_version": "159.0.8154.108"
+    },
+    "webkit": {
+      "passed": 11,
+      "failed": 0,
+      "browser_version": "27.2"
+    }
+  },
+  "coverage": [
+    "username contact search and same-nickname disambiguation",
+    "two-way Chinese private text and real read receipts",
+    "disconnect and refresh history recovery",
+    "consecutive send ordering and composer focus",
+    "pending contact profile recovery",
+    "history pagination and reading anchor",
+    "narrow-screen read timing and draft retention"
+  ],
+  "real_auth_and_wire2": true,
+  "existing_wasm_reused": true,
+  "containers": "removed after each run"
+}
